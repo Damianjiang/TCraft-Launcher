@@ -1,0 +1,139 @@
+package top.tcraft.launcher.terracotta
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.net.VpnService
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import androidx.core.app.NotificationCompat
+import top.tcraft.launcher.MainActivity
+import top.tcraft.launcher.R
+
+class TerracottaVpnService : VpnService() {
+    companion object {
+        const val ACTION_START = "top.tcraft.launcher.terracotta.START"
+        const val ACTION_STOP = "top.tcraft.launcher.terracotta.STOP"
+        const val ACTION_UPDATE = "top.tcraft.launcher.terracotta.UPDATE"
+        const val EXTRA_STATE = "state"
+        private const val CHANNEL_ID = "terracotta_vpn"
+        private const val NOTIFICATION_ID = 0x7C01
+
+        @Volatile
+        var running: Boolean = false
+            private set
+    }
+
+    private var vpnInterface: ParcelFileDescriptor? = null
+    private var lastState: String = "正在建立连接"
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        running = true
+        val action = intent?.action
+        if (action == ACTION_STOP) {
+            closeTunnel()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        createChannel()
+        lastState = intent?.getStringExtra(EXTRA_STATE) ?: lastState
+        startForegroundCompat()
+        if (action == ACTION_UPDATE) return START_STICKY
+
+        val request = runCatching { TerracottaAndroidAPI.getPendingVpnServiceRequest() }.getOrNull()
+        if (request == null) {
+            lastState = "没有待处理的 VPN 请求"
+            updateNotification()
+            return START_STICKY
+        }
+        val builder = Builder()
+            .setSession("TCraft Launcher 联机")
+            .setMtu(1500)
+        try {
+            builder.addDisallowedApplication(packageName)
+        } catch (_: PackageManager.NameNotFoundException) {
+        }
+        vpnInterface = request.startVpnService(builder)
+        return START_STICKY
+    }
+
+    override fun onRevoke() {
+        closeTunnel()
+        TerracottaController.onVpnRevoked()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        super.onRevoke()
+    }
+
+    override fun onDestroy() {
+        closeTunnel()
+        running = false
+        super.onDestroy()
+    }
+
+    fun updateState(text: String) {
+        lastState = text
+        updateNotification()
+    }
+
+    private fun closeTunnel() {
+        runCatching { vpnInterface?.close() }
+        vpnInterface = null
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(NotificationManager::class.java)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "TCraft 联机",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "联机隧道运行状态"
+            setShowBadge(false)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun buildNotification(): Notification {
+        val intent = Intent(this, MainActivity::class.java)
+        val pending = PendingIntent.getActivity(
+            this,
+            0x7C02,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("TCraft 联机")
+            .setContentText(lastState)
+            .setContentIntent(pending)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .build()
+    }
+
+    private fun startForegroundCompat() {
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun updateNotification() {
+        if (!running) return
+        runCatching {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.notify(NOTIFICATION_ID, buildNotification())
+        }
+    }
+}

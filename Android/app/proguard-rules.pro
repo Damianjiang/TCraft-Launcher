@@ -1,0 +1,6 @@
+-keep class top.tcraft.launcher.terracotta.** { *; }
+-keep class com.tungsten.fclauncher.** { *; }
+-keep class com.oracle.dalvik.** { *; }
+-keep class org.lwjgl.glfw.CallbackBridge { *; }
+-keepclasseswithmembernames class * { native <methods>; }
+-keep class org.json.** { *; }

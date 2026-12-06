@@ -1,0 +1,579 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
+package top.tcraft.launcher.ui.pages
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import android.os.Build
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import top.tcraft.launcher.BuildConfig
+import top.tcraft.launcher.DownloadMonitor
+import top.tcraft.launcher.EngineManager
+import top.tcraft.launcher.InstallManager
+import top.tcraft.launcher.InstanceFiles
+import top.tcraft.launcher.InstancePaths
+import top.tcraft.launcher.InstanceStore
+import top.tcraft.launcher.LauncherPrefs
+import top.tcraft.launcher.MiscService
+import top.tcraft.launcher.NewsItem
+import top.tcraft.launcher.ui.TclDialog
+import top.tcraft.launcher.ui.TclIcons
+import top.tcraft.launcher.ui.components.DividerLine
+import top.tcraft.launcher.ui.components.AutoCascadeContent
+import top.tcraft.launcher.ui.components.EmptyHint
+import kotlinx.coroutines.launch
+import java.io.File
+import top.tcraft.launcher.ui.components.GlassCard
+import top.tcraft.launcher.ui.components.KVRow
+import top.tcraft.launcher.ui.components.PageHeader
+import top.tcraft.launcher.ui.components.SettingRow
+import top.tcraft.launcher.ui.components.SideNavItem
+import top.tcraft.launcher.ui.components.SidebarScaffold
+import top.tcraft.launcher.ui.components.TclButton
+import top.tcraft.launcher.ui.components.TclButtonType
+import top.tcraft.launcher.ui.components.TclCheckbox
+import top.tcraft.launcher.ui.components.TclIcon
+import top.tcraft.launcher.ui.components.TclIconButton
+import top.tcraft.launcher.ui.components.TclProgress
+import top.tcraft.launcher.ui.components.TclSwitch
+import top.tcraft.launcher.ui.components.TclText
+import top.tcraft.launcher.ui.components.clickNoRipple
+import top.tcraft.launcher.ui.theme.TclColors
+
+@Composable
+fun OtherPage(
+    section: String,
+    onSection: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+    showDialog: (TclDialog) -> Unit = {},
+    onToast: (String, String) -> Unit
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val narrow = maxWidth < 760.dp
+        val sideWidth = if (maxWidth < 560.dp) 138.dp else 160.dp
+        val edge = if (narrow) 16.dp else 28.dp
+        SidebarScaffold(sideWidth, sidebar = {
+                Spacer(Modifier.height(12.dp))
+                SideNavItem("关于", TclIcons.info, selected = section == "about", height = 36.dp) {
+                    onSection("about")
+                }
+                SideNavItem("任务", TclIcons.download, selected = section == "tasks", height = 36.dp) {
+                    onSection("tasks")
+                }
+                SideNavItem("实用工具", TclIcons.wrench, selected = section == "tools", height = 36.dp) {
+                    onSection("tools")
+                }
+                SideNavItem("插件", TclIcons.puzzle, selected = section == "plugins", height = 36.dp) {
+                    onSection("plugins")
+                }
+                SideNavItem("中文引擎", TclIcons.languages, selected = section == "engine", height = 36.dp) {
+                    onSection("engine")
+                }
+                SideNavItem("Minecraft 新闻", TclIcons.newspaper, selected = section == "news", height = 36.dp) {
+                    onSection("news")
+                }
+                Spacer(Modifier.height(8.dp))
+                SideNavItem("设置", TclIcons.settings, height = 36.dp, onClick = onOpenSettings)
+            }) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = edge, end = edge, top = if (narrow) 16.dp else 25.dp, bottom = 28.dp)
+            ) {
+                when (section) {
+                    "tasks" -> AutoCascadeContent(section) { TasksContent(onToast) }
+                    "tools" -> AutoCascadeContent(section) { ToolsContent(showDialog, onToast) }
+                    "plugins" -> AutoCascadeContent(section) { PluginsContent() }
+                    "engine" -> AutoCascadeContent(section) { EngineContent(onToast) }
+                    "news" -> AutoCascadeContent(section) { NewsContent(onToast) }
+                    else -> AutoCascadeContent(section) { AboutContent(onToast) }
+                }
+            }
+        }
+    }
+}
+
+private fun openBrowser(
+    context: android.content.Context,
+    url: String,
+    onToast: (String, String) -> Unit
+) {
+    runCatching {
+        context.startActivity(
+            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+        )
+    }.onFailure {
+        onToast("无法打开浏览器", "请检查系统是否安装浏览器")
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ButtonFlow(content: @Composable androidx.compose.foundation.layout.FlowRowScope.() -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+        content = content
+    )
+}
+
+@Composable
+private fun AboutContent(onToast: (String, String) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var updating by remember { mutableStateOf(false) }
+    var updateText by remember { mutableStateOf("") }
+    PageHeader("关于", "TCraft Launcher · 个人开发者 Damian2012")
+    var legalOpen by remember { mutableStateOf(false) }
+    GlassCard(title = "法律声明") {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .clickNoRipple { legalOpen = !legalOpen },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TclText(
+                "NOT AN OFFICIAL MINECRAFT PRODUCT.",
+                12.5f,
+                TclColors.Text,
+                FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+                maxLines = 1
+            )
+            TclText(if (legalOpen) "收起" else "展开", 11f, TclColors.Accent)
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = legalOpen,
+            enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
+        ) {
+            TclText(
+                "非 MINECRAFT 官方产品。未经 MOJANG 或 MICROSOFT 批准，也不与 MOJANG 或 MICROSOFT 关联。\n\n" +
+                    "TCraft Launcher（简称 TCL）由个人开发者 Damian2012 独立开发与维护，与 Mojang Studios、" +
+                    "Microsoft、网易均无隶属、赞助、授权、合作或背书关系。\n\n" +
+                    "本启动器不包含、不分发 Minecraft 游戏本体或任何游戏文件，不提供破解、盗版或绕过正版验证的功能。",
+                11.5f,
+                TclColors.TextSecondary,
+                lineHeight = 17f
+            )
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    GlassCard(title = "法律与隐私") {
+        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            TclText(
+                "用户协议",
+                13f,
+                TclColors.Accent,
+                modifier = Modifier.clickNoRipple {
+                    openBrowser(context, top.tcraft.launcher.LauncherPrefs.TERMS_URL, onToast)
+                }
+            )
+            TclText(
+                "隐私政策",
+                13f,
+                TclColors.Accent,
+                modifier = Modifier.clickNoRipple {
+                    openBrowser(context, top.tcraft.launcher.LauncherPrefs.PRIVACY_URL, onToast)
+                }
+            )
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    GlassCard(title = "关于") {
+        TclText(
+            "TCraft Launcher 是开源的 Minecraft 启动器，Android 版与桌面版共用同一套视觉与功能规划；" +
+                "支持微软 / 离线 / Yggdrasil / 统一通行证登录、原版与镜像站下载、Terracotta 联机。",
+            12f,
+            TclColors.TextSecondary,
+            lineHeight = 18f
+        )
+        Spacer(Modifier.height(10.dp))
+        ButtonFlow {
+            TclButton("加入 QQ 群", TclButtonType.Theme) {
+                openBrowser(context, "https://qm.qq.com/q/UONlv4VgwE", onToast)
+            }
+            TclButton(if (updating) "下载 ${updateText}" else "检查并安装更新", TclButtonType.Highlight) {
+                if (updating) return@TclButton
+                scope.launch {
+                    updating = true
+                    updateText = "检查中"
+                    runCatching {
+                        val release = MiscService.latestApk()
+                            ?: throw IllegalStateException("最新 Release 没有 Android 安装包")
+                        val latest = release.version.removeSuffix("-android")
+                        if (latest == BuildConfig.VERSION_NAME.removeSuffix("-android")) {
+                            onToast("已是最新版本", "v${BuildConfig.VERSION_NAME}")
+                            return@runCatching
+                        }
+                        updateText = "0%"
+                        val file = MiscService.downloadApk(context, release) { progress ->
+                            updateText = "$progress%"
+                        }
+                        if (!MiscService.installApk(context, file)) {
+                            throw IllegalStateException("无法打开系统安装程序")
+                        }
+                        onToast("安装包已就绪", release.name)
+                    }.onFailure {
+                        onToast("更新失败", it.message ?: "无法获取 Android 安装包")
+                    }
+                    updating = false
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        TclText("当前构建：v${BuildConfig.VERSION_NAME}", 11.5f, TclColors.TextSecondary)
+    }
+    Spacer(Modifier.height(16.dp))
+    GlassCard(title = "运行环境") {
+        val abis = Build.SUPPORTED_ABIS.take(2).joinToString(" / ")
+        val maxMemoryMb = Runtime.getRuntime().maxMemory() / 1024 / 1024
+        KVRow("系统", "Android ${Build.VERSION.RELEASE} · $abis", 72.dp)
+        KVRow("内存上限", "$maxMemoryMb MB", 72.dp)
+        KVRow("运行时", "Android Runtime", 72.dp)
+        KVRow("启动器", "v${BuildConfig.VERSION_NAME}", 72.dp)
+    }
+    Spacer(Modifier.height(16.dp))
+    GlassCard(title = "参考与致谢") {
+        TclText(
+            "TCL 的功能规划与交互设计参考了社区启动器的通用做法，界面与代码均为独立编写。" +
+                "图标来自 Lucide（ISC），联机能力来自 EasyTier，图形兼容层使用 MobileGlues（LGPL-2.1），在此一并致谢。",
+            11.5f,
+            TclColors.TextSecondary,
+            lineHeight = 17f
+        )
+    }
+}
+
+@Composable
+private fun ToolsContent(showDialog: (TclDialog) -> Unit, onToast: (String, String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val instance = InstanceStore.selected
+    var cacheTick by remember { mutableIntStateOf(0) }
+    val cacheMb = remember(cacheTick) { MiscService.cacheSize(context) / 1024 / 1024 }
+    val gameDir = instance?.let { runCatching { InstancePaths.dataDir(it).absolutePath }.getOrNull() }?.ifBlank { null }
+
+    PageHeader("实用工具", "文件、日志与维护操作直接作用于当前实例。")
+    GlassCard(title = "文件与日志") {
+        ButtonFlow {
+            TclButton("打开游戏目录", TclButtonType.Normal) {
+                showDialog(
+                    TclDialog.Info(
+                        "游戏目录",
+                        gameDir ?: "当前是示例实例，还没有本地游戏目录。\n请先在下载页安装一个版本。"
+                    )
+                )
+            }
+            TclButton("打开日志目录", TclButtonType.Normal) {
+                showDialog(
+                    TclDialog.Info(
+                        "日志目录",
+                        gameDir?.let { "$it/logs\n\nlatest.log 会在启动后实时写入。" } ?: "还没有日志。"
+                    )
+                )
+            }
+            TclButton("导出日志", TclButtonType.Normal) {
+                val file = gameDir?.let { File(it, "logs/latest.log") }
+                if (file != null && InstanceFiles.share(context, file)) {
+                    onToast("已打开分享", "latest.log")
+                } else {
+                    onToast("无法导出日志", "请先启动一次游戏")
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    GlassCard(title = "维护") {
+        SettingRow("清理临时文件", "当前缓存 ${cacheMb} MB，删除下载缓存与临时解压目录") {
+            TclButton("清理", TclButtonType.Normal) {
+                val freed = MiscService.clearCache(context) / 1024 / 1024
+                cacheTick++
+                onToast("清理完成", "释放 $freed MB")
+            }
+        }
+        SettingRow("检查启动器更新", "从 GitHub Releases 读取最新版本") {
+            TclButton("检查", TclButtonType.Highlight) {
+                scope.launch {
+                    val release = MiscService.latestRelease()
+                    if (release == null) {
+                        onToast("检查失败", "无法连接 GitHub")
+                    } else if (release.first == BuildConfig.VERSION_NAME) {
+                        onToast("已是最新版本", "v${release.first}")
+                    } else {
+                        onToast("发现新版本", "v${release.first}")
+                        MiscService.openUrl(context, release.second)
+                    }
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    GlassCard(title = "快捷入口") {
+        ButtonFlow {
+            TclButton("皮肤管理", TclButtonType.Normal) {
+                onToast("皮肤管理", "在账户页切换当前账户与皮肤")
+            }
+            TclButton("任务中心", TclButtonType.Normal) {
+                val running = top.tcraft.launcher.GameLauncher.runningInstance
+                val installing = top.tcraft.launcher.InstallManager.running
+                val installResult = top.tcraft.launcher.InstallManager.lastResult
+                val text = when {
+                    installing -> "正在安装：${top.tcraft.launcher.InstallManager.versionId} · " +
+                        top.tcraft.launcher.InstallManager.installType + "\n" +
+                        "${top.tcraft.launcher.InstallManager.status}（${(top.tcraft.launcher.InstallManager.progress * 100).toInt()}%）"
+                    !running.isNullOrBlank() -> "正在运行：$running\n状态：${top.tcraft.launcher.GameLauncher.lastStatus}"
+                    installResult != null -> "上次安装：${installResult.title}\n${installResult.message}"
+                    else -> "当前没有运行中的游戏或安装任务。"
+                }
+                showDialog(TclDialog.Info("任务中心", text))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PluginsContent() {
+    PageHeader("插件", "Windows 版插件页在 Android 端无法兼容。")
+    GlassCard {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                Modifier
+                    .size(54.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(TclColors.Accent.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                TclIcon(TclIcons.puzzle, 27.dp, TclColors.Accent)
+            }
+            Spacer(Modifier.height(12.dp))
+            TclText(
+                "插件页面暂不支持",
+                16f,
+                TclColors.Text,
+                FontWeight.Bold,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
+            Spacer(Modifier.height(6.dp))
+            TclText(
+                "Windows 版通过 Java 插件扩展启动器，Android 版运行环境不同，无法加载或兼容 .jar 插件。这里不再提供导入、启用和删除入口，避免出现看起来能用、实际无效的功能。",
+                12f,
+                TclColors.TextSecondary,
+                lineHeight = 18f,
+                modifier = Modifier.widthIn(max = 430.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun EngineContent(onToast: (String, String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val dir = EngineManager.dir(context)
+    var version by remember { mutableIntStateOf(EngineManager.installedVersion(context)) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    val installed = version > 0
+    PageHeader("中文引擎", "为游戏内物品、方块与提示提供中文名称。")
+    GlassCard(title = "状态") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .width(6.dp)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(if (installed) TclColors.Green else TclColors.TextTertiary)
+            )
+            Spacer(Modifier.width(6.dp))
+            TclText(
+                when {
+                    busy -> status.ifBlank { "正在更新…" }
+                    installed -> "已安装 v$version"
+                    else -> "未安装"
+                },
+                12.5f,
+                if (installed) TclColors.Green else TclColors.TextTertiary,
+                FontWeight.SemiBold
+            )
+            Spacer(Modifier.weight(1f))
+            TclText(if (installed) "${dir.listFiles()?.count { it.isFile } ?: 0} 个文件" else "", 11.5f, TclColors.TextTertiary)
+        }
+        Spacer(Modifier.height(4.dp))
+        KVRow("词库目录", dir.absolutePath, 64.dp)
+        KVRow("跟随启动器检查", if (LauncherPrefs.settingBool("ChineseEngineAutoCheck", true)) "开启" else "关闭", 84.dp)
+        Spacer(Modifier.height(6.dp))
+        ButtonFlow {
+            TclButton(if (busy) "处理中…" else if (installed) "检查更新" else "下载引擎", TclButtonType.Highlight) {
+                if (busy) return@TclButton
+                busy = true
+                status = "正在读取引擎信息"
+                scope.launch {
+                    val result = runCatching { EngineManager.update(context) { status = it } }
+                    busy = false
+                    version = EngineManager.installedVersion(context)
+                    result.onSuccess { onToast("中文引擎已更新", "v$it") }
+                        .onFailure { onToast("引擎更新失败", it.message ?: "请检查网络") }
+                }
+            }
+            TclButton("重新安装", TclButtonType.Normal) {
+                if (busy) return@TclButton
+                busy = true
+                status = "正在重新安装"
+                scope.launch {
+                    EngineManager.dataFile(context).delete()
+                    File(dir, "version.txt").delete()
+                    val result = runCatching { EngineManager.update(context) { status = it } }
+                    busy = false
+                    version = EngineManager.installedVersion(context)
+                    result.onSuccess { onToast("中文引擎已重装", "v$it") }
+                        .onFailure { onToast("引擎安装失败", it.message ?: "请检查网络") }
+                }
+            }
+            TclCheckbox(LauncherPrefs.settingBool("ChineseEngineAutoCheck", true), "跟随启动器自动检查") { checked ->
+                LauncherPrefs.setSetting("ChineseEngineAutoCheck", checked)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TasksContent(onToast: (String, String) -> Unit) {
+    var stats by remember { mutableStateOf(DownloadMonitor.Stats()) }
+    LaunchedEffect(InstallManager.running) {
+        while (InstallManager.running) {
+            stats = DownloadMonitor.snapshot()
+            kotlinx.coroutines.delay(300L)
+        }
+        stats = DownloadMonitor.Stats()
+    }
+    PageHeader("任务", "安装、下载与运行状态集中在这里处理。")
+    GlassCard(title = if (InstallManager.running) "正在安装 ${InstallManager.versionId}" else "当前任务") {
+        if (InstallManager.running) {
+            TclProgress(InstallManager.progress, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TclText(InstallManager.status, 11.5f, TclColors.TextSecondary, modifier = Modifier.weight(1f), maxLines = 2)
+                TclText("${(InstallManager.progress * 100).toInt()}%", 11.5f, TclColors.TextSecondary)
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TclText(
+                    "已下载 ${DownloadMonitor.formatBytes(stats.bytes)} · 文件 ${stats.filesDone}/${stats.filesTotal}",
+                    10.5f,
+                    TclColors.TextTertiary,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1
+                )
+                TclText("${DownloadMonitor.formatBytes(stats.speed)}/秒", 10.5f, TclColors.TextTertiary)
+            }
+            Spacer(Modifier.height(8.dp))
+            TclButton("取消任务", TclButtonType.Normal, Modifier.height(30.dp)) {
+                InstallManager.cancel()
+            }
+        } else {
+            val last = InstallManager.lastResult
+            if (last == null) {
+                TclText("暂无进行中的任务。", 12f, TclColors.TextSecondary)
+            } else {
+                TclText(last.title, 12.5f, if (last.success) TclColors.Green else TclColors.RedDark, FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                TclText(last.message, 11.5f, TclColors.TextSecondary, lineHeight = 16f)
+                Spacer(Modifier.height(8.dp))
+                TclButton("知道了", TclButtonType.Normal, Modifier.height(28.dp)) {
+                    onToast(last.title, last.message)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewsContent(onToast: (String, String) -> Unit) {
+    val context = LocalContext.current
+    var news by remember { mutableStateOf<List<NewsItem>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
+    LaunchedEffect(reload) {
+        loading = true
+        error = null
+        runCatching { MiscService.news() }
+            .onSuccess { news = it }
+            .onFailure { error = it.message }
+        loading = false
+    }
+    PageHeader("Minecraft 新闻", "来自 Mojang 官方启动器内容接口。")
+    GlassCard(title = "最新") {
+        when {
+            loading -> TclText("正在加载新闻…", 12f, TclColors.TextSecondary)
+            error != null -> {
+                TclText("加载失败：$error", 12f, TclColors.RedDark)
+                Spacer(Modifier.height(6.dp))
+                TclButton("重试", TclButtonType.Theme, Modifier.height(28.dp)) { reload++ }
+            }
+            news.isEmpty() -> EmptyHint("暂时没有新闻")
+            else -> news.take(12).forEachIndexed { index, item ->
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickNoRipple {
+                            if (!MiscService.openUrl(context, item.link)) onToast("无法打开", item.link)
+                        }
+                        .padding(vertical = 6.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TclText(item.title, 12.5f, TclColors.Text, FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 2)
+                        Spacer(Modifier.width(6.dp))
+                        TclText(item.date, 10.5f, TclColors.TextTertiary)
+                    }
+                    if (item.summary.isNotBlank()) {
+                        TclText(item.summary, 11f, TclColors.TextSecondary, lineHeight = 15f, maxLines = 2)
+                    }
+                }
+                if (index != news.take(12).lastIndex) DividerLine()
+            }
+        }
+    }
+}

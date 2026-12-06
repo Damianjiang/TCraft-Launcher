@@ -1,0 +1,694 @@
+package top.tcraft.launcher
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.max
+
+data class RemoteVersion(
+    val id: String,
+    val type: String,
+    val url: String,
+    val releaseTime: Long
+) {
+    val snapshot: Boolean get() = group != "正式版"
+    val group: String
+        get() {
+            val lower = id.lowercase(Locale.ROOT)
+            return when (type) {
+                "release" -> "正式版"
+                "old_beta", "old_alpha" -> "远古版"
+                "special" -> "愚人节版"
+                "snapshot" -> when {
+                    lower.startsWith("1.") && !lower.contains("combat") && !lower.contains("rc") &&
+                        !lower.contains("experimental") && !lower.contains("pre") -> "正式版"
+                    lower in SPECIAL_IDS || isAprilFirst(releaseTime) -> "愚人节版"
+                    else -> "预览版"
+                }
+                else -> "其他"
+            }
+        }
+    val note: String get() = foolName(id)
+
+    private fun isAprilFirst(time: Long): Boolean {
+        if (time <= 0L) return false
+        val calendar = Calendar.getInstance(TimeZone.getTimeZone("GMT+2")).apply { timeInMillis = time }
+        return calendar.get(Calendar.MONTH) == Calendar.APRIL && calendar.get(Calendar.DAY_OF_MONTH) == 1
+    }
+
+    companion object {
+        private val SPECIAL_IDS = setOf(
+            "20w14infinite", "20w14∞", "2.0", "15w14a", "23w13a_or_b", "22w13oneblockatatime",
+            "24w14potato", "25w14craftmine", "1.rv-pre1", "3d shareware v1.34", "26w14a"
+        )
+
+        private fun foolName(id: String): String {
+            val name = id.lowercase(Locale.ROOT)
+            return when {
+                name.startsWith("2.0") -> "2013 | 这个秘密计划了两年的更新将游戏推向了一个新高度！"
+                name == "15w14a" -> "2015 | 作为一款全年龄向的游戏，我们需要和平，需要爱与拥抱。"
+                name == "1.rv-pre1" -> "2016 | 是时候将现代科技带入 Minecraft 了！"
+                name == "3d shareware v1.34" -> "2019 | 我们从地下室的废墟里找到了这个开发于 1994 年的杰作！"
+                name.startsWith("20w14inf") || name == "20w14∞" ->
+                    "2020 | 我们加入了 20 亿个新的维度，让无限的想象变成了现实！"
+                name == "22w13oneblockatatime" -> "2022 | 一次一个方块更新！迎接全新的挖掘、合成与骑乘玩法吧！"
+                name == "23w13a_or_b" -> "2023 | 研究表明：玩家喜欢作出选择——越多越好！"
+                name == "24w14potato" -> "2024 | 毒马铃薯一直都被大家忽视和低估，于是我们超级加强了它！"
+                name == "25w14craftmine" -> "2025 | 你可以合成任何东西——包括合成你的世界！"
+                name == "26w14a" -> "2026 | 为什么需要物品栏？让方块们跟着你走吧！"
+                else -> ""
+            }
+        }
+    }
+}
+
+object VersionRepository {
+    private data class DownloadJob(val url: String, val target: File, val sha1: String = "")
+
+    private const val OFFICIAL_MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+    private const val BMCL = "https://bmclapi2.bangbang93.com"
+
+    private val timeFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+
+    fun downloadSource(): Int = LauncherPrefs.settingInt("SystemDownloadSource", 2)
+
+    private fun mirrorRoot(): String {
+        val custom = LauncherPrefs.settingString("SystemBmclRoot").trim().trimEnd('/')
+        return custom.ifBlank { BMCL }
+    }
+
+    private fun manifestCandidates(): List<String> {
+        val mirror = mirrorRoot()
+        return when (LauncherPrefs.settingInt("SystemVersionSource", 0)) {
+            1 -> listOf(mirror, OFFICIAL_MANIFEST)
+            2 -> listOf(OFFICIAL_MANIFEST)
+            else -> listOf(mirror, OFFICIAL_MANIFEST)
+        }
+    }
+
+    fun rewrite(url: String): String {
+        if (downloadSource() == 1 || url.isBlank()) return url
+        val mirror = mirrorRoot()
+        return url
+            .replace("https://piston-meta.mojang.com", mirror)
+            .replace("https://launchermeta.mojang.com", mirror)
+            .replace("https://piston-data.mojang.com", mirror)
+            .replace("https://resources.download.minecraft.net", "$mirror/assets")
+            .replace("https://libraries.minecraft.net", "$mirror/maven")
+            .replace("https://maven.fabricmc.net", "$mirror/maven")
+            .replace("https://maven.quiltmc.org/repository/release", "$mirror/maven")
+            .replace("https://maven.quiltmc.org/repository/snapshot", "$mirror/maven")
+            .replace("https://maven.neoforged.net/releases", "$mirror/maven")
+            .replace("https://maven.minecraftforge.net", "$mirror/maven")
+            .replace("https://meta.fabricmc.net", "$mirror/fabric-meta")
+            .replace("https://meta.quiltmc.org", "$mirror/quilt-meta")
+    }
+
+    fun fetchText(url: String, timeoutMs: Int = 20000): String {
+        var last: Exception? = null
+        for (attempt in 0 until 3) {
+            try {
+                return fetchTextOnce(url, timeoutMs)
+            } catch (e: Exception) {
+                last = e
+                if (attempt < 2) runCatching { Thread.sleep(400L + attempt * 800L) }
+            }
+        }
+        throw last ?: IllegalStateException("网络请求失败")
+    }
+
+    private fun fetchTextOnce(url: String, timeoutMs: Int): String {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = timeoutMs
+            readTimeout = timeoutMs
+            instanceFollowRedirects = true
+            requestMethod = "GET"
+            setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
+            setRequestProperty("Accept-Encoding", "identity")
+        }
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw IllegalStateException("HTTP $code")
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                .trimStart('\uFEFF')
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun fetchJsonArrayAny(urls: List<String>, timeoutMs: Int): JSONArray {
+        var lastError: Exception? = null
+        for (url in urls.distinct()) {
+            try {
+                val array = JSONArray(fetchText(url, timeoutMs))
+                if (array.length() > 0) return array
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        throw lastError ?: IllegalStateException("接口返回为空")
+    }
+
+    private fun fetchJsonObjectAny(urls: List<String>, timeoutMs: Int): JSONObject {
+        var lastError: Exception? = null
+        for (url in urls.distinct()) {
+            try {
+                return JSONObject(fetchText(url, timeoutMs))
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        throw lastError ?: IllegalStateException("接口返回为空")
+    }
+
+    suspend fun loadVersions(): List<RemoteVersion> = withContext(Dispatchers.IO) {
+        var lastError: Exception? = null
+        for (candidate in manifestCandidates()) {
+            try {
+                val root = JSONObject(fetchText(candidate))
+                val array = root.optJSONArray("versions") ?: continue
+                val list = ArrayList<RemoteVersion>(array.length())
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    val id = item.optString("id")
+                    val type = item.optString("type", "release")
+                    val url = item.optString("url")
+                    if (id.isBlank() || url.isBlank()) continue
+                    list.add(
+                        RemoteVersion(
+                            id = id,
+                            type = type,
+                            url = url,
+                            releaseTime = parseTime(item.optString("releaseTime"))
+                        )
+                    )
+                }
+                if (list.isNotEmpty()) return@withContext list
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        throw lastError ?: IllegalStateException("无法获取版本列表")
+    }
+
+    private fun parseTime(raw: String): Long {
+        if (raw.isBlank()) return 0L
+        return runCatching {
+            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).parse(raw)?.time ?: 0L
+        }.getOrDefault(0L)
+    }
+
+    fun formatTime(time: Long): String {
+        if (time <= 0L) return "未知时间"
+        return timeFormat.format(Date(time))
+    }
+
+    suspend fun install(
+        context: Context,
+        version: RemoteVersion,
+        displayName: String = "",
+        onProgress: (Float, String) -> Unit
+    ) = withContext(Dispatchers.IO) {
+        val root = GamePaths.root(context).apply { mkdirs() }
+        val versionDir = File(root, "versions/${version.id}").apply { mkdirs() }
+        val jsonFile = File(versionDir, "${version.id}.json")
+        val jarFile = File(versionDir, "${version.id}.jar")
+
+        onProgress(0.04f, "获取版本信息")
+        var jsonText: String? = null
+        var lastError: Exception? = null
+        for (candidate in listOf(rewrite(version.url), version.url).distinct()) {
+            try {
+                jsonText = fetchText(candidate, 30000)
+                break
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        val text = jsonText ?: throw lastError ?: IllegalStateException("版本信息下载失败")
+        val json = JSONObject(text)
+        jsonFile.writeText(text, Charsets.UTF_8)
+
+        val client = json.optJSONObject("downloads")?.optJSONObject("client")
+        val clientUrl = client?.optString("url").orEmpty()
+        val clientSha1 = client?.optString("sha1").orEmpty()
+        if (clientUrl.isBlank()) throw IllegalStateException("该版本没有客户端文件")
+
+        onProgress(0.10f, "下载客户端")
+        downloadFile(clientUrl, jarFile, clientSha1) { read, total ->
+            val fraction = if (total > 0) read.toFloat() / total else 0f
+            onProgress(0.10f + fraction * 0.16f, "下载客户端 ${(fraction * 100).toInt()}%")
+        }
+
+        val librariesRoot = File(root, "libraries").apply { mkdirs() }
+        val libraries = json.optJSONArray("libraries") ?: org.json.JSONArray()
+        val libraryJobs = ArrayList<DownloadJob>()
+        for (i in 0 until libraries.length()) {
+            val library = libraries.optJSONObject(i) ?: continue
+            if (!rulesAllow(library.optJSONArray("rules"))) continue
+            val downloads = library.optJSONObject("downloads") ?: continue
+            val artifact = downloads.optJSONObject("artifact")
+            if (artifact != null) {
+                val path = artifact.optString("path")
+                val url = artifact.optString("url")
+                if (path.isNotBlank() && url.isNotBlank()) {
+                    libraryJobs.add(DownloadJob(url, File(librariesRoot, path), artifact.optString("sha1")))
+                }
+            }
+            val classifiers = downloads.optJSONObject("classifiers") ?: continue
+            val declared = library.optJSONObject("natives")
+            val classifier = if (declared != null) {
+                declared.optString(nativeKey())
+                    .ifBlank { declared.optString("linux") }
+                    .ifBlank { declared.optString("natives-linux") }
+            } else {
+                listOf(nativeKey(), "natives-linux", "natives-linux-arm64", "natives-linux-arm32")
+                    .firstOrNull { classifiers.has(it) }
+                    .orEmpty()
+            }
+            if (classifier.isBlank()) continue
+            val native = classifiers.optJSONObject(classifier)
+                ?: classifiers.optJSONObject("natives-linux")
+                ?: continue
+            val path = native.optString("path")
+            val url = native.optString("url")
+            if (path.isNotBlank() && url.isNotBlank()) {
+                libraryJobs.add(DownloadJob(url, File(librariesRoot, path), native.optString("sha1")))
+            }
+        }
+        val threads = downloadThreads()
+        downloadBatch(libraryJobs, threads) { done, total ->
+            onProgress(0.26f + done.toFloat() / total.coerceAtLeast(1) * 0.24f, "下载依赖库 $done/$total")
+        }
+
+        val assetIndex = json.optJSONObject("assetIndex")
+        if (assetIndex != null) {
+            val indexId = assetIndex.optString("id", version.id)
+            val indexUrl = assetIndex.optString("url")
+            val indexFile = File(root, "assets/indexes/$indexId.json").apply { parentFile?.mkdirs() }
+            if (!indexFile.exists() || indexFile.length() == 0L) {
+                if (indexUrl.isNotBlank()) {
+                    var body: String? = null
+                    var indexError: Exception? = null
+                    for (candidate in listOf(rewrite(indexUrl), indexUrl).distinct()) {
+                        try {
+                            body = fetchText(candidate, 30000)
+                            break
+                        } catch (e: Exception) {
+                            indexError = e
+                        }
+                    }
+                    val text = body ?: throw (indexError ?: IllegalStateException("资源索引下载失败"))
+                    indexFile.writeText(text, Charsets.UTF_8)
+                }
+            }
+            val indexJson = runCatching { JSONObject(indexFile.readText()) }.getOrNull()
+            val objects = indexJson?.optJSONObject("objects")
+            if (objects != null) {
+                val jobs = ArrayList<DownloadJob>()
+                val names = objects.keys().asSequence().toList()
+                names.forEach { name ->
+                    val objectJson = objects.optJSONObject(name) ?: return@forEach
+                    val hash = objectJson.optString("hash")
+                    if (hash.length < 2) return@forEach
+                    val target = File(root, "assets/objects/${hash.substring(0, 2)}/$hash")
+                    if (!target.exists() || target.length() == 0L) {
+                        jobs.add(
+                            DownloadJob(
+                                "https://resources.download.minecraft.net/${hash.substring(0, 2)}/$hash",
+                                target,
+                                hash
+                            )
+                        )
+                    }
+                }
+                downloadBatch(jobs, threads) { done, total ->
+                    onProgress(0.50f + done.toFloat() / total.coerceAtLeast(1) * 0.42f, "下载资源文件 $done/$total")
+                }
+            }
+            if (indexJson != null) buildVirtualAssets(root, indexJson)
+        }
+
+        val logging = json.optJSONObject("logging")?.optJSONObject("client")?.optJSONObject("file")
+        if (logging != null) {
+            val id = logging.optString("id", "client")
+            val url = logging.optString("url")
+            if (url.isNotBlank()) {
+                val target = File(root, "assets/log_configs/$id")
+                if (!target.exists() || target.length() == 0L) {
+                    runCatching { downloadFile(url, target, logging.optString("sha1")) { _, _ -> } }
+                }
+            }
+        }
+
+        onProgress(0.98f, "写入实例")
+        val loader = "原版"
+        val subtitle = "已安装 · ${formatTime(version.releaseTime)}"
+        InstanceStore.addInstalled(displayName.ifBlank { version.id }, version.id, loader, subtitle, root.absolutePath)
+        onProgress(1f, "安装完成")
+    }
+
+    suspend fun loaderVersions(version: RemoteVersion, type: String): List<String> = withContext(Dispatchers.IO) {
+        val label = if (type.equals("Quilt", true)) "Quilt" else "Fabric"
+        val meta = if (label == "Quilt") {
+            "https://meta.quiltmc.org/v3/versions/loader/${version.id}"
+        } else {
+            "https://meta.fabricmc.net/v2/versions/loader/${version.id}"
+        }
+        val loaders = fetchJsonArrayAny(listOf(rewrite(meta), meta), 20000)
+        val stable = ArrayList<String>()
+        val unstable = ArrayList<String>()
+        for (i in 0 until loaders.length()) {
+            val item = loaders.optJSONObject(i) ?: continue
+            val loader = item.optJSONObject("loader") ?: item
+            val candidate = loader.optString("version")
+            if (candidate.isBlank() || candidate in stable || candidate in unstable) continue
+            if (loader.optBoolean("stable", true)) stable.add(candidate) else unstable.add(candidate)
+        }
+        stable + unstable
+    }
+
+    suspend fun installLoader(
+        context: Context,
+        version: RemoteVersion,
+        type: String,
+        loaderVersion: String? = null,
+        displayName: String = "",
+        onProgress: (Float, String) -> Unit
+    ): String = withContext(Dispatchers.IO) {
+        val root = GamePaths.root(context).apply { mkdirs() }
+        val vanillaDir = File(root, "versions/${version.id}")
+        val vanillaJsonFile = File(vanillaDir, "${version.id}.json")
+        if (!vanillaJsonFile.isFile) {
+            install(context, version, onProgress = onProgress)
+        }
+        val vanilla = JSONObject(vanillaJsonFile.readText())
+        val label = if (type.equals("Quilt", true)) "Quilt" else "Fabric"
+        onProgress(0.02f, "获取 $label 加载器")
+        val meta = if (label == "Quilt") {
+            "https://meta.quiltmc.org/v3/versions/loader/${version.id}"
+        } else {
+            "https://meta.fabricmc.net/v2/versions/loader/${version.id}"
+        }
+        val loaders = fetchJsonArrayAny(listOf(rewrite(meta), meta), 20000)
+        if (loaders.length() == 0) throw IllegalStateException("没有适配 ${version.id} 的 $label 加载器")
+        var selectedVersion = loaderVersion?.trim().orEmpty()
+        if (selectedVersion.isBlank()) {
+            for (i in 0 until loaders.length()) {
+                val item = loaders.optJSONObject(i) ?: continue
+                val loader = item.optJSONObject("loader") ?: item
+                val candidate = loader.optString("version")
+                if (candidate.isBlank()) continue
+                if (selectedVersion.isBlank()) selectedVersion = candidate
+                if (loader.optBoolean("stable", true)) {
+                    selectedVersion = candidate
+                    break
+                }
+            }
+        }
+        if (selectedVersion.isBlank()) throw IllegalStateException("$label 加载器版本无效")
+        val chosenLoaderVersion = selectedVersion
+        val profileBase = if (label == "Quilt") {
+            "https://meta.quiltmc.org/v3/versions/loader/${version.id}/$chosenLoaderVersion/profile/json"
+        } else {
+            "https://meta.fabricmc.net/v2/versions/loader/${version.id}/$chosenLoaderVersion/profile/json"
+        }
+        onProgress(0.06f, "读取 $label 配置")
+        val profile = fetchJsonObjectAny(listOf(rewrite(profileBase), profileBase), 30000)
+        val profileId = profile.optString("id").ifBlank {
+            "${label.lowercase()}-loader-$chosenLoaderVersion-${version.id}"
+        }
+
+        val librariesRoot = File(root, "libraries").apply { mkdirs() }
+        val libraries = profile.optJSONArray("libraries") ?: JSONArray()
+        val jobs = ArrayList<DownloadJob>()
+        for (i in 0 until libraries.length()) {
+            val library = libraries.optJSONObject(i) ?: continue
+            if (!rulesAllow(library.optJSONArray("rules"))) continue
+            val artifact = library.optJSONObject("downloads")?.optJSONObject("artifact")
+            val path = artifact?.optString("path").orEmpty().ifBlank { mavenPath(library.optString("name")) }
+            val url = artifact?.optString("url").orEmpty().ifBlank {
+                val base = library.optString("url").trimEnd('/')
+                if (base.isBlank() || path.isBlank()) "" else "$base/$path"
+            }
+            if (path.isNotBlank() && url.isNotBlank()) {
+                jobs.add(DownloadJob(url, File(librariesRoot, path), artifact?.optString("sha1").orEmpty()))
+            }
+        }
+        downloadBatch(jobs, downloadThreads()) { done, total ->
+            onProgress(0.10f + done.toFloat() / total.coerceAtLeast(1) * 0.55f, "下载 $label 依赖库 $done/$total")
+        }
+
+        onProgress(0.72f, "合并 $label 启动配置")
+        val merged = JSONObject(profile.toString())
+        merged.put("id", profileId)
+        merged.put("inheritsFrom", version.id)
+        if (merged.optString("mainClass").isBlank()) {
+            merged.put("mainClass", vanilla.optString("mainClass"))
+        }
+        val loaderDir = File(root, "versions/$profileId").apply { mkdirs() }
+        val loaderJson = File(loaderDir, "$profileId.json")
+        loaderJson.writeText(merged.toString(2), Charsets.UTF_8)
+        val vanillaJar = File(vanillaDir, "${version.id}.jar")
+        if (!vanillaJar.isFile) throw IllegalStateException("缺少原版客户端 JAR")
+        vanillaJar.copyTo(File(loaderDir, "$profileId.jar"), overwrite = true)
+
+        onProgress(0.98f, "写入 $label 实例")
+        val subtitle = "$label $chosenLoaderVersion · ${formatTime(version.releaseTime)}"
+        InstanceStore.addInstalled(displayName.ifBlank { "${version.id}-$label" }, profileId, label, subtitle, root.absolutePath)
+        onProgress(1f, "$label 安装完成")
+        profileId
+    }
+
+    private fun mergeArrays(first: JSONArray?, second: JSONArray?): JSONArray {
+        val result = JSONArray()
+        fun append(array: JSONArray?) {
+            if (array == null) return
+            for (i in 0 until array.length()) result.put(array.opt(i))
+        }
+        append(first)
+        append(second)
+        return result
+    }
+
+    private fun mergeArguments(first: JSONObject?, second: JSONObject?): JSONObject {
+        val result = JSONObject()
+        val keys = LinkedHashSet<String>()
+        first?.keys()?.forEach { keys.add(it) }
+        second?.keys()?.forEach { keys.add(it) }
+        keys.forEach { key ->
+            val left = first?.optJSONArray(key)
+            val right = second?.optJSONArray(key)
+            if (left != null || right != null) result.put(key, mergeArrays(left, right)) else {
+                result.put(key, second?.opt(key) ?: first?.opt(key))
+            }
+        }
+        return result
+    }
+
+    private fun mavenPath(name: String): String {
+        val parts = name.trim().split(':')
+        if (parts.size < 3) return ""
+        val group = parts[0].replace('.', '/')
+        val artifact = parts[1]
+        val version = parts[2]
+        val classifier = parts.getOrNull(3).orEmpty()
+        val suffix = if (classifier.isBlank()) "" else "-$classifier"
+        return "$group/$artifact/$version/$artifact-$version$suffix.jar"
+    }
+
+    private fun buildVirtualAssets(root: File, index: JSONObject) {
+        if (!index.optBoolean("virtual") && !index.optBoolean("map_to_resources")) return
+        val objects = index.optJSONObject("objects") ?: return
+        val outDir = File(root, "assets/virtual/legacy")
+        val keys = objects.keys()
+        while (keys.hasNext()) {
+            val name = keys.next()
+            val hash = objects.optJSONObject(name)?.optString("hash").orEmpty()
+            if (hash.length < 2) continue
+            val source = File(root, "assets/objects/${hash.substring(0, 2)}/$hash")
+            if (!source.isFile) continue
+            val dest = File(outDir, name)
+            if (dest.exists()) continue
+            dest.parentFile?.mkdirs()
+            val linked = runCatching {
+                android.system.Os.symlink(source.absolutePath, dest.absolutePath)
+            }.isSuccess
+            if (!linked) runCatching { source.copyTo(dest, overwrite = false) }
+        }
+    }
+
+    private fun nativeKey(): String {
+        val abi = android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
+        return when {
+            abi.contains("arm64") -> "natives-linux-arm64"
+            abi.contains("armeabi") -> "natives-linux-arm32"
+            else -> "natives-linux"
+        }
+    }
+
+    private fun rulesAllow(rules: org.json.JSONArray?): Boolean {
+        if (rules == null) return true
+        var allowed = false
+        for (i in 0 until rules.length()) {
+            val rule = rules.optJSONObject(i) ?: continue
+            val action = rule.optString("action")
+            val os = rule.optJSONObject("os")
+            var matches = true
+            if (os != null) {
+                val name = os.optString("name")
+                if (name.isNotBlank() && name != "linux" && name != "android") matches = false
+                val arch = os.optString("arch")
+                if (arch.isNotBlank() && !android.os.Build.SUPPORTED_ABIS.any { it.contains(arch) }) matches = false
+            }
+            val features = rule.optJSONObject("features")
+            if (features != null && features.has("is_demo_user") && features.optBoolean("is_demo_user")) matches = false
+            if (matches) allowed = action == "allow"
+        }
+        return allowed
+    }
+
+    private fun downloadThreads(): Int {
+        if (LauncherPrefs.settingInt("SystemDownloadMode", 0) == 1) return 1
+        val configured = LauncherPrefs.settingString("SystemMaxThreads", "16").toIntOrNull() ?: 16
+        return configured.coerceIn(1, 32)
+    }
+
+    private fun downloadBatch(
+        jobs: List<DownloadJob>,
+        threads: Int,
+        onTick: (Int, Int) -> Unit
+    ) {
+        val pending = jobs.filter { !it.target.exists() || it.target.length() == 0L }
+        if (pending.isEmpty()) return
+        val pool = Executors.newFixedThreadPool(threads.coerceIn(1, pending.size))
+        val done = AtomicInteger(0)
+        val errors = ConcurrentLinkedQueue<Throwable>()
+        val futures = pending.map { job ->
+            pool.submit {
+                try {
+                    if (InstallManager.cancelRequested) throw IllegalStateException("已取消")
+                    downloadFile(job.url, job.target, job.sha1) { _, _ -> }
+                } catch (t: Throwable) {
+                    errors.add(IllegalStateException("${job.target.name}: ${t.message}", t))
+                } finally {
+                    val finished = done.incrementAndGet()
+                    DownloadMonitor.setFiles(finished, pending.size)
+                    onTick(finished, pending.size)
+                }
+            }
+        }
+        futures.forEach { future ->
+            runCatching { future.get() }
+        }
+        pool.shutdown()
+        DownloadMonitor.setFiles(pending.size, pending.size)
+        if (errors.isNotEmpty()) {
+            val sample = errors.take(3).joinToString("；") { it.message.orEmpty() }
+            throw IllegalStateException("有 ${errors.size} 个文件下载失败：$sample")
+        }
+    }
+
+    private fun downloadFile(
+        url: String,
+        target: File,
+        sha1: String = "",
+        progress: (Long, Long) -> Unit
+    ) {
+        var lastError: Exception? = null
+        val sources = listOf(rewrite(url), url).distinct()
+        for (round in 0 until 3) {
+            if (InstallManager.cancelRequested) throw IllegalStateException("已取消")
+            for (candidate in sources) {
+                try {
+                    downloadFileDirect(candidate, target, progress)
+                    if (sha1.isNotBlank() && !sha1.equals(sha1Of(target), ignoreCase = true)) {
+                        throw IllegalStateException("SHA-1 校验失败")
+                    }
+                    return
+                } catch (e: Exception) {
+                    lastError = e
+                    target.delete()
+                    val throttled = e.message?.contains("429") == true || e.message?.contains("503") == true
+                    if (throttled) {
+                        runCatching { Thread.sleep(1200L + round * 1500L) }
+                    }
+                }
+            }
+            if (round < 2) runCatching { Thread.sleep(400L + round * 700L) }
+        }
+        throw lastError ?: IllegalStateException("下载失败")
+    }
+
+    private fun sha1Of(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-1")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+
+    private fun downloadFileDirect(url: String, target: File, progress: (Long, Long) -> Unit) {
+        val monitorId = DownloadMonitor.begin()
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 30000
+            readTimeout = 60000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
+            setRequestProperty("Accept-Encoding", "identity")
+        }
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw IllegalStateException("HTTP $code")
+            val total = max(connection.contentLengthLong, -1L)
+            DownloadMonitor.setTotal(monitorId, total)
+            target.parentFile?.mkdirs()
+            connection.inputStream.use { input ->
+                FileOutputStream(target).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var readTotal = 0L
+                    var lastReport = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (InstallManager.cancelRequested) throw IllegalStateException("已取消")
+                        output.write(buffer, 0, count)
+                        readTotal += count
+                        NetThrottle.throttle(count)
+                        if (readTotal - lastReport > 256 * 1024 || count < buffer.size) {
+                            DownloadMonitor.update(monitorId, readTotal, total)
+                            progress(readTotal, total)
+                            lastReport = readTotal
+                        }
+                    }
+                }
+            }
+            if (total > 0 && target.length() != total) {
+                throw IllegalStateException("文件长度不一致")
+            }
+        } finally {
+            DownloadMonitor.finish(monitorId)
+            connection.disconnect()
+        }
+    }
+}

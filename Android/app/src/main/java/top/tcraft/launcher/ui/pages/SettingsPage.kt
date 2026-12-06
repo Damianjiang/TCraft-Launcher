@@ -1,0 +1,1981 @@
+package top.tcraft.launcher.ui.pages
+
+import android.app.Activity
+import android.app.ActivityManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import top.tcraft.launcher.AppLog
+import top.tcraft.launcher.BuildConfig
+import top.tcraft.launcher.GameLauncher
+import top.tcraft.launcher.GamePaths
+import top.tcraft.launcher.InstanceStore
+import top.tcraft.launcher.JreManager
+import top.tcraft.launcher.LauncherPrefs
+import top.tcraft.launcher.NativeGameLauncher
+import top.tcraft.launcher.RendererPolicy
+import top.tcraft.launcher.findActivityOrNull
+import top.tcraft.launcher.ui.TclDialog
+import top.tcraft.launcher.ui.TclIcons
+import top.tcraft.launcher.ui.components.AutoCascadeContent
+import top.tcraft.launcher.ui.components.ComboBox
+import top.tcraft.launcher.ui.components.TclDropdown
+import top.tcraft.launcher.ui.components.DividerLine
+import top.tcraft.launcher.ui.components.GlassCard
+import top.tcraft.launcher.ui.components.KVRow
+import top.tcraft.launcher.ui.components.PageHeader
+import top.tcraft.launcher.ui.components.SearchField
+import top.tcraft.launcher.ui.components.SettingRow
+import top.tcraft.launcher.ui.components.SideNavItem
+import top.tcraft.launcher.ui.components.SidebarScaffold
+import top.tcraft.launcher.ui.components.SliderRow
+import top.tcraft.launcher.ui.components.TclButton
+import top.tcraft.launcher.ui.components.TclButtonType
+import top.tcraft.launcher.ui.components.TclCheckbox
+import top.tcraft.launcher.ui.components.TclIcon
+import top.tcraft.launcher.ui.components.TclIconButton
+import top.tcraft.launcher.ui.components.TclRadio
+import top.tcraft.launcher.ui.components.TclSwitch
+import top.tcraft.launcher.ui.components.TclText
+import top.tcraft.launcher.ui.theme.TclColors
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+import kotlin.math.roundToInt
+
+private data class SettingsNav(val key: String, val label: String, val icon: Int)
+
+private val resettableSections = setOf("launch", "link", "ui", "system", "java", "log", "network", "mobile")
+
+private val settingsNavs = listOf(
+    SettingsNav("launch", "启动", TclIcons.play),
+    SettingsNav("link", "联机", TclIcons.globe),
+    SettingsNav("ui", "个性化", TclIcons.palette),
+    SettingsNav("system", "系统", TclIcons.cpu),
+    SettingsNav("mobile", "手机", TclIcons.smartphone),
+    SettingsNav("runtime", "运行环境", TclIcons.cpu),
+    SettingsNav("java", "Java", TclIcons.coffee),
+    SettingsNav("log", "日志", TclIcons.scroll_text),
+    SettingsNav("cache", "存储与清理", TclIcons.trash_2),
+    SettingsNav("network", "网络", TclIcons.network),
+    SettingsNav("more", "更多", TclIcons.tool_case)
+)
+
+@Composable
+fun SettingsPage(
+    section: String,
+    onSection: (String) -> Unit,
+    onBack: () -> Unit,
+    showDialog: (TclDialog) -> Unit,
+    onToast: (String, String) -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = remember(context) { context.findActivityOrNull() }
+    var search by remember { mutableStateOf("") }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val narrow = maxWidth < 760.dp
+        val sideWidth = if (narrow) 138.dp else 160.dp
+        val edge = if (narrow) 16.dp else 28.dp
+        SidebarScaffold(sideWidth, sidebar = {
+                Column(Modifier.padding(start = if (narrow) 10.dp else 14.dp, end = if (narrow) 8.dp else 12.dp, top = 8.dp, bottom = 10.dp)) {
+                    TclText("设置", 21f, TclColors.Text, FontWeight.Bold, lineHeight = 26f)
+                    Spacer(Modifier.height(8.dp))
+                    SearchField(search, "搜索设置", Modifier.fillMaxWidth(), height = 30.dp) { search = it }
+                }
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    settingsNavs.filter { search.isEmpty() || it.label.contains(search) }.forEach { nav ->
+                        SideNavItem(
+                            title = nav.label,
+                            icon = nav.icon,
+                            selected = section == nav.key,
+                            height = 34.dp,
+                            trailing = if (section == nav.key && nav.key in resettableSections) {
+                                {
+                                    TclIconButton(TclIcons.rotate_ccw, 22.dp, 12.dp) {
+                                        LauncherPrefs.resetSection(nav.key)
+                                        if (nav.key == "mobile") {
+                                            activity?.let { top.tcraft.launcher.WindowMode.apply(it) }
+                                        }
+                                        onToast("已恢复默认", nav.label)
+                                    }
+                                }
+                            } else null
+                        ) { onSection(nav.key) }
+                    }
+                }
+                SideNavItem("返回", TclIcons.arrow_left, height = 34.dp, onClick = onBack)
+            }) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = edge, end = edge, top = if (narrow) 16.dp else 22.dp, bottom = 30.dp)
+            ) {
+                when (section) {
+                    "launch" -> AutoCascadeContent(section) { LaunchSettings(showDialog, onToast) }
+                    "link" -> AutoCascadeContent(section) { LinkSettings(showDialog, onToast) }
+                    "system" -> AutoCascadeContent(section) { SystemSettings(showDialog, onToast) }
+                    "mobile" -> AutoCascadeContent(section) { MobileSettings(showDialog, onToast, activity) }
+                    "runtime" -> AutoCascadeContent(section) { RuntimeSettings(showDialog, onToast) }
+                    "java" -> AutoCascadeContent(section) { JavaSettings(showDialog, onToast) }
+                    "log" -> AutoCascadeContent(section) { LogSettings(showDialog, onToast) }
+                    "cache" -> AutoCascadeContent(section) { CacheSettings(onToast) }
+                    "network" -> AutoCascadeContent(section) { NetworkSettings(showDialog, onToast) }
+                    "more" -> AutoCascadeContent(section) { MoreSettings(showDialog, onToast, activity) }
+                    else -> AutoCascadeContent(section) { UiSettings(showDialog, onToast) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UiSettings(showDialog: (TclDialog) -> Unit, onToast: (String, String) -> Unit) {
+    val theme = top.tcraft.launcher.LauncherPrefs.themeIndex
+    val componentOpacity = top.tcraft.launcher.LauncherPrefs.componentOpacity
+    val windowOpacity = top.tcraft.launcher.LauncherPrefs.windowOpacity
+    val menuAnim = top.tcraft.launcher.LauncherPrefs.menuAnimation
+    val listButtons = top.tcraft.launcher.LauncherPrefs.listButtonsAlways
+    val smooth = top.tcraft.launcher.LauncherPrefs.smoothScroll
+    val badge = top.tcraft.launcher.LauncherPrefs.accountBadge
+    val titleHeight = top.tcraft.launcher.LauncherPrefs.titleBarHeight
+    val logoType = top.tcraft.launcher.LauncherPrefs.logoType
+    val left = top.tcraft.launcher.LauncherPrefs.titleLeft
+    val menuOpacity = top.tcraft.launcher.LauncherPrefs.menuOpacity
+    val animSpeed = top.tcraft.launcher.LauncherPrefs.animSpeed
+    val colorful = top.tcraft.launcher.LauncherPrefs.colorfulBackground
+
+    PageHeader("个性化", "主题、背景、声音与外观。改动自动保存，外观类设置即时生效。")
+    GlassCard(title = "主题与配色") {
+        TclText(
+            "主题的强调色会应用到按钮、滑块与选中态，切换后立即生效。",
+            12f,
+            TclColors.TextSecondary,
+            lineHeight = 17f
+        )
+        val nextName = top.tcraft.launcher.LauncherPrefs.nextHiddenThemeName()
+        val remain = top.tcraft.launcher.LauncherPrefs.launchesToNextUnlock()
+        if (nextName.isNotEmpty()) {
+            TclText(
+                "隐藏主题 ${top.tcraft.launcher.LauncherPrefs.unlockedHiddenCount()}/${top.tcraft.launcher.LauncherPrefs.hiddenThemeCount()}" +
+                    " · 每累计启动 99 次解锁一个，再启动 $remain 次可解锁「$nextName」",
+                11.5f,
+                TclColors.TextTertiary,
+                lineHeight = 16f
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val columns = when {
+                maxWidth < 300.dp -> 3
+                maxWidth < 420.dp -> 4
+                maxWidth < 540.dp -> 5
+                else -> 7
+            }
+            Column {
+                top.tcraft.launcher.ui.theme.ThemePresets.chunked(columns).forEachIndexed { rowIndex, row ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        row.forEachIndexed { colIndex, preset ->
+                            val index = rowIndex * columns + colIndex
+                            Box(Modifier.weight(1f).height(22.dp)) {
+                                TclRadio(
+                                    selected = theme == index,
+                                    text = preset.name,
+                                    enabled = top.tcraft.launcher.LauncherPrefs.isThemeUnlocked(index)
+                                ) {
+                                    top.tcraft.launcher.LauncherPrefs.updateTheme(index)
+                                    onToast("主题已切换", preset.name)
+                                }
+                            }
+                        }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        SliderRow("组件半透明", componentOpacity, 0f, 100f) {
+            top.tcraft.launcher.LauncherPrefs.updateComponentOpacity(it)
+        }
+        SliderRow("不透明度", windowOpacity, 40f, 100f) {
+            top.tcraft.launcher.LauncherPrefs.updateWindowOpacity(it)
+        }
+    }
+    if (theme == 14) {
+        Spacer(Modifier.height(16.dp))
+        GlassCard(title = "自定义主题色") {
+            SliderRow("色调", top.tcraft.launcher.LauncherPrefs.customHue.toFloat(), 0f, 360f, suffix = "°") {
+                top.tcraft.launcher.LauncherPrefs.updateCustomTheme(
+                    it.toInt(),
+                    top.tcraft.launcher.LauncherPrefs.customSat,
+                    top.tcraft.launcher.LauncherPrefs.customLight,
+                    top.tcraft.launcher.LauncherPrefs.customDelta
+                )
+            }
+            SliderRow("饱和度", top.tcraft.launcher.LauncherPrefs.customSat.toFloat(), 0f, 100f) {
+                top.tcraft.launcher.LauncherPrefs.updateCustomTheme(
+                    top.tcraft.launcher.LauncherPrefs.customHue,
+                    it.toInt(),
+                    top.tcraft.launcher.LauncherPrefs.customLight,
+                    top.tcraft.launcher.LauncherPrefs.customDelta
+                )
+            }
+            SliderRow("亮度", top.tcraft.launcher.LauncherPrefs.customLight.toFloat(), 0f, 100f) {
+                top.tcraft.launcher.LauncherPrefs.updateCustomTheme(
+                    top.tcraft.launcher.LauncherPrefs.customHue,
+                    top.tcraft.launcher.LauncherPrefs.customSat,
+                    it.toInt(),
+                    top.tcraft.launcher.LauncherPrefs.customDelta
+                )
+            }
+            SliderRow("标题栏色相偏移", top.tcraft.launcher.LauncherPrefs.customDelta.toFloat(), 0f, 180f, "°") {
+                top.tcraft.launcher.LauncherPrefs.updateCustomTheme(
+                    top.tcraft.launcher.LauncherPrefs.customHue,
+                    top.tcraft.launcher.LauncherPrefs.customSat,
+                    top.tcraft.launcher.LauncherPrefs.customLight,
+                    it.toInt()
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    GlassCard(title = "背景") {
+        TclCheckbox(colorful, "叠加彩色背景") {
+            top.tcraft.launcher.LauncherPrefs.updateColorfulBackground(it)
+        }
+        TclText(
+            "关闭后，设置、实例与下载等页面使用纯色背景；首页壁纸不受影响。",
+            11.5f,
+            TclColors.TextTertiary,
+            lineHeight = 16f
+        )
+    }
+    Spacer(Modifier.height(16.dp))
+    GlassCard(title = "弹出菜单") {
+        TclCheckbox(menuAnim, "启用弹出菜单动画效果") {
+            top.tcraft.launcher.LauncherPrefs.updateMenuAnimation(it)
+        }
+        TclText(
+            "弹出菜单卡片独立于「组件半透明」——组件半透明作用于全局卡片。",
+            11.5f,
+            TclColors.TextTertiary,
+            lineHeight = 16f
+        )
+        SliderRow("弹出菜单不透明度", menuOpacity.toFloat(), 0f, 100f) {
+            top.tcraft.launcher.LauncherPrefs.updateMenuOpacity(it.toInt())
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    GlassCard(title = "列表按钮") {
+        TclCheckbox(listButtons, "所有列表的操作按钮常驻显示") {
+            top.tcraft.launcher.LauncherPrefs.updateListButtonsAlways(it)
+        }
+        TclText(
+            "开启后按钮会一直占住右侧空间，列表标题可显示的宽度会略微变窄。",
+            11.5f,
+            TclColors.TextTertiary,
+            lineHeight = 16f
+        )
+    }
+    Spacer(Modifier.height(16.dp))
+    GlassCard(title = "界面细节") {
+        SliderRow("动画速度", animSpeed.toFloat(), 0f, 200f, " %") {
+            top.tcraft.launcher.LauncherPrefs.updateAnimSpeed(it.toInt())
+        }
+        TclCheckbox(smooth, "启用平滑滚动") { top.tcraft.launcher.LauncherPrefs.updateSmoothScroll(it) }
+        TclCheckbox(badge, "在标题栏显示账户头像与名字") {
+            top.tcraft.launcher.LauncherPrefs.updateAccountBadge(it)
+        }
+        val heights = listOf(40, 44, 48, 54, 60)
+        SettingRow("标题栏高度") {
+            TclDropdown(
+                heights.map { "$it${if (it == 48) "（默认）" else ""}" },
+                heights.indexOf(titleHeight).coerceAtLeast(0),
+                width = 140.dp
+            ) { i ->
+                top.tcraft.launcher.LauncherPrefs.updateTitleBarHeight(heights[i])
+            }
+        }
+        val logoLabels = listOf("不显示", "默认文字 TCL", "自定义文字", "自定义图片")
+        SettingRow("标题栏 Logo") {
+            TclDropdown(
+                logoLabels,
+                logoType.coerceIn(0, 3),
+                width = 140.dp
+            ) { i ->
+                top.tcraft.launcher.LauncherPrefs.updateLogoType(i)
+            }
+        }
+        SettingRow("标题栏文字", "自定义 Logo 文案") {
+            PlainField(
+                top.tcraft.launcher.LauncherPrefs.logoText,
+                Modifier.width(100.dp)
+            ) { top.tcraft.launcher.LauncherPrefs.updateLogoText(it) }
+        }
+        TclCheckbox(left, "标题栏内容居左") {
+            top.tcraft.launcher.LauncherPrefs.updateTitleLeft(it)
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    GlassCard(title = "字体") {
+        TclText("界面字体跟随系统默认字体，不额外加载字体文件。", 12f, TclColors.TextSecondary)
+        Spacer(Modifier.height(6.dp))
+        TclText("字体预览 The quick brown fox 中文 123", 15f, TclColors.Text)
+    }
+}
+
+@Composable
+private fun MobileSettings(
+    showDialog: (TclDialog) -> Unit,
+    onToast: (String, String) -> Unit,
+    activity: android.app.Activity?
+) {
+    val fullscreen = top.tcraft.launcher.LauncherPrefs.fullscreen
+    val orientation = top.tcraft.launcher.LauncherPrefs.orientation
+    val keepOn = top.tcraft.launcher.LauncherPrefs.keepScreenOn
+    val notchSafe = top.tcraft.launcher.LauncherPrefs.notchSafe
+    val toggleNotchSafe: () -> Unit = {
+        top.tcraft.launcher.LauncherPrefs.updateNotchSafe(!notchSafe)
+        activity?.let { act -> top.tcraft.launcher.WindowMode.apply(act) }
+        Unit
+    }
+    val haptics = top.tcraft.launcher.LauncherPrefs.haptics
+    val appScale = top.tcraft.launcher.LauncherPrefs.appScale
+
+    PageHeader("手机", "全屏、刘海、屏幕方向、界面缩放与系统交互，改动立即生效。")
+    GlassCard(title = "应用界面") {
+        val scales = (75..125 step 5).toList()
+        SettingRow(
+            "总体界面缩放",
+            "等比缩放整个启动器界面，选择后立即生效，不会重建页面"
+        ) {
+            TclDropdown(
+                scales.map { "$it%" },
+                scales.indexOf(appScale).coerceAtLeast(0),
+                width = 92.dp
+            ) { i ->
+                LauncherPrefs.updateAppScale(scales[i])
+                onToast("界面缩放已应用", "${scales[i]}%")
+            }
+        }
+        TclText(
+            "75% 显示更多内容，125% 更易点击；缩放只改变界面尺寸，不改变系统字体与显示分辨率。",
+            11.5f,
+            TclColors.TextTertiary,
+            lineHeight = 16f
+        )
+    }
+    Spacer(Modifier.height(16.dp))
+    GlassCard(title = "显示") {
+        val toggleFullscreen: () -> Unit = {
+            val next = !fullscreen
+            top.tcraft.launcher.LauncherPrefs.updateFullscreen(next)
+            activity?.let { act -> top.tcraft.launcher.WindowMode.apply(act) }
+            Unit
+        }
+        SettingRow("全屏显示", "隐藏状态栏与导航栏，内容延伸到屏幕边缘", onClick = toggleFullscreen) {
+            TclSwitch(fullscreen) {
+                top.tcraft.launcher.LauncherPrefs.updateFullscreen(it)
+                activity?.let { act -> top.tcraft.launcher.WindowMode.apply(act) }
+            }
+        }
+        SettingRow(
+            "刘海保护",
+            "默认关闭，标题栏与页面不再被刘海安全区挤压；需要避让时再打开",
+            onClick = toggleNotchSafe
+        ) {
+            TclSwitch(notchSafe) {
+                top.tcraft.launcher.LauncherPrefs.updateNotchSafe(it)
+                activity?.let { act -> top.tcraft.launcher.WindowMode.apply(act) }
+            }
+        }
+        val sidebarSide = top.tcraft.launcher.LauncherPrefs.sidebarSide
+        val sidebarLabels = listOf("自动（刘海对侧）", "左侧", "右侧")
+        SettingRow("侧边栏位置", "自动时放在没有刘海的一侧，也可以手动固定") {
+            TclDropdown(sidebarLabels, sidebarSide.coerceIn(0, 2), width = 156.dp) { i ->
+                top.tcraft.launcher.LauncherPrefs.updateSidebarSide(i)
+            }
+        }
+        val orientationLabels = listOf("跟随系统", "竖屏", "横屏")
+        SettingRow("屏幕方向", "竖屏下为窄屏布局，横屏与电脑版比例一致") {
+            TclDropdown(orientationLabels, orientation.coerceIn(0, 2), width = 120.dp) { i ->
+                top.tcraft.launcher.LauncherPrefs.updateOrientation(i)
+                activity?.let { act -> top.tcraft.launcher.WindowMode.apply(act) }
+            }
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    GlassCard(title = "交互") {
+        val toggleKeepOn: () -> Unit = {
+            val next = !keepOn
+            top.tcraft.launcher.LauncherPrefs.updateKeepScreenOn(next)
+            activity?.let { act -> top.tcraft.launcher.WindowMode.apply(act) }
+            Unit
+        }
+        SettingRow("屏幕常亮", "启动器打开时保持屏幕不熄灭", onClick = toggleKeepOn) {
+            TclSwitch(keepOn) {
+                top.tcraft.launcher.LauncherPrefs.updateKeepScreenOn(it)
+                activity?.let { act -> top.tcraft.launcher.WindowMode.apply(act) }
+            }
+        }
+        val toggleHaptics = {
+            top.tcraft.launcher.LauncherPrefs.updateHaptics(!haptics)
+        }
+        SettingRow("点击震动", "按钮与列表点击时给出轻微触感反馈", onClick = toggleHaptics) {
+            TclSwitch(haptics) { top.tcraft.launcher.LauncherPrefs.updateHaptics(it) }
+        }
+    }
+}
+
+
+@Composable
+private fun LaunchSettings(
+    showDialog: (TclDialog) -> Unit,
+    onToast: (String, String) -> Unit
+) {
+    val context = LocalContext.current
+    val isolationItems = listOf(
+        "关闭",
+        "隔离可安装 Mod 的版本",
+        "隔离非正式版",
+        "隔离可安装 Mod 的版本与非正式版",
+        "隔离所有版本"
+    )
+    val visibilityItems = listOf(
+        "游戏启动后立即关闭",
+        "游戏启动后隐藏，退出后关闭",
+        "游戏启动后隐藏，退出后重新打开",
+        "游戏启动后最小化",
+        "游戏启动后保持不变"
+    )
+    val visibilityValues = listOf(0, 2, 3, 4, 5)
+    val priorityItems = listOf(
+        "高（游戏优先）",
+        "中（平衡）",
+        "低（其他程序优先）",
+        "极高（可能卡顿）",
+        "实时（不推荐）"
+    )
+    val windowTypes = listOf("全屏", "默认", "与启动器尺寸一致", "自定义尺寸", "最大化")
+    val gcItems = listOf("尽量使用 ZGC", "尽量使用分代 ZGC", "标准 G1GC", "不指定（可自定义）", "调优 G1GC")
+    val ipItems = listOf("IPv4 优先", "Java 默认", "IPv6 优先")
+    val rendererItems = RendererPolicy.GLOBAL_OPTIONS.map { RendererPolicy.globalLabel(it) }
+
+    val physicalMb = remember(context) {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val info = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(info)
+        (info.totalMem / 1024L / 1024L).toInt().coerceAtLeast(1024)
+    }
+    val maxMemory = ((physicalMb / 512) * 512).coerceIn(4096, 32768)
+    val isolation = LauncherPrefs.settingInt("LaunchIsolation", 4).coerceIn(0, 4)
+    val visibilityValue = LauncherPrefs.settingInt("LaunchVisibility", 5)
+    val visibilityIndex = visibilityValues.indexOf(visibilityValue).let { if (it < 0) 0 else it }
+    val priority = LauncherPrefs.settingInt("LaunchPriority", 1).coerceIn(0, 4)
+    val windowType = LauncherPrefs.settingInt("LaunchWindowType", 1).coerceIn(0, 4)
+    val ramType = LauncherPrefs.settingInt("LaunchRamType", 0)
+    val ramMax = LauncherPrefs.settingInt("LaunchRamMax", 4096).coerceIn(512, maxMemory)
+    val ramMin = LauncherPrefs.settingInt("LaunchRamMin", 0).coerceIn(0, ramMax)
+    val optimizeRam = LauncherPrefs.settingBool("LaunchOptimizeRam", true)
+    val jvmArgs = LauncherPrefs.settingString("LaunchJvmArgs")
+    val gameArgs = LauncherPrefs.settingString("LaunchGameArgs")
+    val preCommand = LauncherPrefs.settingString("LaunchPreCommand")
+    val preWait = LauncherPrefs.settingBool("LaunchPreCommandWait", true)
+    val javaPaths = javaRuntimePaths(context)
+    val selectedJava = LauncherPrefs.settingString("LaunchJavaPath")
+    val gc = LauncherPrefs.settingInt("LaunchAdvanceGC", 4).coerceIn(0, 4)
+    val ipStack = LauncherPrefs.settingInt("LaunchIpStack", 1).coerceIn(0, 2)
+    val classpathHead = LauncherPrefs.settingString("LaunchAdvanceClasspathHead")
+    val lockMemory = LauncherPrefs.settingBool("LaunchAdvanceLockMemory", false)
+    val crashAnalysis = LauncherPrefs.settingBool("LaunchCrashAnalysis", true)
+    val rendererValue = LauncherPrefs.settingInt("LaunchAdvanceRenderer", RendererPolicy.MOBILE_GLUES)
+        .takeIf { it in RendererPolicy.GLOBAL_OPTIONS } ?: RendererPolicy.MOBILE_GLUES
+    val renderer = RendererPolicy.GLOBAL_OPTIONS.indexOf(rendererValue)
+
+    PageHeader("启动", "版本、窗口、内存与高级启动选项。改动自动保存。")
+    GlassCard(title = "启动选项") {
+        ChoiceSetting(
+            "默认版本隔离",
+            "每个版本使用独立游戏目录，libraries 与 assets 仍然共用。",
+            isolationItems,
+            isolation,
+            showDialog = showDialog,
+            width = 220.dp
+        ) { i -> LauncherPrefs.setSetting("LaunchIsolation", i) }
+        TextSetting(
+            "游戏窗口标题",
+            "留空使用游戏默认标题",
+            LauncherPrefs.settingString("LaunchWindowTitle"),
+            190.dp
+        ) { LauncherPrefs.setSetting("LaunchWindowTitle", it) }
+        TextSetting(
+            "自定义信息",
+            "显示在标题栏与诊断信息中",
+            LauncherPrefs.settingString("LaunchCustomInfo", "TCL"),
+            120.dp
+        ) { LauncherPrefs.setSetting("LaunchCustomInfo", it.take(24)) }
+        ChoiceSetting(
+            "启动器可见性",
+            null,
+            visibilityItems,
+            visibilityIndex,
+            showDialog = showDialog,
+            width = 210.dp
+        ) { i -> LauncherPrefs.setSetting("LaunchVisibility", visibilityValues[i]) }
+        ChoiceSetting(
+            "进程优先级",
+            null,
+            priorityItems,
+            priority,
+            showDialog = showDialog,
+            width = 168.dp
+        ) { i -> LauncherPrefs.setSetting("LaunchPriority", i) }
+        ChoiceSetting(
+            "窗口大小",
+            null,
+            windowTypes,
+            windowType,
+            showDialog = showDialog,
+            width = 168.dp
+        ) { i -> LauncherPrefs.setSetting("LaunchWindowType", i) }
+        if (windowType == 3) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                TclText("自定义尺寸", 12.5f, TclColors.Text, modifier = Modifier.weight(1f))
+                PlainField(
+                    LauncherPrefs.settingString("LaunchWindowWidth", "854"),
+                    Modifier.width(66.dp)
+                ) { value ->
+                    LauncherPrefs.setSetting("LaunchWindowWidth", value.filter { it.isDigit() }.take(5))
+                }
+                TclText(" × ", 14f, TclColors.TextSecondary, modifier = Modifier.padding(horizontal = 5.dp))
+                PlainField(
+                    LauncherPrefs.settingString("LaunchWindowHeight", "480"),
+                    Modifier.width(66.dp)
+                ) { value ->
+                    LauncherPrefs.setSetting("LaunchWindowHeight", value.filter { it.isDigit() }.take(5))
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "内存分配") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TclRadio(ramType == 0, "自动配置") {
+                LauncherPrefs.setSetting("LaunchRamType", 0)
+                val auto = ((physicalMb / 2 / 512) * 512).coerceIn(2048, maxMemory)
+                LauncherPrefs.setSetting("LaunchRamMax", auto)
+                LauncherPrefs.setSetting("LaunchRamMin", 0)
+            }
+            Spacer(Modifier.width(22.dp))
+            TclRadio(ramType == 1, "自定义") {
+                LauncherPrefs.setSetting("LaunchRamType", 1)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        SliderRow("最大内存", ramMax.toFloat(), 512f, maxMemory.toFloat(), " MB") { raw ->
+            val value = ((raw / 512f).roundToInt() * 512).coerceIn(512, maxMemory)
+            LauncherPrefs.setSetting("LaunchRamType", 1)
+            LauncherPrefs.setSetting("LaunchRamMax", value)
+            if (ramMin > value) LauncherPrefs.setSetting("LaunchRamMin", value)
+        }
+        SliderRow("初始内存", ramMin.toFloat(), 0f, ramMax.toFloat(), " MB") { raw ->
+            val value = ((raw / 256f).roundToInt() * 256).coerceIn(0, ramMax)
+            LauncherPrefs.setSetting("LaunchRamType", 1)
+            LauncherPrefs.setSetting("LaunchRamMin", value)
+        }
+        TclText(
+            "设备物理内存 ${physicalMb / 1024} GB。自动配置会根据设备与整合包调整；手动设置时初始内存可留为 0。",
+            11.5f,
+            TclColors.TextTertiary,
+            lineHeight = 16f
+        )
+        TclCheckbox(optimizeRam, "启动游戏前进行内存优化") {
+            LauncherPrefs.setSetting("LaunchOptimizeRam", it)
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "高级选项") {
+        SettingArea("Java 虚拟机参数", "留空使用默认值，可填写多行", jvmArgs) {
+            LauncherPrefs.setSetting("LaunchJvmArgs", it)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            TclButton("还原为默认", TclButtonType.Normal, Modifier.height(26.dp)) {
+                LauncherPrefs.setSetting("LaunchJvmArgs", "")
+                onToast("已还原", "JVM 参数已恢复为空")
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        TextSetting("游戏参数", "留空使用默认值", gameArgs, 210.dp) {
+            LauncherPrefs.setSetting("LaunchGameArgs", it)
+        }
+        TextSetting("启动前执行命令", "留空则不执行", preCommand, 210.dp) {
+            LauncherPrefs.setSetting("LaunchPreCommand", it)
+        }
+        if (preCommand.isNotBlank()) {
+            TclCheckbox(preWait, "等待命令执行完成后再继续启动") {
+                LauncherPrefs.setSetting("LaunchPreCommandWait", it)
+            }
+        }
+        SettingRow("Java 列表", "选择启动游戏使用的运行时") {
+            val selectedIndex = if (selectedJava.isBlank()) 0 else (javaPaths.indexOf(selectedJava) + 1).coerceAtLeast(0)
+            TclDropdown(
+                listOf("自动选择") + javaPaths.map { File(it).name },
+                selectedIndex,
+                width = 180.dp
+            ) { index ->
+                LauncherPrefs.setSetting("LaunchJavaPath", if (index == 0) "" else javaPaths.getOrElse(index - 1) { "" })
+            }
+        }
+        ChoiceSetting("内存管理", null, gcItems, gc, showDialog = showDialog, width = 180.dp) {
+            LauncherPrefs.setSetting("LaunchAdvanceGC", it)
+        }
+        ChoiceSetting("IP 栈偏好", null, ipItems, ipStack, showDialog = showDialog, width = 130.dp) {
+            LauncherPrefs.setSetting("LaunchIpStack", it)
+        }
+        TextSetting("类路径头部", "留空不添加", classpathHead, 190.dp) {
+            LauncherPrefs.setSetting("LaunchAdvanceClasspathHead", it)
+        }
+        TclCheckbox(lockMemory, "锁定内存分配（-Xms = -Xmx）") {
+            LauncherPrefs.setSetting("LaunchAdvanceLockMemory", it)
+        }
+        TclCheckbox(crashAnalysis, "游戏异常退出时自动分析崩溃原因") {
+            LauncherPrefs.setSetting("LaunchCrashAnalysis", it)
+        }
+        val gamepadSensitivity = LauncherPrefs.settingInt("LaunchGamepadSensitivity", 100).coerceIn(25, 300)
+        SliderRow("手柄灵敏度", gamepadSensitivity.toFloat(), 25f, 300f, "%") { value ->
+            LauncherPrefs.setSetting("LaunchGamepadSensitivity", value.roundToInt().coerceIn(25, 300))
+        }
+        val lookSensitivity = LauncherPrefs.settingInt("LaunchLookSensitivity", 100).coerceIn(25, 300)
+        SliderRow("视角灵敏度", lookSensitivity.toFloat(), 25f, 300f, "%") { value ->
+            LauncherPrefs.setSetting("LaunchLookSensitivity", value.roundToInt().coerceIn(25, 300))
+        }
+        val touchOpacity = LauncherPrefs.settingInt("LaunchTouchOpacity", 100).coerceIn(30, 100)
+        SliderRow("触控控件透明度", touchOpacity.toFloat(), 30f, 100f, "%") { value ->
+            LauncherPrefs.setSetting("LaunchTouchOpacity", value.roundToInt().coerceIn(30, 100))
+        }
+        ChoiceSetting("渲染器", "下次启动游戏生效", rendererItems, renderer, showDialog = showDialog, width = 190.dp) { index ->
+            LauncherPrefs.setSetting("LaunchAdvanceRenderer", RendererPolicy.GLOBAL_OPTIONS.getOrElse(index) { RendererPolicy.MOBILE_GLUES })
+        }
+        TclText(
+            "MobileGlues 需要 Minecraft 1.17 及以上；低于该版本的实例会自动使用 GL4ES。实例可在自己的设置里独立选择或跟随全局。",
+            11.5f,
+            TclColors.TextTertiary,
+            lineHeight = 16f
+        )
+    }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "启动统计") {
+        KVRow("累计启动", "${LauncherPrefs.launchCount} 次", 70.dp)
+        KVRow("距离隐藏主题", "${LauncherPrefs.launchesToNextUnlock()} 次", 90.dp)
+    }
+}
+
+@Composable
+private fun LinkSettings(
+    showDialog: (TclDialog) -> Unit,
+    onToast: (String, String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var testing by remember { mutableStateOf(false) }
+    val latencyMode = LauncherPrefs.settingInt("LinkLatencyMode", 0).coerceIn(0, 1)
+    val peer = LauncherPrefs.settingInt("LinkPeer", 0).coerceIn(0, 4)
+    val customPeer = LauncherPrefs.settingString("LinkCustomPeer")
+    val downloadMode = LauncherPrefs.settingInt("LinkDownloadMode", 0).coerceIn(0, 1)
+    val downloadNode = LauncherPrefs.settingInt("LinkDownloadNode", 0)
+    val peerItems = listOf(
+        "自动选择",
+        "etnode（公共节点）",
+        "225284.xyz（上海）",
+        "et1.fuis.top（武汉）",
+        "自定义（见上方输入框）"
+    )
+
+    PageHeader("联机", "P2P 联机连接与节点下载选项。")
+    GlassCard(title = "连接选项") {
+        ChoiceSetting(
+            "模式",
+            null,
+            listOf("优先直连", "优先低延迟"),
+            latencyMode,
+            showDialog = showDialog,
+            width = 130.dp
+        ) { i -> LauncherPrefs.setSetting("LinkLatencyMode", i) }
+        TextSetting(
+            "自定义节点",
+            "多个节点用英文逗号分隔",
+            customPeer,
+            220.dp
+        ) { LauncherPrefs.setSetting("LinkCustomPeer", it) }
+        ChoiceSetting("节点", null, peerItems, peer, showDialog = showDialog, width = 190.dp) {
+            LauncherPrefs.setSetting("LinkPeer", it)
+        }
+        if (peer != 4) {
+            TclText(
+                "选择「自定义」后，上方输入框中的节点才会参与联机。",
+                11.5f,
+                TclColors.TextTertiary
+            )
+        } else {
+            TclText(
+                "示例：tcp://mc.yqst.top:11010,tcp://225284.xyz:11010",
+                11.5f,
+                TclColors.TextTertiary
+            )
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "下载节点") {
+        ChoiceSetting(
+            "下载方式",
+            null,
+            listOf("自动选择最快节点", "指定节点"),
+            downloadMode,
+            showDialog = showDialog,
+            width = 160.dp
+        ) { i -> LauncherPrefs.setSetting("LinkDownloadMode", i) }
+        ChoiceSetting(
+            "指定节点",
+            "自动模式会测速并沿用最快节点",
+            easyTierMirrorNames,
+            downloadNode.coerceIn(0, easyTierMirrorNames.lastIndex),
+            showDialog = showDialog,
+            width = 190.dp
+        ) { i -> LauncherPrefs.setSetting("LinkDownloadNode", i) }
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            TclButton(
+                if (testing) "正在测速…" else "测速并选最快节点",
+                TclButtonType.Highlight,
+                Modifier.height(28.dp)
+            ) {
+                if (testing) return@TclButton
+                testing = true
+                scope.launch {
+                    val results = pingAll(easyTierMirrorNames.zip(easyTierMirrorUrls).toMap())
+                    val best = results.entries.filter { it.value != null }.minByOrNull { it.value ?: Long.MAX_VALUE }
+                    testing = false
+                    if (best == null) {
+                        onToast("测速失败", "所有节点均不可用")
+                    } else {
+                        val index = easyTierMirrorNames.indexOf(best.key).coerceAtLeast(0)
+                        LauncherPrefs.setSetting("LinkDownloadNode", index)
+                        LauncherPrefs.setSetting("LinkDownloadMode", 1)
+                        onToast("已选择最快节点", "${best.key} · ${best.value} ms")
+                    }
+                }
+            }
+            TclButton("恢复默认", TclButtonType.Normal, Modifier.height(28.dp)) {
+                LauncherPrefs.resetSection("link")
+                onToast("已恢复默认", "联机设置")
+            }
+        }
+        TclText(
+            "自动模式会并行测试内置下载节点，选择延迟最低的一条并保留其余节点作为备用。",
+            11.5f,
+            TclColors.TextTertiary,
+            lineHeight = 16f
+        )
+    }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "说明") {
+        TclText(
+            "房间内只有 Minecraft 流量会被转发，不影响其他应用。房主需要在单人游戏中对局域网开放。",
+            11.5f,
+            TclColors.TextSecondary,
+            lineHeight = 17f
+        )
+    }
+}
+
+@Composable
+private fun SystemSettings(
+    showDialog: (TclDialog) -> Unit,
+    onToast: (String, String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var checking by remember { mutableStateOf(false) }
+    val downloadSource = LauncherPrefs.settingInt("SystemDownloadSource", 2).coerceIn(0, 2)
+    val versionSource = LauncherPrefs.settingInt("SystemVersionSource", 0).coerceIn(0, 2)
+    val downloadMode = LauncherPrefs.settingInt("SystemDownloadMode", 0).coerceIn(0, 1)
+    val communitySource = LauncherPrefs.settingInt("SystemToolDownloadMod", 0).coerceIn(0, 2)
+    val modNameStyle = LauncherPrefs.settingInt("SystemToolModLocalNameStyle", 0).coerceIn(0, 1)
+    val fileNameStyle = LauncherPrefs.settingInt("SystemToolDownloadTranslateV2", 0).coerceIn(0, 4)
+    val language = LauncherPrefs.settingInt("SystemLanguage", 0).coerceIn(0, 3)
+    val lowMemory = LauncherPrefs.settingString("SystemLowMemoryMode", "auto")
+    val lowMemoryIndex = when (lowMemory) {
+        "on" -> 1
+        "off" -> 2
+        else -> 0
+    }
+
+    PageHeader("系统", "下载源、社区资源、语言与启动器行为。")
+    GlassCard(title = "下载") {
+        ChoiceSetting(
+            "文件下载源",
+            "自动模式会测速官方源与镜像源并选择更快的一条。",
+            listOf("自动选择（官方 / 镜像测速择优）", "仅使用官方源", "镜像源优先"),
+            downloadSource,
+            showDialog = showDialog,
+            width = 220.dp
+        ) { i -> LauncherPrefs.setSetting("SystemDownloadSource", i) }
+        ChoiceSetting(
+            "版本列表源",
+            "镜像源可能缺少刚更新的版本。",
+            listOf("尽量使用镜像源", "优先官方，缓慢时换镜像", "尽量使用官方源"),
+            versionSource,
+            showDialog = showDialog,
+            width = 190.dp
+        ) { i -> LauncherPrefs.setSetting("SystemVersionSource", i) }
+        TextSetting(
+            "自定义镜像根",
+            "留空使用内置源，例如 http://192.168.1.10:8080",
+            LauncherPrefs.settingString("SystemBmclRoot"),
+            210.dp
+        ) { LauncherPrefs.setSetting("SystemBmclRoot", it.trim()) }
+        ChoiceSetting(
+            "下载方式",
+            null,
+            listOf("自动（并发下载）", "串行（稳定优先）"),
+            downloadMode,
+            showDialog = showDialog,
+            width = 150.dp
+        ) { i -> LauncherPrefs.setSetting("SystemDownloadMode", i) }
+        TextSetting(
+            "最大线程数",
+            null,
+            LauncherPrefs.settingString("SystemMaxThreads", "64"),
+            80.dp
+        ) { value -> LauncherPrefs.setSetting("SystemMaxThreads", value.filter { it.isDigit() }.take(3)) }
+        TextSetting(
+            "速度限制",
+            "留空表示不限速",
+            LauncherPrefs.settingString("SystemSpeedLimit"),
+            120.dp
+        ) { LauncherPrefs.setSetting("SystemSpeedLimit", it) }
+        val gameRoot = top.tcraft.launcher.GamePaths.root(context)
+        val storageExternal = top.tcraft.launcher.GamePaths.isExternal(context)
+        SettingRow(
+            "游戏存储位置",
+            gameRoot.absolutePath
+        ) {
+            TclDropdown(
+                listOf("应用内部存储", "应用外部存储"),
+                if (storageExternal) 1 else 0,
+                width = 150.dp
+            ) { index ->
+                if (index == 1) {
+                    if (!top.tcraft.launcher.GamePaths.externalAvailable(context)) {
+                        onToast("无法使用外部存储", "当前设备没有可用的应用外部目录")
+                    } else {
+                        val target = top.tcraft.launcher.GamePaths.externalRoot(context)
+                        if (target.mkdirs() || target.isDirectory) {
+                            LauncherPrefs.setSetting("GameRoot", target.absolutePath)
+                            onToast("存储位置已切换", "新建实例将使用外部目录")
+                        } else {
+                            onToast("无法创建目录", target.absolutePath)
+                        }
+                    }
+                } else {
+                    LauncherPrefs.setSetting("GameRoot", "")
+                    onToast("存储位置已切换", "新建实例将使用内部目录")
+                }
+            }
+        }
+        KVRow("下载缓存", File(context.filesDir, "downloadCache").absolutePath, 72.dp)
+    }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "社区资源") {
+        ChoiceSetting(
+            "默认资源来源",
+            null,
+            listOf("全部来源", "优先 CurseForge", "优先 Modrinth"),
+            communitySource,
+            showDialog = showDialog,
+            width = 150.dp
+        ) { i -> LauncherPrefs.setSetting("SystemToolDownloadMod", i) }
+        ChoiceSetting(
+            "Mod 管理样式",
+            null,
+            listOf("显示文件名", "优先显示 Mod 名称"),
+            modNameStyle,
+            showDialog = showDialog,
+            width = 160.dp
+        ) { i -> LauncherPrefs.setSetting("SystemToolModLocalNameStyle", i) }
+        ChoiceSetting(
+            "下载文件名格式",
+            null,
+            listOf("保留原始文件名", "标题-版本", "仅标题", "原文-版本", "标题-原文"),
+            fileNameStyle,
+            showDialog = showDialog,
+            width = 150.dp
+        ) { i -> LauncherPrefs.setSetting("SystemToolDownloadTranslateV2", i) }
+        TextSetting(
+            "CurseForge Key",
+            "留空时使用公共镜像",
+            LauncherPrefs.settingString("SystemCurseKey"),
+            190.dp
+        ) { LauncherPrefs.setSetting("SystemCurseKey", it.trim()) }
+    }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "辅助功能") {
+        val langOptions = listOf("简体中文", "English", "繁體中文", "跟随系统")
+        SettingRow(
+            "界面语言",
+            "切换后立即生效，内置简体中文、繁體中文、English 与跟随系统",
+            onClick = { }
+        ) {
+            TclDropdown(langOptions, top.tcraft.launcher.Lang.mode, width = 120.dp) { i ->
+                top.tcraft.launcher.Lang.switchTo(i)
+                onToast("界面语言已切换", langOptions.getOrElse(i) { "简体中文" })
+            }
+        }
+        TclCheckbox(
+            LauncherPrefs.settingBool("CheckUpdateOnStartup", true),
+            "进入下载页时自动检查启动器更新"
+        ) { LauncherPrefs.setSetting("CheckUpdateOnStartup", it) }
+        TclCheckbox(
+            LauncherPrefs.settingBool("ToolUpdateRelease", true),
+            "接收正式版更新提示"
+        ) { LauncherPrefs.setSetting("ToolUpdateRelease", it) }
+        TclCheckbox(
+            LauncherPrefs.settingBool("ToolUpdateSnapshot", false),
+            "接收测试版更新提示"
+        ) { LauncherPrefs.setSetting("ToolUpdateSnapshot", it) }
+        TclCheckbox(
+            LauncherPrefs.settingBool("ToolHelpChinese", true),
+            "游戏语言自动设为中文（仅当游戏内为英文时）"
+        ) { LauncherPrefs.setSetting("ToolHelpChinese", it) }
+        ChoiceSetting(
+            "低内存模式",
+            null,
+            listOf("自动（8GB 及以下开启）", "开启", "关闭"),
+            lowMemoryIndex,
+            showDialog = showDialog,
+            width = 180.dp
+        ) { i -> LauncherPrefs.setSetting("SystemLowMemoryMode", listOf("auto", "on", "off")[i]) }
+        TclCheckbox(
+            LauncherPrefs.animSpeed > 0,
+            "启用界面动画"
+        ) { enabled ->
+            LauncherPrefs.updateAnimSpeed(if (enabled) 100 else 0)
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "启动器") {
+        SettingRow("当前版本", "Android ${Build.VERSION.RELEASE} · ${BuildConfig.VERSION_NAME}") {
+            TclButton(
+                if (checking) "检查中…" else "检查更新",
+                TclButtonType.Highlight,
+                Modifier.height(28.dp)
+            ) {
+                if (checking) return@TclButton
+                checking = true
+                scope.launch {
+                    val result = runCatching { fetchLatestRelease() }
+                    checking = false
+                    result.onSuccess { release ->
+                        val tag = release.optString("tag_name", "未知版本")
+                        val name = release.optString("name", tag)
+                        showDialog(
+                            TclDialog.Info(
+                                "检查更新",
+                                "当前 Android 版本：${BuildConfig.VERSION_NAME}\n" +
+                                    "GitHub 最新版本：$tag\n\n$name"
+                            )
+                        )
+                    }.onFailure {
+                        onToast("检查更新失败", it.message ?: "无法连接 GitHub")
+                    }
+                }
+            }
+        }
+        TclCheckbox(
+            LauncherPrefs.settingBool("SystemDebugMode", false),
+            "调试模式（写入详细运行日志）"
+        ) { LauncherPrefs.setSetting("SystemDebugMode", it) }
+        TclCheckbox(
+            LauncherPrefs.settingBool("SystemCrashAnalysis", true),
+            "异常退出时自动分析崩溃原因"
+        ) { LauncherPrefs.setSetting("SystemCrashAnalysis", it) }
+    }
+}
+
+@Composable
+private fun RuntimeSettings(
+    showDialog: (TclDialog) -> Unit,
+    onToast: (String, String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var tick by remember { mutableIntStateOf(0) }
+    val root = remember(tick) { GamePaths.root(context) }
+    val selected = InstanceStore.selected
+    val requiredMajor = selected?.let { GameLauncher.requiredJavaMajor(context, it) } ?: 21
+    val nativeReady = NativeGameLauncher.isSupported(context)
+    val abi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
+    val javaMajors = listOf(8, 17, 21, 25)
+
+    PageHeader("运行环境", "启动失败时先检查这里：Java、原生桥、图形库和游戏目录。")
+
+    GlassCard(title = "一键检查") {
+        TclText(
+            if (message.isBlank()) "会按需下载并解压当前实例所需 Java（Java $requiredMajor）与游戏运行库，不会删除已有实例。"
+            else message,
+            12f,
+            if (message.startsWith("运行环境已就绪")) TclColors.Green else TclColors.TextSecondary,
+            lineHeight = 17f
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TclButton(
+                if (busy) "检查中…" else "检查并修复",
+                TclButtonType.Highlight,
+                Modifier.height(30.dp),
+                enabled = !busy
+            ) {
+                busy = true
+                message = "正在检查原生桥与 Java $requiredMajor…"
+                scope.launch {
+                    val problem = withContext(Dispatchers.IO) {
+                        NativeGameLauncher.prepare(context, requiredMajor) { message = it }
+                    }
+                    message = problem ?: "运行环境已就绪，可以返回实例页启动游戏。"
+                    busy = false
+                    tick++
+                    if (problem == null) onToast("运行环境已就绪", "Java $requiredMajor 与原生库均可用")
+                }
+            }
+            TclButton("打开游戏目录", TclButtonType.Normal, Modifier.height(30.dp)) {
+                showDialog(TclDialog.Info("游戏目录", root.absolutePath))
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+
+    GlassCard(title = "核心状态") {
+        RuntimeStatusRow("设备架构", "$abi · ${if (abi == "arm64-v8a") "可运行" else "不支持启动"}", nativeReady)
+        DividerLine()
+        RuntimeStatusRow("原生桥 libfcl", if (nativeReady) "已打包并可加载" else "缺失，请使用 arm64 安装包", nativeReady)
+        DividerLine()
+        RuntimeStatusRow("图形库", if (File(context.applicationInfo.nativeLibraryDir, "libmobileglues.so").isFile) "MobileGlues / GL4ES / VGPU" else "GL4ES 基础模式", true)
+        DividerLine()
+        RuntimeStatusRow("游戏目录", root.absolutePath, root.isDirectory)
+    }
+    Spacer(Modifier.height(12.dp))
+
+    GlassCard(title = "Java 运行时") {
+        javaMajors.forEachIndexed { index, major ->
+            val path = JreManager.javaPath(context, major)
+            val installed = path.isFile
+            val bundled = JreManager.bundled(context, major)
+            RuntimeStatusRow(
+                "Java $major · ${JreManager.versionFor(major)}",
+                when {
+                    installed -> "已解压 · ${path.absolutePath}"
+                    bundled -> "内置包可用，启动对应版本时自动解压"
+                    JreManager.remoteSupported(major) -> "未内置，首次启动自动下载（约 38 MB）"
+                    else -> "当前安装包未内置"
+                },
+                installed
+            )
+            if (index != javaMajors.lastIndex) DividerLine()
+        }
+        Spacer(Modifier.height(8.dp))
+        TclButton("初始化 Java $requiredMajor", TclButtonType.Normal, Modifier.height(28.dp), enabled = !busy) {
+            busy = true
+            message = "正在准备 Java $requiredMajor…"
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    JreManager.ensure(context, requiredMajor) { message = it }
+                }
+                busy = false
+                tick++
+                onToast(
+                    if (ok) "Java $requiredMajor 已就绪" else "Java 初始化失败",
+                    JreManager.javaPath(context, requiredMajor).absolutePath
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+
+    GlassCard(title = "启动前检查") {
+        val instance = InstanceStore.selected
+        if (instance == null) {
+            TclText("尚未选择实例，先在下载页安装一个版本。", 12f, TclColors.TextSecondary)
+        } else {
+            TclText("当前实例：${instance.name} · ${instance.version}", 12f, TclColors.TextSecondary)
+            Spacer(Modifier.height(6.dp))
+            val problem = GameLauncher.preflight(context, instance)
+            val autoJava = problem?.contains("自动下载") == true
+            RuntimeStatusRow(
+                "启动条件",
+                problem ?: "版本文件、客户端 JAR 与 Java 均可用",
+                problem == null || autoJava
+            )
+            if (problem != null) {
+                Spacer(Modifier.height(6.dp))
+                TclText(
+                    if (autoJava) "$problem，无需手动处理。" else problem,
+                    11.5f,
+                    if (autoJava) TclColors.TextSecondary else TclColors.RedDark,
+                    lineHeight = 16f
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RuntimeStatusRow(title: String, value: String, ok: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(7.dp)
+                .clip(RoundedCornerShape(3.5.dp))
+                .background(if (ok) TclColors.Green else TclColors.RedDark)
+        )
+        Spacer(Modifier.width(8.dp))
+        TclText(title, 12.5f, TclColors.Text, modifier = Modifier.width(116.dp), maxLines = 1)
+        TclText(value, 11.5f, TclColors.TextSecondary, modifier = Modifier.weight(1f), maxLines = 2)
+    }
+}
+
+@Composable
+private fun JavaSettings(
+    showDialog: (TclDialog) -> Unit,
+    onToast: (String, String) -> Unit
+) {
+    val context = LocalContext.current
+    val paths = javaRuntimePaths(context)
+    val defaultPath = LauncherPrefs.settingString("JavaDefaultPath")
+
+    PageHeader("Java", "管理可用的 Java 运行时与默认运行时。")
+    GlassCard(title = "Java 管理（${paths.size} 个）") {
+        TclText(
+            "内置 Java 8/17/21/25 会在首次启动对应版本时自动解压，也可以手动添加自定义路径。",
+            12f,
+            TclColors.TextSecondary,
+            lineHeight = 17f
+        )
+        Spacer(Modifier.height(4.dp))
+        if (paths.isEmpty()) {
+            TclText("尚未添加 Java 运行时", 12f, TclColors.TextTertiary)
+        } else {
+            paths.forEachIndexed { index, path ->
+                val active = path == defaultPath || (defaultPath.isBlank() && index == 0)
+                Row(
+                    Modifier.fillMaxWidth().height(46.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TclIcon(TclIcons.coffee, 18.dp, if (active) TclColors.Accent else TclColors.TextSecondary)
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        TclText(
+                            File(path).name.ifBlank { path },
+                            12.5f,
+                            TclColors.Text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        TclText(
+                            path,
+                            10.5f,
+                            TclColors.TextTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (active) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(TclColors.Green.copy(alpha = 0.15f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            TclText("默认", 10.5f, TclColors.Green)
+                        }
+                    } else {
+                        TclButton("设为默认", TclButtonType.Normal, Modifier.height(24.dp)) {
+                            LauncherPrefs.setSetting("JavaDefaultPath", path)
+                            onToast("默认 Java 已切换", File(path).name)
+                        }
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    TclIconButton(TclIcons.trash_2, 22.dp, 12.dp) {
+                        val next = paths.filterNot { it == path }
+                        saveJavaPaths(next)
+                        if (defaultPath == path) {
+                            LauncherPrefs.setSetting("JavaDefaultPath", next.firstOrNull() ?: "")
+                            LauncherPrefs.setSetting("LaunchJavaPath", "")
+                        }
+                        onToast("已移除 Java", File(path).name)
+                    }
+                }
+                if (index != paths.lastIndex) DividerLine()
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            TclButton("添加 Java…", TclButtonType.Highlight, Modifier.height(28.dp)) {
+                showDialog(
+                    TclDialog.Input(
+                        "添加 Java",
+                        "输入 Java 可执行文件路径",
+                        defaultPath
+                    ) { input ->
+                        val path = input.trim()
+                        if (path.isBlank()) {
+                            onToast("路径为空", "未添加 Java")
+                        } else if (paths.contains(path)) {
+                            onToast("已存在", path)
+                        } else {
+                            saveJavaPaths(paths + path)
+                            if (defaultPath.isBlank()) {
+                                LauncherPrefs.setSetting("JavaDefaultPath", path)
+                            }
+                            AppLog.log("Java", "Added runtime $path")
+                            onToast("已添加 Java", File(path).name)
+                        }
+                    }
+                )
+            }
+            TclButton("自动检测", TclButtonType.Normal, Modifier.height(28.dp)) {
+                val candidates = listOf(
+                    File(context.filesDir, "runtime/bin/java").absolutePath,
+                    File(context.applicationInfo.nativeLibraryDir, "java").absolutePath,
+                    "/system/bin/java",
+                    "/system/xbin/java",
+                    "/data/local/tmp/java"
+                )
+                val found = candidates.filter { File(it).isFile }
+                if (found.isEmpty()) {
+                    onToast("未发现 Java", "可将自定义运行时路径手动添加")
+                } else {
+                    val merged = (paths + found).distinct()
+                    saveJavaPaths(merged)
+                    if (defaultPath.isBlank()) {
+                        LauncherPrefs.setSetting("JavaDefaultPath", merged.first())
+                    }
+                    onToast("检测完成", "新增 ${(merged.size - paths.size).coerceAtLeast(0)} 个 Java")
+                }
+            }
+            TclButton("清空列表", TclButtonType.Normal, Modifier.height(28.dp)) {
+                saveJavaPaths(emptyList())
+                LauncherPrefs.setSetting("JavaDefaultPath", "")
+                LauncherPrefs.setSetting("LaunchJavaPath", "")
+                onToast("Java 列表已清空", "")
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "说明") {
+        TclText(
+            "Java 路径、默认运行时与启动页中的 Java 列表共用同一份配置，修改后立即保存。",
+            11.5f,
+            TclColors.TextSecondary,
+            lineHeight = 17f
+        )
+    }
+}
+
+@Composable
+private fun LogSettings(
+    showDialog: (TclDialog) -> Unit,
+    onToast: (String, String) -> Unit
+) {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    var autoScroll by remember { mutableStateOf(true) }
+    val level = LauncherPrefs.settingInt("UiLogLevel", 0).coerceIn(0, 2)
+    val wrap = LauncherPrefs.settingBool("UiLogWrap", true)
+    val levelNames = listOf("全部级别", "警告及错误", "仅错误")
+    val raw = remember(tick) { AppLog.readTail() }
+    val filtered = remember(raw, level, query) { AppLog.filter(raw, level, query) }
+    val scrollState = rememberScrollState()
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    output.write(filtered.toByteArray(Charsets.UTF_8))
+                }
+            }.onSuccess {
+                onToast("导出完成", "launcher-current.log")
+            }.onFailure {
+                onToast("导出失败", it.message ?: "无法写入文件")
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            tick += 1
+        }
+    }
+    LaunchedEffect(filtered, autoScroll) {
+        if (autoScroll && scrollState.maxValue > 0) {
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
+
+    PageHeader("日志", "查看、导出与清理启动器运行日志。")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TclDropdown(levelNames, level, width = 106.dp) { i ->
+            LauncherPrefs.setSetting("UiLogLevel", i)
+        }
+        Spacer(Modifier.width(7.dp))
+        SearchField(query, "搜索日志内容", Modifier.weight(1f)) { query = it }
+    }
+    Spacer(Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+        TclButton("导出当前日志", TclButtonType.Highlight, Modifier.height(27.dp)) {
+            exportLauncher.launch("launcher-current.log")
+        }
+        TclButton("清理日志", TclButtonType.Red, Modifier.height(27.dp)) {
+            showDialog(
+                TclDialog.Confirm(
+                    "清理日志",
+                    "将清空当前日志文件，此操作不可恢复。",
+                    "清理",
+                    true
+                ) {
+                    AppLog.clear()
+                    tick += 1
+                    onToast("日志已清理", "")
+                }
+            )
+        }
+        TclCheckbox(wrap, "自动换行") {
+            LauncherPrefs.setSetting("UiLogWrap", it)
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    GlassCard {
+        TclCheckbox(autoScroll, "自动滚动到最新日志") { autoScroll = it }
+        if (filtered.isEmpty()) {
+            Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                TclText("暂无匹配的日志", 12f, TclColors.TextTertiary)
+            }
+        } else {
+            SelectionContainer {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 180.dp, max = 360.dp)
+                        .verticalScroll(scrollState)
+                ) {
+                    filtered.lineSequence().forEach { line ->
+                        Text(
+                            text = line,
+                            style = TextStyle(
+                                fontSize = 8.5.sp,
+                                color = when {
+                                    line.contains("ERROR", true) || line.contains("失败") -> TclColors.Red
+                                    line.contains("WARN", true) -> TclColors.Orange
+                                    else -> TclColors.TextSecondary
+                                },
+                                fontFamily = FontFamily.Monospace
+                            ),
+                            softWrap = wrap,
+                            maxLines = if (wrap) Int.MAX_VALUE else 1,
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier.padding(vertical = 0.5.dp)
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        TclText(
+            "实时监听 ${AppLog.file().name} · ${filtered.lineSequence().count()} 行 · ${formatBytes(AppLog.sizeBytes())}",
+            11f,
+            TclColors.TextTertiary
+        )
+        TclCheckbox(
+            LauncherPrefs.settingBool("SystemDebugMode", false),
+            "调试模式（重启后写入更详细的运行日志）"
+        ) { LauncherPrefs.setSetting("SystemDebugMode", it) }
+    }
+}
+
+@Composable
+private fun CacheSettings(onToast: (String, String) -> Unit) {
+    val context = LocalContext.current
+    var refresh by remember { mutableIntStateOf(0) }
+    val cacheSize = remember(refresh) { directorySize(context.cacheDir) }
+    val codeSize = remember(refresh) { directorySize(context.codeCacheDir) }
+    val logSize = remember(refresh) { AppLog.sizeBytes() }
+    val downloadDir = File(context.filesDir, "downloadCache")
+    val downloadSize = remember(refresh) { directorySize(downloadDir) }
+    val total = cacheSize + codeSize + logSize + downloadSize
+    val maxSize = maxOf(cacheSize, codeSize, logSize, downloadSize, 1L)
+
+    PageHeader("存储与清理", "查看实际缓存占用，清理不会删除账户、实例与存档。")
+    GlassCard(title = "存储总览") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TclText(formatBytes(total), 21f, TclColors.Accent, FontWeight.Bold)
+            Spacer(Modifier.width(8.dp))
+            TclText("可清理缓存", 11.5f, TclColors.TextSecondary)
+            Spacer(Modifier.weight(1f))
+            TclButton("刷新", TclButtonType.Normal, Modifier.height(26.dp)) { refresh += 1 }
+        }
+        Spacer(Modifier.height(4.dp))
+        SizeBar("应用缓存", formatBytes(cacheSize), cacheSize.toFloat() / maxSize)
+        SizeBar("代码缓存", formatBytes(codeSize), codeSize.toFloat() / maxSize)
+        SizeBar("下载缓存", formatBytes(downloadSize), downloadSize.toFloat() / maxSize)
+        SizeBar("日志文件", formatBytes(logSize), logSize.toFloat() / maxSize)
+    }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "清理") {
+        SettingRow("应用缓存", "临时图片、缩略图与 Compose 缓存") {
+            TclButton("清理", TclButtonType.Normal, Modifier.height(25.dp)) {
+                val freed = cacheSize
+                clearDirectory(context.cacheDir)
+                refresh += 1
+                onToast("已清理应用缓存", formatBytes(freed))
+            }
+        }
+        SettingRow("代码缓存", "系统生成的编译缓存，会自动恢复") {
+            TclButton("清理", TclButtonType.Normal, Modifier.height(25.dp)) {
+                val freed = codeSize
+                clearDirectory(context.codeCacheDir)
+                refresh += 1
+                onToast("已清理代码缓存", formatBytes(freed))
+            }
+        }
+        SettingRow("下载缓存", "未完成的下载与临时安装包") {
+            TclButton("清理", TclButtonType.Normal, Modifier.height(25.dp)) {
+                val freed = downloadSize
+                clearDirectory(downloadDir)
+                refresh += 1
+                onToast("已清理下载缓存", formatBytes(freed))
+            }
+        }
+        SettingRow("日志文件", "清空当前启动器日志") {
+            TclButton("清理", TclButtonType.Normal, Modifier.height(25.dp)) {
+                val freed = AppLog.sizeBytes()
+                AppLog.clear()
+                refresh += 1
+                onToast("已清理日志", formatBytes(freed))
+            }
+        }
+        Spacer(Modifier.height(5.dp))
+        TclButton("清理全部缓存", TclButtonType.Red) {
+            val freed = cacheSize + codeSize + downloadSize
+            clearDirectory(context.cacheDir)
+            clearDirectory(context.codeCacheDir)
+            clearDirectory(downloadDir)
+            refresh += 1
+            onToast("已清理全部缓存", formatBytes(freed))
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "缓存路径") {
+        KVRow("应用缓存", context.cacheDir.absolutePath, 72.dp)
+        KVRow("文件目录", context.filesDir.absolutePath, 72.dp)
+        TclText("账户、偏好与实例数据不在清理范围内。", 11.5f, TclColors.TextTertiary)
+    }
+}
+
+@Composable
+private fun NetworkSettings(
+    showDialog: (TclDialog) -> Unit,
+    onToast: (String, String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var testing by remember { mutableStateOf(false) }
+    var results by remember { mutableStateOf<Map<String, Long?>>(emptyMap()) }
+    val downloadSource = LauncherPrefs.settingInt("SystemDownloadSource", 2).coerceIn(0, 2)
+    val proxyType = LauncherPrefs.settingInt("SystemHttpProxyType", 1).coerceIn(0, 3)
+    val timeout = LauncherPrefs.settingString("SystemNetworkTimeout", "15")
+    val proxyLabels = listOf("不使用代理", "跟随系统", "HTTP 代理", "SOCKS 代理")
+
+    PageHeader("网络", "下载源、代理、超时与真实连通性测速。")
+    GlassCard(title = "下载源") {
+        ChoiceSetting(
+            "版本与资源",
+            "自动模式会在下载前选择更快的源。",
+            listOf("自动选择", "仅使用官方源", "镜像源优先"),
+            downloadSource,
+            showDialog = showDialog,
+            width = 130.dp
+        ) { i -> LauncherPrefs.setSetting("SystemDownloadSource", i) }
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            TclButton(
+                if (testing) "正在测速…" else "开始测速",
+                TclButtonType.Highlight,
+                Modifier.height(28.dp)
+            ) {
+                if (testing) return@TclButton
+                testing = true
+                scope.launch {
+                    results = pingAll(networkTargets)
+                    testing = false
+                    val best = results.entries.filter { it.value != null }.minByOrNull { it.value ?: Long.MAX_VALUE }
+                    onToast(
+                        if (best == null) "测速失败" else "测速完成",
+                        if (best == null) "所有目标均不可达" else "${best.key} · ${best.value} ms"
+                    )
+                }
+            }
+            TclButton("应用最快源", TclButtonType.Normal, Modifier.height(28.dp)) {
+                val best = results.entries.filter { it.value != null }.minByOrNull { it.value ?: Long.MAX_VALUE }
+                if (best == null) {
+                    onToast("尚未测速", "请先开始测速")
+                } else {
+                    val source = when (best.key) {
+                        "Mojang 官方源" -> 1
+                        "BMCLAPI 镜像", "GitHub 加速" -> 2
+                        else -> 0
+                    }
+                    LauncherPrefs.setSetting("SystemDownloadSource", source)
+                    onToast("下载源已更新", best.key)
+                }
+            }
+            TclButton("恢复默认", TclButtonType.Normal, Modifier.height(28.dp)) {
+                LauncherPrefs.resetSection("network")
+                onToast("已恢复默认", "网络设置")
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "代理") {
+        ChoiceSetting(
+            "代理模式",
+            null,
+            proxyLabels,
+            proxyType,
+            showDialog = showDialog,
+            width = 130.dp
+        ) { i -> LauncherPrefs.setSetting("SystemHttpProxyType", i) }
+        if (proxyType >= 2) {
+            TextSetting("代理地址", null, LauncherPrefs.settingString("SystemHttpProxyHost"), 190.dp) {
+                LauncherPrefs.setSetting("SystemHttpProxyHost", it.trim())
+            }
+            TextSetting("代理端口", null, LauncherPrefs.settingString("SystemHttpProxyPort", "7890"), 80.dp) {
+                value -> LauncherPrefs.setSetting("SystemHttpProxyPort", value.filter { it.isDigit() }.take(5))
+            }
+            TextSetting("代理用户名", "可留空", LauncherPrefs.settingString("SystemHttpProxyUser"), 150.dp) {
+                LauncherPrefs.setSetting("SystemHttpProxyUser", it.trim())
+            }
+            TextSetting("代理密码", "仅保存在本机", LauncherPrefs.settingString("SystemHttpProxyPass"), 150.dp) {
+                LauncherPrefs.setSetting("SystemHttpProxyPass", it)
+            }
+        }
+        TextSetting("超时时间（秒）", null, timeout, 70.dp) { value ->
+            LauncherPrefs.setSetting("SystemNetworkTimeout", value.filter { it.isDigit() }.take(3))
+        }
+        TclCheckbox(
+            LauncherPrefs.settingBool("SystemHttpProxyForGame", false),
+            "游戏进程也使用代理"
+        ) { LauncherPrefs.setSetting("SystemHttpProxyForGame", it) }
+    }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "连通性") {
+        if (results.isEmpty()) {
+            TclText("尚未测速。测速会向目标发送一次轻量请求并记录往返耗时。", 12f, TclColors.TextSecondary)
+        } else {
+            results.forEach { (name, latency) ->
+                KVRow(name, if (latency == null) "不可用" else "$latency ms", 110.dp)
+            }
+        }
+        Spacer(Modifier.height(5.dp))
+        TclText(
+            "代理与超时设置已保存；下载器执行网络请求时会使用这些配置。",
+            11.5f,
+            TclColors.TextTertiary
+        )
+    }
+}
+
+@Composable
+private fun MoreSettings(
+    showDialog: (TclDialog) -> Unit,
+    onToast: (String, String) -> Unit,
+    activity: Activity?
+) {
+    val context = LocalContext.current
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            val result = runCatching {
+                val json = JSONObject()
+                val sensitive = setOf("SystemHttpProxyPass", "SystemCurseKey")
+                LauncherPrefs.snapshot().forEach { (key, value) ->
+                    if (key !in sensitive && (value is String || value is Int || value is Boolean)) {
+                        json.put(key, value)
+                    }
+                }
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    output.write(json.toString(2).toByteArray(Charsets.UTF_8))
+                }
+            }
+            result.onSuccess {
+                onToast("配置已导出", "tcraft-config.json")
+            }.onFailure {
+                onToast("导出失败", it.message ?: "无法写入文件")
+            }
+        }
+    }
+
+    PageHeader("更多", "版本信息、配置导出与维护操作。")
+    GlassCard(title = "启动器") {
+        KVRow("版本", "v${BuildConfig.VERSION_NAME}", 72.dp)
+        KVRow("构建类型", BuildConfig.BUILD_TYPE, 72.dp)
+        KVRow("Android", "${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}）", 72.dp)
+        KVRow("数据目录", context.filesDir.absolutePath, 72.dp)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            TclButton("复制数据目录", TclButtonType.Normal, Modifier.height(28.dp)) {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("TCraft 数据目录", context.filesDir.absolutePath))
+                onToast("已复制数据目录", context.filesDir.absolutePath)
+            }
+            TclButton("导出配置", TclButtonType.Normal, Modifier.height(28.dp)) {
+                exportLauncher.launch("tcraft-config.json")
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "链接") {
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            TclButton("打开 GitHub 仓库", TclButtonType.Normal, Modifier.height(28.dp)) {
+                openUrl(context, "https://github.com/Damianjiang/TCraft-Launcher", onToast)
+            }
+            TclButton("加入 QQ 群", TclButtonType.Normal, Modifier.height(28.dp)) {
+                openUrl(context, "https://qm.qq.com/q/UONlv4VgwE", onToast)
+            }
+        }
+        TclText(
+            "导出配置不包含代理密码、CurseForge Key 与账户令牌。",
+            11.5f,
+            TclColors.TextTertiary
+        )
+    }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "重置") {
+        TclText(
+            "恢复所有设置为默认值，不会删除账户、实例与存档。界面缩放也会恢复为 100%。",
+            11.5f,
+            TclColors.TextSecondary
+        )
+        Spacer(Modifier.height(5.dp))
+        TclButton("恢复默认设置", TclButtonType.Red) {
+            showDialog(
+                TclDialog.Confirm(
+                    "恢复默认设置",
+                    "将恢复外观、手机、启动、联机、系统、Java、日志与网络设置为默认值。账号、实例与存档不会删除。",
+                    "恢复默认",
+                    true
+                ) {
+                    LauncherPrefs.resetAllSettings()
+                    activity?.let { top.tcraft.launcher.WindowMode.apply(it) }
+                    onToast("已恢复默认设置", "所有设置已重置")
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChoiceSetting(
+    title: String,
+    description: String?,
+    options: List<String>,
+    selected: Int,
+    showDialog: (TclDialog) -> Unit,
+    width: Dp = 150.dp,
+    onPick: (Int) -> Unit
+) {
+    val safe = selected.coerceIn(0, options.lastIndex.coerceAtLeast(0))
+    SettingRow(title, description, onClick = { }) {
+        TclDropdown(options, safe, width = width, onSelect = onPick)
+    }
+}
+
+@Composable
+private fun TextSetting(
+    title: String,
+    description: String?,
+    value: String,
+    width: Dp,
+    onChange: (String) -> Unit
+) {
+    SettingRow(title, description) {
+        PlainField(value, Modifier.width(width), onChange)
+    }
+}
+
+@Composable
+private fun SettingArea(
+    title: String,
+    description: String?,
+    value: String,
+    onChange: (String) -> Unit
+) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        TclText(title, 12.5f, TclColors.Text)
+        if (description != null) {
+            TclText(description, 11.5f, TclColors.TextTertiary, lineHeight = 15f)
+        }
+        Spacer(Modifier.height(4.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(76.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(TclColors.fieldBg)
+                .border(1.dp, TclColors.AccentPale, RoundedCornerShape(3.dp))
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                textStyle = TextStyle(fontSize = 11.5.sp, color = TclColors.Text, lineHeight = 16.sp),
+                cursorBrush = SolidColor(TclColors.Accent),
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlainField(
+    value: String,
+    modifier: Modifier = Modifier,
+    onChange: (String) -> Unit = {}
+) {
+    var text by remember(value) { mutableStateOf(value) }
+    Box(
+        modifier
+            .height(30.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(TclColors.fieldBg)
+            .border(1.dp, TclColors.AccentPale, RoundedCornerShape(3.dp))
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        BasicTextField(
+            value = text,
+            onValueChange = {
+                text = it
+                onChange(it)
+            },
+            singleLine = true,
+            textStyle = TextStyle(fontSize = 12.5.sp, color = TclColors.Text),
+            cursorBrush = SolidColor(TclColors.Accent),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun SizeBar(label: String, value: String, ratio: Float) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        TclText(label, 12f, TclColors.TextSecondary, modifier = Modifier.width(68.dp))
+        Box(
+            Modifier
+                .weight(1f)
+                .height(7.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color(0xFFE3E0D6))
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(ratio.coerceIn(0.02f, 1f))
+                    .fillMaxHeight()
+                    .background(TclColors.Accent)
+            )
+        }
+        Spacer(Modifier.width(7.dp))
+        TclText(value, 10.5f, TclColors.TextTertiary, modifier = Modifier.width(66.dp))
+    }
+}
+
+private val easyTierMirrorNames = listOf(
+    "gh-proxy.com",
+    "gh.monlor.com",
+    "gh-proxy.org",
+    "github.cnxiaobai.com",
+    "gh.padao.fun",
+    "30006000.xyz",
+    "gh.acmsz.top",
+    "ghfast.top",
+    "ghproxy.net",
+    "gitee.com/easytier",
+    "github.com"
+)
+
+private val easyTierMirrorUrls = easyTierMirrorNames.map { "https://$it/" }
+
+private val networkTargets = mapOf(
+    "BMCLAPI 镜像" to "https://bmclapi2.bangbang93.com/",
+    "Mojang 官方源" to "https://launchermeta.mojang.com/mc/game/version_manifest_v2.json",
+    "GitHub 加速" to "https://gh-proxy.com/",
+    "GitHub 官方" to "https://github.com/"
+)
+
+private fun javaRuntimePaths(context: android.content.Context): List<String> {
+    val configured = LauncherPrefs.settingString("JavaRuntimes")
+        .lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+    val bundled = listOf(8, 17, 21, 25)
+        .map { JreManager.javaPath(context, it) }
+        .filter { it.isFile }
+        .map { it.absolutePath }
+    return (configured + bundled.asSequence()).distinct().toList()
+}
+
+private fun saveJavaPaths(paths: List<String>) {
+    LauncherPrefs.setSetting("JavaRuntimes", paths.distinct().joinToString("\n"))
+}
+
+private suspend fun pingAll(targets: Map<String, String>): Map<String, Long?> = coroutineScope {
+    targets.entries.map { entry ->
+        async(Dispatchers.IO) { entry.key to ping(entry.value) }
+    }.awaitAll().toMap()
+}
+
+private fun ping(url: String): Long? {
+    return runCatching {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 5000
+        connection.readTimeout = 5000
+        connection.instanceFollowRedirects = true
+        connection.setRequestProperty("User-Agent", "TCraft-Launcher-Android")
+        val started = System.nanoTime()
+        val code = connection.responseCode
+        val elapsed = (System.nanoTime() - started) / 1_000_000L
+        connection.disconnect()
+        if (code in 100..599) elapsed else null
+    }.getOrNull()
+}
+
+private suspend fun fetchLatestRelease(): JSONObject = withContext(Dispatchers.IO) {
+    val connection = URL("https://api.github.com/repos/Damianjiang/TCraft-Launcher/releases/latest")
+        .openConnection() as HttpURLConnection
+    connection.connectTimeout = 8000
+    connection.readTimeout = 8000
+    connection.setRequestProperty("Accept", "application/vnd.github+json")
+    connection.setRequestProperty("User-Agent", "TCraft-Launcher-Android")
+    try {
+        if (connection.responseCode != 200) {
+            throw IllegalStateException("GitHub 返回 HTTP ${connection.responseCode}")
+        }
+        val text = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        JSONObject(text)
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun directorySize(dir: File?): Long {
+    if (dir == null || !dir.exists()) return 0L
+    return runCatching {
+        dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }.getOrDefault(0L)
+}
+
+private fun clearDirectory(dir: File?) {
+    if (dir == null || !dir.exists()) return
+    runCatching {
+        dir.listFiles()?.forEach { child ->
+            if (child.isDirectory) child.deleteRecursively() else child.delete()
+        }
+    }
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes < 1024L) return "$bytes B"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return String.format(Locale.US, "%.1f KB", kb)
+    val mb = kb / 1024.0
+    if (mb < 1024.0) return String.format(Locale.US, "%.1f MB", mb)
+    return String.format(Locale.US, "%.2f GB", mb / 1024.0)
+}
+
+private fun openUrl(context: Context, url: String, onToast: (String, String) -> Unit) {
+    runCatching {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }.onFailure {
+        onToast("无法打开链接", url)
+    }
+}

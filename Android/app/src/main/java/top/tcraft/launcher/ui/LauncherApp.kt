@@ -1,0 +1,1402 @@
+package top.tcraft.launcher.ui
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import top.tcraft.launcher.AccountStore
+import top.tcraft.launcher.GameLauncher
+import top.tcraft.launcher.InstanceStore
+import top.tcraft.launcher.Lang
+import top.tcraft.launcher.LauncherPrefs
+import top.tcraft.launcher.LinkStore
+import top.tcraft.launcher.R
+import top.tcraft.launcher.terracotta.TerracottaController
+import top.tcraft.launcher.model.Instance
+import top.tcraft.launcher.model.SampleData
+import top.tcraft.launcher.ui.components.AccountBadge
+import top.tcraft.launcher.ui.components.DialogButtons
+import top.tcraft.launcher.ui.components.DialogTitle
+import top.tcraft.launcher.ui.components.DividerLine
+import top.tcraft.launcher.ui.components.LocalPageEnterDelay
+import top.tcraft.launcher.ui.components.LocalSidebarOnRight
+import top.tcraft.launcher.ui.components.SearchField
+import top.tcraft.launcher.ui.components.TclButton
+import top.tcraft.launcher.ui.components.TclButtonType
+import top.tcraft.launcher.ui.components.TclCheckbox
+import top.tcraft.launcher.ui.components.TclIcon
+import top.tcraft.launcher.ui.components.TclIconButton
+import top.tcraft.launcher.ui.components.TclPic
+import top.tcraft.launcher.ui.components.TclPopupMenu
+import top.tcraft.launcher.ui.components.TclPopupMenuRow
+import top.tcraft.launcher.ui.components.TclRadio
+import top.tcraft.launcher.ui.components.TclText
+import top.tcraft.launcher.ui.components.TitleTab
+import top.tcraft.launcher.ui.components.clickNoRipple
+import top.tcraft.launcher.ui.pages.AccountPage
+import top.tcraft.launcher.ui.pages.AddAccountDialog
+import top.tcraft.launcher.ui.pages.ConfirmDialog
+import top.tcraft.launcher.ui.pages.DownloadPage
+import top.tcraft.launcher.ui.pages.HomePage
+import top.tcraft.launcher.ui.pages.InputDialog
+import top.tcraft.launcher.ui.pages.InstanceDetailPage
+import top.tcraft.launcher.ui.pages.InstancePage
+import top.tcraft.launcher.ui.pages.LinkPage
+import top.tcraft.launcher.ui.pages.MsLoginInfoDialog
+import top.tcraft.launcher.ui.pages.NideLoginDialog
+import top.tcraft.launcher.ui.pages.OfflineLoginDialog
+import top.tcraft.launcher.ui.pages.OtherPage
+import top.tcraft.launcher.ui.pages.SettingsPage
+import top.tcraft.launcher.ui.pages.YggdrasilLoginDialog
+import top.tcraft.launcher.ui.theme.TclColors
+import top.tcraft.launcher.ui.theme.animDuration
+import java.time.LocalTime
+
+private val mainTabs = listOf(
+    Triple("launch", "启动", TclIcons.play),
+    Triple("instance", "实例", TclIcons.box),
+    Triple("download", "下载", TclIcons.download),
+    Triple("link", "联机", TclIcons.globe),
+    Triple("other", "更多", TclIcons.grid_2x2)
+)
+
+private val EaseOutCss = CubicBezierEasing(0f, 0f, 0.58f, 1f)
+private val EaseOutFluent = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+@Composable
+fun LauncherApp(startWithIntro: Boolean = true) {
+    val ui = remember { UiController() }
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    var route by remember { mutableStateOf("launch") }
+    var lastMain by remember { mutableStateOf("launch") }
+    val selected = InstanceStore.selected
+    var instanceSection by remember { mutableStateOf("overview") }
+    var settingsSection by remember { mutableStateOf("ui") }
+    var otherSection by remember { mutableStateOf("about") }
+    var downloadCategory by remember { mutableStateOf("原版游戏") }
+    var searchOpen by remember { mutableStateOf(false) }
+    var legalVisible by remember { mutableStateOf(false) }
+    var setupVisible by remember { mutableStateOf(false) }
+    var lastBackAt by remember { mutableStateOf(0L) }
+    var introStarted by remember { mutableStateOf(!startWithIntro) }
+    var frameStarted by remember { mutableStateOf(!startWithIntro) }
+    var logoStarted by remember { mutableStateOf(!startWithIntro) }
+
+    val inSub = route == "instanceDetail" || route == "account" || route == "versions"
+    val subTitle = when (route) {
+        "instanceDetail" -> "版本设置 · ${selected?.name ?: ""}"
+        "versions" -> "版本选择"
+        "account" -> "账户管理"
+        else -> ""
+    }
+    val introAlpha by animateFloatAsState(
+        targetValue = if (introStarted) 1f else 0.4f,
+        animationSpec = tween(
+            animDuration(220, LauncherPrefs.animSpeed),
+            easing = EaseOutCss
+        ),
+        label = "rootIntro"
+    )
+    val introY by animateFloatAsState(
+        targetValue = if (frameStarted) 0f else 50f,
+        animationSpec = tween(
+            animDuration(420, LauncherPrefs.animSpeed),
+            easing = top.tcraft.launcher.ui.theme.IntroBack
+        ),
+        label = "introY"
+    )
+    val introRotate by animateFloatAsState(
+        targetValue = if (frameStarted) 0f else -6f,
+        animationSpec = tween(
+            animDuration(360, LauncherPrefs.animSpeed),
+            easing = top.tcraft.launcher.ui.theme.IntroBack
+        ),
+        label = "introRotate"
+    )
+    val introScale by animateFloatAsState(
+        targetValue = if (frameStarted) 1f else 0.96f,
+        animationSpec = tween(
+            animDuration(420, LauncherPrefs.animSpeed),
+            easing = top.tcraft.launcher.ui.theme.IntroBack
+        ),
+        label = "introScale"
+    )
+    val logoAlpha by animateFloatAsState(
+        targetValue = if (logoStarted) 1f else 0f,
+        animationSpec = tween(
+            animDuration(340, LauncherPrefs.animSpeed),
+            easing = androidx.compose.animation.core.LinearEasing
+        ),
+        label = "logoIntro"
+    )
+
+    LaunchedEffect(Unit) {
+        if (startWithIntro) {
+            frameStarted = true
+            delay(40)
+            introStarted = true
+            delay(120)
+            logoStarted = true
+        }
+    }
+
+    fun openMain(key: String) {
+        route = key
+        lastMain = key
+    }
+
+    fun openAccount() {
+        if (route in listOf("launch", "instance", "download", "link", "other")) {
+            lastMain = route
+        }
+        route = "account"
+    }
+
+    fun back() {
+        route = when (route) {
+            "instanceDetail" -> "instance"
+            "settings" -> lastMain
+            "account" -> lastMain
+            else -> lastMain
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        LauncherPrefs.addLaunch()
+        legalVisible = LauncherPrefs.legalNeedsAcceptance()
+        setupVisible = !legalVisible && !LauncherPrefs.setupCompleted
+    }
+
+    val baseDensity = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val designWidth = if (configuration.screenWidthDp > configuration.screenHeightDp) 720f else 450f
+    val scaleFactor = LauncherPrefs.appScale / 100f
+    val designDensity = remember(
+        configuration.screenWidthDp,
+        configuration.screenHeightDp,
+        baseDensity.density,
+        baseDensity.fontScale,
+        scaleFactor
+    ) {
+        val raw = configuration.screenWidthDp * baseDensity.density / designWidth * scaleFactor
+        val floor = baseDensity.density * 0.80f * scaleFactor
+        val ceil = baseDensity.density * 1.18f * scaleFactor
+        Density(
+            density = raw.coerceIn(floor, ceil),
+            fontScale = baseDensity.fontScale
+        )
+    }
+    val density = designDensity
+    val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val cutoutTop = with(density) { WindowInsets.displayCutout.getTop(this).toDp() }
+    val cutoutBottom = with(density) { WindowInsets.displayCutout.getBottom(this).toDp() }
+    val cutoutLeft = with(density) { WindowInsets.displayCutout.getLeft(this, layoutDirection).toDp() }
+    val cutoutRight = with(density) { WindowInsets.displayCutout.getRight(this, layoutDirection).toDp() }
+    val statusTop = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+    val navBottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+    val notchSafe = LauncherPrefs.notchSafe
+    val safeLeft = if (notchSafe) cutoutLeft else 0.dp
+    val safeRight = if (notchSafe) cutoutRight else 0.dp
+    val topInset = if (notchSafe) maxOf(statusTop, cutoutTop) else statusTop
+    val bottomInset = maxOf(navBottom, cutoutBottom)
+    val sidebarSetting = LauncherPrefs.sidebarSide
+    val sidebarOnRight = when (sidebarSetting) {
+        1 -> false
+        2 -> true
+        else -> cutoutLeft > cutoutRight
+    }
+
+    CompositionLocalProvider(
+        LocalUi provides ui,
+        LocalDensity provides designDensity,
+        LocalSidebarOnRight provides sidebarOnRight
+    ) {
+        Box(Modifier.fillMaxSize().background(TclColors.bodyBrush)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = (LauncherPrefs.windowOpacity / 100f).coerceIn(0.4f, 1f) * introAlpha
+                        translationY = introY * density.density
+                        rotationZ = introRotate
+                        scaleX = introScale
+                        scaleY = introScale
+                    }
+            ) {
+            Image(
+                painter = painterResource(R.drawable.wallpaper),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+
+            Column(
+                Modifier
+                    .fillMaxSize()
+            ) {
+                TitleBar(
+                    inSub = inSub,
+                    subTitle = subTitle,
+                    route = route,
+                    topInset = topInset,
+                    safeStart = safeLeft,
+                    safeEnd = safeRight,
+                    logoAlpha = logoAlpha,
+                    onBack = { back() },
+                    onTab = { openMain(it) },
+                    onAccount = { openAccount() },
+                    onSearch = { searchOpen = true },
+                    onMinimize = {
+                        val home = Intent(Intent.ACTION_MAIN).apply {
+                            addCategory(Intent.CATEGORY_HOME)
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                        }
+                        context.startActivity(home)
+                    },
+                    onClose = { activity?.finish() }
+                )
+
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(start = safeLeft, end = safeRight, bottom = bottomInset)
+                ) {
+                    CompositionLocalProvider(LocalPageEnterDelay provides 90) {
+                    AnimatedContent(
+                        targetState = route,
+                        transitionSpec = {
+                            val exitMs = animDuration(120, LauncherPrefs.animSpeed)
+                            val enterMs = animDuration(220, LauncherPrefs.animSpeed)
+                            (
+                                fadeIn(tween(enterMs, easing = top.tcraft.launcher.ui.theme.FluentOut2)) +
+                                    slideInHorizontally(
+                                        animationSpec = tween(enterMs, easing = top.tcraft.launcher.ui.theme.FluentOut3)
+                                    ) { it / 24 } +
+                                    scaleIn(
+                                        initialScale = 0.985f,
+                                        animationSpec = tween(enterMs, easing = top.tcraft.launcher.ui.theme.FluentOut2)
+                                    )
+                                ) togetherWith (
+                                fadeOut(tween(exitMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)) +
+                                    scaleOut(
+                                        targetScale = 0.985f,
+                                        animationSpec = tween(exitMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)
+                                    )
+                                )
+                        },
+                        label = "page"
+                    ) { target ->
+                        when (target) {
+                            "instance" -> InstancePage(
+                                selected = selected,
+                                onSelect = { InstanceStore.select(it) },
+                                onOpenDetail = {
+                                    InstanceStore.select(it)
+                                    instanceSection = "overview"
+                                    route = "instanceDetail"
+                                },
+                                onOpenDownload = { openMain("download") },
+                                showDialog = ui::show,
+                                onToast = ui::toast
+                            )
+                            "versions" -> InstancePage(
+                                selected = selected,
+                                selectMode = true,
+                                onSelect = { InstanceStore.select(it) },
+                                onVersionChosen = { route = "launch" },
+                                onOpenDetail = {
+                                    InstanceStore.select(it)
+                                    instanceSection = "overview"
+                                    route = "instanceDetail"
+                                },
+                                onOpenDownload = { openMain("download") },
+                                showDialog = ui::show,
+                                onToast = ui::toast
+                            )
+                            "download" -> DownloadPage(
+                                category = downloadCategory,
+                                onCategory = { downloadCategory = it },
+                                showDialog = ui::show,
+                                onToast = ui::toast
+                            )
+                            "link" -> LinkPage(showDialog = ui::show)
+                            "other" -> OtherPage(
+                                section = otherSection,
+                                onSection = { otherSection = it },
+                                onOpenSettings = {
+                                    lastMain = "other"
+                                    route = "settings"
+                                },
+                                showDialog = ui::show,
+                                onToast = ui::toast
+                            )
+                            "instanceDetail" -> InstanceDetailPage(
+                                instance = selected ?: InstanceStore.instances.firstOrNull() ?: SampleData.instances.first(),
+                                section = instanceSection,
+                                onSection = { instanceSection = it },
+                                onBack = { route = "instance" },
+                                onOpenDownload = {
+                                    lastMain = "launch"
+                                    route = "download"
+                                },
+                                showDialog = ui::show,
+                                onToast = ui::toast
+                            )
+                            "settings" -> SettingsPage(
+                                section = settingsSection,
+                                onSection = { settingsSection = it },
+                                onBack = { route = lastMain },
+                                showDialog = ui::show,
+                                onToast = ui::toast
+                            )
+                            "account" -> AccountPage(
+                                showDialog = ui::show,
+                                onToast = ui::toast
+                            )
+                            else -> HomePage(
+                                instance = selected,
+                                accountName = AccountStore.current?.name,
+                                onLaunch = {
+                                    if (selected != null) {
+                                        GameLauncher.launch(context, selected!!) { error, log ->
+                                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                                if (error != null) ui.show(TclDialog.Info("无法启动游戏", error))
+                                                else ui.toast("游戏已启动", log.substringAfterLast('/'))
+                                            }
+                                        }
+                                    } else {
+                                        openMain("download")
+                                    }
+                                },
+                                onOpenVersionSelect = { route = "versions" },
+                                onOpenInstanceSettings = {
+                                    if (selected != null) {
+                                        instanceSection = "overview"
+                                        route = "instanceDetail"
+                                    } else {
+                                        ui.toast("没有可用的实例", "请先下载游戏")
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            }
+
+            SearchOverlay(
+                open = searchOpen,
+                instances = InstanceStore.instances,
+                onClose = { searchOpen = false },
+                onOpenMain = {
+                    searchOpen = false
+                    openMain(it)
+                },
+                onOpenInstance = {
+                    searchOpen = false
+                    InstanceStore.select(it)
+                    instanceSection = "overview"
+                    route = "instanceDetail"
+                },
+                onOpenSettings = {
+                    searchOpen = false
+                    lastMain = route.takeIf { it in listOf("launch", "instance", "download", "link", "other") } ?: "launch"
+                    route = "settings"
+                },
+                onOpenSettingsSection = { section ->
+                    searchOpen = false
+                    lastMain = route.takeIf { it in listOf("launch", "instance", "download", "link", "other") } ?: "launch"
+                    settingsSection = section
+                    route = "settings"
+                },
+                onOpenAccount = {
+                    searchOpen = false
+                    openAccount()
+                }
+            )
+            }
+
+            DialogHost(
+                selected = selected,
+                onSelectInstance = { InstanceStore.select(it) },
+                onOpenDetail = {
+                    route = "instanceDetail"
+                    instanceSection = "overview"
+                }
+            )
+
+            if (legalVisible) {
+                LegalDialog(
+                    onAccept = {
+                        LauncherPrefs.acceptLegal()
+                        legalVisible = false
+                        setupVisible = !LauncherPrefs.setupCompleted
+                    },
+                    onDecline = {
+                        activity?.finishAffinity()
+                    }
+                )
+                BackHandler(enabled = true) { }
+            } else if (setupVisible) {
+                FirstRunSetup(
+                    onFinished = {
+                        LauncherPrefs.completeSetup()
+                        setupVisible = false
+                    },
+                    onManualSettings = {
+                        LauncherPrefs.completeSetup()
+                        setupVisible = false
+                        lastMain = "launch"
+                        settingsSection = "runtime"
+                        route = "settings"
+                    }
+                )
+                BackHandler(enabled = true) { }
+            }
+
+            ToastHost(ui)
+        }
+
+        BackHandler(enabled = !legalVisible && !setupVisible) {
+            when {
+                ui.dialog != null -> ui.close()
+                searchOpen -> searchOpen = false
+                inSub -> back()
+                route == "settings" -> back()
+                route == "account" -> back()
+                route != "launch" -> openMain("launch")
+                else -> {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (now - lastBackAt <= 2000) {
+                        activity?.finish()
+                    } else {
+                        lastBackAt = now
+                        ui.toast("再按一次退出", "返回桌面")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TitleBar(
+    inSub: Boolean,
+    subTitle: String,
+    route: String,
+    topInset: Dp,
+    safeStart: Dp,
+    safeEnd: Dp,
+    logoAlpha: Float,
+    onBack: () -> Unit,
+    onTab: (String) -> Unit,
+    onAccount: () -> Unit,
+    onSearch: () -> Unit,
+    onMinimize: () -> Unit,
+    onClose: () -> Unit
+) {
+    var languageOpen by remember { mutableStateOf(false) }
+    val baseHeight = LauncherPrefs.titleBarHeight.dp
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .height(baseHeight + topInset)
+            .background(TclColors.titleBrush)
+    ) {
+        val compact = maxWidth < 700.dp
+        val tiny = maxWidth < 560.dp
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(baseHeight)
+                .align(Alignment.BottomCenter)
+                .padding(start = safeStart, end = safeEnd),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                if (inSub) {
+                    Row(
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TclIconButton(TclIcons.arrow_left, 28.dp, 17.dp, Color.White, onClick = onBack)
+                        Spacer(Modifier.width(7.dp))
+                        TclText(
+                            subTitle,
+                            15f,
+                            TclColors.AccentPale3,
+                            FontWeight.Normal,
+                            maxLines = 1
+                        )
+                    }
+                } else {
+                    Row(
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 19.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val logoVisible = LauncherPrefs.logoType != 0
+                        if (logoVisible) {
+                            Box(Modifier.alpha(logoAlpha)) {
+                                when (LauncherPrefs.logoType) {
+                                    3 -> TclPic(R.drawable.logo, 26.dp)
+                                    else -> TclText(
+                                        if (LauncherPrefs.logoType == 2) LauncherPrefs.logoText else "TCL",
+                                        17f,
+                                        Color.White,
+                                        FontWeight.Bold,
+                                        lineHeight = 20f,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(14.dp))
+                        }
+                        if (LauncherPrefs.accountBadge && !tiny) {
+                            AccountBadge(
+                                AccountStore.current?.name ?: "未登录",
+                                AccountStore.avatarOf(AccountStore.current),
+                                onAccount,
+                                showName = !compact
+                            )
+                        }
+                    }
+
+                    Row(
+                        Modifier
+                            .then(
+                                if (LauncherPrefs.titleLeft) {
+                                    Modifier
+                                        .align(Alignment.CenterStart)
+                                        .padding(start = (if (LauncherPrefs.accountBadge && !tiny) 156.dp else 78.dp))
+                                } else {
+                                    Modifier.align(Alignment.Center)
+                                }
+                            ),
+                        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        mainTabs.forEach { (key, label, icon) ->
+                            TitleTab(
+                                label,
+                                icon,
+                                route == key,
+                                compact = compact,
+                                iconOnly = tiny
+                            ) { onTab(key) }
+                        }
+                    }
+                }
+
+                Row(
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TclIconButton(TclIcons.search, 28.dp, 16.dp, Color.White, onClick = onSearch)
+                    Box {
+                        TclIconButton(TclIcons.languages, 28.dp, 17.dp, Color.White) { languageOpen = true }
+                        TclPopupMenu(
+                            expanded = languageOpen,
+                            onDismissRequest = { languageOpen = false },
+                            width = 210.dp,
+                            alignment = Alignment.TopEnd
+                        ) {
+                            val languageNames = listOf("简体中文", "English", "繁體中文")
+                            languageNames.forEachIndexed { index, name ->
+                                TclPopupMenuRow(
+                                    text = (if (index == Lang.activeMode()) "✓  " else "") + name,
+                                    selected = index == Lang.activeMode()
+                                ) {
+                                    languageOpen = false
+                                    Lang.switchTo(index)
+                                }
+                            }
+                        }
+                    }
+                    TclIconButton(TclIcons.minus, 28.dp, 16.dp, Color.White, onClick = onMinimize)
+                    TclIconButton(TclIcons.x, 28.dp, 16.dp, Color.White, onClick = onClose)
+                }
+            }
+        }
+    }
+}
+
+private data class SearchHit(
+    val title: String,
+    val sub: String,
+    val icon: Int,
+    val action: () -> Unit
+)
+
+@Composable
+private fun SearchOverlay(
+    open: Boolean,
+    instances: List<Instance>,
+    onClose: () -> Unit,
+    onOpenMain: (String) -> Unit,
+    onOpenInstance: (Instance) -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenSettingsSection: (String) -> Unit,
+    onOpenAccount: () -> Unit
+) {
+    var rendered by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val layerAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
+    val cardAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
+    val cardScale = remember { androidx.compose.animation.core.Animatable(0.96f) }
+    val cardY = remember { androidx.compose.animation.core.Animatable(8f) }
+
+    LaunchedEffect(open) {
+        if (open) {
+            rendered = true
+            layerAlpha.snapTo(0f)
+            cardAlpha.snapTo(0f)
+            cardScale.snapTo(0.96f)
+            cardY.snapTo(8f)
+            launch {
+                layerAlpha.animateTo(
+                    1f,
+                    tween(animDuration(120, LauncherPrefs.animSpeed), easing = androidx.compose.animation.core.LinearEasing)
+                )
+            }
+            launch {
+                cardAlpha.animateTo(1f, tween(animDuration(180, LauncherPrefs.animSpeed), easing = EaseOutCss))
+            }
+            launch {
+                cardScale.animateTo(1f, tween(animDuration(180, LauncherPrefs.animSpeed), easing = EaseOutCss))
+            }
+            launch {
+                cardY.animateTo(0f, tween(animDuration(180, LauncherPrefs.animSpeed), easing = EaseOutCss))
+            }
+            androidx.compose.runtime.withFrameNanos { }
+            runCatching { focusRequester.requestFocus() }
+        } else if (rendered) {
+            layerAlpha.animateTo(
+                0f,
+                tween(animDuration(120, LauncherPrefs.animSpeed), easing = androidx.compose.animation.core.LinearEasing)
+            )
+            rendered = false
+        }
+    }
+
+    val entries = buildList {
+        add(SearchHit("启动", "主页", TclIcons.play) { onOpenMain("launch") })
+        add(SearchHit("版本选择", "启动 → 版本选择", TclIcons.layers) { onOpenMain("launch") })
+        add(SearchHit("实例", "实例管理", TclIcons.box) { onOpenMain("instance") })
+        add(SearchHit("下载", "原版游戏与社区资源", TclIcons.download) { onOpenMain("download") })
+        add(SearchHit("联机", "EasyTier 虚拟局域网", TclIcons.globe) { onOpenMain("link") })
+        add(SearchHit("更多", "关于、新闻与实用工具", TclIcons.layers) { onOpenMain("other") })
+        add(SearchHit("检查更新", "启动器更新", TclIcons.refresh_cw) { onOpenMain("other") })
+        add(SearchHit("创建房间", "联机", TclIcons.create_room) { onOpenMain("link") })
+        add(SearchHit("加入房间", "联机", TclIcons.join_room) { onOpenMain("link") })
+        add(SearchHit("导入整合包", "实例", TclIcons.package_plus) { onOpenMain("instance") })
+        add(SearchHit("添加游戏目录", "实例", TclIcons.folder_plus) { onOpenMain("instance") })
+        add(SearchHit("更换皮肤", "账户管理", TclIcons.shirt) { onOpenAccount() })
+        add(SearchHit("账户管理", "添加或切换账户", TclIcons.user) { onOpenAccount() })
+        add(SearchHit("任务管理", "下载与安装任务", TclIcons.layout_list) { onOpenMain("download") })
+        add(SearchHit("新闻", "更多", TclIcons.newspaper) { onOpenMain("other") })
+        add(SearchHit("实用工具", "更多", TclIcons.tool_case) { onOpenMain("other") })
+        add(SearchHit("插件", "更多", TclIcons.puzzle) { onOpenMain("other") })
+        add(SearchHit("今日人品", "实用工具", TclIcons.coffee) { onOpenMain("other") })
+        add(SearchHit("关于", "更多", TclIcons.info) { onOpenMain("other") })
+        add(SearchHit("法律声明", "关于", TclIcons.scroll) { onOpenMain("other") })
+        add(SearchHit("开源地址", "关于", TclIcons.git_pull_request_arrow) { onOpenMain("other") })
+        add(SearchHit("参考与致谢", "关于", TclIcons.heart) { onOpenMain("other") })
+        instances.forEach { instance ->
+            add(SearchHit(instance.name, "实例 · ${instance.version}", TclIcons.box) {
+                onOpenInstance(instance)
+            })
+        }
+        val setup = listOf(
+            "启动" to "launch", "联机" to "link", "个性化" to "ui", "系统" to "system",
+            "Java" to "java", "日志" to "log", "存储与清理" to "cache",
+            "网络" to "network", "更多" to "more"
+        )
+        setup.forEach { (label, section) ->
+            add(SearchHit("设置 - $label", "设置", TclIcons.settings) {
+                onOpenSettingsSection(section)
+            })
+        }
+        val settingNames = listOf(
+            "启动选项" to "launch", "默认版本隔离" to "launch", "游戏窗口标题" to "launch",
+            "内存分配" to "launch", "联机设置" to "link", "主题" to "ui", "背景" to "ui",
+            "背景音乐" to "ui", "动画速度" to "ui", "窗口圆角" to "ui", "文件下载源" to "system",
+            "HTTP 代理" to "system", "语言" to "system", "Java 运行时" to "java",
+            "启动日志" to "log", "存储与清理" to "cache", "下载源测速" to "network",
+            "数据备份" to "more", "社区" to "more"
+        )
+        settingNames.forEach { (label, section) ->
+            if (none { it.title == "设置 - $label" }) {
+                add(SearchHit("设置 - $label", "设置", TclIcons.settings) {
+                    onOpenSettingsSection(section)
+                })
+            }
+        }
+    }
+
+    if (!rendered) return
+    val q = query.trim()
+    val filtered = entries.filter {
+        q.isEmpty() || it.title.contains(q, ignoreCase = true) || it.sub.contains(q, ignoreCase = true)
+    }.take(30)
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .zIndex(10f)
+            .graphicsLayer { alpha = layerAlpha.value }
+            .background(Color.Black.copy(alpha = 0.20f))
+            .clickNoRipple { onClose() }
+    ) {
+        Column(
+            Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 70.dp)
+                .widthIn(max = 430.dp)
+                .fillMaxWidth(0.92f)
+                .graphicsLayer {
+                    alpha = cardAlpha.value
+                    scaleX = cardScale.value
+                    scaleY = cardScale.value
+                    translationY = cardY.value * density
+                }
+                .shadow(
+                    18.dp,
+                    RoundedCornerShape(10.dp),
+                    ambientColor = TclColors.Text.copy(alpha = 0.3f),
+                    spotColor = TclColors.Text.copy(alpha = 0.3f)
+                )
+                .clip(RoundedCornerShape(10.dp))
+                .background(TclColors.DialogBg)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {}
+                .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 12.dp)
+        ) {
+            SearchField(query, "搜索页面、实例与设置（Ctrl+K）", Modifier.fillMaxWidth(), height = 34.dp, focusRequester = focusRequester) {
+                query = it
+            }
+            Spacer(Modifier.height(8.dp))
+            if (filtered.isNotEmpty()) {
+                val rows = filtered.size.coerceAtMost(7)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .height((rows * 40 - 2).dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    filtered.forEach { hit ->
+                        SearchRow(hit.title, hit.sub, hit.icon) {
+                            onClose()
+                            hit.action()
+                        }
+                    }
+                }
+            } else {
+                TclText(
+                    "没有匹配的结果",
+                    12f,
+                    TclColors.TextTertiary.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchRow(title: String, hint: String, icon: Int, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .clickNoRipple(onClick)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TclIcon(icon, 16.dp, TclColors.Text)
+        Spacer(Modifier.width(8.dp))
+        TclText(title, 12.5f, TclColors.Text, modifier = Modifier.weight(1f), maxLines = 1)
+        TclText(hint, 10.5f, TclColors.TextTertiary, maxLines = 1)
+    }
+}
+
+@Composable
+private fun DialogHost(
+    selected: Instance?,
+    onSelectInstance: (Instance) -> Unit,
+    onOpenDetail: () -> Unit
+) {
+    val ui = LocalUi.current
+    var rendered by remember { mutableStateOf<TclDialog?>(null) }
+    var visible by remember { mutableStateOf(false) }
+    val mask = remember { Animatable(0f) }
+    val cardAlpha = remember { Animatable(0f) }
+    val cardY = remember { Animatable(40f) }
+    val cardRotate = remember { Animatable(-4f) }
+
+    LaunchedEffect(ui.dialog) {
+        val next = ui.dialog
+        if (next != null) {
+            rendered = next
+            visible = true
+            launch {
+                mask.animateTo(
+                    0.353f,
+                    tween(animDuration(200, LauncherPrefs.animSpeed), easing = androidx.compose.animation.core.LinearEasing)
+                )
+            }
+            cardAlpha.snapTo(1f)
+            cardY.snapTo(40f)
+            cardRotate.snapTo(-4f)
+            delay(animDuration(60, LauncherPrefs.animSpeed).toLong())
+            launch {
+                cardY.animateTo(
+                    0f,
+                    tween(animDuration(300, LauncherPrefs.animSpeed), easing = top.tcraft.launcher.ui.theme.BackOut2)
+                )
+            }
+            launch {
+                cardRotate.animateTo(
+                    0f,
+                    tween(animDuration(300, LauncherPrefs.animSpeed), easing = top.tcraft.launcher.ui.theme.FluentOut2)
+                )
+            }
+        } else if (rendered != null) {
+            delay(animDuration(20, LauncherPrefs.animSpeed).toLong())
+            launch {
+                cardAlpha.animateTo(
+                    0f,
+                    tween(animDuration(80, LauncherPrefs.animSpeed), easing = androidx.compose.animation.core.LinearEasing)
+                )
+            }
+            launch {
+                cardY.animateTo(
+                    20f,
+                    tween(animDuration(150, LauncherPrefs.animSpeed), easing = top.tcraft.launcher.ui.theme.FluentOut3)
+                )
+            }
+            launch {
+                cardRotate.animateTo(
+                    6f,
+                    tween(animDuration(150, LauncherPrefs.animSpeed), easing = top.tcraft.launcher.ui.theme.FluentIn2)
+                )
+            }
+            launch {
+                mask.animateTo(
+                    0f,
+                    tween(
+                        animDuration(200, LauncherPrefs.animSpeed),
+                        delayMillis = animDuration(30, LauncherPrefs.animSpeed),
+                        easing = androidx.compose.animation.core.LinearEasing
+                    )
+                )
+            }
+            delay(animDuration(230, LauncherPrefs.animSpeed).toLong())
+            if (ui.dialog == null) {
+                visible = false
+                rendered = null
+            }
+        }
+    }
+
+    if (!visible && ui.dialog == null) return
+    val dialog = rendered ?: return
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .zIndex(20f)
+            .background(Color.Black.copy(alpha = mask.value))
+            .clickNoRipple { if (ui.dialog != null) ui.close() },
+        contentAlignment = Alignment.Center
+    ) {
+        val cardMaxHeight = minOf(maxHeight - 24.dp, 620.dp)
+        Column(
+            Modifier
+                .widthIn(max = 410.dp)
+                .fillMaxWidth(0.92f)
+                .heightIn(max = cardMaxHeight)
+                .graphicsLayer {
+                    alpha = cardAlpha.value
+                    translationY = cardY.value * density
+                    rotationZ = cardRotate.value
+                }
+                .shadow(
+                    20.dp,
+                    RoundedCornerShape(7.dp),
+                    ambientColor = TclColors.Text.copy(alpha = 0.8f),
+                    spotColor = TclColors.Text.copy(alpha = 0.8f)
+                )
+                .clip(RoundedCornerShape(7.dp))
+                .background(Color(0xFFFBFBFB))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {}
+                .verticalScroll(rememberScrollState())
+                .padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 18.dp)
+        ) {
+            when (dialog) {
+                is TclDialog.AddAccount -> AddAccountDialog(ui)
+                is TclDialog.MsLoginInfo -> MsLoginInfoDialog(ui)
+                is TclDialog.OfflineLogin -> OfflineLoginDialog(ui)
+                is TclDialog.YggdrasilLogin -> YggdrasilLoginDialog(ui)
+                is TclDialog.NideLogin -> NideLoginDialog(ui)
+                is TclDialog.CreateRoom -> CreateRoomDialog(ui)
+                is TclDialog.JoinRoom -> JoinRoomDialog(ui)
+                is TclDialog.VersionSelect -> VersionSelectDialog(
+                    selected = selected,
+                    onSelect = onSelectInstance,
+                    onClose = { ui.close() },
+                    onOpenDetail = onOpenDetail
+                )
+                is TclDialog.Confirm -> ConfirmDialog(ui, dialog)
+                is TclDialog.Input -> InputDialog(ui, dialog)
+                is TclDialog.Info -> {
+                    DialogTitle(dialog.title)
+                    Spacer(Modifier.height(14.dp))
+                    TclText(dialog.message, 12.5f, TclColors.TextSecondary, lineHeight = 19f)
+                    Spacer(Modifier.height(14.dp))
+                    DialogButtons {
+                        TclButton("确定", TclButtonType.Theme, Modifier.height(34.dp)) { ui.close() }
+                    }
+                }
+                is TclDialog.Choice -> {
+                    DialogTitle(dialog.title)
+                    Spacer(Modifier.height(10.dp))
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 160.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        dialog.options.forEachIndexed { index, option ->
+                            val pick = {
+                                dialog.onPick(index)
+                                ui.close()
+                            }
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(40.dp)
+                                    .clickNoRipple { pick() },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TclRadio(index == dialog.selected, option) { pick() }
+                            }
+                            if (index != dialog.options.lastIndex) DividerLine()
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    DialogButtons {
+                        TclButton("取消", TclButtonType.Normal, Modifier.height(34.dp)) { ui.close() }
+                    }
+                }
+                is TclDialog.FileBrowser -> FileBrowserDialog(ui, dialog)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreateRoomDialog(ui: UiController) {
+    val context = LocalContext.current
+    DialogTitle("创建房间")
+    TclText("房间已创建，把联机码发给朋友即可加入。", 12f, TclColors.TextSecondary)
+    Spacer(Modifier.height(10.dp))
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(TclColors.AccentPale2.copy(alpha = 0.55f))
+            .padding(vertical = 14.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        TclText(LinkStore.roomCode, 22f, TclColors.AccentDark, FontWeight.Bold)
+    }
+    Spacer(Modifier.height(10.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(TclColors.Green)
+        )
+        Spacer(Modifier.width(6.dp))
+        TclText("等待好友加入 · 房间人数 ${LinkStore.peers.size}/8", 11f, TclColors.TextSecondary)
+    }
+    Spacer(Modifier.height(14.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TclButton("复制联机码", TclButtonType.Theme) {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("联机码", LinkStore.roomCode))
+            ui.toast("已复制", "联机码 ${LinkStore.roomCode}")
+        }
+        TclButton("打开联机设置", TclButtonType.Normal) {
+            ui.close()
+            ui.toast("联机设置", "可在 设置 → 联机 中调整")
+        }
+        Spacer(Modifier.weight(1f))
+        TclButton("关闭", TclButtonType.Normal) { ui.close() }
+    }
+}
+
+@Composable
+private fun JoinRoomDialog(ui: UiController) {
+    val context = LocalContext.current
+    var code by remember { mutableStateOf("TCL-") }
+    DialogTitle("加入房间")
+    TclText("粘贴朋友发给你的联机码。", 12f, TclColors.TextSecondary)
+    Spacer(Modifier.height(10.dp))
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color.White)
+            .border(1.dp, TclColors.Accent.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        BasicTextField(
+            value = code,
+            onValueChange = { code = it },
+            singleLine = true,
+            textStyle = TextStyle(fontSize = 13.sp, color = TclColors.Text, fontWeight = FontWeight.Medium),
+            cursorBrush = SolidColor(TclColors.Accent),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    TclText("联机码区分大小写，请确认没有多余空格。", 10.5f, TclColors.TextTertiary)
+    Spacer(Modifier.height(14.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TclButton("加入房间", TclButtonType.Theme) {
+            val activity = context.findActivity()
+            if (activity == null) {
+                ui.toast("无法加入", "当前环境无法申请 VPN 权限")
+            } else if (TerracottaController.beginGuest(activity, code, AccountStore.current?.name ?: "TCraftPlayer")) {
+                ui.close()
+                ui.toast("正在加入房间", code.trim().uppercase())
+            } else {
+                ui.toast("联机码无效", TerracottaController.lastError ?: "请检查联机码格式")
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        TclButton("取消", TclButtonType.Normal) { ui.close() }
+    }
+}
+
+@Composable
+private fun VersionSelectDialog(
+    selected: Instance?,
+    onSelect: (Instance) -> Unit,
+    onClose: () -> Unit,
+    onOpenDetail: () -> Unit
+) {
+    DialogTitle("版本选择")
+    TclText("选择启动游戏时使用的实例。", 11.5f, TclColors.TextSecondary)
+    Spacer(Modifier.height(8.dp))
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = 160.dp)
+            .verticalScroll(rememberScrollState())
+    ) {
+        InstanceStore.instances.forEachIndexed { index, instance ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(
+                        if (selected?.name == instance.name) TclColors.AccentPale2.copy(alpha = 0.35f)
+                        else Color.Transparent
+                    )
+                    .clickNoRipple { onSelect(instance) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TclPic(instance.icon, 24.dp)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    TclText(instance.name, 12.5f, TclColors.Text)
+                    TclText("${instance.version} · ${instance.loader}", 10f, TclColors.TextTertiary)
+                }
+                TclRadio(selected?.name == instance.name, "") { onSelect(instance) }
+            }
+            if (index != InstanceStore.instances.lastIndex) DividerLine()
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TclButton("版本设置", TclButtonType.Highlight) {
+            onClose()
+            onOpenDetail()
+        }
+        Spacer(Modifier.weight(1f))
+        TclButton("取消", TclButtonType.Normal, onClick = onClose)
+        TclButton("确定", TclButtonType.Theme, onClick = onClose)
+    }
+}
+
+@Composable
+private fun LegalDialog(onAccept: () -> Unit, onDecline: () -> Unit) {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    val mask = remember { androidx.compose.animation.core.Animatable(0f) }
+    val cardAlpha = remember { androidx.compose.animation.core.Animatable(1f) }
+    val cardY = remember { androidx.compose.animation.core.Animatable(40f) }
+    val cardRotate = remember { androidx.compose.animation.core.Animatable(-4f) }
+
+    LaunchedEffect(Unit) {
+        launch {
+            mask.animateTo(
+                1f,
+                tween(animDuration(200, LauncherPrefs.animSpeed), easing = androidx.compose.animation.core.LinearEasing)
+            )
+        }
+        delay(animDuration(60, LauncherPrefs.animSpeed).toLong())
+        launch {
+            cardY.animateTo(0f, tween(animDuration(300, LauncherPrefs.animSpeed), easing = top.tcraft.launcher.ui.theme.BackOut2))
+        }
+        launch {
+            cardRotate.animateTo(0f, tween(animDuration(300, LauncherPrefs.animSpeed), easing = top.tcraft.launcher.ui.theme.FluentOut2))
+        }
+    }
+
+    fun closeThen(action: () -> Unit) {
+        if (closing) return
+        closing = true
+        scope.launch {
+            delay(animDuration(20, LauncherPrefs.animSpeed).toLong())
+            launch {
+                cardAlpha.animateTo(
+                    0f,
+                    tween(animDuration(80, LauncherPrefs.animSpeed), easing = androidx.compose.animation.core.LinearEasing)
+                )
+            }
+            launch {
+                cardY.animateTo(20f, tween(animDuration(150, LauncherPrefs.animSpeed), easing = top.tcraft.launcher.ui.theme.FluentOut3))
+            }
+            launch {
+                cardRotate.animateTo(6f, tween(animDuration(150, LauncherPrefs.animSpeed), easing = top.tcraft.launcher.ui.theme.FluentIn2))
+            }
+            launch {
+                mask.animateTo(
+                    0f,
+                    tween(
+                        animDuration(200, LauncherPrefs.animSpeed),
+                        delayMillis = animDuration(30, LauncherPrefs.animSpeed),
+                        easing = androidx.compose.animation.core.LinearEasing
+                    )
+                )
+            }
+            delay(animDuration(230, LauncherPrefs.animSpeed).toLong())
+            action()
+        }
+    }
+
+    BackHandler(enabled = true) { }
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .zIndex(30f)
+            .background(Color.Black.copy(alpha = mask.value))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {},
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = 520.dp)
+                .fillMaxWidth(0.92f)
+                .heightIn(max = maxHeight - 28.dp)
+                .graphicsLayer {
+                    alpha = cardAlpha.value
+                    translationY = cardY.value * density
+                    rotationZ = cardRotate.value
+                }
+                .shadow(
+                    24.dp,
+                    RoundedCornerShape(8.dp),
+                    ambientColor = TclColors.Text.copy(alpha = 0.34f),
+                    spotColor = TclColors.Text.copy(alpha = 0.34f)
+                )
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFFFFFFFF))
+                .verticalScroll(rememberScrollState())
+                .padding(start = 26.dp, end = 26.dp, top = 24.dp, bottom = 22.dp)
+        ) {
+            TclText("欢迎使用 TCraft Launcher", 24f, TclColors.AccentDark, FontWeight.SemiBold, lineHeight = 30f)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(TclColors.AccentDark)
+            )
+            TclText(
+                "首次使用前，请阅读并同意以下法律文档：",
+                14f,
+                TclColors.Text,
+                modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
+                lineHeight = 21f
+            )
+            Row(
+                Modifier.padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LegalLink("用户协议") {
+                    openBrowser(context, LauncherPrefs.TERMS_URL)
+                }
+                TclText("·", 14f, TclColors.TextTertiary.copy(alpha = 0.7f))
+                LegalLink("隐私政策") {
+                    openBrowser(context, LauncherPrefs.PRIVACY_URL)
+                }
+            }
+            TclText(
+                "点击链接会打开浏览器。不同意将立即退出启动器。",
+                12.5f,
+                TclColors.TextSecondary,
+                lineHeight = 18f
+            )
+            TclText(
+                "协议版本 ${LauncherPrefs.LEGAL_VERSION}",
+                11.5f,
+                TclColors.TextTertiary,
+                modifier = Modifier.padding(top = 10.dp)
+            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)
+            ) {
+                TclButton("不同意并退出", TclButtonType.Normal, Modifier.height(34.dp)) {
+                    closeThen(onDecline)
+                }
+                TclButton("同意并继续", TclButtonType.Highlight, Modifier.height(34.dp)) {
+                    closeThen(onAccept)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegalLink(text: String, onClick: () -> Unit) {
+    TclText(
+        text,
+        14f,
+        TclColors.AccentDark,
+        FontWeight.Medium,
+        modifier = Modifier.clickNoRipple(onClick),
+        maxLines = 1,
+        decoration = TextDecoration.Underline
+    )
+}
+
+private fun openBrowser(context: Context, url: String) {
+    runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    }.onFailure {
+        android.widget.Toast.makeText(context, "无法打开浏览器", android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}

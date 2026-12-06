@@ -1,0 +1,32 @@
+# Gradle
+.gradle/
+.kotlin/
+build/
+app/build/
+
+# Local SDK / signing
+local.properties
+*.jks
+*.keystore
+
+# Android Studio
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Build outputs
+*.apk
+*.aab
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+*.orig
+*.rej
+shots/
+captures/
+
+# Keep the Gradle wrapper
+!gradle/wrapper/gradle-wrapper.jar

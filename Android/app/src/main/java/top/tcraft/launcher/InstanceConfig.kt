@@ -1,0 +1,153 @@
+package top.tcraft.launcher
+
+import android.content.Context
+import android.content.SharedPreferences
+import org.json.JSONObject
+
+object InstanceConfig {
+    private lateinit var sp: SharedPreferences
+
+    fun init(context: Context) {
+        if (::sp.isInitialized) return
+        sp = context.getSharedPreferences("tcl_instance_config", Context.MODE_PRIVATE)
+    }
+
+    private fun read(name: String): JSONObject = runCatching {
+        JSONObject(sp.getString(name, "{}") ?: "{}")
+    }.getOrDefault(JSONObject())
+
+    private fun write(name: String, json: JSONObject) {
+        if (::sp.isInitialized) sp.edit().putString(name, json.toString()).apply()
+    }
+
+    fun ram(name: String): Int = read(name)
+        .optInt("ram", LauncherPrefs.settingInt("LaunchRamMax", 4096))
+        .coerceIn(512, 32768)
+
+    fun setRam(name: String, value: Int) {
+        write(name, read(name).put("ram", value.coerceIn(512, 32768)))
+    }
+
+    fun minRam(name: String): Int = read(name)
+        .optInt("minRam", LauncherPrefs.settingInt("LaunchRamMin", 0))
+        .coerceIn(0, 32768)
+
+    fun setMinRam(name: String, value: Int) {
+        write(name, read(name).put("minRam", value.coerceIn(0, 32768)))
+    }
+
+    fun fullscreen(name: String): Boolean =
+        read(name).optBoolean(
+            "fullscreen",
+            LauncherPrefs.settingInt("LaunchWindowType", 1).let { it == 0 || it == 4 }
+        )
+
+    fun setFullscreen(name: String, value: Boolean) {
+        write(name, read(name).put("fullscreen", value))
+    }
+
+    fun jvmArgs(name: String): String = read(name).optString("jvmArgs", "")
+
+    fun setJvmArgs(name: String, value: String) {
+        write(name, read(name).put("jvmArgs", value.trim()))
+    }
+
+    fun gameArgs(name: String): String = read(name).optString("gameArgs", "")
+
+    fun setGameArgs(name: String, value: String) {
+        write(name, read(name).put("gameArgs", value.trim()))
+    }
+
+    fun javaPath(name: String): String = read(name).optString("javaPath", "")
+
+    fun setJavaPath(name: String, value: String) {
+        write(name, read(name).put("javaPath", value.trim()))
+    }
+
+    fun preCommand(name: String): String = read(name).optString("preCommand", "")
+
+    fun setPreCommand(name: String, value: String) {
+        write(name, read(name).put("preCommand", value.trim()))
+    }
+
+    fun preCommandWait(name: String): Boolean = read(name).optBoolean(
+        "preCommandWait",
+        LauncherPrefs.settingBool("LaunchPreCommandWait", true)
+    )
+
+    fun setPreCommandWait(name: String, value: Boolean) {
+        write(name, read(name).put("preCommandWait", value))
+    }
+
+    fun gcMode(name: String): Int = read(name).optInt("gc", -1).coerceIn(-1, 4)
+
+    fun setGcMode(name: String, value: Int) {
+        write(name, read(name).put("gc", value.coerceIn(-1, 4)))
+    }
+
+    fun ipStack(name: String): Int = read(name).optInt("ipStack", -1).coerceIn(-1, 2)
+
+    fun setIpStack(name: String, value: Int) {
+        write(name, read(name).put("ipStack", value.coerceIn(-1, 2)))
+    }
+
+    fun lockMemoryMode(name: String): Int = read(name).optInt("lockMemory", -1).coerceIn(-1, 1)
+
+    fun setLockMemoryMode(name: String, value: Int) {
+        write(name, read(name).put("lockMemory", value.coerceIn(-1, 1)))
+    }
+
+    fun classpathHead(name: String): String = read(name).optString("classpathHead", "")
+
+    fun setClasspathHead(name: String, value: String) {
+        write(name, read(name).put("classpathHead", value.trim()))
+    }
+
+    fun width(name: String): Int = read(name).optInt(
+        "width",
+        LauncherPrefs.settingString("LaunchWindowWidth", "854").toIntOrNull() ?: 854
+    ).coerceIn(320, 7680)
+
+    fun height(name: String): Int = read(name).optInt(
+        "height",
+        LauncherPrefs.settingString("LaunchWindowHeight", "480").toIntOrNull() ?: 480
+    ).coerceIn(240, 4320)
+
+    fun setResolution(name: String, width: Int, height: Int) {
+        write(name, read(name).put("width", width).put("height", height))
+    }
+
+    fun isolation(name: String): Boolean = read(name).optBoolean("isolation", false)
+
+    fun setIsolation(name: String, value: Boolean) {
+        write(name, read(name).put("isolation", value))
+    }
+
+    fun rendererFollowGlobal(name: String): Boolean = read(name).optBoolean("rendererFollowGlobal", true)
+
+    fun setRendererFollowGlobal(name: String, value: Boolean) {
+        write(name, read(name).put("rendererFollowGlobal", value))
+    }
+
+    fun renderer(name: String): Int = read(name).optInt("renderer", RendererPolicy.AUTO)
+        .let { if (it in RendererPolicy.GL4ES..RendererPolicy.MOBILE_GLUES || it == RendererPolicy.AUTO) it else RendererPolicy.AUTO }
+
+    fun setRenderer(name: String, value: Int) {
+        write(name, read(name).put("renderer", value))
+    }
+
+    fun duplicate(oldName: String, newName: String) {
+        if (oldName == newName) return
+        write(newName, JSONObject(read(oldName).toString()))
+    }
+
+    fun rename(oldName: String, newName: String) {
+        if (oldName == newName) return
+        write(newName, JSONObject(read(oldName).toString()))
+        if (::sp.isInitialized) sp.edit().remove(oldName).apply()
+    }
+
+    fun remove(name: String) {
+        if (::sp.isInitialized) sp.edit().remove(name).apply()
+    }
+}

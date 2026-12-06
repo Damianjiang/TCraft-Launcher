@@ -1,0 +1,658 @@
+package top.tcraft.launcher
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.zip.ZipInputStream
+
+data class ModrinthProject(
+    val id: String,
+    val slug: String,
+    val title: String,
+    val description: String,
+    val author: String,
+    val downloads: Long,
+    val iconUrl: String,
+    val categories: List<String>,
+    val source: String = "modrinth",
+    val classId: Int = 0,
+    val url: String = ""
+)
+
+data class InstalledResource(
+    val title: String,
+    val fileName: String
+)
+
+data class ResourceFileVersion(
+    val id: String,
+    val name: String,
+    val versionNumber: String,
+    val gameVersions: List<String>,
+    val loaders: List<String>,
+    val fileName: String,
+    val downloadUrl: String,
+    val downloads: Long,
+    val date: String
+)
+
+data class ModUpdate(
+    val file: File,
+    val projectId: String,
+    val currentName: String,
+    val latestName: String,
+    val downloadUrl: String,
+    val fileName: String
+)
+
+object ModrinthService {
+    private const val MIRROR_API = "https://mod.mcimirror.top/modrinth/v2"
+    private const val OFFICIAL_API = "https://api.modrinth.com/v2"
+    private val API: String
+        get() = if (VersionRepository.downloadSource() == 1) OFFICIAL_API else MIRROR_API
+
+    private fun projectType(category: String): String = when (category) {
+        "Mod" -> "mod"
+        "整合包" -> "modpack"
+        "资源包" -> "resourcepack"
+        "光影包" -> "shader"
+        "数据包" -> "datapack"
+        "世界" -> "world"
+        else -> "mod"
+    }
+
+    suspend fun search(
+        category: String,
+        query: String,
+        gameVersion: String = "",
+        loader: String = "",
+        tag: String = "",
+        offset: Int = 0,
+        limit: Int = 20
+    ): List<ModrinthProject> = withContext(Dispatchers.IO) {
+        val effectiveQuery = LauncherPrefs.appContext?.let { EngineManager.translate(it, query) } ?: query
+        val facets = JSONArray().put(JSONArray().put("project_type:${projectType(category)}"))
+        if (gameVersion.isNotBlank()) facets.put(JSONArray().put("versions:$gameVersion"))
+        if (loader.isNotBlank()) facets.put(JSONArray().put("loaders:$loader"))
+        if (tag.isNotBlank()) facets.put(JSONArray().put("categories:$tag"))
+        val url = buildString {
+            append("$API/search?limit=${limit.coerceIn(1, 100)}&offset=${offset.coerceAtLeast(0)}&index=downloads")
+            if (effectiveQuery.isNotBlank()) append("&query=${URLEncoder.encode(effectiveQuery, "UTF-8")}")
+            append("&facets=${URLEncoder.encode(facets.toString(), "UTF-8")}")
+        }
+        val root = JSONObject(get(url))
+        val hits = root.optJSONArray("hits") ?: JSONArray()
+        val result = ArrayList<ModrinthProject>(hits.length())
+        for (i in 0 until hits.length()) {
+            val hit = hits.optJSONObject(i) ?: continue
+            val categories = ArrayList<String>()
+            hit.optJSONArray("categories")?.let { array ->
+                for (j in 0 until array.length()) categories.add(array.optString(j))
+            }
+            result.add(
+                ModrinthProject(
+                    id = hit.optString("project_id"),
+                    slug = hit.optString("slug"),
+                    title = hit.optString("title"),
+                    description = hit.optString("description"),
+                    author = hit.optString("author"),
+                    downloads = hit.optLong("downloads"),
+                    iconUrl = hit.optString("icon_url"),
+                    categories = categories,
+                    url = "https://modrinth.com/project/${hit.optString("slug")}"
+                )
+            )
+        }
+        result
+    }
+
+    suspend fun versions(project: ModrinthProject): List<ResourceFileVersion> = withContext(Dispatchers.IO) {
+        val array = JSONArray(get("$API/project/${project.id}/version"))
+        val result = ArrayList<ResourceFileVersion>(array.length())
+        for (i in 0 until array.length()) {
+            val version = array.optJSONObject(i) ?: continue
+            val files = version.optJSONArray("files") ?: continue
+            var fileJson: JSONObject? = null
+            for (j in 0 until files.length()) {
+                val candidate = files.optJSONObject(j) ?: continue
+                if (candidate.optBoolean("primary", false)) {
+                    fileJson = candidate
+                    break
+                }
+                if (fileJson == null) fileJson = candidate
+            }
+            val file = fileJson ?: continue
+            val url = file.optString("url")
+            if (url.isBlank()) continue
+            result.add(
+                ResourceFileVersion(
+                    id = version.optString("id"),
+                    name = version.optString("name"),
+                    versionNumber = version.optString("version_number"),
+                    gameVersions = version.optJSONArray("game_versions")?.toStringList().orEmpty(),
+                    loaders = version.optJSONArray("loaders")?.toStringList().orEmpty(),
+                    fileName = file.optString("filename").ifBlank { "${project.slug}.jar" },
+                    downloadUrl = url,
+                    downloads = version.optLong("downloads"),
+                    date = version.optString("date_published")
+                )
+            )
+        }
+        result.sortedByDescending { it.date }
+    }
+
+    suspend fun installVersion(
+        project: ModrinthProject,
+        category: String,
+        version: ResourceFileVersion,
+        instance: top.tcraft.launcher.model.Instance,
+        onProgress: (String) -> Unit
+    ): InstalledResource = withContext(Dispatchers.IO) {
+        val type = projectType(category)
+        val targetDir = when (type) {
+            "mod" -> File(InstancePaths.dataDir(instance), "mods")
+            "resourcepack" -> File(InstancePaths.dataDir(instance), "resourcepacks")
+            "shader" -> File(InstancePaths.dataDir(instance), "shaderpacks")
+            "datapack" -> File(InstancePaths.dataDir(instance), "datapacks")
+            "world" -> File(InstancePaths.dataDir(instance), "saves")
+            else -> File(InstancePaths.dataDir(instance), "modpacks")
+        }.apply { mkdirs() }
+        val target = File(targetDir, version.fileName)
+        onProgress("下载 ${version.fileName}")
+        download(version.downloadUrl, target)
+        InstalledResource(project.title, version.fileName)
+    }
+
+    private fun JSONArray.toStringList(): List<String> {
+        val out = ArrayList<String>(length())
+        for (i in 0 until length()) out.add(optString(i))
+        return out
+    }
+
+    suspend fun install(
+        project: ModrinthProject,
+        category: String,
+        instance: top.tcraft.launcher.model.Instance,
+        onProgress: (String) -> Unit
+    ): InstalledResource = withContext(Dispatchers.IO) {
+        val type = projectType(category)
+        val base = InstancePaths.dataDir(instance)
+        val targetDir = when (type) {
+            "mod" -> File(base, "mods")
+            "resourcepack" -> File(base, "resourcepacks")
+            "shader" -> File(base, "shaderpacks")
+            "datapack" -> File(base, "datapacks")
+            "world" -> File(base, "saves")
+            else -> File(base, "modpacks")
+        }.apply { mkdirs() }
+
+        val gameVersion = instance.version
+        val loader = when {
+            instance.loader.contains("Fabric", true) -> "fabric"
+            instance.loader.contains("Forge", true) -> "forge"
+            instance.loader.contains("NeoForge", true) -> "neoforge"
+            instance.loader.contains("Quilt", true) -> "quilt"
+            else -> ""
+        }
+        val versionsUrl = buildString {
+            append("$API/project/${project.id}/version")
+            append("?game_versions=${URLEncoder.encode("[\"$gameVersion\"]", "UTF-8")}")
+            if (loader.isNotBlank() && type == "mod") {
+                append("&loaders=${URLEncoder.encode("[\"$loader\"]", "UTF-8")}")
+            }
+        }
+        val versions = JSONArray(runCatching { get(versionsUrl) }.getOrElse {
+            get("$API/project/${project.id}/version")
+        })
+        if (versions.length() == 0) throw IllegalStateException("没有适配 $gameVersion 的版本")
+        val version = versions.optJSONObject(0) ?: throw IllegalStateException("版本数据无效")
+        val files = version.optJSONArray("files") ?: throw IllegalStateException("没有可下载文件")
+        var fileJson: JSONObject? = null
+        for (i in 0 until files.length()) {
+            val candidate = files.optJSONObject(i) ?: continue
+            if (candidate.optBoolean("primary", false)) {
+                fileJson = candidate
+                break
+            }
+            if (fileJson == null) fileJson = candidate
+        }
+        val file = fileJson ?: throw IllegalStateException("没有可下载文件")
+        val fileName = file.optString("filename").ifBlank { "${project.slug}.jar" }
+        val url = file.optString("url")
+        if (url.isBlank()) throw IllegalStateException("下载地址为空")
+        val target = File(targetDir, fileName)
+        onProgress("下载 $fileName")
+        download(url, target)
+        if (type == "mod") {
+            installDependencies(version, instance, base, onProgress, linkedSetOf(project.id), 0)
+        }
+        if (type == "modpack" && fileName.endsWith(".mrpack", true)) {
+            unpackMrpack(target, base, onProgress)
+        }
+        InstalledResource(project.title, fileName)
+    }
+
+    private suspend fun installDependencies(
+        version: JSONObject,
+        instance: top.tcraft.launcher.model.Instance,
+        base: File,
+        onProgress: (String) -> Unit,
+        seen: MutableSet<String>,
+        depth: Int
+    ) {
+        if (depth > 8) return
+        val dependencies = version.optJSONArray("dependencies") ?: return
+        val gameVersion = instance.version
+        val loader = when {
+            instance.loader.contains("Fabric", true) -> "fabric"
+            instance.loader.contains("Forge", true) -> "forge"
+            instance.loader.contains("NeoForge", true) -> "neoforge"
+            instance.loader.contains("Quilt", true) -> "quilt"
+            else -> ""
+        }
+        for (i in 0 until dependencies.length()) {
+            val dependency = dependencies.optJSONObject(i) ?: continue
+            if (dependency.optString("dependency_type", "required") != "required") continue
+            val projectId = dependency.optString("project_id")
+            if (projectId.isBlank() || !seen.add(projectId)) continue
+            onProgress("解析前置模组 $projectId")
+            val versionsUrl = buildString {
+                append("$API/project/$projectId/version")
+                append("?game_versions=${URLEncoder.encode("[\"$gameVersion\"]", "UTF-8")}")
+                if (loader.isNotBlank()) append("&loaders=${URLEncoder.encode("[\"$loader\"]", "UTF-8")}")
+            }
+            val versions = JSONArray(runCatching { get(versionsUrl) }.getOrElse {
+                get("$API/project/$projectId/version")
+            })
+            val dependencyVersion = versions.optJSONObject(0) ?: continue
+            val files = dependencyVersion.optJSONArray("files") ?: continue
+            var fileJson: JSONObject? = null
+            for (j in 0 until files.length()) {
+                val candidate = files.optJSONObject(j) ?: continue
+                if (candidate.optBoolean("primary", false)) {
+                    fileJson = candidate
+                    break
+                }
+                if (fileJson == null) fileJson = candidate
+            }
+            val file = fileJson ?: continue
+            val fileName = file.optString("filename").ifBlank { "$projectId.jar" }
+            val url = file.optString("url")
+            if (url.isBlank()) continue
+            val target = File(base, "mods").apply { mkdirs() }.resolve(fileName)
+            if (!target.isFile || target.length() == 0L) {
+                onProgress("下载前置 $fileName")
+                download(url, target)
+            }
+            installDependencies(dependencyVersion, instance, base, onProgress, seen, depth + 1)
+        }
+    }
+
+    suspend fun checkUpdates(instance: top.tcraft.launcher.model.Instance): List<ModUpdate> = withContext(Dispatchers.IO) {
+        val jars = File(InstancePaths.dataDir(instance), "mods").listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".jar") }.orEmpty()
+        if (jars.isEmpty()) return@withContext emptyList()
+        val hashToFile = LinkedHashMap<String, File>()
+        jars.forEach { jar -> runCatching { hashToFile[sha1(jar)] = jar } }
+        if (hashToFile.isEmpty()) return@withContext emptyList()
+        val hashes = JSONArray().apply { hashToFile.keys.forEach { put(it) } }
+        val body = JSONObject()
+            .put("hashes", hashes)
+            .put("algorithm", "sha1")
+        val current = JSONObject(post("$API/version_files", body))
+        val updateBody = JSONObject()
+            .put("hashes", hashes)
+            .put("algorithm", "sha1")
+            .put("game_versions", JSONArray().put(instance.version))
+        loaderOf(instance)?.let { updateBody.put("loaders", JSONArray().put(it)) }
+        val latest = JSONObject(post("$API/version_files/update", updateBody))
+        val result = ArrayList<ModUpdate>()
+        hashToFile.forEach { (hash, file) ->
+            val old = current.optJSONObject(hash) ?: return@forEach
+            val fresh = latest.optJSONObject(hash) ?: return@forEach
+            if (old.optString("id") == fresh.optString("id")) return@forEach
+            val files = fresh.optJSONArray("files") ?: return@forEach
+            val primary = (0 until files.length())
+                .mapNotNull { files.optJSONObject(it) }
+                .firstOrNull { it.optBoolean("primary", false) }
+                ?: files.optJSONObject(0) ?: return@forEach
+            val url = primary.optString("url")
+            if (url.isBlank()) return@forEach
+            result.add(
+                ModUpdate(
+                    file = file,
+                    projectId = fresh.optString("project_id"),
+                    currentName = old.optString("version_number").ifBlank { file.name },
+                    latestName = fresh.optString("version_number").ifBlank { fresh.optString("name") },
+                    downloadUrl = url,
+                    fileName = primary.optString("filename").ifBlank { file.name }
+                )
+            )
+        }
+        result
+    }
+
+    suspend fun applyUpdate(update: ModUpdate): File = withContext(Dispatchers.IO) {
+        val target = File(update.file.parentFile, update.fileName)
+        download(update.downloadUrl, target)
+        if (target.absolutePath != update.file.absolutePath && update.file.isFile) {
+            update.file.delete()
+        }
+        target
+    }
+
+    private fun loaderOf(instance: top.tcraft.launcher.model.Instance): String? = when {
+        instance.loader.contains("Fabric", true) -> "fabric"
+        instance.loader.contains("NeoForge", true) -> "neoforge"
+        instance.loader.contains("Forge", true) -> "forge"
+        instance.loader.contains("Quilt", true) -> "quilt"
+        else -> null
+    }
+
+    private fun sha1(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-1")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun post(url: String, body: JSONObject): String {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 15000
+            readTimeout = 20000
+            setRequestProperty("User-Agent", "TCraft-Launcher-Android/1.6.0")
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            if (code !in 200..299) throw IllegalStateException("HTTP $code")
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    suspend fun installModpack(
+        context: android.content.Context,
+        project: ModrinthProject,
+        onProgress: (String) -> Unit
+    ): InstalledResource = withContext(Dispatchers.IO) {
+        onProgress("读取整合包版本")
+        val versions = JSONArray(runCatching { get("$API/project/${project.id}/version") }.getOrElse {
+            throw IllegalStateException("无法读取整合包版本")
+        })
+        val version = versions.optJSONObject(0) ?: throw IllegalStateException("整合包没有可用版本")
+        val files = version.optJSONArray("files") ?: throw IllegalStateException("整合包没有文件")
+        var fileJson: JSONObject? = null
+        for (i in 0 until files.length()) {
+            val candidate = files.optJSONObject(i) ?: continue
+            if (candidate.optBoolean("primary", false)) {
+                fileJson = candidate
+                break
+            }
+            if (fileJson == null) fileJson = candidate
+        }
+        val file = fileJson ?: throw IllegalStateException("整合包没有文件")
+        val fileName = file.optString("filename").ifBlank { "${project.slug}.mrpack" }
+        val url = file.optString("url")
+        if (url.isBlank()) throw IllegalStateException("整合包下载地址为空")
+        val temp = File(context.cacheDir, "modpack-${project.slug}-${System.currentTimeMillis()}.mrpack")
+        onProgress("下载整合包 $fileName")
+        download(url, temp)
+        try {
+            var indexText: String? = null
+            ZipInputStream(temp.inputStream().buffered()).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    if (entry.name == "modrinth.index.json") {
+                        indexText = zip.readBytes().toString(Charsets.UTF_8)
+                        break
+                    }
+                    zip.closeEntry()
+                }
+            }
+            val index = JSONObject(indexText ?: throw IllegalStateException("整合包缺少 modrinth.index.json"))
+            val dependencies = index.optJSONObject("dependencies")
+                ?: throw IllegalStateException("整合包缺少游戏依赖")
+            val gameVersion = dependencies.optString("minecraft")
+            if (gameVersion.isBlank()) throw IllegalStateException("整合包没有指定 Minecraft 版本")
+            val remote = VersionRepository.loadVersions().firstOrNull { it.id == gameVersion }
+                ?: throw IllegalStateException("找不到 Minecraft $gameVersion")
+            val loaderKey = when {
+                dependencies.has("fabric-loader") -> "Fabric"
+                dependencies.has("quilt-loader") -> "Quilt"
+                dependencies.has("neoforge") -> "NeoForge"
+                dependencies.has("forge") -> "Forge"
+                else -> ""
+            }
+            onProgress("安装整合包运行环境 $gameVersion${if (loaderKey.isBlank()) "" else " · $loaderKey"}")
+            val profileId = when (loaderKey) {
+                "Fabric", "Quilt" -> VersionRepository.installLoader(context, remote, loaderKey, onProgress = { p, s ->
+                    onProgress("$s ${(p * 100).toInt()}%")
+                })
+                "Forge", "NeoForge" -> ForgeInstaller.install(context, remote, loaderKey, onProgress = { p, s ->
+                    onProgress("$s ${(p * 100).toInt()}%")
+                })
+                else -> {
+                    VersionRepository.install(context, remote) { p, s ->
+                        onProgress("$s ${(p * 100).toInt()}%")
+                    }
+                    remote.id
+                }
+            }
+            val created = InstanceStore.selected?.takeIf { it.version == profileId }
+                ?: InstanceStore.instances.firstOrNull { it.version == profileId }
+                ?: throw IllegalStateException("整合包运行环境没有生成实例")
+            var packName = project.title.ifBlank { project.slug }.trim()
+            if (packName.isBlank()) packName = "整合包 $profileId"
+            if (InstanceStore.instances.any { it.name == packName && it.version != profileId }) {
+                packName = "$packName · 整合包"
+            }
+            InstanceStore.rename(created, packName)
+            val instance = InstanceStore.selected?.takeIf { it.version == profileId }
+                ?: InstanceStore.instances.firstOrNull { it.version == profileId } ?: created
+            val base = InstancePaths.dataDir(instance).apply { mkdirs() }
+            onProgress("释放整合包文件")
+            unpackMrpack(temp, base, onProgress)
+            onProgress("整合包安装完成")
+            InstalledResource(packName, fileName)
+        } finally {
+            temp.delete()
+        }
+    }
+
+    suspend fun importArchive(        context: android.content.Context,
+        uri: android.net.Uri,
+        instance: top.tcraft.launcher.model.Instance,
+        onProgress: (String) -> Unit
+    ) = withContext(Dispatchers.IO) {
+        val name = runCatching {
+            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+        }.getOrNull().orEmpty()
+        val temp = File(context.cacheDir, "import-${System.currentTimeMillis()}.${if (name.endsWith(".mrpack", true)) "mrpack" else "zip"}")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(temp).use { output -> input.copyTo(output) }
+        } ?: throw IllegalStateException("无法读取所选文件")
+        try {
+            val base = InstancePaths.dataDir(instance)
+            if (name.endsWith(".mrpack", true) || temp.extension.equals("mrpack", true)) {
+                unpackMrpack(temp, base, onProgress)
+            } else {
+                unzipArchive(temp, base, onProgress)
+            }
+        } finally {
+            temp.delete()
+        }
+    }
+
+    private fun unzipArchive(zipFile: File, base: File, onProgress: (String) -> Unit) {
+        base.mkdirs()
+        var lastUpdate = 0L
+        ZipInputStream(zipFile.inputStream().buffered()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                val name = entry.name.replace('\\', '/')
+                if (name.isBlank() || name.contains("..") || name.startsWith("/")) {
+                    zip.closeEntry()
+                    continue
+                }
+                val target = File(base, name)
+                if (entry.isDirectory) {
+                    target.mkdirs()
+                } else {
+                    target.parentFile?.mkdirs()
+                    FileOutputStream(target).use { output -> zip.copyTo(output) }
+                }
+                zip.closeEntry()
+                val now = System.currentTimeMillis()
+                if (now - lastUpdate > 120) {
+                    lastUpdate = now
+                    onProgress("解压 $name")
+                }
+            }
+        }
+    }
+
+    fun listInstalled(instance: top.tcraft.launcher.model.Instance, category: String): List<File> {        val base = InstancePaths.dataDir(instance)
+        val dir = when (category) {
+            "Mod" -> File(base, "mods")
+            "资源包" -> File(base, "resourcepacks")
+            "光影包" -> File(base, "shaderpacks")
+            "数据包" -> File(base, "datapacks")
+            "世界" -> File(base, "saves")
+            else -> File(base, "modpacks")
+        }
+        return dir.listFiles()?.filter { it.isFile }?.sortedBy { it.name.lowercase() }.orEmpty()
+    }
+
+    private fun unpackMrpack(pack: File, base: File, onProgress: (String) -> Unit) {
+        val overridesDir = File(base, ".tcl_modpack_tmp")
+        overridesDir.deleteRecursively()
+        overridesDir.mkdirs()
+        var indexJson: String? = null
+        ZipInputStream(pack.inputStream().buffered()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (entry.isDirectory) continue
+                val name = entry.name.replace('\\', '/')
+                if (name == "modrinth.index.json") {
+                    indexJson = zip.readBytes().toString(Charsets.UTF_8)
+                } else if (name.startsWith("overrides/")) {
+                    val relative = name.removePrefix("overrides/")
+                    if (relative.isBlank() || relative.contains("..")) continue
+                    val target = File(overridesDir, relative)
+                    target.parentFile?.mkdirs()
+                    FileOutputStream(target).use { output -> zip.copyTo(output) }
+                }
+                zip.closeEntry()
+            }
+        }
+        indexJson?.let { raw ->
+            val files = runCatching { JSONObject(raw).optJSONArray("files") }.getOrNull()
+            if (files != null) {
+                for (i in 0 until files.length()) {
+                    val entry = files.optJSONObject(i) ?: continue
+                    val env = entry.optJSONObject("env")
+                    if (env?.optString("client") == "unsupported") continue
+                    val path = entry.optString("path").replace('\\', '/')
+                    if (path.isBlank() || path.contains("..") || path.startsWith("/")) continue
+                    val urls = entry.optJSONArray("downloads") ?: continue
+                    val url = if (urls.length() > 0) urls.optString(0) else ""
+                    if (url.isBlank()) continue
+                    onProgress("下载整合包文件 $path")
+                    val target = File(base, path)
+                    target.parentFile?.mkdirs()
+                    download(url, target)
+                }
+            }
+        }
+        onProgress("应用整合包覆盖文件")
+        overridesDir.copyRecursively(base, overwrite = true)
+        overridesDir.deleteRecursively()
+    }
+
+    private fun download(url: String, target: File) {
+        val mirror = if (url.startsWith("https://cdn.modrinth.com")) {
+            "https://mod.mcimirror.top" + url.removePrefix("https://cdn.modrinth.com")
+        } else {
+            ""
+        }
+        val candidates = if (VersionRepository.downloadSource() == 1) {
+            listOf(url)
+        } else {
+            listOf(mirror, url).filter { it.isNotBlank() }.distinct()
+        }
+        var lastError: Exception? = null
+        for (candidate in candidates) {
+            try {
+                val connection = (URL(candidate).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 20000
+                    readTimeout = 60000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "TCraft-Launcher-Android/1.9.0")
+                }
+                try {
+                    val code = connection.responseCode
+                    if (code !in 200..299) throw IllegalStateException("下载失败（HTTP $code）")
+                    target.parentFile?.mkdirs()
+                    connection.inputStream.use { input ->
+                        FileOutputStream(target).use { output -> NetThrottle.copy(input, output) }
+                    }
+                    return
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (e: Exception) {
+                lastError = e
+                target.delete()
+            }
+        }
+        throw lastError ?: IllegalStateException("下载失败")
+    }
+
+    private fun get(url: String): String {
+        val candidates = when {
+            VersionRepository.downloadSource() == 1 -> listOf(url)
+            url.startsWith(MIRROR_API) -> listOf(url, OFFICIAL_API + url.removePrefix(MIRROR_API))
+            url.startsWith(OFFICIAL_API) -> listOf(url, MIRROR_API + url.removePrefix(OFFICIAL_API))
+            else -> listOf(url)
+        }
+        var lastError: Exception? = null
+        for (candidate in candidates.distinct()) {
+            val connection = (URL(candidate).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15000
+                readTimeout = 20000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "TCraft-Launcher-Android/1.9.0")
+                setRequestProperty("Accept", "application/json")
+            }
+            try {
+                val code = connection.responseCode
+                if (code !in 200..299) throw IllegalStateException("HTTP $code")
+                return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } catch (e: Exception) {
+                lastError = e
+            } finally {
+                connection.disconnect()
+            }
+        }
+        throw lastError ?: IllegalStateException("网络请求失败")
+    }
+}

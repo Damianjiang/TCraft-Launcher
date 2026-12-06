@@ -1,0 +1,67 @@
+package top.tcraft.launcher
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+
+object SafImporter {
+    suspend fun importTree(
+        context: Context,
+        treeUri: Uri,
+        dest: File,
+        onProgress: (String) -> Unit
+    ): Int = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+        var count = 0
+        fun copyDirectory(documentId: String, target: File) {
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
+            resolver.query(
+                children,
+                arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE
+                ),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val id = cursor.getString(0) ?: continue
+                    val name = safeName(cursor.getString(1) ?: continue) ?: continue
+                    val mime = cursor.getString(2).orEmpty()
+                    val childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
+                    val out = File(target, name)
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        out.mkdirs()
+                        copyDirectory(id, out)
+                    } else {
+                        out.parentFile?.mkdirs()
+                        runCatching {
+                            resolver.openInputStream(childUri)?.use { input ->
+                                FileOutputStream(out).use { output -> input.copyTo(output) }
+                            } ?: return@runCatching
+                            count++
+                            if (count % 50 == 0) onProgress("已复制 $count 个文件")
+                        }
+                    }
+                }
+            }
+        }
+        dest.mkdirs()
+        copyDirectory(rootId, dest)
+        onProgress("已复制 $count 个文件")
+        count
+    }
+
+    private fun safeName(raw: String): String? {
+        val clean = raw.replace('\\', '/').substringAfterLast('/').trim()
+        if (clean.isBlank() || clean == "." || clean == "..") return null
+        return clean
+    }
+}
