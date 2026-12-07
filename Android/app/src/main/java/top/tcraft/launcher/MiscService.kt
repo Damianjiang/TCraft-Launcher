@@ -13,7 +13,7 @@ import java.net.URL
 object MiscService {
     const val REPO = "Damianjiang/TCraft-Launcher"
 
-    data class ApkRelease(val version: String, val url: String, val name: String)
+    data class ApkRelease(val version: String, val url: String, val name: String, val notes: String = "")
 
     fun cacheSize(context: Context): Long {
         val dir = context.cacheDir
@@ -32,6 +32,7 @@ object MiscService {
         runCatching {
             val root = JSONObject(get("https://api.github.com/repos/$REPO/releases/latest"))
             val tag = root.optString("tag_name").removePrefix("v")
+            val notes = root.optString("body")
             val assets = root.optJSONArray("assets") ?: return@runCatching null
             var fallback: ApkRelease? = null
             for (i in 0 until assets.length()) {
@@ -39,7 +40,7 @@ object MiscService {
                 val name = item.optString("name")
                 val url = item.optString("browser_download_url")
                 if (!name.endsWith(".apk", true) || url.isBlank()) continue
-                val release = ApkRelease(tag, url, name)
+                val release = ApkRelease(tag, url, name, notes)
                 if (name.contains("android", true)) return@runCatching release
                 if (fallback == null) fallback = release
             }

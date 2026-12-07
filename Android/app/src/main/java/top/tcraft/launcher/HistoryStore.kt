@@ -44,6 +44,21 @@ object HistoryStore {
         sp.edit().putString(KEY, array.toString()).apply()
     }
 
+    fun clearFor(instance: top.tcraft.launcher.model.Instance) {
+        if (!::sp.isInitialized) return
+        val prefix = "${instance.name} · "
+        val array = JSONArray()
+        read().filterNot { it.detail.startsWith(prefix) }.forEach {
+            array.put(
+                JSONObject()
+                    .put("time", it.time)
+                    .put("action", it.action)
+                    .put("detail", it.detail)
+            )
+        }
+        sp.edit().putString(KEY, array.toString()).apply()
+    }
+
     fun read(): List<HistoryItem> {
         if (!::sp.isInitialized) return emptyList()
         return runCatching {

@@ -320,8 +320,8 @@ fun GlassCard(
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                Color.White.copy(alpha = 0.26f),
-                                Color.White.copy(alpha = 0.04f),
+                                Color.White.copy(alpha = if (TclColors.dark) 0.05f else 0.26f),
+                                Color.White.copy(alpha = if (TclColors.dark) 0.01f else 0.04f),
                                 Color.Transparent
                             )
                         )
@@ -352,12 +352,12 @@ fun TclButton(
     val baseBg = when (type) {
         TclButtonType.Theme -> TclColors.AccentDark
         TclButtonType.Dark -> Color(0xFF19191E).copy(alpha = 214f / 255f)
-        else -> Color.White.copy(alpha = 85f / 255f)
+        else -> if (TclColors.dark) Color.White.copy(alpha = 22f / 255f) else Color.White.copy(alpha = 85f / 255f)
     }
     val hoverBg = when (type) {
         TclButtonType.Theme -> TclColors.Accent
         TclButtonType.Dark -> Color(0xFF29292F).copy(alpha = 230f / 255f)
-        TclButtonType.Red -> Color(0xFFFBDDDD).copy(alpha = 128f / 255f)
+        TclButtonType.Red -> if (TclColors.dark) TclColors.Red.copy(alpha = 0.20f) else Color(0xFFFBDDDD).copy(alpha = 128f / 255f)
         else -> TclColors.AccentPale3
     }
     val baseBorder = when (type) {
@@ -918,7 +918,7 @@ fun TclPopupMenu(
                     spotColor = TclColors.Text.copy(alpha = 0.32f)
                 )
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFFFBFBFB))
+                .background(TclColors.DialogBg)
                 .border(1.dp, TclColors.Text.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
                 .padding(8.dp)
                 .verticalScroll(rememberScrollState()),
@@ -981,7 +981,7 @@ fun TclCheckbox(checked: Boolean, text: String, onChange: (Boolean) -> Unit) {
                 .padding(start = 1.dp)
                 .size(18.dp)
                 .clip(RoundedCornerShape(3.dp))
-                .background(Color.White.copy(alpha = 0.333f))
+                .background(TclColors.fieldBg)
                 .border(1.1.dp, border, RoundedCornerShape(3.dp)),
             contentAlignment = Alignment.Center
         ) {
@@ -1025,7 +1025,7 @@ fun TclRadio(selected: Boolean, text: String, enabled: Boolean = true, onClick: 
                 Modifier
                     .size(18.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.333f))
+                    .background(TclColors.fieldBg)
                     .border(1.1.dp, border, CircleShape)
             )
             if (dot > 0.01f) {
@@ -1108,7 +1108,7 @@ fun TclSlider(
             val cy = size.height / 2f
             val trackH = 4.dp.toPx()
             drawRoundRect(
-                color = Color(0xFFD8D5CB),
+                color = TclColors.Line.copy(alpha = 0.85f),
                 topLeft = Offset(0f, cy - trackH / 2),
                 size = Size(size.width, trackH),
                 cornerRadius = CornerRadius(trackH / 2)
@@ -1215,7 +1215,7 @@ fun Tag(text: String, color: Color) {
 }
 
 @Composable
-fun DividerLine(color: Color = Color(0xFFEBEBEB)) {
+fun DividerLine(color: Color = TclColors.Line.copy(alpha = 0.55f)) {
     Box(
         Modifier
             .fillMaxWidth()

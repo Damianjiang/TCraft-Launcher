@@ -71,6 +71,7 @@ object GameLauncher {
     fun launch(
         context: Context,
         instance: top.tcraft.launcher.model.Instance,
+        extraArgs: List<String> = emptyList(),
         onResult: (String?, String) -> Unit
     ) {
         Thread {
@@ -107,7 +108,7 @@ object GameLauncher {
                 val ready = manual.isFile || JreManager.ensure(context, major) { lastStatus = it }
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     if (!ready) onResult("Java 运行时解压失败，请在设置中手动指定 Java 路径", "")
-                    else launchInternal(context, instance, major, onResult)
+                    else launchInternal(context, instance, major, extraArgs, onResult)
                 }
             }
         }.apply { isDaemon = true; name = "tcl-runtime" }.start()
@@ -117,6 +118,7 @@ object GameLauncher {
         context: Context,
         instance: top.tcraft.launcher.model.Instance,
         javaMajor: Int,
+        extraArgs: List<String>,
         onResult: (String?, String) -> Unit
     ) {
         val problem = preflight(context, instance)
@@ -340,6 +342,7 @@ object GameLauncher {
         InstanceConfig.gameArgs(instance.name)
             .let { splitArgs(it) }
             .forEach { gameArgs.add(substitute(it, placeholders)) }
+        extraArgs.filter { it.isNotBlank() }.forEach { gameArgs.add(it) }
 
         if (InstanceConfig.fullscreen(instance.name) && !gameArgs.contains("--fullscreen")) {
             gameArgs.add("--fullscreen")

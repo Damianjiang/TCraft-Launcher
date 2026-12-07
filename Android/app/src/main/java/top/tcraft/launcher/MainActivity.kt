@@ -26,6 +26,8 @@ class MainActivity : ComponentActivity() {
         ) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 9001)
         }
+        TclFonts.refresh(this)
+        MusicPlayer.init(this)
         setContent {
             LauncherRoot(this@MainActivity)
         }
@@ -50,6 +52,11 @@ class MainActivity : ComponentActivity() {
         if (requestCode == TerracottaController.REQUEST_VPN) {
             TerracottaController.onVpnResult(resultCode == RESULT_OK)
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        LauncherPrefs.refreshSystemDarkMode()
     }
 
     override fun onResume() {

@@ -13,7 +13,8 @@ data class Instance(
     val subtitle: String = "",
     val gameDir: String = "",
     val collection: String = "",
-    val colorTag: Int = 0
+    val colorTag: Int = 0,
+    val installedAt: Long = 0L
 )
 
 data class McVersion(

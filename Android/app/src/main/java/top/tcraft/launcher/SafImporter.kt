@@ -9,6 +9,14 @@ import java.io.File
 import java.io.FileOutputStream
 
 object SafImporter {
+    fun displayName(context: Context, uri: Uri): String {
+        val name = runCatching {
+            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+        }.getOrNull()
+        return name?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment.orEmpty().substringAfterLast('/')
+    }
+
     suspend fun importTree(
         context: Context,
         treeUri: Uri,

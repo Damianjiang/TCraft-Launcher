@@ -1,6 +1,8 @@
 package top.tcraft.launcher
 
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -27,6 +29,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         fun onToggleMouse(): Boolean
         fun onToggleGamepad(): Boolean
         fun onToggleTouchControls(): Boolean
+        fun onRotate(mode: Int)
         fun onOpenLog()
         fun onReturnLauncher()
         fun onExitGame()
@@ -42,16 +45,20 @@ class GameMenuView(context: Context) : FrameLayout(context) {
     private val panelColor = Color.argb(244, 26, 25, 22)
     private val ballSize = dp(54)
     private val touchSlop = dp(8).toFloat()
+    private val tabNames = listOf("仪表", "触控", "鼠标", "手柄", "旋转", "终端")
 
     private val ball: TextView
     private val panel: LinearLayout
     private val panelScroll: ScrollView
+    private val tabBar: LinearLayout
+    private val content: LinearLayout
+    private val tabButtons = mutableListOf<TextView>()
     private lateinit var info: TextView
-    private lateinit var performanceRow: TextView
-    private lateinit var mouseRow: TextView
-    private lateinit var gamepadRow: TextView
-    private lateinit var touchRow: TextView
-    private lateinit var logRow: TextView
+    private var performanceRow: TextView? = null
+    private var mouseRow: TextView? = null
+    private var gamepadRow: TextView? = null
+    private var touchRow: TextView? = null
+    private var logRow: TextView? = null
     private var gamepadConnected = false
     private var gamepadEnabled = true
     private var touchVisible = true
@@ -66,9 +73,12 @@ class GameMenuView(context: Context) : FrameLayout(context) {
     private var menuOpen = false
     private var performanceOn = false
     private var mouseGrabbed = false
+    private var rotationMode = 0
+    private var selectedTab = 0
 
     init {
         setWillNotDraw(true)
+        rotationMode = prefs.getInt("rotation_mode", 0).coerceIn(0, 2)
         ball = TextView(context).apply {
             text = "T"
             gravity = Gravity.CENTER
@@ -82,8 +92,15 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         }
         panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             background = rounded(panelColor, accent, 16)
+        }
+        tabBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        content = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
         }
         panelScroll = ScrollView(context).apply {
             isFillViewport = false
@@ -94,9 +111,9 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         addView(ball, LayoutParams(ballSize, ballSize))
         addView(
             panelScroll,
-            LayoutParams(dp(300), dp(390), Gravity.END or Gravity.BOTTOM).apply {
-                rightMargin = dp(12)
-                bottomMargin = dp(18)
+            LayoutParams(dp(332), dp(430), Gravity.END or Gravity.BOTTOM).apply {
+                rightMargin = dp(10)
+                bottomMargin = dp(14)
             }
         )
         buildPanel()
@@ -122,63 +139,84 @@ class GameMenuView(context: Context) : FrameLayout(context) {
             isClickable = true
             setOnClickListener { hideMenu() }
         }
-        header.addView(title, LinearLayout.LayoutParams(0, dp(38), 1f))
-        header.addView(close, LinearLayout.LayoutParams(dp(38), dp(38)))
+        header.addView(title, LinearLayout.LayoutParams(0, dp(36), 1f))
+        header.addView(close, LinearLayout.LayoutParams(dp(36), dp(36)))
         panel.addView(header)
 
         info = TextView(context).apply {
             setTextColor(muted)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setPadding(0, 0, 0, dp(8))
+            setPadding(0, 0, 0, dp(2))
         }
         panel.addView(info)
 
-        panel.addView(menuRow("继续游戏") {
+        tabNames.forEachIndexed { index, name ->
+            val tab = TextView(context).apply {
+                text = name
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                isClickable = true
+                setOnClickListener { selectTab(index) }
+            }
+            tabBar.addView(tab, LinearLayout.LayoutParams(0, dp(32), 1f).apply {
+                marginEnd = dp(3)
+            })
+            tabButtons.add(tab)
+        }
+        panel.addView(tabBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        panel.addView(content, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        selectTab(0)
+    }
+
+    private fun selectTab(index: Int) {
+        selectedTab = index.coerceIn(0, tabNames.lastIndex)
+        tabButtons.forEachIndexed { i, tab ->
+            val active = i == selectedTab
+            tab.setTextColor(if (active) accent else muted)
+            tab.background = rounded(
+                if (active) Color.argb(34, 214, 190, 134) else Color.TRANSPARENT,
+                Color.TRANSPARENT,
+                8
+            )
+        }
+        rebuildContent()
+    }
+
+    private fun rebuildContent() {
+        content.removeAllViews()
+        performanceRow = null
+        mouseRow = null
+        gamepadRow = null
+        touchRow = null
+        logRow = null
+        when (selectedTab) {
+            0 -> buildDashboard()
+            1 -> buildTouchTab()
+            2 -> buildMouseTab()
+            3 -> buildGamepadTab()
+            4 -> buildRotationTab()
+            else -> buildTerminalTab()
+        }
+    }
+
+    private fun buildDashboard() {
+        content.addView(menuRow("继续游戏") {
             hideMenu()
             listener?.onResumeGame()
         })
-        panel.addView(menuRow("编辑控件") {
+        content.addView(menuRow("编辑控件") {
             hideMenu()
             listener?.onEditControls()
         })
-        panel.addView(menuRow("游戏内聊天") {
+        content.addView(menuRow("游戏内聊天") {
             hideMenu()
             listener?.onChat()
         })
-        panel.addView(menuRow("截图") {
+        content.addView(menuRow("截图") {
             hideMenu()
             listener?.onScreenshot()
         })
-        performanceRow = menuRow("") {
-            performanceOn = listener?.onTogglePerformance() ?: !performanceOn
-            updatePerformanceRow()
-        }
-        panel.addView(performanceRow)
-        mouseRow = menuRow("") {
-            mouseGrabbed = listener?.onToggleMouse() ?: !mouseGrabbed
-            updateMouseRow()
-        }
-        panel.addView(mouseRow)
-        gamepadRow = menuRow("") {
-            if (!gamepadConnected) {
-                info.text = "未检测到手柄，请连接蓝牙或 USB 手柄"
-                return@menuRow
-            }
-            gamepadEnabled = listener?.onToggleGamepad() ?: !gamepadEnabled
-            updateGamepadRow()
-        }
-        panel.addView(gamepadRow)
-        touchRow = menuRow("") {
-            touchVisible = listener?.onToggleTouchControls() ?: !touchVisible
-            updateTouchRow()
-        }
-        panel.addView(touchRow)
-        logRow = menuRow("查看运行日志") {
-            hideMenu()
-            listener?.onOpenLog()
-        }
-        panel.addView(logRow)
-        panel.addView(menuRow("返回启动器") {
+        content.addView(menuRow("返回启动器") {
             hideMenu()
             AlertDialog.Builder(context)
                 .setTitle("返回启动器")
@@ -187,7 +225,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
                 .setNegativeButton("取消", null)
                 .show()
         })
-        panel.addView(menuRow("退出游戏") {
+        content.addView(menuRow("退出游戏") {
             hideMenu()
             AlertDialog.Builder(context)
                 .setTitle("退出游戏")
@@ -196,10 +234,95 @@ class GameMenuView(context: Context) : FrameLayout(context) {
                 .setNegativeButton("取消", null)
                 .show()
         })
-        updatePerformanceRow()
-        updateMouseRow()
-        updateGamepadRow()
+    }
+
+    private fun buildTouchTab() {
+        content.addView(sectionLabel("触控"))
+        touchRow = menuRow("") {
+            touchVisible = listener?.onToggleTouchControls() ?: !touchVisible
+            updateTouchRow()
+        }
+        content.addView(touchRow)
         updateTouchRow()
+        content.addView(menuRow("编辑当前控件布局") {
+            hideMenu()
+            listener?.onEditControls()
+        })
+        content.addView(hint("隐藏控件后仍可通过悬浮球打开菜单并重新显示。"))
+    }
+
+    private fun buildMouseTab() {
+        content.addView(sectionLabel("鼠标"))
+        mouseRow = menuRow("") {
+            mouseGrabbed = listener?.onToggleMouse() ?: !mouseGrabbed
+            updateMouseRow()
+        }
+        content.addView(mouseRow)
+        updateMouseRow()
+        content.addView(hint("指针模式用于点击菜单和按钮；抓取模式用于转动视角。"))
+    }
+
+    private fun buildGamepadTab() {
+        content.addView(sectionLabel("手柄"))
+        gamepadRow = menuRow("") {
+            if (!gamepadConnected) {
+                info.text = "未检测到手柄，请连接蓝牙或 USB 手柄"
+                return@menuRow
+            }
+            gamepadEnabled = listener?.onToggleGamepad() ?: !gamepadEnabled
+            updateGamepadRow()
+        }
+        content.addView(gamepadRow)
+        updateGamepadRow()
+        content.addView(hint("按键映射由启动器「控制设置」统一管理。"))
+    }
+
+    private fun buildRotationTab() {
+        content.addView(sectionLabel("屏幕旋转"))
+        val labels = listOf("跟随重力感应", "锁定横屏", "锁定反向横屏")
+        labels.forEachIndexed { mode, label ->
+            content.addView(menuRow("$label${if (rotationMode == mode) "  ✓" else ""}") {
+                rotationMode = mode
+                prefs.edit().putInt("rotation_mode", mode).apply()
+                listener?.onRotate(mode)
+                rebuildContent()
+            })
+        }
+        content.addView(hint("部分设备的重力感应方向相反，可手动锁定。"))
+    }
+
+    private fun buildTerminalTab() {
+        content.addView(sectionLabel("运行时"))
+        performanceRow = menuRow("") {
+            performanceOn = listener?.onTogglePerformance() ?: !performanceOn
+            updatePerformanceRow()
+        }
+        content.addView(performanceRow)
+        updatePerformanceRow()
+        logRow = menuRow(if (crashAvailable) "查看崩溃日志" else "查看运行日志") {
+            hideMenu()
+            listener?.onOpenLog()
+        }
+        content.addView(logRow)
+        content.addView(menuRow("复制设备信息") {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("TCraft", info.text))
+            info.text = "${info.text} · 已复制"
+        })
+    }
+
+    private fun sectionLabel(text: String): TextView = TextView(context).apply {
+        this.text = text
+        setTextColor(accent)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        setPadding(dp(2), dp(2), 0, dp(4))
+    }
+
+    private fun hint(text: String): TextView = TextView(context).apply {
+        this.text = text
+        setTextColor(muted)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+        setPadding(dp(2), dp(6), dp(2), dp(2))
     }
 
     private fun menuRow(label: String, action: () -> Unit): TextView = TextView(context).apply {
@@ -211,8 +334,8 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         isClickable = true
         background = rounded(Color.argb(22, 255, 255, 255), Color.TRANSPARENT, 10)
         setOnClickListener { action() }
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)).apply {
-            bottomMargin = dp(6)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)).apply {
+            bottomMargin = dp(5)
         }
     }
 
@@ -231,24 +354,24 @@ class GameMenuView(context: Context) : FrameLayout(context) {
     }
 
     private fun updatePerformanceRow() {
-        performanceRow.text = "性能信息：${if (performanceOn) "开" else "关"}"
+        performanceRow?.text = "性能信息：${if (performanceOn) "开" else "关"}"
     }
 
     private fun updateMouseRow() {
-        mouseRow.text = "鼠标：${if (mouseGrabbed) "已抓取" else "指针模式"}"
+        mouseRow?.text = "鼠标：${if (mouseGrabbed) "已抓取" else "指针模式"}"
     }
 
     private fun updateGamepadRow() {
-        gamepadRow.text = when {
+        gamepadRow?.text = when {
             !gamepadConnected -> "手柄：未连接"
             gamepadEnabled -> "手柄：已连接 · 开启"
             else -> "手柄：已连接 · 关闭"
         }
-        gamepadRow.alpha = if (gamepadConnected) 1f else 0.5f
+        gamepadRow?.alpha = if (gamepadConnected) 1f else 0.5f
     }
 
     private fun updateTouchRow() {
-        touchRow.text = "触控控件：${if (touchVisible) "显示" else "隐藏"}"
+        touchRow?.text = "触控控件：${if (touchVisible) "显示" else "隐藏"}"
     }
 
     fun setGamepadConnected(value: Boolean) {
@@ -265,7 +388,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
 
     fun setCrashAvailable(value: Boolean) {
         crashAvailable = value
-        logRow.text = if (value) "查看崩溃日志" else "查看运行日志"
+        logRow?.text = if (value) "查看崩溃日志" else "查看运行日志"
     }
 
     fun showMenu() {
@@ -337,10 +460,10 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         ballY = ballY.coerceIn(0f, (h - ballSize).toFloat())
         ball.x = ballX
         ball.y = ballY
-        val maxHeight = (h - dp(24)).coerceAtLeast(dp(220))
+        val maxHeight = (h - dp(20)).coerceAtLeast(dp(240))
         val params = panelScroll.layoutParams
         if (params.height > maxHeight) {
-            params.height = min(maxHeight, dp(390))
+            params.height = min(maxHeight, dp(430))
             panelScroll.layoutParams = params
         }
     }

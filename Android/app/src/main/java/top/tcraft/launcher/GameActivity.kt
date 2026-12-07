@@ -120,6 +120,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             return controlView.controlsVisible
         }
 
+        override fun onRotate(mode: Int) {
+            requestedOrientation = when (mode) {
+                1 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                2 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+        }
+
         override fun onOpenLog() {
             showRuntimeLog()
         }

@@ -140,7 +140,8 @@ object InstanceStore {
             lastPlayed = "尚未启动",
             favorite = false,
             subtitle = subtitle,
-            gameDir = gameDir
+            gameDir = gameDir,
+            installedAt = System.currentTimeMillis()
         )
         val next = instances.toMutableList()
         if (existing >= 0) next[existing] = installed else next.add(installed)
@@ -209,7 +210,8 @@ object InstanceStore {
                         subtitle = item.optString("subtitle"),
                         gameDir = item.optString("gameDir"),
                         collection = item.optString("collection"),
-                        colorTag = item.optInt("colorTag")
+                        colorTag = item.optInt("colorTag"),
+                        installedAt = item.optLong("installedAt", 0L)
                     )
                 )
             }
@@ -243,6 +245,7 @@ object InstanceStore {
                     .put("gameDir", instance.gameDir)
                     .put("collection", instance.collection)
                     .put("colorTag", instance.colorTag)
+                    .put("installedAt", instance.installedAt)
             )
         }
         val chosen = selected

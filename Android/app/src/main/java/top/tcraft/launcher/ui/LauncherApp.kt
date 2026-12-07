@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -59,12 +60,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -114,6 +117,9 @@ import top.tcraft.launcher.ui.pages.AccountPage
 import top.tcraft.launcher.ui.pages.AddAccountDialog
 import top.tcraft.launcher.ui.pages.ConfirmDialog
 import top.tcraft.launcher.ui.pages.DownloadPage
+import top.tcraft.launcher.InstanceFiles
+import top.tcraft.launcher.InstancePaths
+import top.tcraft.launcher.InstanceShortcut
 import top.tcraft.launcher.ui.pages.HomePage
 import top.tcraft.launcher.ui.pages.InputDialog
 import top.tcraft.launcher.ui.pages.InstanceDetailPage
@@ -147,6 +153,7 @@ fun LauncherApp(startWithIntro: Boolean = true) {
     val activity = remember(context) { context.findActivity() }
     var route by remember { mutableStateOf("launch") }
     var lastMain by remember { mutableStateOf("launch") }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val selected = InstanceStore.selected
     var instanceSection by remember { mutableStateOf("overview") }
     var settingsSection by remember { mutableStateOf("ui") }
@@ -245,6 +252,29 @@ fun LauncherApp(startWithIntro: Boolean = true) {
         setupVisible = !legalVisible && !LauncherPrefs.setupCompleted
     }
 
+    LaunchedEffect(Unit) {
+        while (true) {
+            if (top.tcraft.launcher.GameRunState.isRunning(context)) {
+                top.tcraft.launcher.MusicPlayer.onGameStarted()
+            } else {
+                top.tcraft.launcher.MusicPlayer.onGameEnded()
+            }
+            kotlinx.coroutines.delay(1600L)
+        }
+    }
+
+    val wallpaperVersion = top.tcraft.launcher.WallpaperStore.version
+    val wallpaperFile = remember(wallpaperVersion) {
+        top.tcraft.launcher.WallpaperStore.current(context)
+    }
+    val wallpaperBitmap = remember(wallpaperFile?.absolutePath) {
+        wallpaperFile?.let { file ->
+            runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
+        }
+    }
+    val videoVersion = top.tcraft.launcher.VideoWallpaperStore.version
+    val videoFile = remember(videoVersion) { top.tcraft.launcher.VideoWallpaperStore.current(context) }
+
     val baseDensity = LocalDensity.current
     val configuration = LocalConfiguration.current
     val designWidth = if (configuration.screenWidthDp > configuration.screenHeightDp) 720f else 450f
@@ -307,6 +337,42 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
+            if (videoFile != null) {
+                top.tcraft.launcher.ui.components.VideoWallpaperView(
+                    file = videoFile,
+                    alpha = top.tcraft.launcher.WallpaperStore.opacity() / 100f,
+                    modifier = Modifier.fillMaxSize()
+                )
+                val dim = top.tcraft.launcher.WallpaperStore.dim() / 100f
+                if (dim > 0f) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = dim))
+                    )
+                }
+            }
+            if (wallpaperBitmap != null) {
+                Image(
+                    bitmap = wallpaperBitmap,
+                    contentDescription = "自定义背景",
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = if (videoFile == null) top.tcraft.launcher.WallpaperStore.opacity() / 100f else 0f
+                        }
+                        .blur(top.tcraft.launcher.WallpaperStore.blur().dp),
+                    contentScale = ContentScale.Crop
+                )
+                val dim = top.tcraft.launcher.WallpaperStore.dim() / 100f
+                if (videoFile == null && dim > 0f) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = dim))
+                    )
+                }
+            }
 
             Column(
                 Modifier
@@ -324,6 +390,21 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                     onTab = { openMain(it) },
                     onAccount = { openAccount() },
                     onSearch = { searchOpen = true },
+                    onMusic = {
+                        if (top.tcraft.launcher.MusicPlayer.available == 0) {
+                            ui.toast("背景音乐", "把音乐文件放进 数据目录/TCL/Music 后再试")
+                        } else if (top.tcraft.launcher.MusicPlayer.playPause(context)) {
+                            ui.toast(
+                                if (top.tcraft.launcher.MusicPlayer.playing) "正在播放" else "已暂停",
+                                top.tcraft.launcher.MusicPlayer.trackName
+                            )
+                        }
+                    },
+                    onTasks = {
+                        lastMain = route.takeIf { it in listOf("launch", "instance", "download", "link", "other") } ?: "launch"
+                        otherSection = "tasks"
+                        route = "other"
+                    },
                     onMinimize = {
                         val home = Intent(Intent.ACTION_MAIN).apply {
                             addCategory(Intent.CATEGORY_HOME)
@@ -455,6 +536,42 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                                     } else {
                                         ui.toast("没有可用的实例", "请先下载游戏")
                                     }
+                                },
+                                onOpenFolder = {
+                                    val dir = selected?.let { runCatching { InstancePaths.dataDir(it) }.getOrNull() }
+                                    if (dir != null) ui.show(TclDialog.FileBrowser("游戏目录", dir.absolutePath))
+                                    else ui.toast("目录不存在", "请先安装游戏")
+                                },
+                                onCreateShortcut = {
+                                    if (selected != null) {
+                                        if (InstanceShortcut.request(context, selected!!)) {
+                                            ui.toast("已创建桌面快捷方式", selected!!.name)
+                                        } else {
+                                            ui.toast("无法创建快捷方式", "桌面可能不支持固定快捷方式")
+                                        }
+                                    } else ui.toast("没有可用的实例", "请先下载游戏")
+                                },
+                                onExportPack = {
+                                    val target = selected
+                                    if (target == null) {
+                                        ui.toast("没有可用的实例", "请先下载游戏")
+                                    } else {
+                                        ui.toast("正在导出整合包", target.name)
+                                        scope.launch {
+                                            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                runCatching { InstanceFiles.exportZip(context, target, true) }
+                                            }
+                                            result.onSuccess { file ->
+                                                if (InstanceFiles.share(context, file, "application/zip")) {
+                                                    ui.toast("已导出整合包", file.name)
+                                                } else {
+                                                    ui.toast("导出完成", file.absolutePath)
+                                                }
+                                            }.onFailure {
+                                                ui.toast("导出失败", it.message ?: "未知错误")
+                                            }
+                                        }
+                                    }
                                 }
                             )
                         }
@@ -487,6 +604,21 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                     lastMain = route.takeIf { it in listOf("launch", "instance", "download", "link", "other") } ?: "launch"
                     settingsSection = section
                     route = "settings"
+                },
+                onOpenOtherSection = { section ->
+                    searchOpen = false
+                    otherSection = section
+                    openMain("other")
+                },
+                onOpenDownloadCategory = { category ->
+                    searchOpen = false
+                    downloadCategory = category
+                    openMain("download")
+                },
+                onOpenInstanceSection = { section ->
+                    searchOpen = false
+                    instanceSection = section
+                    route = "instanceDetail"
                 },
                 onOpenAccount = {
                     searchOpen = false
@@ -571,10 +703,13 @@ private fun TitleBar(
     onTab: (String) -> Unit,
     onAccount: () -> Unit,
     onSearch: () -> Unit,
+    onMusic: () -> Unit,
+    onTasks: () -> Unit,
     onMinimize: () -> Unit,
     onClose: () -> Unit
 ) {
     var languageOpen by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val baseHeight = LauncherPrefs.titleBarHeight.dp
     BoxWithConstraints(
         Modifier
@@ -621,7 +756,28 @@ private fun TitleBar(
                         if (logoVisible) {
                             Box(Modifier.alpha(logoAlpha)) {
                                 when (LauncherPrefs.logoType) {
-                                    3 -> TclPic(R.drawable.logo, 26.dp)
+                                    3 -> {
+                                        val logoVersion = top.tcraft.launcher.WallpaperStore.version
+                                        val customLogo = remember(logoVersion) {
+                                            top.tcraft.launcher.WallpaperStore.logo(context)
+                                        }
+                                        val customBitmap = remember(customLogo?.absolutePath) {
+                                            customLogo?.let { file ->
+                                                runCatching {
+                                                    BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
+                                                }.getOrNull()
+                                            }
+                                        }
+                                        if (customBitmap != null) {
+                                            Image(
+                                                bitmap = customBitmap,
+                                                contentDescription = "启动器图标",
+                                                modifier = Modifier.size(26.dp)
+                                            )
+                                        } else {
+                                            TclPic(R.drawable.logo, 26.dp)
+                                        }
+                                    }
                                     else -> TclText(
                                         if (LauncherPrefs.logoType == 2) LauncherPrefs.logoText else "TCL",
                                         17f,
@@ -678,6 +834,22 @@ private fun TitleBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TclIconButton(TclIcons.search, 28.dp, 16.dp, Color.White, onClick = onSearch)
+                    if (LauncherPrefs.settingBool("UiBackgroundMusic", true)) {
+                        TclIconButton(TclIcons.music, 28.dp, 16.dp, Color.White, onClick = onMusic)
+                    }
+                    Box {
+                        TclIconButton(TclIcons.layout_list, 28.dp, 16.dp, Color.White, onClick = onTasks)
+                        if (top.tcraft.launcher.InstallManager.running) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 3.dp, end = 3.dp)
+                                    .size(6.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(TclColors.Red)
+                            )
+                        }
+                    }
                     Box {
                         TclIconButton(TclIcons.languages, 28.dp, 17.dp, Color.White) { languageOpen = true }
                         TclPopupMenu(
@@ -722,6 +894,9 @@ private fun SearchOverlay(
     onOpenInstance: (Instance) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSettingsSection: (String) -> Unit,
+    onOpenOtherSection: (String) -> Unit,
+    onOpenDownloadCategory: (String) -> Unit,
+    onOpenInstanceSection: (String) -> Unit,
     onOpenAccount: () -> Unit
 ) {
     var rendered by remember { mutableStateOf(false) }
@@ -770,33 +945,51 @@ private fun SearchOverlay(
         add(SearchHit("版本选择", "启动 → 版本选择", TclIcons.layers) { onOpenMain("launch") })
         add(SearchHit("实例", "实例管理", TclIcons.box) { onOpenMain("instance") })
         add(SearchHit("下载", "原版游戏与社区资源", TclIcons.download) { onOpenMain("download") })
-        add(SearchHit("联机", "EasyTier 虚拟局域网", TclIcons.globe) { onOpenMain("link") })
+        add(SearchHit("联机", "Terracotta 虚拟局域网", TclIcons.globe) { onOpenMain("link") })
         add(SearchHit("更多", "关于、新闻与实用工具", TclIcons.layers) { onOpenMain("other") })
-        add(SearchHit("检查更新", "启动器更新", TclIcons.refresh_cw) { onOpenMain("other") })
+        add(SearchHit("检查更新", "启动器更新", TclIcons.refresh_cw) { onOpenOtherSection("about") })
         add(SearchHit("创建房间", "联机", TclIcons.create_room) { onOpenMain("link") })
         add(SearchHit("加入房间", "联机", TclIcons.join_room) { onOpenMain("link") })
         add(SearchHit("导入整合包", "实例", TclIcons.package_plus) { onOpenMain("instance") })
         add(SearchHit("添加游戏目录", "实例", TclIcons.folder_plus) { onOpenMain("instance") })
         add(SearchHit("更换皮肤", "账户管理", TclIcons.shirt) { onOpenAccount() })
         add(SearchHit("账户管理", "添加或切换账户", TclIcons.user) { onOpenAccount() })
-        add(SearchHit("任务管理", "下载与安装任务", TclIcons.layout_list) { onOpenMain("download") })
-        add(SearchHit("新闻", "更多", TclIcons.newspaper) { onOpenMain("other") })
-        add(SearchHit("实用工具", "更多", TclIcons.tool_case) { onOpenMain("other") })
-        add(SearchHit("插件", "更多", TclIcons.puzzle) { onOpenMain("other") })
-        add(SearchHit("今日人品", "实用工具", TclIcons.coffee) { onOpenMain("other") })
-        add(SearchHit("关于", "更多", TclIcons.info) { onOpenMain("other") })
-        add(SearchHit("法律声明", "关于", TclIcons.scroll) { onOpenMain("other") })
-        add(SearchHit("开源地址", "关于", TclIcons.git_pull_request_arrow) { onOpenMain("other") })
-        add(SearchHit("参考与致谢", "关于", TclIcons.heart) { onOpenMain("other") })
+        add(SearchHit("任务管理", "下载与安装任务", TclIcons.layout_list) { onOpenOtherSection("tasks") })
+        add(SearchHit("新闻", "更多 → Minecraft 新闻", TclIcons.newspaper) { onOpenOtherSection("news") })
+        add(SearchHit("实用工具", "更多 → 实用工具", TclIcons.tool_case) { onOpenOtherSection("tools") })
+        add(SearchHit("中文引擎", "更多 → 中文引擎", TclIcons.languages) { onOpenOtherSection("engine") })
+        add(SearchHit("今日人品", "实用工具", TclIcons.coffee) { onOpenOtherSection("tools") })
+        add(SearchHit("关于", "更多 → 关于", TclIcons.info) { onOpenOtherSection("about") })
+        add(SearchHit("法律声明", "关于", TclIcons.scroll) { onOpenOtherSection("about") })
+        add(SearchHit("开源地址", "关于", TclIcons.git_pull_request_arrow) { onOpenOtherSection("about") })
+        add(SearchHit("参考与致谢", "关于", TclIcons.heart) { onOpenOtherSection("about") })
+        add(SearchHit("原版游戏", "下载 → 原版游戏", TclIcons.box) { onOpenDownloadCategory("原版游戏") })
+        listOf("Mod", "整合包", "数据包", "资源包", "光影包", "世界", "甜饼资源").forEach { category ->
+            add(SearchHit(category, "下载 → $category", TclIcons.download) {
+                onOpenDownloadCategory(category)
+            })
+        }
         instances.forEach { instance ->
             add(SearchHit(instance.name, "实例 · ${instance.version}", TclIcons.box) {
                 onOpenInstance(instance)
             })
         }
+        val instanceSections = listOf(
+            "概览" to "overview", "游戏选项" to "options", "设置" to "settings", "更新" to "updates",
+            "模组" to "mods", "资源包" to "resourcepacks", "光影包" to "shaderpacks",
+            "存档" to "saves", "数据包" to "savedatapack", "截图" to "screenshots",
+            "原理图" to "schematics", "嵌套依赖" to "jarinjar", "整合包清单" to "complist",
+            "服务器" to "servers", "诊断" to "diagnostics", "历史" to "history", "导出" to "export"
+        )
+        instanceSections.forEach { (label, key) ->
+            add(SearchHit("实例 - $label", "版本设置", TclIcons.settings) {
+                onOpenInstanceSection(key)
+            })
+        }
         val setup = listOf(
             "启动" to "launch", "联机" to "link", "个性化" to "ui", "系统" to "system",
-            "Java" to "java", "日志" to "log", "存储与清理" to "cache",
-            "网络" to "network", "更多" to "more"
+            "手机" to "mobile", "运行环境" to "runtime", "Java" to "java", "日志" to "log",
+            "存储与清理" to "cache", "网络" to "network", "更多" to "more"
         )
         setup.forEach { (label, section) ->
             add(SearchHit("设置 - $label", "设置", TclIcons.settings) {
@@ -805,11 +998,12 @@ private fun SearchOverlay(
         }
         val settingNames = listOf(
             "启动选项" to "launch", "默认版本隔离" to "launch", "游戏窗口标题" to "launch",
-            "内存分配" to "launch", "联机设置" to "link", "主题" to "ui", "背景" to "ui",
-            "背景音乐" to "ui", "动画速度" to "ui", "窗口圆角" to "ui", "文件下载源" to "system",
-            "HTTP 代理" to "system", "语言" to "system", "Java 运行时" to "java",
-            "启动日志" to "log", "存储与清理" to "cache", "下载源测速" to "network",
-            "数据备份" to "more", "社区" to "more"
+            "内存分配" to "launch", "联机设置" to "link", "主题" to "ui", "背景图片" to "ui",
+            "背景音乐" to "ui", "自定义字体" to "ui", "外观模式" to "ui", "动画速度" to "ui",
+            "窗口圆角" to "ui", "文件下载源" to "system", "HTTP 代理" to "system",
+            "语言" to "system", "Java 运行时" to "java", "启动日志" to "log",
+            "存储与清理" to "cache", "下载源测速" to "network", "数据备份" to "more",
+            "恢复默认" to "more"
         )
         settingNames.forEach { (label, section) ->
             if (none { it.title == "设置 - $label" }) {
@@ -860,7 +1054,7 @@ private fun SearchOverlay(
                 ) {}
                 .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 12.dp)
         ) {
-            SearchField(query, "搜索页面、实例与设置（Ctrl+K）", Modifier.fillMaxWidth(), height = 34.dp, focusRequester = focusRequester) {
+            SearchField(query, "搜索页面、实例与设置", Modifier.fillMaxWidth(), height = 34.dp, focusRequester = focusRequester) {
                 query = it
             }
             Spacer(Modifier.height(8.dp))
@@ -1016,7 +1210,7 @@ private fun DialogHost(
                     spotColor = TclColors.Text.copy(alpha = 0.8f)
                 )
                 .clip(RoundedCornerShape(7.dp))
-                .background(Color(0xFFFBFBFB))
+                .background(TclColors.DialogBg)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -1314,7 +1508,7 @@ private fun LegalDialog(onAccept: () -> Unit, onDecline: () -> Unit) {
                     spotColor = TclColors.Text.copy(alpha = 0.34f)
                 )
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFFFFFFFF))
+                .background(TclColors.DialogBg)
                 .verticalScroll(rememberScrollState())
                 .padding(start = 26.dp, end = 26.dp, top = 24.dp, bottom = 22.dp)
         ) {

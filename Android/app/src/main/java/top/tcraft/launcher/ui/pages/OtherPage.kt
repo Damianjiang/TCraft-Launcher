@@ -56,6 +56,7 @@ import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.components.DividerLine
 import top.tcraft.launcher.ui.components.AutoCascadeContent
 import top.tcraft.launcher.ui.components.EmptyHint
+import top.tcraft.launcher.ui.components.Tag
 import kotlinx.coroutines.launch
 import java.io.File
 import top.tcraft.launcher.ui.components.GlassCard
@@ -98,9 +99,6 @@ fun OtherPage(
                 SideNavItem("实用工具", TclIcons.wrench, selected = section == "tools", height = 36.dp) {
                     onSection("tools")
                 }
-                SideNavItem("插件", TclIcons.puzzle, selected = section == "plugins", height = 36.dp) {
-                    onSection("plugins")
-                }
                 SideNavItem("中文引擎", TclIcons.languages, selected = section == "engine", height = 36.dp) {
                     onSection("engine")
                 }
@@ -119,11 +117,11 @@ fun OtherPage(
             ) {
                 when (section) {
                     "tasks" -> AutoCascadeContent(section) { TasksContent(onToast) }
-                    "tools" -> AutoCascadeContent(section) { ToolsContent(showDialog, onToast) }
+                    "tools" -> AutoCascadeContent(section) { ToolsContent(showDialog, onToast, onSection) }
                     "plugins" -> AutoCascadeContent(section) { PluginsContent() }
                     "engine" -> AutoCascadeContent(section) { EngineContent(onToast) }
                     "news" -> AutoCascadeContent(section) { NewsContent(onToast) }
-                    else -> AutoCascadeContent(section) { AboutContent(onToast) }
+                    else -> AutoCascadeContent(section) { AboutContent(showDialog, onToast) }
                 }
             }
         }
@@ -155,7 +153,10 @@ private fun ButtonFlow(content: @Composable androidx.compose.foundation.layout.F
 }
 
 @Composable
-private fun AboutContent(onToast: (String, String) -> Unit) {
+private fun AboutContent(
+    showDialog: (TclDialog) -> Unit,
+    onToast: (String, String) -> Unit
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var updating by remember { mutableStateOf(false) }
@@ -261,6 +262,22 @@ private fun AboutContent(onToast: (String, String) -> Unit) {
         }
         Spacer(Modifier.height(8.dp))
         TclText("当前构建：v${BuildConfig.VERSION_NAME}", 11.5f, TclColors.TextSecondary)
+        Spacer(Modifier.height(6.dp))
+        TclButton("查看更新日志", TclButtonType.Normal, Modifier.height(30.dp)) {
+            scope.launch {
+                val release = MiscService.latestApk()
+                if (release == null) {
+                    onToast("无法获取更新日志", "请检查网络或 GitHub 访问")
+                } else {
+                    showDialog(
+                        TclDialog.Info(
+                            "更新日志 · v${release.version}",
+                            release.notes.ifBlank { "这个版本没有填写更新说明。" }
+                        )
+                    )
+                }
+            }
+        }
     }
     Spacer(Modifier.height(16.dp))
     GlassCard(title = "运行环境") {
@@ -284,7 +301,11 @@ private fun AboutContent(onToast: (String, String) -> Unit) {
 }
 
 @Composable
-private fun ToolsContent(showDialog: (TclDialog) -> Unit, onToast: (String, String) -> Unit) {
+private fun ToolsContent(
+    showDialog: (TclDialog) -> Unit,
+    onToast: (String, String) -> Unit,
+    onSection: (String) -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val instance = InstanceStore.selected
@@ -296,24 +317,17 @@ private fun ToolsContent(showDialog: (TclDialog) -> Unit, onToast: (String, Stri
     GlassCard(title = "文件与日志") {
         ButtonFlow {
             TclButton("打开游戏目录", TclButtonType.Normal) {
-                showDialog(
-                    TclDialog.Info(
-                        "游戏目录",
-                        gameDir ?: "当前是示例实例，还没有本地游戏目录。\n请先在下载页安装一个版本。"
-                    )
-                )
+                if (gameDir != null) showDialog(TclDialog.FileBrowser("游戏目录", gameDir))
+                else showDialog(TclDialog.Info("游戏目录", "当前是示例实例，还没有本地游戏目录。\n请先在下载页安装一个版本。"))
             }
             TclButton("打开日志目录", TclButtonType.Normal) {
-                showDialog(
-                    TclDialog.Info(
-                        "日志目录",
-                        gameDir?.let { "$it/logs\n\nlatest.log 会在启动后实时写入。" } ?: "还没有日志。"
-                    )
-                )
+                val dir = gameDir?.let { File(it, "logs") }
+                if (dir != null && dir.isDirectory) showDialog(TclDialog.FileBrowser("日志目录", dir.absolutePath))
+                else showDialog(TclDialog.Info("日志目录", "还没有日志。启动一次游戏后会生成 latest.log。"))
             }
             TclButton("导出日志", TclButtonType.Normal) {
                 val file = gameDir?.let { File(it, "logs/latest.log") }
-                if (file != null && InstanceFiles.share(context, file)) {
+                if (file != null && InstanceFiles.share(context, file, "text/plain")) {
                     onToast("已打开分享", "latest.log")
                 } else {
                     onToast("无法导出日志", "请先启动一次游戏")
@@ -353,18 +367,7 @@ private fun ToolsContent(showDialog: (TclDialog) -> Unit, onToast: (String, Stri
                 onToast("皮肤管理", "在账户页切换当前账户与皮肤")
             }
             TclButton("任务中心", TclButtonType.Normal) {
-                val running = top.tcraft.launcher.GameLauncher.runningInstance
-                val installing = top.tcraft.launcher.InstallManager.running
-                val installResult = top.tcraft.launcher.InstallManager.lastResult
-                val text = when {
-                    installing -> "正在安装：${top.tcraft.launcher.InstallManager.versionId} · " +
-                        top.tcraft.launcher.InstallManager.installType + "\n" +
-                        "${top.tcraft.launcher.InstallManager.status}（${(top.tcraft.launcher.InstallManager.progress * 100).toInt()}%）"
-                    !running.isNullOrBlank() -> "正在运行：$running\n状态：${top.tcraft.launcher.GameLauncher.lastStatus}"
-                    installResult != null -> "上次安装：${installResult.title}\n${installResult.message}"
-                    else -> "当前没有运行中的游戏或安装任务。"
-                }
-                showDialog(TclDialog.Info("任务中心", text))
+                onSection("tasks")
             }
         }
     }
@@ -482,50 +485,125 @@ private fun EngineContent(onToast: (String, String) -> Unit) {
 private fun TasksContent(onToast: (String, String) -> Unit) {
     var stats by remember { mutableStateOf(DownloadMonitor.Stats()) }
     LaunchedEffect(InstallManager.running) {
-        while (InstallManager.running) {
-            stats = DownloadMonitor.snapshot()
-            kotlinx.coroutines.delay(300L)
+        if (InstallManager.running) {
+            while (InstallManager.running) {
+                stats = DownloadMonitor.snapshot()
+                kotlinx.coroutines.delay(320L)
+            }
         }
         stats = DownloadMonitor.Stats()
     }
-    PageHeader("任务", "安装、下载与运行状态集中在这里处理。")
-    GlassCard(title = if (InstallManager.running) "正在安装 ${InstallManager.versionId}" else "当前任务") {
-        if (InstallManager.running) {
-            TclProgress(InstallManager.progress, Modifier.fillMaxWidth())
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TclText(InstallManager.status, 11.5f, TclColors.TextSecondary, modifier = Modifier.weight(1f), maxLines = 2)
-                TclText("${(InstallManager.progress * 100).toInt()}%", 11.5f, TclColors.TextSecondary)
-            }
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TclText(
-                    "已下载 ${DownloadMonitor.formatBytes(stats.bytes)} · 文件 ${stats.filesDone}/${stats.filesTotal}",
-                    10.5f,
-                    TclColors.TextTertiary,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1
-                )
-                TclText("${DownloadMonitor.formatBytes(stats.speed)}/秒", 10.5f, TclColors.TextTertiary)
-            }
-            Spacer(Modifier.height(8.dp))
-            TclButton("取消任务", TclButtonType.Normal, Modifier.height(30.dp)) {
-                InstallManager.cancel()
-            }
+    val tasks = InstallManager.tasks
+    val runningGame = top.tcraft.launcher.GameLauncher.runningInstance
+    PageHeader("任务", "安装任务按顺序执行，可以同时排队多个版本；游戏运行状态也集中在这里。")
+    GlassCard(title = if (InstallManager.running) "安装队列 · 进行中" else "安装队列") {
+        if (tasks.isEmpty()) {
+            TclText("暂无安装任务。", 12f, TclColors.TextSecondary)
         } else {
-            val last = InstallManager.lastResult
-            if (last == null) {
-                TclText("暂无进行中的任务。", 12f, TclColors.TextSecondary)
-            } else {
-                TclText(last.title, 12.5f, if (last.success) TclColors.Green else TclColors.RedDark, FontWeight.SemiBold)
-                Spacer(Modifier.height(4.dp))
-                TclText(last.message, 11.5f, TclColors.TextSecondary, lineHeight = 16f)
-                Spacer(Modifier.height(8.dp))
-                TclButton("知道了", TclButtonType.Normal, Modifier.height(28.dp)) {
-                    onToast(last.title, last.message)
+            tasks.forEachIndexed { index, task ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        TclText(
+                            "${task.version.id} · ${task.type}" +
+                                (task.loaderVersion?.takeIf { it.isNotBlank() }?.let { " $it" } ?: ""),
+                            12.5f,
+                            TclColors.Text,
+                            FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                        TclText(
+                            when (task.state) {
+                                InstallManager.STATE_RUNNING ->
+                                    "${task.status}（${(task.progress * 100).toInt()}%）"
+                                InstallManager.STATE_QUEUED -> "排队中 · 前面还有 ${tasks.take(index).count { !it.finished }} 个任务"
+                                InstallManager.STATE_DONE -> task.result?.message ?: "安装完成"
+                                InstallManager.STATE_FAILED -> task.result?.message ?: "安装失败"
+                                else -> "已取消"
+                            },
+                            11f,
+                            when (task.state) {
+                                InstallManager.STATE_DONE -> TclColors.Green
+                                InstallManager.STATE_FAILED -> TclColors.RedDark
+                                else -> TclColors.TextSecondary
+                            },
+                            lineHeight = 15f,
+                            maxLines = 2
+                        )
+                    }
+                    if (!task.finished) {
+                        TclButton("取消", TclButtonType.Normal, Modifier.height(28.dp)) {
+                            InstallManager.cancel(task.id)
+                        }
+                    } else {
+                        Tag(task.state, if (task.state == InstallManager.STATE_DONE) TclColors.Green else TclColors.TextTertiary)
+                    }
+                }
+                if (task.state == InstallManager.STATE_RUNNING) {
+                    Spacer(Modifier.height(5.dp))
+                    TclProgress(task.progress, Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(4.dp))
+                    Row {
+                        TclText(
+                            "已下载 ${DownloadMonitor.formatBytes(stats.bytes)} · 文件 ${stats.filesDone}/${stats.filesTotal}",
+                            10.5f,
+                            TclColors.TextTertiary,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1
+                        )
+                        TclText("${DownloadMonitor.formatBytes(stats.speed)}/秒", 10.5f, TclColors.TextTertiary)
+                    }
+                }
+                if (index != tasks.lastIndex) {
+                    Spacer(Modifier.height(8.dp))
+                    DividerLine()
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+            if (tasks.any { !it.finished } || tasks.any { it.finished }) {
+                Spacer(Modifier.height(10.dp))
+                ButtonFlow {
+                    if (tasks.any { !it.finished }) {
+                        TclButton(if (InstallManager.running) "取消全部任务" else "清空排队", TclButtonType.Normal) {
+                            InstallManager.cancelAll()
+                        }
+                    }
+                    if (tasks.any { it.finished }) {
+                        TclButton("清除已结束", TclButtonType.Normal) {
+                            InstallManager.clearFinished()
+                        }
+                    }
                 }
             }
         }
+    }
+    Spacer(Modifier.height(8.dp))
+    GlassCard(title = "游戏进程") {
+        if (runningGame.isNullOrBlank()) {
+            TclText("当前没有正在运行的游戏。", 12f, TclColors.TextSecondary)
+        } else {
+            RRow("实例", runningGame)
+            RRow("状态", top.tcraft.launcher.GameLauncher.lastStatus.ifBlank { "运行中" })
+            Spacer(Modifier.height(6.dp))
+            TclButton("回到游戏", TclButtonType.Highlight, Modifier.height(30.dp)) {
+                onToast("游戏正在运行", runningGame)
+            }
+        }
+        val last = InstallManager.lastResult
+        if (last != null) {
+            Spacer(Modifier.height(8.dp))
+            DividerLine()
+            Spacer(Modifier.height(8.dp))
+            TclText(last.title, 12f, if (last.success) TclColors.Green else TclColors.RedDark, FontWeight.SemiBold)
+            TclText(last.message, 11.5f, TclColors.TextSecondary, lineHeight = 16f)
+        }
+    }
+}
+
+@Composable
+private fun RRow(key: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        TclText(key, 11.5f, TclColors.TextSecondary, modifier = Modifier.width(64.dp))
+        TclText(value, 11.5f, TclColors.Text, modifier = Modifier.weight(1f), maxLines = 2)
     }
 }
 

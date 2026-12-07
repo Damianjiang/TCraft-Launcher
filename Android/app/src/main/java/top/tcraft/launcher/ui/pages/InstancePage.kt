@@ -132,6 +132,8 @@ fun InstancePage(
 ) {
     var query by remember { mutableStateOf("") }
     var sort by remember { mutableStateOf("最近游玩") }
+    val sortOptions = listOf("最近游玩", "名称 A→Z", "版本 新→旧", "安装时间")
+    var gridView by remember { mutableStateOf(false) }
     var collectionFilter by remember { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -423,9 +425,14 @@ fun InstancePage(
                                         onToast("已刷新", "实例列表")
                                     }
                                     TclIconButton(TclIcons.download, 30.dp, 14.dp, onClick = onOpenDownload)
-                                    TclIconButton(TclIcons.packageIcon, 30.dp, 14.dp, onClick = onOpenDownload)
+                                    TclIconButton(TclIcons.packageIcon, 30.dp, 14.dp) {
+                                        importPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                                    }
                                     TclIconButton(TclIcons.folder_open, 30.dp, 14.dp) {
-                                        onToast("游戏目录", gameRoot)
+                                        showDialog(TclDialog.FileBrowser("游戏目录", gameRoot))
+                                    }
+                                    TclIconButton(if (gridView) TclIcons.list else TclIcons.grid_2x2, 30.dp, 14.dp) {
+                                        gridView = !gridView
                                     }
                                 }
                             }
@@ -437,10 +444,10 @@ fun InstancePage(
                                 ) {
                                     SearchField(query, "搜索实例", Modifier.weight(1f), height = 36.dp) { query = it }
                                     TclDropdown(
-                                        listOf("最近游玩", "名称 A→Z"),
-                                        if (sort == "最近游玩") 0 else 1,
+                                        sortOptions,
+                                        sortOptions.indexOf(sort).coerceAtLeast(0),
                                         Modifier.width(116.dp).height(32.dp)
-                                    ) { index -> sort = if (index == 0) "最近游玩" else "名称 A→Z" }
+                                    ) { index -> sort = sortOptions.getOrElse(index) { sortOptions.first() } }
                                 }
                                 Spacer(Modifier.height(2.dp))
                                 Row(
@@ -458,10 +465,10 @@ fun InstancePage(
                                 ) {
                                     SearchField(query, "搜索实例", Modifier.width(260.dp), height = 40.dp) { query = it }
                                     TclDropdown(
-                                        listOf("最近游玩", "名称 A→Z"),
-                                        if (sort == "最近游玩") 0 else 1,
+                                        sortOptions,
+                                        sortOptions.indexOf(sort).coerceAtLeast(0),
                                         Modifier.width(116.dp).height(32.dp)
-                                    ) { index -> sort = if (index == 0) "最近游玩" else "名称 A→Z" }
+                                    ) { index -> sort = sortOptions.getOrElse(index) { sortOptions.first() } }
                                     toolsRow()
                                 }
                             }
@@ -517,12 +524,43 @@ fun InstancePage(
                             "模组" -> searched.filter { it.loader != "原版" }
                             else -> searched.filter { collectionFilter.isBlank() || it.collection == collectionFilter }
                         }.let { list ->
-                            if (sort == "名称 A→Z") {
-                                list.sortedBy { it.name.lowercase() }
-                            } else {
-                                list.sortedByDescending { if (it.lastPlayed.startsWith("20")) it.lastPlayed else "" }
+                            when (sort) {
+                                "名称 A→Z" -> list.sortedBy { it.name.lowercase() }
+                                "版本 新→旧" -> list.sortedWith(
+                                    compareByDescending<Instance> { versionWeight(it.version) }
+                                        .thenByDescending { it.version }
+                                )
+                                "安装时间" -> list.sortedByDescending { it.installedAt }
+                                else -> list.sortedByDescending { if (it.lastPlayed.startsWith("20")) it.lastPlayed else "" }
                             }
                         }
+                        if (gridView) {
+                            visible.chunked(2).forEach { rowItems ->
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    rowItems.forEach { ins ->
+                                        InstanceGridCard(
+                                            instance = ins,
+                                            selected = selected?.name == ins.name,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = {
+                                                onSelect(ins)
+                                                if (selectMode) {
+                                                    onToast("版本选择", "已选择 ${ins.name}")
+                                                    onVersionChosen()
+                                                } else {
+                                                    onOpenDetail(ins)
+                                                }
+                                            }
+                                        )
+                                    }
+                                    if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                        if (!gridView) {
                         val modded = visible.filter { it.loader != "原版" }
                         val normal = visible.filter { it.loader == "原版" }
                         if (modded.isNotEmpty()) {
@@ -564,6 +602,7 @@ fun InstancePage(
                                 Spacer(Modifier.height(1.dp))
                             }
                         }
+                        }
                         if (visible.isEmpty()) {
                             EmptyHint("没有匹配的实例")
                         }
@@ -575,6 +614,49 @@ fun InstancePage(
     }
 }
 
+
+@Composable
+private fun InstanceGridCard(
+    instance: Instance,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier
+            .height(96.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) TclColors.Accent.copy(alpha = 0.16f) else TclColors.cardBg)
+            .clickNoRipple(onClick = onClick)
+            .padding(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(38.dp).clip(RoundedCornerShape(7.dp)).background(TclColors.fieldBg),
+                contentAlignment = Alignment.Center
+            ) {
+                TclPic(instance.icon, 30.dp)
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                TclText(instance.name, 11.5f, TclColors.Text, FontWeight.Bold, maxLines = 1)
+                TclText(instance.version, 8.8f, TclColors.TextTertiary, maxLines = 1)
+            }
+            if (instance.favorite) TclIcon(TclIcons.heart_filled, 13.dp, TclColors.Accent)
+        }
+        Spacer(Modifier.height(7.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Tag(instance.loader, if (instance.loader == "原版") TclColors.TextTertiary else TclColors.Accent)
+            Spacer(Modifier.weight(1f))
+            TclText(
+                instance.lastPlayed.take(16),
+                8.2f,
+                TclColors.TextTertiary,
+                maxLines = 1
+            )
+        }
+    }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 private fun instanceTagColor(tag: Int): Color = when (tag) {
@@ -652,7 +734,7 @@ private fun CollectionChip(
                             spotColor = TclColors.Text.copy(alpha = 0.30f)
                         )
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFFFBFBFB))
+                        .background(TclColors.DialogBg)
                         .border(1.dp, TclColors.Text.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
                         .padding(7.dp)
                 ) {
@@ -872,7 +954,7 @@ private fun InstanceContextMenu(instance: Instance, onAction: (String) -> Unit) 
                 spotColor = TclColors.Text.copy(alpha = 0.32f)
             )
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFFFBFBFB))
+            .background(TclColors.DialogBg)
             .border(1.dp, TclColors.Text.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
             .padding(8.dp)
             .verticalScroll(rememberScrollState())
@@ -1246,6 +1328,12 @@ private fun DetailSectionContent(
     showDialog: (TclDialog) -> Unit,
     onToast: (String, String) -> Unit
 ) {
+    if (section != "settings" && section != "overview") {
+        AutoCascadeContent(section) {
+            InstanceSectionContent(section, instance, showDialog, onToast)
+        }
+        return
+    }
     AutoCascadeContent(section) {
     when (section) {
         "mods" -> {
@@ -2024,8 +2112,15 @@ private fun DetailSectionContent(
     }
 }
 
-private fun gcModeLabel(mode: Int): String = when (mode) {
-    0 -> "尽量使用 ZGC"
+private fun versionWeight(version: String): Int {
+    val match = Regex("(\\d+)\\.(\\d+)(?:\\.(\\d+))?").find(version) ?: return 0
+    val major = match.groupValues[1].toIntOrNull() ?: 0
+    val minor = match.groupValues[2].toIntOrNull() ?: 0
+    val patch = match.groupValues.getOrNull(3)?.toIntOrNull() ?: 0
+    return major * 10000 + minor * 100 + patch
+}
+
+private fun gcModeLabel(mode: Int): String = when (mode) {    0 -> "尽量使用 ZGC"
     1 -> "尽量使用分代 ZGC"
     2 -> "标准 G1GC"
     3 -> "不指定"

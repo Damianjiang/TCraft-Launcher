@@ -147,8 +147,7 @@ object ModrinthService {
         result.sortedByDescending { it.date }
     }
 
-    suspend fun installVersion(
-        project: ModrinthProject,
+    suspend fun installVersion(        project: ModrinthProject,
         category: String,
         version: ResourceFileVersion,
         instance: top.tcraft.launcher.model.Instance,
@@ -339,12 +338,76 @@ object ModrinthService {
     }
 
     suspend fun applyUpdate(update: ModUpdate): File = withContext(Dispatchers.IO) {
-        val target = File(update.file.parentFile, update.fileName)
-        download(update.downloadUrl, target)
+        val parent = update.file.parentFile
+        val target = File(parent, update.fileName)
+        val temp = File(parent, ".${update.fileName}.tcl-tmp")
+        download(update.downloadUrl, temp)
+        if (!temp.isFile || temp.length() == 0L) throw IllegalStateException("下载的文件为空")
+        val backupDir = File(parent, ".tcl-backup/${System.currentTimeMillis()}")
+        runCatching {
+            backupDir.mkdirs()
+            update.file.copyTo(File(backupDir, update.file.name), overwrite = true)
+        }
+        if (target.absolutePath != update.file.absolutePath && target.isFile) {
+            runCatching { target.copyTo(File(backupDir, target.name), overwrite = true) }
+        }
+        if (target.exists()) target.delete()
+        if (!temp.renameTo(target)) {
+            temp.copyTo(target, overwrite = true)
+            temp.delete()
+        }
         if (target.absolutePath != update.file.absolutePath && update.file.isFile) {
             update.file.delete()
         }
         target
+    }
+
+    suspend fun downloadFile(url: String, target: File) = withContext(Dispatchers.IO) {
+        download(url, target)
+        target
+    }
+
+    suspend fun checkResourceUpdates(
+        instance: top.tcraft.launcher.model.Instance,
+        folder: String
+    ): List<ModUpdate> = withContext(Dispatchers.IO) {
+        val files = File(InstancePaths.dataDir(instance), folder).listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".zip", true) }.orEmpty()
+        if (files.isEmpty()) return@withContext emptyList()
+        val hashToFile = LinkedHashMap<String, File>()
+        files.forEach { file -> runCatching { hashToFile[sha1(file)] = file } }
+        if (hashToFile.isEmpty()) return@withContext emptyList()
+        val hashes = JSONArray().apply { hashToFile.keys.forEach { put(it) } }
+        val current = JSONObject(post("$API/version_files", JSONObject().put("hashes", hashes).put("algorithm", "sha1")))
+        val updateBody = JSONObject()
+            .put("hashes", hashes)
+            .put("algorithm", "sha1")
+            .put("game_versions", JSONArray().put(instance.version))
+        val latest = JSONObject(post("$API/version_files/update", updateBody))
+        val result = ArrayList<ModUpdate>()
+        hashToFile.forEach { (hash, file) ->
+            val old = current.optJSONObject(hash) ?: return@forEach
+            val fresh = latest.optJSONObject(hash) ?: return@forEach
+            if (old.optString("id") == fresh.optString("id")) return@forEach
+            val filesJson = fresh.optJSONArray("files") ?: return@forEach
+            val primary = (0 until filesJson.length())
+                .mapNotNull { filesJson.optJSONObject(it) }
+                .firstOrNull { it.optBoolean("primary", false) }
+                ?: filesJson.optJSONObject(0) ?: return@forEach
+            val url = primary.optString("url")
+            if (url.isBlank()) return@forEach
+            result.add(
+                ModUpdate(
+                    file = file,
+                    projectId = fresh.optString("project_id"),
+                    currentName = old.optString("version_number").ifBlank { file.name },
+                    latestName = fresh.optString("version_number").ifBlank { fresh.optString("name") },
+                    downloadUrl = url,
+                    fileName = primary.optString("filename").ifBlank { file.name }
+                )
+            )
+        }
+        result
     }
 
     private fun loaderOf(instance: top.tcraft.launcher.model.Instance): String? = when {

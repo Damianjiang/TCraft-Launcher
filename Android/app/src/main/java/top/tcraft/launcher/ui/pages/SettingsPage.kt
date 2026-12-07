@@ -195,7 +195,10 @@ fun SettingsPage(
 
 @Composable
 private fun UiSettings(showDialog: (TclDialog) -> Unit, onToast: (String, String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val theme = top.tcraft.launcher.LauncherPrefs.themeIndex
+    val darkMode = top.tcraft.launcher.LauncherPrefs.darkMode
     val componentOpacity = top.tcraft.launcher.LauncherPrefs.componentOpacity
     val windowOpacity = top.tcraft.launcher.LauncherPrefs.windowOpacity
     val menuAnim = top.tcraft.launcher.LauncherPrefs.menuAnimation
@@ -208,8 +211,85 @@ private fun UiSettings(showDialog: (TclDialog) -> Unit, onToast: (String, String
     val menuOpacity = top.tcraft.launcher.LauncherPrefs.menuOpacity
     val animSpeed = top.tcraft.launcher.LauncherPrefs.animSpeed
     val colorful = top.tcraft.launcher.LauncherPrefs.colorfulBackground
+    var refresh by remember { mutableIntStateOf(0) }
+    val wallpaper = remember(refresh) { top.tcraft.launcher.WallpaperStore.current(context) }
+    val wallpaperOpacity = remember(refresh) { top.tcraft.launcher.WallpaperStore.opacity() }
+    val wallpaperBlur = remember(refresh) { top.tcraft.launcher.WallpaperStore.blur() }
+    val wallpaperDim = remember(refresh) { top.tcraft.launcher.WallpaperStore.dim() }
+    val customLogo = remember(refresh) { top.tcraft.launcher.WallpaperStore.logo(context) }
+    val videoVersion = top.tcraft.launcher.VideoWallpaperStore.version
+    val video = remember(refresh, videoVersion) { top.tcraft.launcher.VideoWallpaperStore.current(context) }
+    val videos = remember(refresh, videoVersion) { top.tcraft.launcher.VideoWallpaperStore.list(context) }
+    val fontName = top.tcraft.launcher.TclFonts.currentName
+    val musicVolume = remember(refresh) { top.tcraft.launcher.MusicPlayer.volume() }
+    var musicAvailable by remember { mutableIntStateOf(top.tcraft.launcher.MusicPlayer.available) }
+    val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { top.tcraft.launcher.WallpaperStore.save(context, uri) }
+            result.onSuccess {
+                refresh++
+                onToast("背景已更新", it.name)
+            }.onFailure { onToast("设置失败", it.message ?: "请选择图片") }
+        }
+    }
+    val logoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { top.tcraft.launcher.WallpaperStore.saveLogo(context, uri) }
+            result.onSuccess {
+                top.tcraft.launcher.LauncherPrefs.updateLogoType(3)
+                refresh++
+                onToast("Logo 已更新", "标题栏将显示自定义图片")
+            }.onFailure { onToast("设置失败", it.message ?: "请选择图片") }
+        }
+    }
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { top.tcraft.launcher.VideoWallpaperStore.save(context, uri) }
+            result.onSuccess {
+                refresh++
+                onToast("背景视频已更新", it.name)
+            }.onFailure { onToast("设置失败", it.message ?: "请选择视频") }
+        }
+    }
+    val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { top.tcraft.launcher.TclFonts.import(context, uri) }
+            result.onSuccess {
+                refresh++
+                onToast("字体已应用", it.name)
+            }.onFailure { onToast("导入失败", it.message ?: "请选择 TTF/OTF 字体") }
+        }
+    }
+    val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val count = withContext(Dispatchers.IO) { top.tcraft.launcher.MusicPlayer.import(context, uris) }
+            musicAvailable = top.tcraft.launcher.MusicPlayer.available
+            refresh++
+            onToast(if (count > 0) "音乐已导入" else "没有可导入的音频", "共 $count 首")
+        }
+    }
 
     PageHeader("个性化", "主题、背景、声音与外观。改动自动保存，外观类设置即时生效。")
+    GlassCard(title = "外观模式") {
+        TclText("跟随系统时会随手机的深色模式自动切换，重启启动器也保持一致。", 11.5f, TclColors.TextTertiary, lineHeight = 16f)
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth()) {
+            listOf("跟随系统" to 0, "浅色" to 1, "深色" to 2).forEach { (label, value) ->
+                Box(Modifier.weight(1f)) {
+                    TclRadio(darkMode == value, label) {
+                        top.tcraft.launcher.LauncherPrefs.updateDarkMode(value)
+                        refresh++
+                    }
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(16.dp))
     GlassCard(title = "主题与配色") {
         TclText(
             "主题的强调色会应用到按钮、滑块与选中态，切换后立即生效。",
@@ -313,6 +393,77 @@ private fun UiSettings(showDialog: (TclDialog) -> Unit, onToast: (String, String
             TclColors.TextTertiary,
             lineHeight = 16f
         )
+        Spacer(Modifier.height(8.dp))
+        SettingRow(
+            "自定义背景图片",
+            if (wallpaper == null) "未设置。支持 PNG / JPG / WebP，存放在 TCL/Pictures。"
+            else wallpaper.name
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                top.tcraft.launcher.ui.components.TclButton("选择", TclButtonType.Theme, Modifier.height(27.dp)) {
+                    wallpaperPicker.launch(arrayOf("image/*"))
+                }
+                if (wallpaper != null) {
+                    top.tcraft.launcher.ui.components.TclButton("清除", TclButtonType.Normal, Modifier.height(27.dp)) {
+                        top.tcraft.launcher.WallpaperStore.clearCurrent()
+                        refresh++
+                        onToast("背景已清除", "恢复默认渐变背景")
+                    }
+                }
+            }
+        }
+        if (wallpaper != null) {
+            SliderRow("背景不透明度", wallpaperOpacity.toFloat(), 10f, 100f, " %") {
+                top.tcraft.launcher.WallpaperStore.setOpacity(it.toInt())
+                refresh++
+            }
+            SliderRow("背景模糊", wallpaperBlur.toFloat(), 0f, 25f, " px") {
+                top.tcraft.launcher.WallpaperStore.setBlur(it.toInt())
+                refresh++
+            }
+            SliderRow("背景暗化", wallpaperDim.toFloat(), 0f, 80f, " %") {
+                top.tcraft.launcher.WallpaperStore.setDim(it.toInt())
+                refresh++
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        SettingRow(
+            "自定义背景视频",
+            if (video == null) "支持 MP4 / M4V / MOV / WebM，循环静音播放，优先于背景图片。"
+            else "正在使用 ${video.name}"
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                top.tcraft.launcher.ui.components.TclButton("选择", TclButtonType.Theme, Modifier.height(27.dp)) {
+                    videoPicker.launch(arrayOf("video/*"))
+                }
+                if (video != null) {
+                    top.tcraft.launcher.ui.components.TclButton("清除", TclButtonType.Normal, Modifier.height(27.dp)) {
+                        top.tcraft.launcher.VideoWallpaperStore.clear()
+                        refresh++
+                        onToast("背景视频已清除", "恢复背景图片或默认渐变")
+                    }
+                }
+            }
+        }
+        if (videos.isNotEmpty()) {
+            var videoIndex by remember(videos.size, video?.absolutePath) {
+                mutableIntStateOf(videos.indexOfFirst { it.absolutePath == video?.absolutePath }.coerceAtLeast(0))
+            }
+            SettingRow("已导入视频", "共 ${videos.size} 个") {
+                TclDropdown(videos.map { it.name }, videoIndex.coerceIn(videos.indices), width = 150.dp) { index ->
+                    videoIndex = index
+                    top.tcraft.launcher.VideoWallpaperStore.select(videos[index])
+                    refresh++
+                    onToast("背景视频已切换", videos[index].name)
+                }
+            }
+            if (videos.size >= 2) {
+                Spacer(Modifier.height(4.dp))
+                top.tcraft.launcher.ui.components.TclButton("打开视频目录", TclButtonType.Normal, Modifier.height(27.dp)) {
+                    showDialog(TclDialog.FileBrowser("背景视频目录", top.tcraft.launcher.VideoWallpaperStore.dir(context).absolutePath))
+                }
+            }
+        }
     }
     Spacer(Modifier.height(16.dp))
     GlassCard(title = "弹出菜单") {
@@ -376,15 +527,126 @@ private fun UiSettings(showDialog: (TclDialog) -> Unit, onToast: (String, String
                 Modifier.width(100.dp)
             ) { top.tcraft.launcher.LauncherPrefs.updateLogoText(it) }
         }
+        SettingRow(
+            "自定义 Logo 图片",
+            if (customLogo == null) "选择一张 PNG，会显示在标题栏左侧。"
+            else "TCL/Logo.png · ${formatBytes(customLogo.length())}"
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                top.tcraft.launcher.ui.components.TclButton("选择", TclButtonType.Theme, Modifier.height(27.dp)) {
+                    logoPicker.launch(arrayOf("image/*"))
+                }
+                if (customLogo != null) {
+                    top.tcraft.launcher.ui.components.TclButton("移除", TclButtonType.Normal, Modifier.height(27.dp)) {
+                        top.tcraft.launcher.WallpaperStore.clearLogo(context)
+                        if (top.tcraft.launcher.LauncherPrefs.logoType == 3) {
+                            top.tcraft.launcher.LauncherPrefs.updateLogoType(1)
+                        }
+                        refresh++
+                        onToast("Logo 已移除", "标题栏恢复默认文字")
+                    }
+                }
+            }
+        }
         TclCheckbox(left, "标题栏内容居左") {
             top.tcraft.launcher.LauncherPrefs.updateTitleLeft(it)
         }
     }
     Spacer(Modifier.height(16.dp))
     GlassCard(title = "字体") {
-        TclText("界面字体跟随系统默认字体，不额外加载字体文件。", 12f, TclColors.TextSecondary)
+        TclText(
+            if (fontName.isBlank()) "当前使用系统默认字体。导入 TTF / OTF 后会应用到整个启动器。"
+            else "当前字体：$fontName",
+            12f,
+            TclColors.TextSecondary,
+            lineHeight = 17f
+        )
         Spacer(Modifier.height(6.dp))
         TclText("字体预览 The quick brown fox 中文 123", 15f, TclColors.Text)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            top.tcraft.launcher.ui.components.TclButton("导入字体", TclButtonType.Theme, Modifier.height(28.dp)) {
+                fontPicker.launch(arrayOf("font/*", "application/octet-stream"))
+            }
+            if (fontName.isNotBlank()) {
+                top.tcraft.launcher.ui.components.TclButton("恢复默认", TclButtonType.Normal, Modifier.height(28.dp)) {
+                    top.tcraft.launcher.TclFonts.clear()
+                    refresh++
+                    onToast("已恢复默认字体", "界面字体会立即刷新")
+                }
+            }
+            top.tcraft.launcher.ui.components.TclButton("字体目录", TclButtonType.Normal, Modifier.height(28.dp)) {
+                showDialog(TclDialog.FileBrowser("字体目录", top.tcraft.launcher.TclFonts.dir(context).absolutePath))
+            }
+        }
+        val fonts = top.tcraft.launcher.TclFonts.list(context)
+        if (fonts.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            var fontIndex by remember(fonts.size, refresh) {
+                mutableIntStateOf(fonts.indexOfFirst { it.name == fontName }.coerceAtLeast(0))
+            }
+            SettingRow("已导入字体", "共 ${fonts.size} 个") {
+                TclDropdown(fonts.map { it.name }, fontIndex.coerceIn(fonts.indices), width = 150.dp) { index ->
+                    fontIndex = index
+                    top.tcraft.launcher.TclFonts.select(context, fonts[index])
+                    refresh++
+                    onToast("字体已切换", fonts[index].name)
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    GlassCard(title = "背景音乐") {
+        TclText(
+            if (musicAvailable == 0) "把音乐放进 TCL/Music，或点击下方导入。支持 MP3 / WAV / OGG / M4A / FLAC / AAC。"
+            else "已找到 $musicAvailable 首音乐，播放状态会显示在标题栏按钮上。",
+            12f,
+            TclColors.TextSecondary,
+            lineHeight = 17f
+        )
+        Spacer(Modifier.height(6.dp))
+        TclCheckbox(top.tcraft.launcher.LauncherPrefs.settingBool("MusicAutoPlay", false), "启动启动器时自动播放") {
+            top.tcraft.launcher.LauncherPrefs.setSetting("MusicAutoPlay", it)
+        }
+        TclCheckbox(top.tcraft.launcher.LauncherPrefs.settingBool("MusicRandom", false), "随机播放") {
+            top.tcraft.launcher.LauncherPrefs.setSetting("MusicRandom", it)
+        }
+        TclCheckbox(top.tcraft.launcher.LauncherPrefs.settingBool("MusicPauseGame", true), "启动游戏时暂停音乐") {
+            top.tcraft.launcher.LauncherPrefs.setSetting("MusicPauseGame", it)
+        }
+        TclCheckbox(top.tcraft.launcher.LauncherPrefs.settingBool("MusicResumeGame", true), "退出游戏后继续播放") {
+            top.tcraft.launcher.LauncherPrefs.setSetting("MusicResumeGame", it)
+        }
+        SliderRow("音量", musicVolume.toFloat(), 0f, 100f, " %") {
+            top.tcraft.launcher.MusicPlayer.setVolume(it.toInt())
+            refresh++
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            top.tcraft.launcher.ui.components.TclButton("导入音乐", TclButtonType.Theme, Modifier.height(28.dp)) {
+                musicPicker.launch(arrayOf("audio/*"))
+            }
+            top.tcraft.launcher.ui.components.TclButton(
+                if (top.tcraft.launcher.MusicPlayer.playing) "暂停" else "播放",
+                TclButtonType.Normal,
+                Modifier.height(28.dp)
+            ) {
+                val ok = top.tcraft.launcher.MusicPlayer.playPause(context)
+                refresh++
+                if (!ok) onToast("没有音乐", "请先导入音频文件")
+            }
+            top.tcraft.launcher.ui.components.TclButton("音乐目录", TclButtonType.Normal, Modifier.height(28.dp)) {
+                showDialog(TclDialog.FileBrowser("音乐目录", top.tcraft.launcher.MusicPlayer.dir(context).absolutePath))
+            }
+        }
+        if (top.tcraft.launcher.MusicPlayer.trackName.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            TclText(
+                "正在播放：${top.tcraft.launcher.MusicPlayer.trackName}",
+                10.5f,
+                TclColors.TextTertiary
+            )
+        }
     }
 }
 
@@ -1668,6 +1930,41 @@ private fun MoreSettings(
     activity: Activity?
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val backupExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { top.tcraft.launcher.DataBackup.export(context, uri) } }
+            result.onSuccess {
+                onToast("整机备份已导出", "${it.files} 个文件 · ${formatBytes(it.bytes)}")
+            }.onFailure { onToast("备份失败", it.message ?: "无法写入文件") }
+        }
+    }
+    val backupImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        showDialog(
+            TclDialog.Confirm(
+                "导入整机备份",
+                "会用备份中的设置、实例配置、控制布局、皮肤、背景、字体与音乐覆盖当前数据。游戏文件、Java 与存档不在备份内，导入完成后启动器会自动重启。",
+                "导入并重启",
+                true
+            ) {
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching { top.tcraft.launcher.DataBackup.import(context, uri) }
+                    }
+                    result.onSuccess {
+                        onToast("备份已导入", "正在重启启动器")
+                        top.tcraft.launcher.DataBackup.restart(context)
+                    }.onFailure { onToast("导入失败", it.message ?: "请选择 TCL 备份 zip") }
+                }
+            }
+        )
+    }
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -1707,6 +2004,24 @@ private fun MoreSettings(
             }
             TclButton("导出配置", TclButtonType.Normal, Modifier.height(28.dp)) {
                 exportLauncher.launch("tcraft-config.json")
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "整机备份") {
+        TclText(
+            "导出一个 zip，包含启动器设置、实例配置、控制布局、皮肤、背景、字体与音乐；不包含游戏文件、Java 运行时和存档。换机或重装前建议备份。",
+            11.5f,
+            TclColors.TextSecondary,
+            lineHeight = 16f
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            TclButton("导出备份", TclButtonType.Theme, Modifier.height(28.dp)) {
+                backupExportLauncher.launch("TCraft-Launcher-Backup.zip")
+            }
+            TclButton("导入备份", TclButtonType.Normal, Modifier.height(28.dp)) {
+                backupImportLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
             }
         }
     }

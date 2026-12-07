@@ -166,10 +166,10 @@ private fun ToastItem(toast: ToastMsg, onDismiss: () -> Unit) {
     ) {
         Row(
             Modifier
-                .background(Color.White.copy(alpha = 0.97f))
+                .background(TclColors.DialogBg.copy(alpha = 0.97f))
                 .border(
                     1.dp,
-                    Color(0xFFEBEBEB),
+                    TclColors.Line.copy(alpha = 0.55f),
                     RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
                 )
                 .pointerInput(toast.id) {

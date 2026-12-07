@@ -60,6 +60,8 @@ object LauncherPrefs {
         private set
     var customDelta by mutableIntStateOf(20)
         private set
+    var darkMode by mutableIntStateOf(0)
+        private set
 
     var legalAcceptedVersion by mutableStateOf("")
         private set
@@ -107,6 +109,7 @@ object LauncherPrefs {
         logoType = sp.getInt("UiLogoType", 1)
         logoText = sp.getString("UiLogoText", "TCL") ?: "TCL"
         menuOpacity = sp.getInt("UiMenuOpacity", 100)
+        darkMode = sp.getInt("UiDarkMode", 0).coerceIn(0, 2)
         legalAcceptedVersion = sp.getString("LegalAcceptedVersion", "") ?: ""
         setupCompleted = sp.getBoolean("SetupCompleted", false)
         fullscreen = sp.getBoolean("MobileFullscreen", true)
@@ -155,6 +158,19 @@ object LauncherPrefs {
         }
         applyComponentOpacity(componentOpacity / 100f)
         applyBackgroundColorful(colorfulBackground)
+        top.tcraft.launcher.ui.theme.applyDarkMode(isDarkUi())
+    }
+
+    fun isDarkUi(): Boolean {
+        if (darkMode == 1) return false
+        if (darkMode == 2) return true
+        val mode = appContext?.resources?.configuration?.uiMode ?: return false
+        return mode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+    }
+
+    fun refreshSystemDarkMode() {
+        if (darkMode == 0) top.tcraft.launcher.ui.theme.applyDarkMode(isDarkUi())
     }
 
     private fun save(block: SharedPreferences.Editor.() -> Unit) {
@@ -255,6 +271,12 @@ object LauncherPrefs {
             applyThemePreset(themeIndex)
         }
         save { putInt("UiThemePreset", themeIndex) }
+    }
+
+    fun updateDarkMode(mode: Int) {
+        darkMode = mode.coerceIn(0, 2)
+        top.tcraft.launcher.ui.theme.applyDarkMode(isDarkUi())
+        save { putInt("UiDarkMode", darkMode) }
     }
 
     fun updateCustomTheme(hue: Int, sat: Int, light: Int, delta: Int = customDelta) {
@@ -439,9 +461,11 @@ object LauncherPrefs {
         customSat = 72
         customLight = 55
         customDelta = 20
+        darkMode = 0
         applyThemePreset(themeIndex)
         applyComponentOpacity(componentOpacity / 100f)
         applyBackgroundColorful(true)
+        top.tcraft.launcher.ui.theme.applyDarkMode(isDarkUi())
         save {
             putInt("UiThemePreset", themeIndex)
             putInt("UiComponentOpacity", 50)
@@ -461,6 +485,7 @@ object LauncherPrefs {
             putInt("UiLauncherSat", 72)
             putInt("UiLauncherLight", 55)
             putInt("UiLauncherDelta", 20)
+            putInt("UiDarkMode", 0)
         }
     }
 

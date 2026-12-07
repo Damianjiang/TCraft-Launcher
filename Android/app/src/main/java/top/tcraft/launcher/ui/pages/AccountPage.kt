@@ -70,6 +70,7 @@ import top.tcraft.launcher.ui.TclDialog
 import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.components.AccountAvatar
 import top.tcraft.launcher.ui.components.AccountBadge
+import top.tcraft.launcher.ui.components.Skin3DView
 import top.tcraft.launcher.ui.components.invalidateAvatars
 import top.tcraft.launcher.ui.components.GlassCard
 import top.tcraft.launcher.ui.components.PageEnterBlock
@@ -455,14 +456,19 @@ private fun SkinCard(
 
 @Composable
 private fun SkinPreview(account: AccountItem) {
-    Box(
-        Modifier
-            .size(112.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color.White.copy(alpha = 0.333f)),
-        contentAlignment = Alignment.Center
-    ) {
-        AccountAvatar(account, 64.dp)
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Skin3DView(
+            uuid = account.uuid,
+            modifier = Modifier
+                .width(152.dp)
+                .height(190.dp)
+        )
+        Spacer(Modifier.height(3.dp))
+        TclText(
+            "拖动旋转 · 自动展示",
+            9f,
+            TclColors.TextTertiary
+        )
     }
 }
 
@@ -520,6 +526,23 @@ private fun SkinButtons(
             }
         }
     }
+    val libraryPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = java.io.File(context.filesDir, "TCL/Skins").apply { mkdirs() }
+                    val target = java.io.File(dir, "skin-${System.currentTimeMillis()}.png")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    } ?: throw IllegalStateException("无法读取图片")
+                    target
+                }
+            }
+            result.onSuccess { onToast("已加入本地皮肤库", it.name) }
+                .onFailure { onToast("导入失败", it.message ?: "请选择 PNG 皮肤") }
+        }
+    }
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -527,6 +550,13 @@ private fun SkinButtons(
         SkinButton(if (uploading) "上传中…" else "修改皮肤", true) {
             if (uploading) return@SkinButton
             picker.launch("image/png")
+        }
+        SkinButton("导入本地皮肤", false) {
+            libraryPicker.launch("image/png")
+        }
+        SkinButton("本地皮肤库", false) {
+            val dir = java.io.File(context.filesDir, "TCL/Skins").apply { mkdirs() }
+            showDialog(TclDialog.FileBrowser("本地皮肤库", dir.absolutePath))
         }
         SkinButton("更换披风", false) {
             onToast("披风设置", "请在官网的个人资料页更换披风。")

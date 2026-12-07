@@ -75,19 +75,20 @@ class TclPalette(
     val Hover: Color,
     val Sidebar: Color,
     val DialogBg: Color,
-    val WallpaperVeil: Color
+    val WallpaperVeil: Color,
+    val dark: Boolean = false
 ) {
-    val Text = Color(0xFF343D4A)
-    val TextSecondary = Color(0xFF737373)
-    val TextTertiary = Color(0xFF8C8C8C)
-    val TextFaint = Color(0xFFA6A6A6)
-    val Line = Color(0xFFCCCCCC)
+    val Text = if (dark) Color(0xFFE6E8EB) else Color(0xFF343D4A)
+    val TextSecondary = if (dark) Color(0xFFA8ADB5) else Color(0xFF737373)
+    val TextTertiary = if (dark) Color(0xFF838991) else Color(0xFF8C8C8C)
+    val TextFaint = if (dark) Color(0xFF6A7078) else Color(0xFFA6A6A6)
+    val Line = if (dark) Color(0xFF3B4047) else Color(0xFFCCCCCC)
 
-    val Green = Color(0xFF2BA55C)
-    val Red = Color(0xFFFF4C4C)
-    val RedDark = Color(0xFFCE2111)
-    val Orange = Color(0xFFE8871E)
-    val BlueHint = Color(0xFFDCEAFD)
+    val Green = if (dark) Color(0xFF4CC98A) else Color(0xFF2BA55C)
+    val Red = if (dark) Color(0xFFFF6B6B) else Color(0xFFFF4C4C)
+    val RedDark = if (dark) Color(0xFFFF7A6E) else Color(0xFFCE2111)
+    val Orange = if (dark) Color(0xFFF2A34C) else Color(0xFFE8871E)
+    val BlueHint = if (dark) Color(0xFF263547) else Color(0xFFDCEAFD)
 }
 
 private data class Hsl(val hue: Float, val sat: Float, val light: Float)
@@ -165,20 +166,21 @@ fun buildPalette(
     base: Color,
     componentOpacity: Float,
     colorful: Boolean = true,
-    titleHueOffset: Float = 0f
+    titleHueOffset: Float = 0f,
+    dark: Boolean = false
 ): TclPalette {
     val hsl = hslOf(base)
     val satP = hsl.sat * 100f
     val lightP = hsl.light * 100f
-    val accentDark = hsl(hsl.hue, satP, lightP - 10f)
+    val accentDark = hsl(hsl.hue, satP, (lightP - 10f).coerceAtLeast(if (dark) 30f else 8f))
     val accentLight = hsl(hsl.hue, satP, lightP + 10f)
-    val accentPale = hsl(hsl.hue, satP, lightP + 25f)
-    val accentPale2 = hsl(hsl.hue, satP, lightP + 36f)
-    val accentPale3 = hsl(hsl.hue, satP, lightP + 42f)
+    val accentPale = if (dark) hsl(hsl.hue, satP * 0.55f, 28f) else hsl(hsl.hue, satP, lightP + 25f)
+    val accentPale2 = if (dark) hsl(hsl.hue, satP * 0.50f, 34f) else hsl(hsl.hue, satP, lightP + 36f)
+    val accentPale3 = if (dark) hsl(hsl.hue, satP * 0.45f, 40f) else hsl(hsl.hue, satP, lightP + 42f)
 
     val hsb = hsbSat(base)
-    var topL = 0.54f
-    var edgeL = 0.48f
+    var topL = if (dark) 0.38f else 0.54f
+    var edgeL = if (dark) 0.32f else 0.48f
     while (luminance(hsl(hsl.hue, hsb * 100f, topL * 100f)) > 0.2 && topL > 0.26f) {
         topL -= 0.02f
         edgeL -= 0.02f
@@ -190,26 +192,49 @@ fun buildPalette(
 
     val op = componentOpacity.coerceIn(0f, 1f)
     val cardAlpha = min(1f, 245f * op / 255f)
-    val cardTop = Color.White.copy(alpha = min(1f, cardAlpha + 0.10f))
-    val cardBottom = Color.White.copy(alpha = max(0.08f, cardAlpha * 0.86f))
-    val cardMid = Color.White.copy(
-        alpha = cardTop.alpha + (cardBottom.alpha - cardTop.alpha) * 0.35f
-    )
+    val cardTop: Color
+    val cardBottom: Color
+    val cardMid: Color
+    if (dark) {
+        val darkBase = hsl(hsl.hue, (hsb * 26f).coerceAtMost(28f), 17f)
+        cardTop = darkBase.copy(alpha = min(1f, cardAlpha + 0.08f))
+        cardBottom = darkBase.copy(alpha = max(0.42f, cardAlpha * 0.88f))
+        cardMid = darkBase.copy(alpha = cardTop.alpha + (cardBottom.alpha - cardTop.alpha) * 0.35f)
+    } else {
+        cardTop = Color.White.copy(alpha = min(1f, cardAlpha + 0.10f))
+        cardBottom = Color.White.copy(alpha = max(0.08f, cardAlpha * 0.86f))
+        cardMid = Color.White.copy(
+            alpha = cardTop.alpha + (cardBottom.alpha - cardTop.alpha) * 0.35f
+        )
+    }
     val cardBrush: Brush = ProportionalGradient(0f, 0f, 0f, 1f, listOf(cardTop, cardMid, cardBottom))
     val fieldAlpha = min(1f, (245f * op + 25f) / 255f)
 
-    val bodyBrush: Brush = if (!colorful) {
-        Brush.linearGradient(listOf(Color(0xFFF5F5F5), Color(0xFFF5F5F5)))
-    } else {
-        val bodySat = hsb * 80f
-        ProportionalGradient(
-            0.9f, 0f, 0.1f, 1f,
-            listOf(
-                hsl(hsl.hue - 15f, bodySat, 91f),
-                hsl(hsl.hue, bodySat, 91f),
-                hsl(hsl.hue + 15f, bodySat, 91f)
+    val bodyBrush: Brush = when {
+        dark && !colorful -> Brush.linearGradient(listOf(Color(0xFF121417), Color(0xFF121417)))
+        dark -> {
+            val bodySat = (hsb * 38f).coerceAtMost(30f)
+            ProportionalGradient(
+                0.9f, 0f, 0.1f, 1f,
+                listOf(
+                    hsl(hsl.hue - 15f, bodySat, 11f),
+                    hsl(hsl.hue, bodySat, 13f),
+                    hsl(hsl.hue + 15f, bodySat, 10f)
+                )
             )
-        )
+        }
+        !colorful -> Brush.linearGradient(listOf(Color(0xFFF5F5F5), Color(0xFFF5F5F5)))
+        else -> {
+            val bodySat = hsb * 80f
+            ProportionalGradient(
+                0.9f, 0f, 0.1f, 1f,
+                listOf(
+                    hsl(hsl.hue - 15f, bodySat, 91f),
+                    hsl(hsl.hue, bodySat, 91f),
+                    hsl(hsl.hue + 15f, bodySat, 91f)
+                )
+            )
+        }
     }
 
     return TclPalette(
@@ -224,15 +249,18 @@ fun buildPalette(
         titleBrush = titleBrush,
         bodyBrush = bodyBrush,
         cardBrush = cardBrush,
-        cardBg = Color.White.copy(alpha = cardAlpha),
-        fieldBg = Color.White.copy(alpha = fieldAlpha),
+        cardBg = if (dark) hsl(hsl.hue, (hsb * 22f).coerceAtMost(24f), 17f).copy(alpha = cardAlpha)
+        else Color.White.copy(alpha = cardAlpha),
+        fieldBg = if (dark) hsl(hsl.hue, (hsb * 20f).coerceAtMost(22f), 23f).copy(alpha = min(1f, fieldAlpha + 0.10f))
+        else Color.White.copy(alpha = fieldAlpha),
         CardTop = cardTop,
         CardBottom = cardBottom,
-        CardBorder = Color.White.copy(alpha = 0.55f),
-        Hover = accentPale3.copy(alpha = 190f * op / 255f),
-        Sidebar = Color.White.copy(alpha = 150f / 255f),
-        DialogBg = Color(0xFFFBFBFB),
-        WallpaperVeil = Color.Transparent
+        CardBorder = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.55f),
+        Hover = if (dark) accentPale.copy(alpha = 200f * op / 255f) else accentPale3.copy(alpha = 190f * op / 255f),
+        Sidebar = if (dark) Color(0xFF16181C).copy(alpha = 210f / 255f) else Color.White.copy(alpha = 150f / 255f),
+        DialogBg = if (dark) Color(0xFF1E2126) else Color(0xFFFBFBFB),
+        WallpaperVeil = if (dark) Color(0x66000000) else Color.Transparent,
+        dark = dark
     )
 }
 
@@ -241,18 +269,25 @@ private var currentThemeColor = ThemePresets[23].color
 private var currentOpacity = 0.5f
 private var currentColorful = true
 private var currentTitleHueOffset = 0f
+private var currentDark = false
 
 fun applyThemeColor(
     color: Color,
     opacity: Float = currentOpacity,
     colorful: Boolean = currentColorful,
-    titleHueOffset: Float = currentTitleHueOffset
+    titleHueOffset: Float = currentTitleHueOffset,
+    dark: Boolean = currentDark
 ) {
     currentThemeColor = color
     currentOpacity = opacity
     currentColorful = colorful
     currentTitleHueOffset = titleHueOffset
-    TclColors = buildPalette(color, opacity, colorful, titleHueOffset)
+    currentDark = dark
+    TclColors = buildPalette(color, opacity, colorful, titleHueOffset, dark)
+}
+
+fun applyDarkMode(dark: Boolean) {
+    applyThemeColor(currentThemeColor, currentOpacity, currentColorful, currentTitleHueOffset, dark)
 }
 
 fun applyComponentOpacity(opacity: Float) {
@@ -288,7 +323,13 @@ fun tclText(
     color: Color = TclColors.Text,
     weight: FontWeight = FontWeight.Normal,
     lineHeight: Float = size * 1.5f
-) = TextStyle(fontSize = size.sp, color = color, fontWeight = weight, lineHeight = lineHeight.sp)
+) = TextStyle(
+    fontSize = size.sp,
+    color = color,
+    fontWeight = weight,
+    lineHeight = lineHeight.sp,
+    fontFamily = top.tcraft.launcher.TclFonts.family
+)
 
 val CardShape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
 

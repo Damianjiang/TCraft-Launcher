@@ -1,0 +1,1485 @@
+package top.tcraft.launcher
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.BitmapFactory
+import androidx.core.content.FileProvider
+import org.json.JSONArray
+import org.json.JSONObject
+import top.tcraft.launcher.model.Instance
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.Locale
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+data class PackInfo(
+    val name: String,
+    val description: String,
+    val format: Int
+)
+
+data class SaveEntry(
+    val dir: File,
+    val levelName: String,
+    val version: String,
+    val gameType: String,
+    val difficulty: String,
+    val hardcore: Boolean,
+    val cheats: Boolean,
+    val lastPlayed: Long,
+    val size: Long,
+    val icon: File?
+)
+
+data class ServerEntry(
+    val name: String,
+    val address: String,
+    val icon: ByteArray? = null
+)
+
+data class ServerStatus(
+    val online: Boolean,
+    val latency: Int = -1,
+    val version: String = "",
+    val players: Int = 0,
+    val maxPlayers: Int = 0,
+    val motd: String = "",
+    val error: String = ""
+)
+
+data class NestedJar(
+    val outer: File,
+    val path: String,
+    val size: Long
+)
+
+data class PackEntry(
+    val name: String,
+    val path: String,
+    val url: String,
+    val required: Boolean,
+    val size: Long,
+    val present: Boolean,
+    val detail: String
+)
+
+data class PackManifest(
+    val file: File,
+    val kind: String,
+    val name: String,
+    val version: String,
+    val minecraft: String,
+    val loader: String,
+    val entries: List<PackEntry>
+)
+
+data class CrashHit(val cause: String, val advice: String, val evidence: String)
+
+data class CrashResult(val hits: List<CrashHit>, val fallback: List<String>) {
+    val found: Boolean get() = hits.isNotEmpty()
+}
+
+data class LogFilterResult(
+    val lines: List<String>,
+    val selected: String,
+    val total: Int
+)
+
+data class ModMeta(
+    val name: String,
+    val version: String,
+    val authors: String,
+    val loader: String
+)
+
+data class ExportOptions(
+    val mods: Boolean = true,
+    val config: Boolean = true,
+    val resourcepacks: Boolean = true,
+    val shaderpacks: Boolean = true,
+    val saves: Boolean = false,
+    val datapacks: Boolean = true,
+    val screenshots: Boolean = false,
+    val options: Boolean = true,
+    val servers: Boolean = true
+)
+
+object InstanceTools {
+    val LOG_LEVELS = listOf("全部", "INFO", "WARN", "ERROR", "DEBUG")
+
+    fun humanSize(bytes: Long): String = when {
+        bytes >= 1024L * 1024L * 1024L -> String.format(Locale.ROOT, "%.2f GB", bytes / 1073741824f)
+        bytes >= 1024L * 1024L -> String.format(Locale.ROOT, "%.1f MB", bytes / 1048576f)
+        bytes >= 1024L -> String.format(Locale.ROOT, "%.1f KB", bytes / 1024f)
+        else -> "$bytes B"
+    }
+
+    fun dirOf(instance: Instance, name: String): File =
+        File(InstancePaths.dataDir(instance), name)
+
+    fun listFiles(dir: File): List<File> =
+        dir.listFiles()?.filter { it.isFile }?.sortedBy { it.name.lowercase(Locale.ROOT) }.orEmpty()
+
+    fun listDirs(dir: File): List<File> =
+        dir.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name.lowercase(Locale.ROOT) }.orEmpty()
+
+    fun folderSize(dir: File): Long {
+        if (!dir.exists()) return 0L
+        if (dir.isFile) return dir.length()
+        var total = 0L
+        dir.walkTopDown().forEach { if (it.isFile) total += it.length() }
+        return total
+    }
+
+    fun deleteInside(base: File, file: File): Boolean {
+        val basePath = runCatching { base.canonicalPath }.getOrNull() ?: return false
+        val path = runCatching { file.canonicalPath }.getOrNull() ?: return false
+        if (path == basePath || !path.startsWith(basePath + File.separator)) return false
+        return file.deleteRecursively()
+    }
+
+    fun rename(file: File, newName: String): Result<File> {
+        val clean = newName.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        if (clean.isBlank()) return Result.failure(IllegalArgumentException("名称不能为空"))
+        val target = File(file.parentFile, clean)
+        if (target.exists()) return Result.failure(IllegalArgumentException("同名文件已存在"))
+        return if (file.renameTo(target)) Result.success(target)
+        else Result.failure(IllegalStateException("重命名失败，文件可能被占用"))
+    }
+
+    fun copyInto(context: Context, uri: android.net.Uri, dir: File, rename: String? = null): Result<File> {
+        return runCatching {
+            dir.mkdirs()
+            val original = SafImporter.displayName(context, uri).ifBlank { "import-${System.currentTimeMillis()}" }
+            var target = File(dir, rename ?: original)
+            var index = 2
+            while (target.exists()) {
+                val dot = original.lastIndexOf('.')
+                val base = if (dot > 0) original.substring(0, dot) else original
+                val ext = if (dot > 0) original.substring(dot) else ""
+                target = File(dir, "$base ($index)$ext")
+                index++
+            }
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(target).use { output -> input.copyTo(output) }
+            } ?: throw IllegalStateException("无法读取所选文件")
+            target
+        }
+    }
+
+    fun unzipInto(zipFile: File, dir: File): Result<Int> = runCatching {
+        dir.mkdirs()
+        val basePath = dir.canonicalPath
+        var count = 0
+        ZipInputStream(zipFile.inputStream().buffered()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                val name = entry.name.replace('\\', '/')
+                if (name.isBlank() || name.contains("..") || name.startsWith("/")) {
+                    zip.closeEntry()
+                    continue
+                }
+                val target = File(dir, name)
+                if (!target.canonicalPath.startsWith(basePath + File.separator) &&
+                    target.canonicalPath != basePath
+                ) {
+                    zip.closeEntry()
+                    continue
+                }
+                if (entry.isDirectory) {
+                    target.mkdirs()
+                } else {
+                    target.parentFile?.mkdirs()
+                    FileOutputStream(target).use { output -> zip.copyTo(output) }
+                    count++
+                }
+                zip.closeEntry()
+            }
+        }
+        count
+    }
+
+    fun zipFolder(dir: File, target: File): Boolean {
+        return runCatching {
+            target.parentFile?.mkdirs()
+            val basePath = dir.canonicalPath
+            ZipOutputStream(FileOutputStream(target).buffered()).use { zip ->
+                dir.walkTopDown().forEach { file ->
+                    val relative = file.canonicalPath.removePrefix(basePath).trimStart(File.separatorChar)
+                    if (relative.isBlank()) return@forEach
+                    if (file.isDirectory) {
+                        zip.putNextEntry(java.util.zip.ZipEntry("$relative/"))
+                        zip.closeEntry()
+                    } else {
+                        zip.putNextEntry(java.util.zip.ZipEntry(relative))
+                        FileInputStream(file).use { it.copyTo(zip) }
+                        zip.closeEntry()
+                    }
+                }
+            }
+            target.isFile && target.length() > 0
+        }.getOrDefault(false)
+    }
+
+    fun uniqueFile(dir: File, name: String): File {
+        var target = File(dir, name)
+        if (!target.exists()) return target
+        val dot = name.lastIndexOf('.')
+        val base = if (dot > 0) name.substring(0, dot) else name
+        val ext = if (dot > 0) name.substring(dot) else ""
+        var index = 2
+        while (target.exists()) {
+            target = File(dir, "$base ($index)$ext")
+            index++
+        }
+        return target
+    }
+
+    fun openFile(context: Context, file: File, mime: String): Boolean {
+        if (!file.isFile) return false
+        return runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, mime)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+            true
+        }.getOrDefault(false)
+    }
+
+    fun shareFile(context: Context, file: File, mime: String = "*/*"): Boolean =
+        InstanceFiles.share(context, file, mime)
+
+    // ---------- options.txt ----------
+
+    fun readOptions(instance: Instance): LinkedHashMap<String, String> {
+        val map = LinkedHashMap<String, String>()
+        val file = File(InstancePaths.dataDir(instance), "options.txt")
+        if (!file.isFile) return map
+        runCatching {
+            file.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                lines.forEach { line ->
+                    if (line.isBlank() || line.startsWith("#")) return@forEach
+                    val index = line.indexOf(':')
+                    if (index <= 0) return@forEach
+                    map[line.substring(0, index)] = line.substring(index + 1)
+                }
+            }
+        }
+        return map
+    }
+
+    fun writeOptions(instance: Instance, map: Map<String, String>): Boolean = runCatching {
+        val file = File(InstancePaths.dataDir(instance), "options.txt")
+        file.parentFile?.mkdirs()
+        file.writeText(map.entries.joinToString("\n") { "${it.key}:${it.value}" } + "\n", Charsets.UTF_8)
+        true
+    }.getOrDefault(false)
+
+    fun setOption(instance: Instance, key: String, value: String): Boolean {
+        val map = readOptions(instance)
+        map[key] = value
+        return writeOptions(instance, map)
+    }
+
+    fun option(map: Map<String, String>, key: String, fallback: String = ""): String =
+        map[key] ?: fallback
+
+    fun optionBool(map: Map<String, String>, key: String, fallback: Boolean): Boolean =
+        when (map[key]?.lowercase(Locale.ROOT)) {
+            "true" -> true
+            "false" -> false
+            else -> fallback
+        }
+
+    fun optionInt(map: Map<String, String>, key: String, fallback: Int): Int =
+        map[key]?.toIntOrNull() ?: fallback
+
+    fun resourcePackNames(instance: Instance): List<Pair<String, Boolean>> {
+        val dir = dirOf(instance, "resourcepacks")
+        val files = dir.listFiles()?.filter {
+            it.isFile && (it.extension.equals("zip", true) || it.extension.equals("jar", true))
+        }?.sortedBy { it.name.lowercase(Locale.ROOT) }.orEmpty()
+        val dirs = listDirs(dir).filter { File(it, "pack.mcmeta").isFile || it.name != ".tcl_disabled" }
+        val enabled = readPackList(readOptions(instance)["resourcePacks"].orEmpty())
+        return (files.map { it.name } + dirs.map { it.name }).distinct().map { name ->
+            name to enabled.any { it.equals("file/$name", true) || it.equals(name, true) }
+        }
+    }
+
+    private fun readPackList(value: String): List<String> {
+        if (value.isBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(value)
+            (0 until array.length()).map { array.optString(it) }
+        }.getOrElse {
+            value.trim().removePrefix("[").removeSuffix("]")
+                .split(',')
+                .map { it.trim().trim('"') }
+                .filter { it.isNotBlank() }
+        }
+    }
+
+    fun setResourcePack(instance: Instance, name: String, enabled: Boolean): Boolean {
+        val map = readOptions(instance)
+        val list = readPackList(map["resourcePacks"].orEmpty()).toMutableList()
+        val key = "file/$name"
+        if (enabled) {
+            if (list.none { it.equals(key, true) || it.equals(name, true) }) list.add(key)
+        } else {
+            list.removeAll { it.equals(key, true) || it.equals(name, true) }
+        }
+        map["resourcePacks"] = JSONArray(list).toString()
+        if (!map.containsKey("incompatibleResourcePacks")) map["incompatibleResourcePacks"] = "[]"
+        return writeOptions(instance, map)
+    }
+
+    fun resourcePackInfo(file: File): PackInfo {
+        val name = file.name
+        val fallback = PackInfo(name, "", 0)
+        val metaFile = if (file.isDirectory) File(file, "pack.mcmeta") else runCatching {
+            ZipFile(file).use { zip ->
+                val entry = zip.getEntry("pack.mcmeta") ?: return@use null
+                val text = zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).readText()
+                val temp = File.createTempFile("pack", ".mcmeta")
+                temp.writeText(text)
+                temp
+            }
+        }.getOrNull() ?: return fallback
+        return runCatching {
+            val json = JSONObject(metaFile.readText(Charsets.UTF_8))
+            val pack = json.optJSONObject("pack") ?: return@runCatching fallback
+            val desc = pack.opt("description")
+            PackInfo(
+                name,
+                textOf(desc),
+                pack.optInt("pack_format", pack.optInt("format", 0))
+            )
+        }.getOrElse { fallback }
+    }
+
+    fun currentShader(instance: Instance): String {
+        val value = readOptions(instance)["shaderPack"].orEmpty()
+        return if (value.isBlank() || value.equals("OFF", true) || value.equals("(internal)", true)) "" else value
+    }
+
+    fun setShader(instance: Instance, name: String?): Boolean =
+        setOption(instance, "shaderPack", name ?: "OFF")
+
+    // ---------- saves ----------
+
+    fun saves(instance: Instance): List<SaveEntry> {
+        val dir = dirOf(instance, "saves")
+        return listDirs(dir).map { save ->
+            val data = runCatching { NbtIo.read(File(save, "level.dat")) }.getOrNull()
+                ?.let { (it["Data"] as? Nbt.Compound) ?: it }
+            SaveEntry(
+                dir = save,
+                levelName = data?.string("LevelName").orEmpty().ifBlank { save.name },
+                version = (data?.compound("Version")?.string("Name").orEmpty()).ifBlank { "未知版本" },
+                gameType = gameTypeName(data?.int("GameType") ?: -1),
+                difficulty = difficultyName(data?.byte("Difficulty") ?: -1),
+                hardcore = (data?.byte("Hardcore") ?: 0) == 1.toByte(),
+                cheats = (data?.byte("allowCommands") ?: 0) == 1.toByte(),
+                lastPlayed = data?.long("LastPlayed") ?: save.lastModified(),
+                size = folderSize(save),
+                icon = File(save, "icon.png").takeIf { it.isFile }
+            )
+        }.sortedByDescending { it.lastPlayed }
+    }
+
+    private fun gameTypeName(value: Int): String = when (value) {
+        0 -> "生存模式"
+        1 -> "创造模式"
+        2 -> "冒险模式"
+        3 -> "旁观模式"
+        else -> "未知"
+    }
+
+    private fun difficultyName(value: Byte): String = when (value.toInt()) {
+        0 -> "和平"
+        1 -> "简单"
+        2 -> "普通"
+        3 -> "困难"
+        else -> "未知"
+    }
+
+    fun saveIcon(entry: SaveEntry): android.graphics.Bitmap? =
+        entry.icon?.let { runCatching { BitmapFactory.decodeFile(it.absolutePath) }.getOrNull() }
+
+    fun datapacks(save: File): Pair<List<File>, List<File>> {
+        val dir = File(save, "datapacks")
+        val disabledDir = File(dir, ".tcl_disabled")
+        val active = listFiles(dir).filter {
+            it.extension.equals("zip", true) || it.isDirectory
+        }
+        val disabled = listFiles(disabledDir)
+        return active to disabled
+    }
+
+    fun toggleDatapack(save: File, file: File, enabled: Boolean): Boolean = runCatching {
+        val dir = File(save, "datapacks")
+        val disabledDir = File(dir, ".tcl_disabled").apply { mkdirs() }
+        val target = if (enabled) File(dir, file.name) else File(disabledDir, file.name)
+        if (target.exists()) return false
+        file.renameTo(target)
+    }.getOrDefault(false)
+
+    fun screenshots(instance: Instance): List<File> {
+        val dir = dirOf(instance, "screenshots")
+        return dir.listFiles()?.filter {
+            it.isFile && it.extension.lowercase(Locale.ROOT) in setOf("png", "jpg", "jpeg", "webp")
+        }?.sortedByDescending { it.lastModified() }.orEmpty()
+    }
+
+    fun schematics(instance: Instance): List<File> {
+        val roots = listOf(
+            dirOf(instance, "schematics"),
+            dirOf(instance, "config/worldedit/schematics"),
+            dirOf(instance, "config/litematica"),
+            dirOf(instance, "schematic")
+        )
+        return roots.flatMap { root ->
+            root.listFiles()?.filter {
+                it.isFile && it.extension.lowercase(Locale.ROOT) in setOf("schematic", "schem", "nbt", "litematic")
+            }?.toList().orEmpty()
+        }.distinctBy { it.absolutePath }.sortedByDescending { it.lastModified() }
+    }
+
+    fun nestedJars(instance: Instance): List<NestedJar> {
+        val result = ArrayList<NestedJar>()
+        listFiles(dirOf(instance, "mods")).forEach { jar ->
+            if (!jar.extension.equals("jar", true)) return@forEach
+            runCatching {
+                ZipFile(jar).use { zip ->
+                    zip.entries().asSequence().forEach { entry ->
+                        if (!entry.isDirectory && entry.name.endsWith(".jar", true)) {
+                            result.add(NestedJar(jar, entry.name, entry.size))
+                        }
+                    }
+                }
+            }
+        }
+        return result.sortedWith(compareBy({ it.outer.name.lowercase(Locale.ROOT) }, { it.path }))
+    }
+
+    fun extractNestedJar(item: NestedJar, dir: File): Result<File> = runCatching {
+        dir.mkdirs()
+        val target = uniqueFile(dir, File(item.path).name)
+        ZipFile(item.outer).use { zip ->
+            val entry = zip.getEntry(item.path) ?: throw IllegalStateException("条目不存在")
+            zip.getInputStream(entry).use { input ->
+                FileOutputStream(target).use { output -> input.copyTo(output) }
+            }
+        }
+        target
+    }
+
+    // ---------- servers.dat ----------
+
+    fun servers(instance: Instance): List<ServerEntry> {
+        val file = File(InstancePaths.dataDir(instance), "servers.dat")
+        val root = runCatching { NbtIo.read(file) }.getOrNull() ?: return emptyList()
+        val list = root.list("servers") ?: return emptyList()
+        return list.mapNotNull { tag ->
+            val compound = tag as? Nbt.Compound ?: return@mapNotNull null
+            val name = compound.string("name").ifBlank { compound.string("ip") }
+            val ip = compound.string("ip")
+            if (ip.isBlank()) null else ServerEntry(name, ip, compound.byteArray("icon"))
+        }
+    }
+
+    fun writeServers(instance: Instance, servers: List<ServerEntry>): Boolean = runCatching {
+        val root = Nbt.Compound(linkedMapOf())
+        val list = servers.map { server ->
+            val map = linkedMapOf<String, Nbt>(
+                "name" to Nbt.StringTag(server.name),
+                "ip" to Nbt.StringTag(server.address)
+            )
+            if (server.icon != null && server.icon.isNotEmpty()) {
+                map["icon"] = Nbt.ByteArrayTag(server.icon)
+            }
+            Nbt.Compound(map)
+        }
+        root.map["servers"] = Nbt.ListTag(10, list)
+        NbtIo.write(root, File(InstancePaths.dataDir(instance), "servers.dat"))
+        true
+    }.getOrDefault(false)
+
+    fun splitAddress(address: String): Pair<String, Int> {
+        val clean = address.trim()
+        if (clean.startsWith("[")) {
+            val end = clean.indexOf(']')
+            if (end > 0) {
+                val host = clean.substring(1, end)
+                val port = clean.substring(end + 1).removePrefix(":").toIntOrNull() ?: 25565
+                return host to port
+            }
+        }
+        val parts = clean.split(':')
+        if (parts.size >= 2) {
+            val port = parts.last().toIntOrNull()
+            if (port != null) return parts.dropLast(1).joinToString(":") to port
+        }
+        return clean to 25565
+    }
+
+    fun ping(address: String): ServerStatus {
+        val (host, port) = splitAddress(address)
+        if (host.isBlank()) return ServerStatus(false, error = "地址为空")
+        return runCatching {
+            val started = System.currentTimeMillis()
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(host, port), 4000)
+                socket.soTimeout = 5000
+                val output = DataOutputStream(socket.getOutputStream())
+                val input = DataInputStream(socket.getInputStream())
+                val hostBytes = host.toByteArray(Charsets.UTF_8)
+                val handshake = java.io.ByteArrayOutputStream()
+                val handshakeData = DataOutputStream(handshake)
+                handshakeData.writeByte(0x00)
+                writeVarInt(handshakeData, 47)
+                writeVarInt(handshakeData, hostBytes.size)
+                handshakeData.write(hostBytes)
+                handshakeData.writeShort(port)
+                writeVarInt(handshakeData, 1)
+                writeVarInt(output, handshake.size())
+                output.write(handshake.toByteArray())
+                output.writeByte(0x01)
+                output.writeByte(0x00)
+                output.flush()
+                val length = readVarInt(input)
+                if (length <= 0 || length > 2 * 1024 * 1024) throw IllegalStateException("响应无效")
+                val packetId = readVarInt(input)
+                if (packetId != 0) throw IllegalStateException("响应类型无效")
+                val jsonLength = readVarInt(input)
+                if (jsonLength <= 0 || jsonLength > 2 * 1024 * 1024) throw IllegalStateException("响应过长")
+                val bytes = ByteArray(jsonLength)
+                input.readFully(bytes)
+                val json = JSONObject(String(bytes, Charsets.UTF_8))
+                val version = json.optJSONObject("version")?.optString("name").orEmpty()
+                val players = json.optJSONObject("players")
+                ServerStatus(
+                    online = true,
+                    latency = (System.currentTimeMillis() - started).toInt(),
+                    version = version,
+                    players = players?.optInt("online") ?: 0,
+                    maxPlayers = players?.optInt("max") ?: 0,
+                    motd = textOf(json.opt("description")).ifBlank { "Minecraft 服务器" }
+                )
+            }
+        }.getOrElse {
+            ServerStatus(false, error = it.message ?: "无法连接")
+        }
+    }
+
+    private fun writeVarInt(output: DataOutputStream, value: Int) {
+        var v = value
+        while (true) {
+            if (v and 0x7F.inv() == 0) {
+                output.writeByte(v)
+                return
+            }
+            output.writeByte(v and 0x7F or 0x80)
+            v = v ushr 7
+        }
+    }
+
+    private fun readVarInt(input: DataInputStream): Int {
+        var result = 0
+        var shift = 0
+        while (true) {
+            val b = input.readUnsignedByte()
+            result = result or ((b and 0x7F) shl shift)
+            if (b and 0x80 == 0) return result
+            shift += 7
+            if (shift > 35) throw IllegalStateException("VarInt 过长")
+        }
+    }
+
+    // pack manifests
+
+    fun packManifest(instance: Instance): PackManifest? {
+        val base = InstancePaths.dataDir(instance)
+        val candidate = base.listFiles()?.filter {
+            it.isFile && (it.extension.equals("mrpack", true) || it.extension.equals("zip", true))
+        }?.sortedByDescending { it.lastModified() }?.firstOrNull() ?: return null
+        return runCatching {
+            ZipFile(candidate).use { zip ->
+                val modrinth = zip.getEntry("modrinth.index.json")
+                if (modrinth != null) {
+                    val json = JSONObject(zip.getInputStream(modrinth).bufferedReader(Charsets.UTF_8).readText())
+                    val deps = json.optJSONObject("dependencies") ?: JSONObject()
+                    val loader = when {
+                        deps.has("fabric-loader") -> "Fabric ${deps.optString("fabric-loader")}"
+                        deps.has("quilt-loader") -> "Quilt ${deps.optString("quilt-loader")}"
+                        deps.has("neoforge") -> "NeoForge ${deps.optString("neoforge")}"
+                        deps.has("forge") -> "Forge ${deps.optString("forge")}"
+                        else -> "原版"
+                    }
+                    val files = json.optJSONArray("files") ?: JSONArray()
+                    val entries = ArrayList<PackEntry>()
+                    for (i in 0 until files.length()) {
+                        val file = files.optJSONObject(i) ?: continue
+                        val path = file.optString("path")
+                        if (path.isBlank()) continue
+                        val env = file.optJSONObject("env")
+                        if (env?.optString("client") == "unsupported") continue
+                        val downloads = file.optJSONArray("downloads") ?: JSONArray()
+                        val url = downloads.optString(0)
+                        val target = File(base, path)
+                        entries.add(
+                            PackEntry(
+                                name = File(path).name,
+                                path = path,
+                                url = url,
+                                required = true,
+                                size = file.optLong("fileSize"),
+                                present = target.isFile && target.length() > 0,
+                                detail = if (url.isBlank()) "无下载地址" else "Modrinth CDN"
+                            )
+                        )
+                    }
+                    PackManifest(
+                        candidate,
+                        "Modrinth",
+                        json.optString("name").ifBlank { instance.name },
+                        json.optString("versionId"),
+                        deps.optString("minecraft"),
+                        loader,
+                        entries
+                    )
+                } else {
+                    val manifest = zip.getEntry("manifest.json")
+                    if (manifest != null) {
+                        val json = JSONObject(zip.getInputStream(manifest).bufferedReader(Charsets.UTF_8).readText())
+                        val minecraft = json.optJSONObject("minecraft") ?: JSONObject()
+                        val modLoaders = minecraft.optJSONArray("modLoaders") ?: JSONArray()
+                        val loaderText = (0 until modLoaders.length()).mapNotNull {
+                            modLoaders.optJSONObject(it)?.optString("id")
+                        }.firstOrNull().orEmpty()
+                        val files = json.optJSONArray("files") ?: JSONArray()
+                        val entries = ArrayList<PackEntry>()
+                        for (i in 0 until files.length()) {
+                            val file = files.optJSONObject(i) ?: continue
+                            val project = file.optInt("projectID")
+                            val fileId = file.optInt("fileID")
+                            entries.add(
+                                PackEntry(
+                                    name = "CurseForge 项目 #$project",
+                                    path = "fileID:$fileId",
+                                    url = "",
+                                    required = file.optBoolean("required", true),
+                                    size = 0L,
+                                    present = false,
+                                    detail = "文件 #$fileId · 需在 CurseForge 下载"
+                                )
+                            )
+                        }
+                        PackManifest(
+                            candidate,
+                            "CurseForge",
+                            json.optString("name").ifBlank { instance.name },
+                            json.optString("version"),
+                            minecraft.optString("version"),
+                            loaderText,
+                            entries
+                        )
+                    } else {
+                        parseOtherPack(candidate, zip, base, instance)
+                    }
+                }
+            }
+        }.getOrNull()
+    }
+
+    private fun entryText(zip: ZipFile, name: String): String? {
+        val entry = zip.getEntry(name) ?: return null
+        return runCatching {
+            zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrNull()
+    }
+
+    private fun archiveEntries(zip: ZipFile, base: File): List<PackEntry> {
+        val prefixes = listOf("overrides/", ".minecraft/", "minecraft/", "client-overrides/", "server-overrides/")
+        val roots = listOf("mods/", "config/", "defaultconfigs/", "resourcepacks/", "shaderpacks/", "saves/", "datapacks/", "scripts/", "libraries/")
+        val result = ArrayList<PackEntry>()
+        for (entry in zip.entries()) {
+            if (entry.isDirectory) continue
+            var path = entry.name.replace('\\', '/')
+            val prefix = prefixes.firstOrNull { path.startsWith(it, true) }
+            if (prefix != null) path = path.substring(prefix.length)
+            if (path.isBlank() || path.contains("../")) continue
+            val interesting = roots.any { path.startsWith(it, true) } || path.endsWith(".jar", true)
+            if (!interesting) continue
+            val target = File(base, path)
+            result.add(
+                PackEntry(
+                    name = File(path).name,
+                    path = path,
+                    url = "",
+                    required = true,
+                    size = entry.size.coerceAtLeast(0L),
+                    present = target.isFile && target.length() > 0,
+                    detail = "整合包内置文件"
+                )
+            )
+            if (result.size >= 800) break
+        }
+        return result
+    }
+
+    private fun parseOtherPack(
+        candidate: File,
+        zip: ZipFile,
+        base: File,
+        instance: Instance
+    ): PackManifest? {
+        val instanceJson = entryText(zip, "mmc-pack.json")
+        if (instanceJson != null) {
+            val json = runCatching { JSONObject(instanceJson) }.getOrNull()
+            val components = json?.optJSONArray("components") ?: JSONArray()
+            var minecraft = ""
+            var loader = ""
+            for (i in 0 until components.length()) {
+                val item = components.optJSONObject(i) ?: continue
+                val uid = item.optString("uid")
+                val version = item.optString("version")
+                when {
+                    uid == "net.minecraft" -> minecraft = version
+                    uid.contains("fabric-loader") -> loader = "Fabric $version"
+                    uid.contains("quilt-loader") -> loader = "Quilt $version"
+                    uid.contains("neoforge") -> loader = "NeoForge $version"
+                    uid.contains("forge") -> loader = "Forge $version"
+                }
+            }
+            val name = entryText(zip, "instance.cfg")
+                ?.lineSequence()
+                ?.firstOrNull { it.startsWith("name=") }
+                ?.substringAfter("name=")
+                ?.trim()
+                .orEmpty()
+            return PackManifest(
+                candidate, "实例包", name.ifBlank { instance.name }, "", minecraft, loader.ifBlank { "原版" },
+                archiveEntries(zip, base)
+            )
+        }
+        val standard = entryText(zip, "modpack.json")
+        if (standard != null) {
+            val json = runCatching { JSONObject(standard) }.getOrNull()
+            return PackManifest(
+                candidate,
+                "标准整合包",
+                json?.optString("name").orEmpty().ifBlank { instance.name },
+                json?.optString("version").orEmpty(),
+                json?.optString("gameVersion").orEmpty().ifBlank { json?.optString("minecraft").orEmpty() },
+                json?.optString("loader").orEmpty().ifBlank { "原版" },
+                archiveEntries(zip, base)
+            )
+        }
+        val mcbbs = entryText(zip, "mcbbs.packmeta")
+        if (mcbbs != null) {
+            val json = runCatching { JSONObject(mcbbs) }.getOrNull()
+            val addons = json?.optJSONArray("addons") ?: JSONArray()
+            val entries = ArrayList<PackEntry>()
+            for (i in 0 until addons.length()) {
+                val addon = addons.optJSONObject(i) ?: continue
+                entries.add(
+                    PackEntry(
+                        name = addon.optString("id").ifBlank { "MCBBS 条目 #$i" },
+                        path = "mcbbs:${addon.optString("id")}",
+                        url = "",
+                        required = true,
+                        size = 0L,
+                        present = false,
+                        detail = "MCBBS 联机/资源条目 ${addon.optString("version")}".trim()
+                    )
+                )
+            }
+            return PackManifest(
+                candidate,
+                "MCBBS",
+                json?.optString("name").orEmpty().ifBlank { instance.name },
+                json?.optString("version").orEmpty(),
+                json?.optString("gameVersion").orEmpty(),
+                json?.optString("loader").orEmpty().ifBlank { "原版" },
+                if (entries.isNotEmpty()) entries else archiveEntries(zip, base)
+            )
+        }
+        if (zip.getEntry("server.properties") != null || zip.getEntry("eula.txt") != null) {
+            val properties = entryText(zip, "server.properties").orEmpty()
+            val levelName = properties.lineSequence()
+                .firstOrNull { it.startsWith("level-name=") }
+                ?.substringAfter("level-name=")
+                ?.trim()
+                .orEmpty()
+            val loader = when {
+                zip.getEntry("fabric-server-launch.jar") != null -> "Fabric 服务端"
+                zip.entries().asSequence().any { it.name.startsWith("libraries/net/neoforged/") } -> "NeoForge 服务端"
+                zip.entries().asSequence().any { it.name.startsWith("libraries/net/minecraftforge/") } -> "Forge 服务端"
+                else -> "原版服务端"
+            }
+            return PackManifest(
+                candidate,
+                "Server",
+                if (levelName.isBlank()) instance.name else levelName,
+                "",
+                "",
+                loader,
+                archiveEntries(zip, base)
+            )
+        }
+        return null
+    }
+
+    suspend fun downloadMissing(
+        manifest: PackManifest,
+        instance: Instance,
+        onProgress: (String) -> Unit
+    ): Pair<Int, Int> {
+        var done = 0
+        var failed = 0
+        val base = InstancePaths.dataDir(instance)
+        for (entry in manifest.entries) {
+            if (entry.present || entry.url.isBlank()) continue
+            onProgress("下载 ${entry.name}")
+            runCatching {
+                val target = File(base, entry.path)
+                ModrinthService.downloadFile(entry.url, target)
+                done++
+            }.onFailure { failed++ }
+        }
+        return done to failed
+    }
+
+    // logs and crash reports
+
+    fun logFiles(instance: Instance): List<File> {
+        val dir = dirOf(instance, "logs")
+        val crashDir = dirOf(instance, "crash-reports")
+        val logs = dir.listFiles()?.filter { it.isFile && it.extension.equals("log", true) }
+            ?.sortedByDescending { it.lastModified() }.orEmpty()
+        val crashes = crashDir.listFiles()?.filter { it.isFile && it.name.endsWith(".txt") }
+            ?.sortedByDescending { it.lastModified() }.orEmpty()
+        return crashes + logs
+    }
+
+    fun readLog(file: File, maxBytes: Int = 2 * 1024 * 1024): List<String> {
+        if (!file.isFile) return emptyList()
+        return runCatching {
+            val size = file.length()
+            val from = (size - maxBytes).coerceAtLeast(0)
+            RandomAccessFile(file, "r").use { raf ->
+                raf.seek(from)
+                val data = ByteArray((size - from).toInt())
+                raf.readFully(data)
+                String(data, Charsets.UTF_8).split(Regex("\\r?\\n"))
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun filterLog(lines: List<String>, level: String, query: String): List<String> {
+        val q = query.trim()
+        return if (level == "全部" && q.isEmpty()) lines else lines.filter { line ->
+            (level == "全部" || line.contains(level, true)) &&
+                (q.isEmpty() || line.contains(q, true))
+        }
+    }
+
+    fun analyzeCrash(instance: Instance): CrashResult {
+        val lines = ArrayList<String>()
+        val crashDir = dirOf(instance, "crash-reports")
+        crashDir.listFiles()?.filter { it.isFile }?.maxByOrNull { it.lastModified() }?.let {
+            lines.addAll(readLog(it, 1024 * 1024))
+        }
+        readLog(File(dirOf(instance, "logs"), "latest.log"), 1024 * 1024).let { lines.addAll(it) }
+        return analyzeLines(lines)
+    }
+
+    fun analyzeText(text: String): CrashResult =
+        analyzeLines(text.split(Regex("\\r?\\n")))
+
+    private val CRASH_RULES = listOf(
+        Triple("OutOfMemoryError", "内存不足", "在实例设置里调高最大内存，并检查是否安装了过多大型 Mod。"),
+        Triple("Java heap space", "内存不足", "调高最大内存，或减少同时加载的 Mod / 光影。"),
+        Triple("UnsupportedClassVersionError", "Java 版本不匹配", "这个版本需要更高版本的 Java；到 设置 → 运行环境 重新选择运行时。"),
+        Triple("requires Java", "Java 版本不匹配", "按崩溃提示的版本要求更换 Java。"),
+        Triple("Missing or unsupported mandatory dependencies", "缺少前置 Mod", "按日志列出的 modid 补齐前置 Mod，或换用兼容版本。"),
+        Triple("Mod resolution failed", "Mod 依赖解析失败", "检查缺失依赖、重复 Mod 与版本冲突。"),
+        Triple("Duplicate mods", "Mod 重复", "同一个 Mod 放了多个版本，删掉多余的 jar。"),
+        Triple("Mixin apply failed", "Mixin 注入失败", "常见于 Mod 与游戏版本不匹配，逐一停用最近添加的 Mod。"),
+        Triple("MixinApplyError", "Mixin 注入失败", "常见于 Mod 与游戏版本不匹配，逐一停用最近添加的 Mod。"),
+        Triple("java.lang.ClassNotFoundException", "缺少类 / 依赖", "确认 Forge / Fabric 等加载器安装完整，必要时修复游戏文件。"),
+        Triple("NoSuchMethodError", "Mod 与游戏版本不匹配", "把 Mod 换成对应游戏版本的版本。"),
+        Triple("GLFW error", "图形环境异常", "更新显卡驱动；尝试切换渲染器。"),
+        Triple("Pixel format not accelerated", "显卡驱动不支持 OpenGL", "切换 MobileGlues / GL4ES 渲染器。"),
+        Triple("Failed to create window", "无法创建游戏窗口", "检查渲染器与系统图形环境。"),
+        Triple("AccessDeniedException", "文件被占用或无权限", "关闭占用文件的程序后重试。"),
+        Triple("The game crashed whilst", "游戏崩溃", "结合下方错误行定位；也可以在「诊断」里查看完整堆栈。"),
+        Triple("Exception in thread \"main\"", "主线程异常", "查看紧随其后的 Caused by 行。"),
+        Triple("Could not find or load main class", "主类缺失", "版本文件不完整，重新下载该版本。"),
+        Triple("java.lang.NoClassDefFoundError", "缺少类 / 依赖", "确认加载器安装完整，必要时重新下载版本。"),
+        Triple("Failed to download", "下载失败", "检查网络或切换下载源后重试。"),
+        Triple("java.net.UnknownHostException", "网络不可用", "检查网络连接、代理与 DNS 设置。"),
+        Triple("java.net.ConnectException", "连接被拒绝", "检查代理设置与防火墙。"),
+        Triple("Incompatible mod set", "Mod 组合不兼容", "按日志列出的冲突 Mod 逐个停用排查。")
+    )
+
+    fun analyzeLines(lines: List<String>): CrashResult {
+        val hits = ArrayList<CrashHit>()
+        CRASH_RULES.forEach { (needle, cause, advice) ->
+            val hit = lines.firstOrNull { it.contains(needle, true) }
+            if (hit != null) hits.add(CrashHit(cause, advice, hit.trim()))
+        }
+        val fallback = ArrayList<String>()
+        lines.forEach { line ->
+            val low = line.lowercase(Locale.ROOT)
+            if (fallback.size < 6 && (low.contains("error") || low.contains("exception") ||
+                    low.contains("fatal") || low.contains("crash") || low.contains("/error"))
+            ) {
+                fallback.add(line.trim())
+            }
+        }
+        return CrashResult(hits, fallback)
+    }
+
+    // mod metadata, backups and presets
+
+    fun modMeta(file: File): ModMeta? {
+        if (!file.isFile) return null
+        return runCatching {
+            ZipFile(file).use { zip ->
+                zip.getEntry("fabric.mod.json")?.let { entry ->
+                    val json = JSONObject(zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).readText())
+                    val authors = json.opt("authors")?.let { textOfAuthors(it) }.orEmpty()
+                    return@use ModMeta(
+                        json.optString("name").ifBlank { json.optString("id") },
+                        json.optString("version"),
+                        authors,
+                        "Fabric"
+                    )
+                }
+                zip.getEntry("quilt.mod.json")?.let { entry ->
+                    val json = JSONObject(zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).readText())
+                    val meta = json.optJSONObject("quilt_loader")?.optJSONObject("metadata") ?: JSONObject()
+                    val authors = meta.opt("contributors")?.let { textOfAuthors(it) }.orEmpty()
+                    return@use ModMeta(
+                        meta.optString("name").ifBlank { json.optJSONObject("quilt_loader")?.optString("id").orEmpty() },
+                        json.optJSONObject("quilt_loader")?.optString("version").orEmpty(),
+                        authors,
+                        "Quilt"
+                    )
+                }
+                listOf("META-INF/neoforge.mods.toml", "META-INF/mods.toml").forEach { name ->
+                    zip.getEntry(name)?.let { entry ->
+                        val text = zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).readText()
+                        val loader = if (name.contains("neoforge")) "NeoForge" else "Forge"
+                        return@use ModMeta(
+                            readToml(text, "displayName").ifBlank { readToml(text, "modId") },
+                            readToml(text, "version"),
+                            readToml(text, "authors").ifBlank { readToml(text, "authorList") },
+                            loader
+                        )
+                    }
+                }
+                zip.getEntry("META-INF/MANIFEST.MF")?.let { entry ->
+                    val text = zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).readText()
+                    val title = text.lineSequence().firstOrNull { it.startsWith("Implementation-Title:", true) }
+                        ?.substringAfter(':')?.trim().orEmpty()
+                    val version = text.lineSequence().firstOrNull { it.startsWith("Implementation-Version:", true) }
+                        ?.substringAfter(':')?.trim().orEmpty()
+                    if (title.isNotBlank()) return@use ModMeta(title, version, "", "Jar")
+                }
+                null
+            }
+        }.getOrNull()
+    }
+
+    private fun textOfAuthors(value: Any?): String = when (value) {
+        is JSONArray -> (0 until value.length()).mapNotNull { index ->
+            when (val item = value.opt(index)) {
+                is String -> item
+                is JSONObject -> item.optString("name")
+                else -> null
+            }?.takeIf { it.isNotBlank() }
+        }.joinToString("、")
+        is String -> value
+        else -> ""
+    }
+
+    private fun readToml(text: String, key: String): String {
+        val match = Regex("(?m)^\\s*${Regex.escape(key)}\\s*=\\s*\"([^\"]*)\"").find(text)
+            ?: Regex("(?m)^\\s*${Regex.escape(key)}\\s*=\\s*'([^']*)'").find(text)
+        return match?.groupValues?.getOrNull(1).orEmpty().trim()
+    }
+
+    fun backupDirFor(file: File): File = File(file.parentFile, ".tcl-backup")
+
+    fun latestBackup(file: File): File? {
+        val dir = backupDirFor(file)
+        return dir.listFiles()?.filter { it.isDirectory }
+            ?.sortedByDescending { it.name.toLongOrNull() ?: 0L }
+            ?.mapNotNull { folder -> File(folder, file.name).takeIf { it.isFile } }
+            ?.firstOrNull()
+    }
+
+    fun restoreBackup(file: File): Result<File> = runCatching {
+        val backup = latestBackup(file) ?: throw IllegalStateException("没有可回滚的备份")
+        val old = File(file.parentFile, "${file.name}.rollback-${System.currentTimeMillis()}")
+        if (file.isFile) file.copyTo(old, overwrite = true)
+        backup.copyTo(file, overwrite = true)
+        old.delete()
+        file
+    }
+
+    fun presetDir(context: Context, instance: Instance): File =
+        File(context.filesDir, "TCL/OptionPresets/${safeName(instance.name)}").apply { mkdirs() }
+
+    fun presets(context: Context, instance: Instance): List<File> =
+        presetDir(context, instance).listFiles()?.filter { it.isFile && it.extension == "txt" }
+            ?.sortedBy { it.name.lowercase(Locale.ROOT) }.orEmpty()
+
+    fun savePreset(context: Context, instance: Instance, name: String): Result<File> = runCatching {
+        val clean = name.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        if (clean.isBlank()) throw IllegalArgumentException("预设名称不能为空")
+        val options = File(InstancePaths.dataDir(instance), "options.txt")
+        if (!options.isFile) throw IllegalStateException("当前实例还没有 options.txt")
+        val target = File(presetDir(context, instance), "$clean.txt")
+        options.copyTo(target, overwrite = true)
+        target
+    }
+
+    fun applyPreset(instance: Instance, preset: File): Boolean = runCatching {
+        preset.copyTo(File(InstancePaths.dataDir(instance), "options.txt"), overwrite = true)
+        true
+    }.getOrDefault(false)
+
+    fun deletePreset(preset: File): Boolean = preset.delete()
+
+    fun exportInstance(context: Context, instance: Instance, options: ExportOptions): File {
+        val root = InstancePaths.dataDir(instance)
+        require(root.isDirectory) { "实例目录不存在" }
+        val safe = safeName(instance.name)
+        val output = File(context.cacheDir, "$safe-${System.currentTimeMillis()}.zip")
+        val entries = ArrayList<String>()
+        if (options.mods) entries.add("mods")
+        if (options.config) {
+            entries.add("config")
+            entries.add("defaultconfigs")
+        }
+        if (options.resourcepacks) entries.add("resourcepacks")
+        if (options.shaderpacks) entries.add("shaderpacks")
+        if (options.saves) entries.add("saves")
+        if (options.datapacks) entries.add("datapacks")
+        if (options.screenshots) entries.add("screenshots")
+        if (options.options) entries.add("options.txt")
+        if (options.servers) entries.add("servers.dat")
+        ZipOutputStream(output.outputStream().buffered()).use { zip ->
+            entries.forEach { entry ->
+                val file = File(root, entry)
+                if (!file.exists()) return@forEach
+                if (file.isFile) {
+                    zip.putNextEntry(java.util.zip.ZipEntry(entry))
+                    FileInputStream(file).use { it.copyTo(zip) }
+                    zip.closeEntry()
+                } else {
+                    val basePath = file.canonicalPath
+                    file.walkTopDown().forEach { child ->
+                        if (!child.isFile) return@forEach
+                        val relative = "$entry/" + child.canonicalPath.removePrefix(basePath).trimStart(File.separatorChar)
+                        zip.putNextEntry(java.util.zip.ZipEntry(relative))
+                        FileInputStream(child).use { it.copyTo(zip) }
+                        zip.closeEntry()
+                    }
+                }
+            }
+        }
+        return output
+    }
+
+    fun exportMrpack(context: Context, instance: Instance, options: ExportOptions): File {
+        val root = InstancePaths.dataDir(instance)
+        require(root.isDirectory) { "实例目录不存在" }
+        val versionJson = File(File(instance.gameDir), "versions/${instance.version}/${instance.version}.json")
+        val json = runCatching { JSONObject(versionJson.readText()) }.getOrNull()
+        val baseVersion = json?.optString("inheritsFrom").orEmpty().ifBlank { instance.version }
+        val versionId = json?.optString("id").orEmpty().ifBlank { instance.version }
+        val dependencies = JSONObject().put("minecraft", baseVersion)
+        val lower = versionId.lowercase(Locale.ROOT)
+        val loaderPattern = Regex("(fabric|quilt|neoforge|forge)[-_]?loader?[-_]?([0-9][0-9A-Za-z.+-]*)")
+        val loaderMatch = loaderPattern.find(lower)
+        if (loaderMatch != null) {
+            val loaderName = loaderMatch.groupValues[1]
+            val loaderVersion = loaderMatch.groupValues[2]
+            when (loaderName) {
+                "fabric" -> dependencies.put("fabric-loader", loaderVersion)
+                "quilt" -> dependencies.put("quilt-loader", loaderVersion)
+                "neoforge" -> dependencies.put("neoforge", loaderVersion)
+                "forge" -> dependencies.put("forge", loaderVersion)
+            }
+        }
+        val safe = safeName(instance.name)
+        val output = File(context.cacheDir, "$safe-${System.currentTimeMillis()}.mrpack")
+        val index = JSONObject()
+            .put("formatVersion", 1)
+            .put("game", "minecraft")
+            .put("versionId", "1.0.0")
+            .put("name", instance.name)
+            .put("summary", "由 TCL 启动器导出")
+            .put("files", JSONArray())
+            .put("dependencies", dependencies)
+        val entries = ArrayList<String>()
+        if (options.mods) entries.add("mods")
+        if (options.config) {
+            entries.add("config")
+            entries.add("defaultconfigs")
+        }
+        if (options.resourcepacks) entries.add("resourcepacks")
+        if (options.shaderpacks) entries.add("shaderpacks")
+        if (options.saves) entries.add("saves")
+        if (options.datapacks) entries.add("datapacks")
+        ZipOutputStream(output.outputStream().buffered()).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("modrinth.index.json"))
+            zip.write(index.toString(2).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            entries.forEach { entry ->
+                val file = File(root, entry)
+                if (!file.exists()) return@forEach
+                if (file.isFile) {
+                    zip.putNextEntry(java.util.zip.ZipEntry("overrides/$entry"))
+                    FileInputStream(file).use { it.copyTo(zip) }
+                    zip.closeEntry()
+                } else {
+                    val basePath = file.canonicalPath
+                    file.walkTopDown().forEach { child ->
+                        if (!child.isFile) return@forEach
+                        val relative = "$entry/" + child.canonicalPath.removePrefix(basePath).trimStart(File.separatorChar)
+                        zip.putNextEntry(java.util.zip.ZipEntry("overrides/$relative"))
+                        FileInputStream(child).use { it.copyTo(zip) }
+                        zip.closeEntry()
+                    }
+                }
+            }
+            if (options.options) {
+                val file = File(root, "options.txt")
+                if (file.isFile) {
+                    zip.putNextEntry(java.util.zip.ZipEntry("overrides/options.txt"))
+                    FileInputStream(file).use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+            }
+            if (options.servers) {
+                val file = File(root, "servers.dat")
+                if (file.isFile) {
+                    zip.putNextEntry(java.util.zip.ZipEntry("overrides/servers.dat"))
+                    FileInputStream(file).use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+            }
+        }
+        return output
+    }
+
+    fun exportMcbbs(context: Context, instance: Instance, options: ExportOptions): File {
+        val root = InstancePaths.dataDir(instance)
+        require(root.isDirectory) { "实例目录不存在" }
+        val output = File(context.cacheDir, "${safeName(instance.name)}-${System.currentTimeMillis()}-mcbbs.zip")
+        val meta = JSONObject()
+            .put("name", instance.name)
+            .put("version", "1.0.0")
+            .put("author", "TCL")
+            .put("description", "由 TCL 启动器导出")
+            .put("addons", JSONArray())
+        ZipOutputStream(output.outputStream().buffered()).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("mcbbs.packmeta"))
+            zip.write(meta.toString(2).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            exportPaths(options).forEach { addToZip(zip, root, it, ".minecraft/") }
+        }
+        return output
+    }
+
+    fun exportCurseForge(context: Context, instance: Instance, options: ExportOptions): File {
+        val root = InstancePaths.dataDir(instance)
+        require(root.isDirectory) { "实例目录不存在" }
+        val versionJson = File(File(instance.gameDir), "versions/${instance.version}/${instance.version}.json")
+        val json = runCatching { JSONObject(versionJson.readText()) }.getOrNull()
+        val minecraftVersion = json?.optString("inheritsFrom").orEmpty().ifBlank { instance.version }
+        val loaderId = instance.version.lowercase(Locale.ROOT).let {
+            when {
+                it.contains("neoforge") -> "neoforge-${instance.version.substringAfter("neoforge", "1.0").trim('-', '_')}"
+                it.contains("forge") -> "forge-${instance.version.substringAfter("forge", "1.0").trim('-', '_')}"
+                it.contains("fabric") -> "fabric-${instance.version.substringAfter("fabric", "1.0").trim('-', '_')}"
+                it.contains("quilt") -> "quilt-${instance.version.substringAfter("quilt", "1.0").trim('-', '_')}"
+                else -> ""
+            }
+        }
+        val loaders = JSONArray()
+        if (loaderId.isNotBlank()) {
+            loaders.put(JSONObject().put("id", loaderId).put("primary", true))
+        }
+        val manifest = JSONObject()
+            .put("manifestType", "minecraftModpack")
+            .put("manifestVersion", 1)
+            .put("name", instance.name)
+            .put("version", "1.0.0")
+            .put("author", "TCL")
+            .put("files", JSONArray())
+            .put("overrides", "overrides")
+            .put(
+                "minecraft",
+                JSONObject().put("version", minecraftVersion).put("modLoaders", loaders)
+            )
+        val output = File(context.cacheDir, "${safeName(instance.name)}-${System.currentTimeMillis()}-cf.zip")
+        ZipOutputStream(output.outputStream().buffered()).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("manifest.json"))
+            zip.write(manifest.toString(2).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            exportPaths(options).forEach { addToZip(zip, root, it, "overrides/") }
+        }
+        return output
+    }
+
+    fun exportServer(context: Context, instance: Instance, options: ExportOptions): File {
+        val root = InstancePaths.dataDir(instance)
+        require(root.isDirectory) { "实例目录不存在" }
+        val output = File(context.cacheDir, "${safeName(instance.name)}-${System.currentTimeMillis()}-server.zip")
+        ZipOutputStream(output.outputStream().buffered()).use { zip ->
+            val paths = ArrayList<String>()
+            paths.add("mods")
+            paths.add("config")
+            paths.add("defaultconfigs")
+            paths.add("datapacks")
+            paths.add("scripts")
+            paths.add("libraries")
+            paths.add("server.properties")
+            paths.add("eula.txt")
+            paths.forEach { addToZip(zip, root, it, "") }
+            val properties = File(root, "server.properties")
+            if (!properties.isFile) {
+                zip.putNextEntry(java.util.zip.ZipEntry("server.properties"))
+                zip.write("level-name=world\nonline-mode=true\nserver-port=25565\n".toByteArray())
+                zip.closeEntry()
+            }
+            val eula = File(root, "eula.txt")
+            if (!eula.isFile) {
+                zip.putNextEntry(java.util.zip.ZipEntry("eula.txt"))
+                zip.write("eula=true\n".toByteArray())
+                zip.closeEntry()
+            }
+        }
+        return output
+    }
+
+    private fun exportPaths(options: ExportOptions): List<String> {
+        val entries = ArrayList<String>()
+        if (options.mods) entries.add("mods")
+        if (options.config) {
+            entries.add("config")
+            entries.add("defaultconfigs")
+        }
+        if (options.resourcepacks) entries.add("resourcepacks")
+        if (options.shaderpacks) entries.add("shaderpacks")
+        if (options.saves) entries.add("saves")
+        if (options.datapacks) entries.add("datapacks")
+        if (options.screenshots) entries.add("screenshots")
+        if (options.options) entries.add("options.txt")
+        if (options.servers) entries.add("servers.dat")
+        return entries
+    }
+
+    private fun addToZip(zip: ZipOutputStream, root: File, entry: String, prefix: String) {
+        val file = File(root, entry)
+        if (!file.exists()) return
+        if (file.isFile) {
+            zip.putNextEntry(java.util.zip.ZipEntry(prefix + entry))
+            FileInputStream(file).use { it.copyTo(zip) }
+            zip.closeEntry()
+            return
+        }
+        val basePath = file.canonicalPath
+        file.walkTopDown().forEach { child ->
+            if (!child.isFile) return@forEach
+            val relative = "$entry/" + child.canonicalPath.removePrefix(basePath).trimStart(File.separatorChar)
+            zip.putNextEntry(java.util.zip.ZipEntry(prefix + relative))
+            FileInputStream(child).use { it.copyTo(zip) }
+            zip.closeEntry()
+        }
+    }
+
+    private fun safeName(value: String): String =
+        value.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "instance" }
+
+    // text helpers
+
+    fun textOf(value: Any?): String = when (value) {
+        null -> ""
+        is String -> value
+        is JSONObject -> {
+            val builder = StringBuilder()
+            builder.append(value.optString("text"))
+            if (value.has("translate")) builder.append(value.optString("translate"))
+            val extra = value.optJSONArray("extra")
+            if (extra != null) {
+                for (i in 0 until extra.length()) builder.append(textOf(extra.opt(i)))
+            }
+            builder.toString()
+        }
+        is JSONArray -> (0 until value.length()).joinToString("") { textOf(value.opt(it)) }
+        else -> value.toString()
+    }
+}
+
+// minimal NBT for level.dat and servers.dat
+
+sealed class Nbt {
+    class Compound(val map: LinkedHashMap<String, Nbt>) : Nbt() {
+        fun string(key: String): String = (map[key] as? StringTag)?.value.orEmpty()
+        fun int(key: String): Int = (map[key] as? IntTag)?.value ?: 0
+        fun long(key: String): Long = (map[key] as? LongTag)?.value ?: 0L
+        fun byte(key: String): Byte = (map[key] as? ByteTag)?.value ?: 0
+        fun compound(key: String): Compound? = map[key] as? Compound
+        fun list(key: String): List<Nbt>? = (map[key] as? ListTag)?.list
+        fun byteArray(key: String): ByteArray? = (map[key] as? ByteArrayTag)?.value
+        operator fun get(key: String): Nbt? = map[key]
+    }
+
+    class StringTag(val value: String) : Nbt()
+    class IntTag(val value: Int) : Nbt()
+    class LongTag(val value: Long) : Nbt()
+    class ByteTag(val value: Byte) : Nbt()
+    class ShortTag(val value: Short) : Nbt()
+    class FloatTag(val value: Float) : Nbt()
+    class DoubleTag(val value: Double) : Nbt()
+    class ByteArrayTag(val value: ByteArray) : Nbt()
+    class IntArrayTag(val value: IntArray) : Nbt()
+    class LongArrayTag(val value: LongArray) : Nbt()
+    class ListTag(val type: Int, val list: List<Nbt>) : Nbt()
+}
+
+object NbtIo {
+    fun read(file: File): Nbt.Compound {
+        if (!file.isFile) throw IllegalStateException("文件不存在")
+        DataInputStream(GZIPInputStream(file.inputStream().buffered())).use { input ->
+            val type = input.readUnsignedByte()
+            if (type != 10) throw IllegalStateException("不是 NBT 复合标签")
+            input.readUTF()
+            return readPayload(input, 10) as Nbt.Compound
+        }
+    }
+
+    fun write(root: Nbt.Compound, file: File) {
+        file.parentFile?.mkdirs()
+        DataOutputStream(GZIPOutputStream(FileOutputStream(file).buffered())).use { output ->
+            output.writeByte(10)
+            output.writeUTF("")
+            writePayload(output, root)
+        }
+    }
+
+    private fun readPayload(input: DataInputStream, type: Int): Nbt = when (type) {
+        1 -> Nbt.ByteTag(input.readByte())
+        2 -> Nbt.ShortTag(input.readShort())
+        3 -> Nbt.IntTag(input.readInt())
+        4 -> Nbt.LongTag(input.readLong())
+        5 -> Nbt.FloatTag(input.readFloat())
+        6 -> Nbt.DoubleTag(input.readDouble())
+        7 -> {
+            val array = ByteArray(input.readInt())
+            input.readFully(array)
+            Nbt.ByteArrayTag(array)
+        }
+        8 -> Nbt.StringTag(input.readUTF())
+        9 -> {
+            val childType = input.readUnsignedByte()
+            val size = input.readInt()
+            Nbt.ListTag(childType, (0 until size).map { readPayload(input, childType) })
+        }
+        10 -> {
+            val map = LinkedHashMap<String, Nbt>()
+            while (true) {
+                val childType = input.readUnsignedByte()
+                if (childType == 0) break
+                val name = input.readUTF()
+                map[name] = readPayload(input, childType)
+            }
+            Nbt.Compound(map)
+        }
+        11 -> {
+            val array = IntArray(input.readInt())
+            for (i in array.indices) array[i] = input.readInt()
+            Nbt.IntArrayTag(array)
+        }
+        12 -> {
+            val array = LongArray(input.readInt())
+            for (i in array.indices) array[i] = input.readLong()
+            Nbt.LongArrayTag(array)
+        }
+        else -> throw IllegalStateException("未知 NBT 类型 $type")
+    }
+
+    private fun writePayload(output: DataOutputStream, tag: Nbt) {
+        when (tag) {
+            is Nbt.ByteTag -> output.writeByte(tag.value.toInt())
+            is Nbt.ShortTag -> output.writeShort(tag.value.toInt())
+            is Nbt.IntTag -> output.writeInt(tag.value)
+            is Nbt.LongTag -> output.writeLong(tag.value)
+            is Nbt.FloatTag -> output.writeFloat(tag.value)
+            is Nbt.DoubleTag -> output.writeDouble(tag.value)
+            is Nbt.ByteArrayTag -> {
+                output.writeInt(tag.value.size)
+                output.write(tag.value)
+            }
+            is Nbt.StringTag -> output.writeUTF(tag.value)
+            is Nbt.ListTag -> {
+                output.writeByte(tag.type)
+                output.writeInt(tag.list.size)
+                tag.list.forEach { writePayload(output, it) }
+            }
+            is Nbt.Compound -> {
+                tag.map.forEach { (name, value) ->
+                    output.writeByte(typeId(value))
+                    output.writeUTF(name)
+                    writePayload(output, value)
+                }
+                output.writeByte(0)
+            }
+            is Nbt.IntArrayTag -> {
+                output.writeInt(tag.value.size)
+                tag.value.forEach { output.writeInt(it) }
+            }
+            is Nbt.LongArrayTag -> {
+                output.writeInt(tag.value.size)
+                tag.value.forEach { output.writeLong(it) }
+            }
+        }
+    }
+
+    private fun typeId(tag: Nbt): Int = when (tag) {
+        is Nbt.ByteTag -> 1
+        is Nbt.ShortTag -> 2
+        is Nbt.IntTag -> 3
+        is Nbt.LongTag -> 4
+        is Nbt.FloatTag -> 5
+        is Nbt.DoubleTag -> 6
+        is Nbt.ByteArrayTag -> 7
+        is Nbt.StringTag -> 8
+        is Nbt.ListTag -> 9
+        is Nbt.Compound -> 10
+        is Nbt.IntArrayTag -> 11
+        is Nbt.LongArrayTag -> 12
+    }
+}

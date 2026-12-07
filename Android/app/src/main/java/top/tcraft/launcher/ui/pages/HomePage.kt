@@ -68,7 +68,10 @@ fun HomePage(
     accountName: String?,
     onLaunch: () -> Unit,
     onOpenVersionSelect: () -> Unit,
-    onOpenInstanceSettings: () -> Unit
+    onOpenInstanceSettings: () -> Unit,
+    onOpenFolder: () -> Unit = {},
+    onCreateShortcut: () -> Unit = {},
+    onExportPack: () -> Unit = {}
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var menuClosedAt by remember { mutableStateOf(0L) }
@@ -228,7 +231,7 @@ fun HomePage(
                     .width(204.dp)
                     .shadow(18.dp, RoundedCornerShape(10.dp))
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFFFBFBFB).copy(alpha = menuAlpha))
+                    .background(TclColors.DialogBg.copy(alpha = menuAlpha))
                     .padding(8.dp)
             ) {
                 MenuRow(TclIcons.layers, "版本选择") {
@@ -243,6 +246,21 @@ fun HomePage(
                 ) {
                     closeMenu()
                     onOpenInstanceSettings()
+                }
+                Spacer(Modifier.height(2.dp))
+                MenuRow(TclIcons.folder_open, "打开游戏目录", enabled = instance != null) {
+                    closeMenu()
+                    onOpenFolder()
+                }
+                Spacer(Modifier.height(2.dp))
+                MenuRow(TclIcons.external_link, "创建桌面快捷方式", enabled = instance != null) {
+                    closeMenu()
+                    onCreateShortcut()
+                }
+                Spacer(Modifier.height(2.dp))
+                MenuRow(TclIcons.packageIcon, "导出整合包", enabled = instance != null) {
+                    closeMenu()
+                    onExportPack()
                 }
             }
         }
