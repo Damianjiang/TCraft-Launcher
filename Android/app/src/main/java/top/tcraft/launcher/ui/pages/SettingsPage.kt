@@ -70,6 +70,7 @@ import top.tcraft.launcher.GamePaths
 import top.tcraft.launcher.InstanceStore
 import top.tcraft.launcher.JreManager
 import top.tcraft.launcher.LauncherPrefs
+import top.tcraft.launcher.MiscService
 import top.tcraft.launcher.NativeGameLauncher
 import top.tcraft.launcher.RendererPolicy
 import top.tcraft.launcher.findActivityOrNull
@@ -203,7 +204,6 @@ private fun UiSettings(showDialog: (TclDialog) -> Unit, onToast: (String, String
     val windowOpacity = top.tcraft.launcher.LauncherPrefs.windowOpacity
     val menuAnim = top.tcraft.launcher.LauncherPrefs.menuAnimation
     val listButtons = top.tcraft.launcher.LauncherPrefs.listButtonsAlways
-    val smooth = top.tcraft.launcher.LauncherPrefs.smoothScroll
     val badge = top.tcraft.launcher.LauncherPrefs.accountBadge
     val titleHeight = top.tcraft.launcher.LauncherPrefs.titleBarHeight
     val logoType = top.tcraft.launcher.LauncherPrefs.logoType
@@ -425,6 +425,35 @@ private fun UiSettings(showDialog: (TclDialog) -> Unit, onToast: (String, String
                 top.tcraft.launcher.WallpaperStore.setDim(it.toInt())
                 refresh++
             }
+            val rotateValues = listOf(0, 1, 5, 15, 30, 60)
+            val rotateLabels = listOf("关闭", "每 1 分钟", "每 5 分钟", "每 15 分钟", "每 30 分钟", "每 60 分钟")
+            val suitValues = listOf(0, 4, 1, 3, 5, 9, 7, 11, 2, 12, 6, 10, 8)
+            val suitLabels = listOf(
+                "自动", "平铺", "居中", "拉伸",
+                "左上（保持比例）", "左中（保持比例）", "左下（保持比例）",
+                "中上（保持比例）", "居中（保持比例）", "中下（保持比例）",
+                "右上（保持比例）", "右中（保持比例）", "右下（保持比例）"
+            )
+            SettingRow("自适应方式", "背景图片在窗口中的填充与对齐方式") {
+                TclDropdown(
+                    suitLabels,
+                    suitValues.indexOf(top.tcraft.launcher.WallpaperStore.suit()).coerceAtLeast(0),
+                    width = 145.dp
+                ) { index ->
+                    top.tcraft.launcher.WallpaperStore.setSuit(suitValues[index])
+                    refresh++
+                }
+            }
+            SettingRow("自动轮播", "在 TCL/Pictures 中的图片之间循环") {
+                TclDropdown(
+                    rotateLabels,
+                    rotateValues.indexOf(top.tcraft.launcher.WallpaperStore.rotateMinutes()).coerceAtLeast(0),
+                    width = 120.dp
+                ) { index ->
+                    top.tcraft.launcher.WallpaperStore.setRotateMinutes(rotateValues[index])
+                    refresh++
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
         SettingRow(
@@ -497,7 +526,6 @@ private fun UiSettings(showDialog: (TclDialog) -> Unit, onToast: (String, String
         SliderRow("动画速度", animSpeed.toFloat(), 0f, 200f, " %") {
             top.tcraft.launcher.LauncherPrefs.updateAnimSpeed(it.toInt())
         }
-        TclCheckbox(smooth, "启用平滑滚动") { top.tcraft.launcher.LauncherPrefs.updateSmoothScroll(it) }
         TclCheckbox(badge, "在标题栏显示账户头像与名字") {
             top.tcraft.launcher.LauncherPrefs.updateAccountBadge(it)
         }
@@ -782,7 +810,6 @@ private fun LaunchSettings(
         "极高（可能卡顿）",
         "实时（不推荐）"
     )
-    val windowTypes = listOf("全屏", "默认", "与启动器尺寸一致", "自定义尺寸", "最大化")
     val gcItems = listOf("尽量使用 ZGC", "尽量使用分代 ZGC", "标准 G1GC", "不指定（可自定义）", "调优 G1GC")
     val ipItems = listOf("IPv4 优先", "Java 默认", "IPv6 优先")
     val rendererItems = RendererPolicy.GLOBAL_OPTIONS.map { RendererPolicy.globalLabel(it) }
@@ -856,32 +883,15 @@ private fun LaunchSettings(
             showDialog = showDialog,
             width = 168.dp
         ) { i -> LauncherPrefs.setSetting("LaunchPriority", i) }
-        ChoiceSetting(
-            "窗口大小",
-            null,
-            windowTypes,
-            windowType,
-            showDialog = showDialog,
-            width = 168.dp
-        ) { i -> LauncherPrefs.setSetting("LaunchWindowType", i) }
-        if (windowType == 3) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                TclText("自定义尺寸", 12.5f, TclColors.Text, modifier = Modifier.weight(1f))
-                PlainField(
-                    LauncherPrefs.settingString("LaunchWindowWidth", "854"),
-                    Modifier.width(66.dp)
-                ) { value ->
-                    LauncherPrefs.setSetting("LaunchWindowWidth", value.filter { it.isDigit() }.take(5))
-                }
-                TclText(" × ", 14f, TclColors.TextSecondary, modifier = Modifier.padding(horizontal = 5.dp))
-                PlainField(
-                    LauncherPrefs.settingString("LaunchWindowHeight", "480"),
-                    Modifier.width(66.dp)
-                ) { value ->
-                    LauncherPrefs.setSetting("LaunchWindowHeight", value.filter { it.isDigit() }.take(5))
-                }
-            }
+        TclCheckbox(windowType == 0 || windowType == 4, "以全屏模式启动游戏") {
+            LauncherPrefs.setSetting("LaunchWindowType", if (it) 0 else 1)
         }
+        TclText(
+            "Android 游戏画面始终铺满屏幕；此开关控制 Minecraft 是否以全屏参数启动。",
+            11.5f,
+            TclColors.TextTertiary,
+            lineHeight = 16f
+        )
     }
     Spacer(Modifier.height(12.dp))
     GlassCard(title = "内存分配") {
@@ -1001,13 +1011,8 @@ private fun LinkSettings(
     showDialog: (TclDialog) -> Unit,
     onToast: (String, String) -> Unit
 ) {
-    val scope = rememberCoroutineScope()
-    var testing by remember { mutableStateOf(false) }
-    val latencyMode = LauncherPrefs.settingInt("LinkLatencyMode", 0).coerceIn(0, 1)
     val peer = LauncherPrefs.settingInt("LinkPeer", 0).coerceIn(0, 4)
     val customPeer = LauncherPrefs.settingString("LinkCustomPeer")
-    val downloadMode = LauncherPrefs.settingInt("LinkDownloadMode", 0).coerceIn(0, 1)
-    val downloadNode = LauncherPrefs.settingInt("LinkDownloadNode", 0)
     val peerItems = listOf(
         "自动选择",
         "etnode（公共节点）",
@@ -1016,16 +1021,8 @@ private fun LinkSettings(
         "自定义（见上方输入框）"
     )
 
-    PageHeader("联机", "P2P 联机连接与节点下载选项。")
+    PageHeader("联机", "P2P 联机连接与节点选项。")
     GlassCard(title = "连接选项") {
-        ChoiceSetting(
-            "模式",
-            null,
-            listOf("优先直连", "优先低延迟"),
-            latencyMode,
-            showDialog = showDialog,
-            width = 130.dp
-        ) { i -> LauncherPrefs.setSetting("LinkLatencyMode", i) }
         TextSetting(
             "自定义节点",
             "多个节点用英文逗号分隔",
@@ -1048,63 +1045,17 @@ private fun LinkSettings(
                 TclColors.TextTertiary
             )
         }
-    }
-    Spacer(Modifier.height(12.dp))
-    GlassCard(title = "下载节点") {
-        ChoiceSetting(
-            "下载方式",
-            null,
-            listOf("自动选择最快节点", "指定节点"),
-            downloadMode,
-            showDialog = showDialog,
-            width = 160.dp
-        ) { i -> LauncherPrefs.setSetting("LinkDownloadMode", i) }
-        ChoiceSetting(
-            "指定节点",
-            "自动模式会测速并沿用最快节点",
-            easyTierMirrorNames,
-            downloadNode.coerceIn(0, easyTierMirrorNames.lastIndex),
-            showDialog = showDialog,
-            width = 190.dp
-        ) { i -> LauncherPrefs.setSetting("LinkDownloadNode", i) }
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            TclButton(
-                if (testing) "正在测速…" else "测速并选最快节点",
-                TclButtonType.Highlight,
-                Modifier.height(28.dp)
-            ) {
-                if (testing) return@TclButton
-                testing = true
-                scope.launch {
-                    val results = pingAll(easyTierMirrorNames.zip(easyTierMirrorUrls).toMap())
-                    val best = results.entries.filter { it.value != null }.minByOrNull { it.value ?: Long.MAX_VALUE }
-                    testing = false
-                    if (best == null) {
-                        onToast("测速失败", "所有节点均不可用")
-                    } else {
-                        val index = easyTierMirrorNames.indexOf(best.key).coerceAtLeast(0)
-                        LauncherPrefs.setSetting("LinkDownloadNode", index)
-                        LauncherPrefs.setSetting("LinkDownloadMode", 1)
-                        onToast("已选择最快节点", "${best.key} · ${best.value} ms")
-                    }
-                }
-            }
             TclButton("恢复默认", TclButtonType.Normal, Modifier.height(28.dp)) {
                 LauncherPrefs.resetSection("link")
                 onToast("已恢复默认", "联机设置")
             }
         }
-        TclText(
-            "自动模式会并行测试内置下载节点，选择延迟最低的一条并保留其余节点作为备用。",
-            11.5f,
-            TclColors.TextTertiary,
-            lineHeight = 16f
-        )
     }
     Spacer(Modifier.height(12.dp))
     GlassCard(title = "说明") {
         TclText(
-            "房间内只有 Minecraft 流量会被转发，不影响其他应用。房主需要在单人游戏中对局域网开放。",
+            "房间内只有 Minecraft 流量会被转发，不影响其他应用。房主需要在单人游戏中对局域网开放。房主与访客需使用相同的节点。",
             11.5f,
             TclColors.TextSecondary,
             lineHeight = 17f
@@ -1247,8 +1198,7 @@ private fun SystemSettings(
         val langOptions = listOf("简体中文", "English", "繁體中文", "跟随系统")
         SettingRow(
             "界面语言",
-            "切换后立即生效，内置简体中文、繁體中文、English 与跟随系统",
-            onClick = { }
+            "切换后立即生效，内置简体中文、繁體中文、English 与跟随系统"
         ) {
             TclDropdown(langOptions, top.tcraft.launcher.Lang.mode, width = 120.dp) { i ->
                 top.tcraft.launcher.Lang.switchTo(i)
@@ -1260,20 +1210,12 @@ private fun SystemSettings(
             "进入下载页时自动检查启动器更新"
         ) { LauncherPrefs.setSetting("CheckUpdateOnStartup", it) }
         TclCheckbox(
-            LauncherPrefs.settingBool("ToolUpdateRelease", true),
-            "接收正式版更新提示"
-        ) { LauncherPrefs.setSetting("ToolUpdateRelease", it) }
-        TclCheckbox(
-            LauncherPrefs.settingBool("ToolUpdateSnapshot", false),
-            "接收测试版更新提示"
-        ) { LauncherPrefs.setSetting("ToolUpdateSnapshot", it) }
-        TclCheckbox(
             LauncherPrefs.settingBool("ToolHelpChinese", true),
             "游戏语言自动设为中文（仅当游戏内为英文时）"
         ) { LauncherPrefs.setSetting("ToolHelpChinese", it) }
         ChoiceSetting(
             "低内存模式",
-            null,
+            "开启后减少背景模糊与并发下载线程，降低内存占用。",
             listOf("自动（8GB 及以下开启）", "开启", "关闭"),
             lowMemoryIndex,
             showDialog = showDialog,
@@ -1297,16 +1239,20 @@ private fun SystemSettings(
                 if (checking) return@TclButton
                 checking = true
                 scope.launch {
-                    val result = runCatching { fetchLatestRelease() }
+                    val result = runCatching { MiscService.latestRelease() }
                     checking = false
                     result.onSuccess { release ->
-                        val tag = release.optString("tag_name", "未知版本")
-                        val name = release.optString("name", tag)
+                        if (release == null) {
+                            onToast("检查更新失败", "没有找到 Android 版本")
+                            return@onSuccess
+                        }
+                        val newer = MiscService.isNewer(release.first, BuildConfig.VERSION_NAME)
                         showDialog(
                             TclDialog.Info(
                                 "检查更新",
                                 "当前 Android 版本：${BuildConfig.VERSION_NAME}\n" +
-                                    "GitHub 最新版本：$tag\n\n$name"
+                                    "GitHub 最新 Android 版本：v${release.first}\n\n" +
+                                    if (newer) "发现新版本，可在实用工具中打开下载页。" else "已是最新版本。"
                             )
                         )
                     }.onFailure {
@@ -1319,10 +1265,6 @@ private fun SystemSettings(
             LauncherPrefs.settingBool("SystemDebugMode", false),
             "调试模式（写入详细运行日志）"
         ) { LauncherPrefs.setSetting("SystemDebugMode", it) }
-        TclCheckbox(
-            LauncherPrefs.settingBool("SystemCrashAnalysis", true),
-            "异常退出时自动分析崩溃原因"
-        ) { LauncherPrefs.setSetting("SystemCrashAnalysis", it) }
     }
 }
 
@@ -1819,6 +1761,7 @@ private fun NetworkSettings(
 ) {
     val scope = rememberCoroutineScope()
     var testing by remember { mutableStateOf(false) }
+    var testingProxy by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<Map<String, Long?>>(emptyMap()) }
     val downloadSource = LauncherPrefs.settingInt("SystemDownloadSource", 2).coerceIn(0, 2)
     val proxyType = LauncherPrefs.settingInt("SystemHttpProxyType", 1).coerceIn(0, 3)
@@ -1904,6 +1847,21 @@ private fun NetworkSettings(
             LauncherPrefs.settingBool("SystemHttpProxyForGame", false),
             "游戏进程也使用代理"
         ) { LauncherPrefs.setSetting("SystemHttpProxyForGame", it) }
+        Spacer(Modifier.height(6.dp))
+        TclButton(
+            if (testingProxy) "正在测试代理…" else "测试当前代理",
+            TclButtonType.Normal,
+            Modifier.height(28.dp)
+        ) {
+            if (testingProxy) return@TclButton
+            testingProxy = true
+            scope.launch {
+                val result = runCatching { top.tcraft.launcher.NetworkSettings.testProxy() }
+                testingProxy = false
+                result.onSuccess { onToast("代理可用", "往返 ${it} ms") }
+                    .onFailure { onToast("代理不可用", it.message ?: "连接失败") }
+            }
+        }
     }
     Spacer(Modifier.height(12.dp))
     GlassCard(title = "连通性") {
@@ -2077,7 +2035,7 @@ private fun ChoiceSetting(
     onPick: (Int) -> Unit
 ) {
     val safe = selected.coerceIn(0, options.lastIndex.coerceAtLeast(0))
-    SettingRow(title, description, onClick = { }) {
+    SettingRow(title, description) {
         TclDropdown(options, safe, width = width, onSelect = onPick)
     }
 }
@@ -2181,22 +2139,6 @@ private fun SizeBar(label: String, value: String, ratio: Float) {
     }
 }
 
-private val easyTierMirrorNames = listOf(
-    "gh-proxy.com",
-    "gh.monlor.com",
-    "gh-proxy.org",
-    "github.cnxiaobai.com",
-    "gh.padao.fun",
-    "30006000.xyz",
-    "gh.acmsz.top",
-    "ghfast.top",
-    "ghproxy.net",
-    "gitee.com/easytier",
-    "github.com"
-)
-
-private val easyTierMirrorUrls = easyTierMirrorNames.map { "https://$it/" }
-
 private val networkTargets = mapOf(
     "BMCLAPI 镜像" to "https://bmclapi2.bangbang93.com/",
     "Mojang 官方源" to "https://launchermeta.mojang.com/mc/game/version_manifest_v2.json",
@@ -2228,10 +2170,10 @@ private suspend fun pingAll(targets: Map<String, String>): Map<String, Long?> = 
 
 private fun ping(url: String): Long? {
     return runCatching {
-        val connection = URL(url).openConnection() as HttpURLConnection
+        val connection = top.tcraft.launcher.NetworkSettings.connection(URL(url))
         connection.requestMethod = "GET"
-        connection.connectTimeout = 5000
-        connection.readTimeout = 5000
+        connection.connectTimeout = top.tcraft.launcher.NetworkSettings.timeoutMs()
+        connection.readTimeout = top.tcraft.launcher.NetworkSettings.timeoutMs()
         connection.instanceFollowRedirects = true
         connection.setRequestProperty("User-Agent", "TCraft-Launcher-Android")
         val started = System.nanoTime()
@@ -2240,24 +2182,6 @@ private fun ping(url: String): Long? {
         connection.disconnect()
         if (code in 100..599) elapsed else null
     }.getOrNull()
-}
-
-private suspend fun fetchLatestRelease(): JSONObject = withContext(Dispatchers.IO) {
-    val connection = URL("https://api.github.com/repos/Damianjiang/TCraft-Launcher/releases/latest")
-        .openConnection() as HttpURLConnection
-    connection.connectTimeout = 8000
-    connection.readTimeout = 8000
-    connection.setRequestProperty("Accept", "application/vnd.github+json")
-    connection.setRequestProperty("User-Agent", "TCraft-Launcher-Android")
-    try {
-        if (connection.responseCode != 200) {
-            throw IllegalStateException("GitHub 返回 HTTP ${connection.responseCode}")
-        }
-        val text = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        JSONObject(text)
-    } finally {
-        connection.disconnect()
-    }
 }
 
 private fun directorySize(dir: File?): Long {

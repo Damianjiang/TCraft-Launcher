@@ -98,13 +98,10 @@ fun HomePage(
 
     Box(Modifier.fillMaxSize()) {
         if (LauncherPrefs.settingBool("SystemDebugMode", false)) {
-            val context = LocalContext.current
             var logLines by remember { mutableStateOf<List<String>>(emptyList()) }
             LaunchedEffect(Unit) {
                 logLines = runCatching {
-                    val file = java.io.File(context.filesDir, "logs/latest.log")
-                    if (!file.isFile) listOf("暂无启动日志。")
-                    else file.readLines().takeLast(14).map { it.take(160) }
+                    top.tcraft.launcher.AppLog.readTail(14).ifBlank { "暂无启动日志。" }.lines()
                 }.getOrDefault(listOf("暂无启动日志。"))
             }
             PageEnterBlock(

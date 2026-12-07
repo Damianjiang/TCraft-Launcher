@@ -167,7 +167,7 @@ object ForgeInstaller {
     private fun forgeVersions(gameVersion: String): List<String> {
         val result = LinkedHashSet<String>()
         runCatching {
-            val root = JSONArray(VersionRepository.fetchText("https://bmclapi2.bangbang93.com/forge/minecraft/$gameVersion", 20000))
+            val root = JSONArray(VersionRepository.fetchText("https://bmclapi2.bangbang93.com/forge/minecraft/$gameVersion"))
             for (i in 0 until root.length()) {
                 val item = root.optJSONObject(i) ?: continue
                 if (item.optString("mcversion") != gameVersion) continue
@@ -182,7 +182,7 @@ object ForgeInstaller {
             )
             for (source in sources) {
                 runCatching {
-                    val xml = VersionRepository.fetchText(source, 30000)
+                    val xml = VersionRepository.fetchText(source)
                     Regex("<version>${Regex.escape(gameVersion)}-([^<]+)</version>").findAll(xml).forEach {
                         result.add(it.groupValues[1])
                     }
@@ -203,7 +203,7 @@ object ForgeInstaller {
         )
         for (source in metadataSources) {
             runCatching {
-                val xml = VersionRepository.fetchText(source, 30000)
+                val xml = VersionRepository.fetchText(source)
                 Regex("<version>([^<]+)</version>").findAll(xml).forEach {
                     val value = it.groupValues[1]
                     if (value.startsWith(prefix)) result.add(value)
@@ -213,10 +213,11 @@ object ForgeInstaller {
         }
         if (result.isEmpty()) {
             runCatching {
-                val root = JSONObject(VersionRepository.fetchText(
-                    "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge",
-                    20000
-                ))
+                val root = JSONObject(
+                    VersionRepository.fetchText(
+                        "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge"
+                    )
+                )
                 val versions = root.optJSONArray("versions") ?: JSONArray()
                 for (i in 0 until versions.length()) {
                     val value = versions.optString(i)
@@ -263,11 +264,11 @@ object ForgeInstaller {
         var last: Throwable? = null
         for (candidate in candidates) {
             try {
-                val connection = (URL(candidate).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 20000
-                    readTimeout = 120000
+                val connection = NetworkSettings.connection(URL(candidate)).apply {
+                    connectTimeout = NetworkSettings.timeoutMs()
+                    readTimeout = NetworkSettings.timeoutMs()
                     instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "TCraft-Launcher-Android/1.7.1")
+                    setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
                 }
                 try {
                     val code = connection.responseCode

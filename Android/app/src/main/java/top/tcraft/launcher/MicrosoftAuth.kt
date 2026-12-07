@@ -162,15 +162,15 @@ object MicrosoftAuth {
     suspend fun uploadSkin(token: String, png: ByteArray, slim: Boolean): String = withContext(Dispatchers.IO) {
         val boundary = "----TCraftSkin${System.currentTimeMillis()}"
         val variant = if (slim) "slim" else "classic"
-        val connection = (URL("https://api.minecraftservices.com/minecraft/profile/skins").openConnection() as HttpURLConnection).apply {
+        val connection = NetworkSettings.connection(URL("https://api.minecraftservices.com/minecraft/profile/skins")).apply {
             requestMethod = "POST"
-            connectTimeout = 20000
-            readTimeout = 30000
+            connectTimeout = NetworkSettings.timeoutMs()
+            readTimeout = NetworkSettings.timeoutMs()
             doOutput = true
             setRequestProperty("Authorization", "Bearer $token")
             setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "TCraft-Launcher-Android/1.7.1")
+            setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
         }
         try {
             connection.outputStream.use { output ->
@@ -197,14 +197,14 @@ object MicrosoftAuth {
     private fun postJson(url: String, body: String): String = request(url, body, "application/json")
 
     private fun request(url: String, body: String, contentType: String): String {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        val connection = NetworkSettings.connection(URL(url)).apply {
             requestMethod = "POST"
-            connectTimeout = 15000
-            readTimeout = 20000
+            connectTimeout = NetworkSettings.timeoutMs()
+            readTimeout = NetworkSettings.timeoutMs()
             doOutput = true
             setRequestProperty("Content-Type", contentType)
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "TCraft-Launcher-Android/1.5.5")
+            setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
         }
         try {
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
@@ -220,9 +220,9 @@ object MicrosoftAuth {
     }
 
     private fun get(url: String, token: String): String {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15000
-            readTimeout = 20000
+        val connection = NetworkSettings.connection(URL(url)).apply {
+            connectTimeout = NetworkSettings.timeoutMs()
+            readTimeout = NetworkSettings.timeoutMs()
             setRequestProperty("Authorization", "Bearer $token")
             setRequestProperty("Accept", "application/json")
         }

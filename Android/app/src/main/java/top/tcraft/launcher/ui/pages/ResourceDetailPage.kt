@@ -66,7 +66,16 @@ fun ResourceDetailPage(
     var reload by remember(project.id) { mutableStateOf(0) }
     var installing by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("") }
+    var detailText by remember(project.id) { mutableStateOf("") }
+    var descExpanded by remember(project.id) { mutableStateOf(false) }
     val favorite = FavoriteStore.isFavorite(project.id)
+
+    LaunchedEffect(project.id) {
+        detailText = runCatching {
+            if (project.source == "curseforge") CurseForgeService.detail(project)
+            else ModrinthService.detail(project)
+        }.getOrDefault("").let(::plainDescription).take(12000)
+    }
 
     LaunchedEffect(project.id, reload) {
         loading = true
@@ -90,9 +99,9 @@ fun ResourceDetailPage(
             scope.launch {
                 runCatching {
                     if (project.source == "curseforge") {
-                        CurseForgeService.installModpack(context, project) { status = it }
+                        CurseForgeService.installModpack(context, project, version) { status = it }
                     } else {
-                        ModrinthService.installModpack(context, project) { status = it }
+                        ModrinthService.installModpack(context, project, version) { status = it }
                     }
                 }.onSuccess {
                     onToast("整合包安装完成", "已创建实例 ${it.title}")
@@ -199,6 +208,26 @@ fun ResourceDetailPage(
                 }
             }
         }
+        if (detailText.isNotBlank()) {
+            Spacer(Modifier.height(12.dp))
+            GlassCard(title = "简介") {
+                TclText(
+                    detailText,
+                    11.5f,
+                    TclColors.TextSecondary,
+                    lineHeight = 17f,
+                    maxLines = if (descExpanded) Int.MAX_VALUE else 9
+                )
+                if (detailText.length > 260) {
+                    Spacer(Modifier.height(6.dp))
+                    TclButton(
+                        if (descExpanded) "收起" else "展开全部",
+                        TclButtonType.Normal,
+                        Modifier.height(26.dp)
+                    ) { descExpanded = !descExpanded }
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp))
         GlassCard(title = "文件列表") {
             when {
@@ -238,7 +267,11 @@ fun ResourceDetailPage(
                                 TclText(version.name.ifBlank { version.fileName }, 12f, TclColors.Text, FontWeight.SemiBold, maxLines = 1)
                                 TclText(
                                     buildString {
-                                        if (version.gameVersions.isNotEmpty()) append(version.gameVersions.take(4).joinToString(" / "))
+                                        if (version.versionNumber.isNotBlank()) append(version.versionNumber)
+                                        if (version.gameVersions.isNotEmpty()) {
+                                            if (isNotEmpty()) append(" · ")
+                                            append(version.gameVersions.take(4).joinToString(" / "))
+                                        }
                                         if (version.loaders.isNotEmpty()) {
                                             if (isNotEmpty()) append(" · ")
                                             append(version.loaders.joinToString(" / "))
@@ -246,6 +279,12 @@ fun ResourceDetailPage(
                                         if (isEmpty()) append(version.fileName)
                                     },
                                     10.5f,
+                                    TclColors.TextTertiary,
+                                    maxLines = 1
+                                )
+                                TclText(
+                                    "${formatDownloads(version.downloads)} 次下载 · ${version.date.take(10)}",
+                                    10f,
                                     TclColors.TextTertiary,
                                     maxLines = 1
                                 )
@@ -281,6 +320,15 @@ fun ResourceDetailPage(
         }
     }
 }
+
+private fun plainDescription(raw: String): String = raw
+    .replace(Regex("!\\[[^]]*]\\([^)]*\\)"), "")
+    .replace(Regex("\\[([^]]+)]\\([^)]*\\)"), "$1")
+    .replace(Regex("<[^>]+>"), " ")
+    .replace(Regex("[#*_>`~]"), "")
+    .replace(Regex("\\n{3,}"), "\n\n")
+    .replace(Regex("[ \\t]{2,}"), " ")
+    .trim()
 
 private fun resourceIcon(category: String): Int = when (category) {
     "资源包" -> R.drawable.anvil

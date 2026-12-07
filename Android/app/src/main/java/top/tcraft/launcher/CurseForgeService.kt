@@ -140,6 +140,11 @@ object CurseForgeService {
         result.sortedByDescending { it.date }
     }
 
+    suspend fun detail(project: ModrinthProject): String = withContext(Dispatchers.IO) {
+        val root = JSONObject(get("${base()}/mods/${project.id}"))
+        root.optJSONObject("data")?.optString("description").orEmpty()
+    }
+
     suspend fun installVersion(
         project: ModrinthProject,
         category: String,
@@ -148,33 +153,42 @@ object CurseForgeService {
         onProgress: (String) -> Unit
     ): InstalledResource = withContext(Dispatchers.IO) {
         val targetDir = File(InstancePaths.dataDir(instance), folder(category)).apply { mkdirs() }
-        val target = File(targetDir, version.fileName)
-        onProgress("下载 ${version.fileName}")
+        val targetFile = DownloadNaming.preferred(project.title, version.versionNumber, version.fileName)
+        val target = File(targetDir, targetFile)
+        onProgress("下载 $targetFile")
         download(version.downloadUrl, target)
-        InstalledResource(project.title, version.fileName)
+        InstalledResource(project.title, targetFile)
     }
 
     suspend fun installModpack(
         context: android.content.Context,
         project: ModrinthProject,
+        selectedVersion: ResourceFileVersion? = null,
         onProgress: (String) -> Unit
     ): InstalledResource = withContext(Dispatchers.IO) {
         onProgress("读取 CurseForge 整合包")
-        val filesRoot = JSONObject(get("${base()}/mods/${project.id}/files?pageSize=10000"))
-        val files = filesRoot.optJSONArray("data") ?: JSONArray()
-        var packFile: JSONObject? = null
-        for (i in 0 until files.length()) {
-            val item = files.optJSONObject(i) ?: continue
-            if (item.optString("fileName").endsWith(".zip", true)) {
-                packFile = item
-                break
+        val fileName: String
+        val url: String
+        if (selectedVersion != null) {
+            fileName = selectedVersion.fileName
+            url = selectedVersion.downloadUrl
+        } else {
+            val filesRoot = JSONObject(get("${base()}/mods/${project.id}/files?pageSize=10000"))
+            val files = filesRoot.optJSONArray("data") ?: JSONArray()
+            var packFile: JSONObject? = null
+            for (i in 0 until files.length()) {
+                val item = files.optJSONObject(i) ?: continue
+                if (item.optString("fileName").endsWith(".zip", true)) {
+                    packFile = item
+                    break
+                }
             }
-        }
-        val file = packFile ?: throw IllegalStateException("整合包没有可下载的 zip")
-        val fileName = file.optString("fileName")
-        val fileId = file.optLong("id")
-        val url = file.optString("downloadUrl").ifBlank {
-            if (fileId > 0) "https://edge.forgecdn.net/files/${fileId / 1000}/${fileId % 1000}/$fileName" else ""
+            val file = packFile ?: throw IllegalStateException("整合包没有可下载的 zip")
+            fileName = file.optString("fileName")
+            val fileId = file.optLong("id")
+            url = file.optString("downloadUrl").ifBlank {
+                if (fileId > 0) "https://edge.forgecdn.net/files/${fileId / 1000}/${fileId % 1000}/$fileName" else ""
+            }
         }
         if (url.isBlank()) throw IllegalStateException("整合包下载地址为空")
         val temp = File(context.cacheDir, "cf-modpack-${project.id}-${System.currentTimeMillis()}.zip")
@@ -201,6 +215,7 @@ object CurseForgeService {
                 ?: throw IllegalStateException("找不到 Minecraft $gameVersion")
             val loaderId = minecraft.optJSONArray("modLoaders")?.optJSONObject(0)?.optString("id").orEmpty()
             val loader = when {
+                loaderId.startsWith("legacyfabric", true) -> "LegacyFabric"
                 loaderId.startsWith("fabric", true) -> "Fabric"
                 loaderId.startsWith("quilt", true) -> "Quilt"
                 loaderId.startsWith("neoforge", true) -> "NeoForge"
@@ -209,7 +224,7 @@ object CurseForgeService {
             }
             onProgress("安装整合包运行环境 $gameVersion${if (loader.isBlank()) "" else " · $loader"}")
             val profileId = when (loader) {
-                "Fabric", "Quilt" -> VersionRepository.installLoader(context, remote, loader) { p, s ->
+                "Fabric", "Quilt", "LegacyFabric" -> VersionRepository.installLoader(context, remote, loader) { p, s ->
                     onProgress("$s ${(p * 100).toInt()}%")
                 }
                 "Forge", "NeoForge" -> ForgeInstaller.install(context, remote, loader) { p, s ->
@@ -312,10 +327,15 @@ object CurseForgeService {
             }
         }
         val file = selected ?: fallback ?: throw IllegalStateException("没有可下载文件")
-        val fileName = file.optString("fileName")
+        val originalName = file.optString("fileName")
+        val fileName = DownloadNaming.preferred(
+            project.title,
+            file.optString("displayName"),
+            originalName
+        )
         val fileId = file.optLong("id")
         val fallbackUrl = if (fileId > 0) {
-            "https://edge.forgecdn.net/files/${fileId / 1000}/${fileId % 1000}/$fileName"
+            "https://edge.forgecdn.net/files/${fileId / 1000}/${fileId % 1000}/$originalName"
         } else ""
         val url = file.optString("downloadUrl").ifBlank { fallbackUrl }
         if (url.isBlank()) throw IllegalStateException("没有下载地址")
@@ -410,6 +430,7 @@ object CurseForgeService {
     }
 
     private fun loaderName(instance: top.tcraft.launcher.model.Instance): String = when {
+        instance.loader.contains("LegacyFabric", true) -> "LegacyFabric"
         instance.loader.contains("Fabric", true) -> "Fabric"
         instance.loader.contains("Quilt", true) -> "Quilt"
         instance.loader.contains("NeoForge", true) -> "NeoForge"
@@ -426,11 +447,11 @@ object CurseForgeService {
     }
 
     private fun get(url: String): String {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 20000
-            readTimeout = 30000
+        val connection = NetworkSettings.connection(URL(url)).apply {
+            connectTimeout = NetworkSettings.timeoutMs()
+            readTimeout = NetworkSettings.timeoutMs()
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "TCraft-Launcher-Android/1.7.1")
+            setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
             setRequestProperty("Accept", "application/json")
             if (key().isNotBlank()) setRequestProperty("x-api-key", key())
         }
@@ -470,11 +491,11 @@ object CurseForgeService {
     }
 
     private fun downloadOnce(url: String, target: File) {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 20000
-            readTimeout = 60000
+        val connection = NetworkSettings.connection(URL(url)).apply {
+            connectTimeout = NetworkSettings.timeoutMs()
+            readTimeout = NetworkSettings.timeoutMs()
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "TCraft-Launcher-Android/1.7.1")
+            setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
         }
         try {
             val code = connection.responseCode

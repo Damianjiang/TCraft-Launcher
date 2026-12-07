@@ -46,6 +46,7 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
             android:exported="false"
             android:hardwareAccelerated="true"
+            android:launchMode="singleTask"
             android:process=":game"
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.TCraft" />

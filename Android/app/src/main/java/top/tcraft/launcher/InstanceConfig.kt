@@ -103,15 +103,9 @@ object InstanceConfig {
         write(name, read(name).put("classpathHead", value.trim()))
     }
 
-    fun width(name: String): Int = read(name).optInt(
-        "width",
-        LauncherPrefs.settingString("LaunchWindowWidth", "854").toIntOrNull() ?: 854
-    ).coerceIn(320, 7680)
+    fun width(name: String): Int = read(name).optInt("width", 854).coerceIn(320, 7680)
 
-    fun height(name: String): Int = read(name).optInt(
-        "height",
-        LauncherPrefs.settingString("LaunchWindowHeight", "480").toIntOrNull() ?: 480
-    ).coerceIn(240, 4320)
+    fun height(name: String): Int = read(name).optInt("height", 480).coerceIn(240, 4320)
 
     fun setResolution(name: String, width: Int, height: Int) {
         write(name, read(name).put("width", width).put("height", height))

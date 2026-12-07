@@ -101,14 +101,15 @@ fun InstanceSectionContent(
     section: String,
     instance: Instance,
     showDialog: (TclDialog) -> Unit,
-    onToast: (String, String) -> Unit
+    onToast: (String, String) -> Unit,
+    onOpenSection: (String) -> Unit = {}
 ) {
     when (section) {
         "mods" -> ModsSection(instance, showDialog, onToast)
         "resourcepacks" -> PacksSection(instance, false, showDialog, onToast)
         "shaders" -> PacksSection(instance, true, showDialog, onToast)
-        "saves" -> SavesSection(instance, showDialog, onToast)
-        "savedatapack" -> SaveDatapacksSection(instance, showDialog, onToast)
+        "saves" -> SavesSection(instance, showDialog, onToast, onOpenSection)
+        "savesdatapack" -> SaveDatapacksSection(instance, showDialog, onToast)
         "schematics" -> SchematicsSection(instance, showDialog, onToast)
         "screenshots" -> ScreenshotsSection(instance, showDialog, onToast)
         "server" -> ServersSection(instance, showDialog, onToast)
@@ -163,6 +164,10 @@ private fun ModsSection(
     var query by remember(instance.name) { mutableStateOf("") }
     var filter by remember(instance.name) { mutableIntStateOf(0) }
     var detail by remember(instance.name) { mutableStateOf<File?>(null) }
+    val showName = LauncherPrefs.settingInt("SystemToolModLocalNameStyle", 0) == 1
+    val metas = remember(instance.name, refresh, showName) {
+        if (showName) mods.associateWith { InstanceTools.modMeta(it) } else emptyMap()
+    }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         var imported = 0
@@ -187,7 +192,8 @@ private fun ModsSection(
             2 -> !enabled
             else -> true
         }
-        matchesFilter && (query.isBlank() || file.name.contains(query, true))
+        val title = metas[file]?.name.orEmpty().ifBlank { file.name }
+        matchesFilter && (query.isBlank() || file.name.contains(query, true) || title.contains(query, true))
     }
     SectionHeader(
         "Mod 管理",
@@ -222,8 +228,23 @@ private fun ModsSection(
                     TclPic(R.drawable.commandblock, 20.dp)
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f).clickNoRipple { detail = mod }) {
-                        TclText(mod.name.removeSuffix(".disabled"), 10.8f, TclColors.Text, maxLines = 1)
-                        TclText(InstanceTools.humanSize(mod.length()), 8.5f, TclColors.TextTertiary, maxLines = 1)
+                        val meta = metas[mod]
+                        TclText(
+                            meta?.name?.takeIf { it.isNotBlank() } ?: mod.name.removeSuffix(".disabled"),
+                            10.8f,
+                            TclColors.Text,
+                            maxLines = 1
+                        )
+                        TclText(
+                            if (meta != null && meta.version.isNotBlank()) {
+                                "${meta.version} · ${InstanceTools.humanSize(mod.length())}"
+                            } else {
+                                InstanceTools.humanSize(mod.length())
+                            },
+                            8.5f,
+                            TclColors.TextTertiary,
+                            maxLines = 1
+                        )
                     }
                     TclSwitch(!mod.name.endsWith(".disabled")) { checked ->
                         if (InstanceFiles.toggleMod(mod)) {
@@ -543,7 +564,8 @@ private fun PacksSection(
 private fun SavesSection(
     instance: Instance,
     showDialog: (TclDialog) -> Unit,
-    onToast: (String, String) -> Unit
+    onToast: (String, String) -> Unit,
+    onOpenSection: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -724,7 +746,7 @@ private fun SavesSection(
                         danger = setOf("删除")
                     )
                 }
-                if (index != saves.lastIndex) DividerLine()
+                if (index != visibleSaves.lastIndex) DividerLine()
             }
         }
     }
@@ -756,6 +778,7 @@ private fun SavesSection(
                         }
                         TinyButton("数据包") {
                             detail = null
+                            onOpenSection("savesdatapack")
                         }
                         TinyButton("关闭") { detail = null }
                     }

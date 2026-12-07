@@ -119,11 +119,11 @@ object VersionRepository {
             .replace("https://meta.quiltmc.org", "$mirror/quilt-meta")
     }
 
-    fun fetchText(url: String, timeoutMs: Int = 20000): String {
+    fun fetchText(url: String): String {
         var last: Exception? = null
         for (attempt in 0 until 3) {
             try {
-                return fetchTextOnce(url, timeoutMs)
+                return fetchTextOnce(url)
             } catch (e: Exception) {
                 last = e
                 if (attempt < 2) runCatching { Thread.sleep(400L + attempt * 800L) }
@@ -132,10 +132,8 @@ object VersionRepository {
         throw last ?: IllegalStateException("网络请求失败")
     }
 
-    private fun fetchTextOnce(url: String, timeoutMs: Int): String {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = timeoutMs
-            readTimeout = timeoutMs
+    private fun fetchTextOnce(url: String): String {
+        val connection = NetworkSettings.connection(URL(url)).apply {
             instanceFollowRedirects = true
             requestMethod = "GET"
             setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
@@ -151,11 +149,11 @@ object VersionRepository {
         }
     }
 
-    private fun fetchJsonArrayAny(urls: List<String>, timeoutMs: Int): JSONArray {
+    private fun fetchJsonArrayAny(urls: List<String>): JSONArray {
         var lastError: Exception? = null
         for (url in urls.distinct()) {
             try {
-                val array = JSONArray(fetchText(url, timeoutMs))
+                val array = JSONArray(fetchText(url))
                 if (array.length() > 0) return array
             } catch (e: Exception) {
                 lastError = e
@@ -164,11 +162,11 @@ object VersionRepository {
         throw lastError ?: IllegalStateException("接口返回为空")
     }
 
-    private fun fetchJsonObjectAny(urls: List<String>, timeoutMs: Int): JSONObject {
+    private fun fetchJsonObjectAny(urls: List<String>): JSONObject {
         var lastError: Exception? = null
         for (url in urls.distinct()) {
             try {
-                return JSONObject(fetchText(url, timeoutMs))
+                return JSONObject(fetchText(url))
             } catch (e: Exception) {
                 lastError = e
             }
@@ -234,7 +232,7 @@ object VersionRepository {
         var lastError: Exception? = null
         for (candidate in listOf(rewrite(version.url), version.url).distinct()) {
             try {
-                jsonText = fetchText(candidate, 30000)
+                jsonText = fetchText(candidate)
                 break
             } catch (e: Exception) {
                 lastError = e
@@ -307,7 +305,7 @@ object VersionRepository {
                     var indexError: Exception? = null
                     for (candidate in listOf(rewrite(indexUrl), indexUrl).distinct()) {
                         try {
-                            body = fetchText(candidate, 30000)
+                            body = fetchText(candidate)
                             break
                         } catch (e: Exception) {
                             indexError = e
@@ -364,13 +362,17 @@ object VersionRepository {
     }
 
     suspend fun loaderVersions(version: RemoteVersion, type: String): List<String> = withContext(Dispatchers.IO) {
-        val label = if (type.equals("Quilt", true)) "Quilt" else "Fabric"
-        val meta = if (label == "Quilt") {
-            "https://meta.quiltmc.org/v3/versions/loader/${version.id}"
-        } else {
-            "https://meta.fabricmc.net/v2/versions/loader/${version.id}"
+        val label = when {
+            type.equals("LegacyFabric", true) -> "LegacyFabric"
+            type.equals("Quilt", true) -> "Quilt"
+            else -> "Fabric"
         }
-        val loaders = fetchJsonArrayAny(listOf(rewrite(meta), meta), 20000)
+        val meta = when (label) {
+            "LegacyFabric" -> "https://meta.legacyfabric.net/v2/versions/loader/${version.id}"
+            "Quilt" -> "https://meta.quiltmc.org/v3/versions/loader/${version.id}"
+            else -> "https://meta.fabricmc.net/v2/versions/loader/${version.id}"
+        }
+        val loaders = fetchJsonArrayAny(listOf(rewrite(meta), meta))
         val stable = ArrayList<String>()
         val unstable = ArrayList<String>()
         for (i in 0 until loaders.length()) {
@@ -398,14 +400,18 @@ object VersionRepository {
             install(context, version, onProgress = onProgress)
         }
         val vanilla = JSONObject(vanillaJsonFile.readText())
-        val label = if (type.equals("Quilt", true)) "Quilt" else "Fabric"
-        onProgress(0.02f, "获取 $label 加载器")
-        val meta = if (label == "Quilt") {
-            "https://meta.quiltmc.org/v3/versions/loader/${version.id}"
-        } else {
-            "https://meta.fabricmc.net/v2/versions/loader/${version.id}"
+        val label = when {
+            type.equals("LegacyFabric", true) -> "LegacyFabric"
+            type.equals("Quilt", true) -> "Quilt"
+            else -> "Fabric"
         }
-        val loaders = fetchJsonArrayAny(listOf(rewrite(meta), meta), 20000)
+        onProgress(0.02f, "获取 $label 加载器")
+        val meta = when (label) {
+            "LegacyFabric" -> "https://meta.legacyfabric.net/v2/versions/loader/${version.id}"
+            "Quilt" -> "https://meta.quiltmc.org/v3/versions/loader/${version.id}"
+            else -> "https://meta.fabricmc.net/v2/versions/loader/${version.id}"
+        }
+        val loaders = fetchJsonArrayAny(listOf(rewrite(meta), meta))
         if (loaders.length() == 0) throw IllegalStateException("没有适配 ${version.id} 的 $label 加载器")
         var selectedVersion = loaderVersion?.trim().orEmpty()
         if (selectedVersion.isBlank()) {
@@ -423,13 +429,16 @@ object VersionRepository {
         }
         if (selectedVersion.isBlank()) throw IllegalStateException("$label 加载器版本无效")
         val chosenLoaderVersion = selectedVersion
-        val profileBase = if (label == "Quilt") {
-            "https://meta.quiltmc.org/v3/versions/loader/${version.id}/$chosenLoaderVersion/profile/json"
-        } else {
-            "https://meta.fabricmc.net/v2/versions/loader/${version.id}/$chosenLoaderVersion/profile/json"
+        val profileBase = when (label) {
+            "LegacyFabric" ->
+                "https://meta.legacyfabric.net/v2/versions/loader/${version.id}/$chosenLoaderVersion/profile/json"
+            "Quilt" ->
+                "https://meta.quiltmc.org/v3/versions/loader/${version.id}/$chosenLoaderVersion/profile/json"
+            else ->
+                "https://meta.fabricmc.net/v2/versions/loader/${version.id}/$chosenLoaderVersion/profile/json"
         }
         onProgress(0.06f, "读取 $label 配置")
-        val profile = fetchJsonObjectAny(listOf(rewrite(profileBase), profileBase), 30000)
+        val profile = fetchJsonObjectAny(listOf(rewrite(profileBase), profileBase))
         val profileId = profile.optString("id").ifBlank {
             "${label.lowercase()}-loader-$chosenLoaderVersion-${version.id}"
         }
@@ -443,7 +452,13 @@ object VersionRepository {
             val artifact = library.optJSONObject("downloads")?.optJSONObject("artifact")
             val path = artifact?.optString("path").orEmpty().ifBlank { mavenPath(library.optString("name")) }
             val url = artifact?.optString("url").orEmpty().ifBlank {
-                val base = library.optString("url").trimEnd('/')
+                val base = library.optString("url").trimEnd('/').ifBlank {
+                    when (label) {
+                        "LegacyFabric" -> "https://maven.legacyfabric.net"
+                        "Quilt" -> "https://maven.quiltmc.org/repository/release"
+                        else -> "https://maven.fabricmc.net"
+                    }
+                }
                 if (base.isBlank() || path.isBlank()) "" else "$base/$path"
             }
             if (path.isNotBlank() && url.isNotBlank()) {
@@ -566,7 +581,8 @@ object VersionRepository {
     private fun downloadThreads(): Int {
         if (LauncherPrefs.settingInt("SystemDownloadMode", 0) == 1) return 1
         val configured = LauncherPrefs.settingString("SystemMaxThreads", "16").toIntOrNull() ?: 16
-        return configured.coerceIn(1, 32)
+        val lowMemory = LauncherPrefs.appContext?.let { LauncherPerformance.lowMemory(it) } ?: false
+        return if (lowMemory) configured.coerceIn(1, 4) else configured.coerceIn(1, 32)
     }
 
     private fun downloadBatch(
@@ -650,9 +666,9 @@ object VersionRepository {
 
     private fun downloadFileDirect(url: String, target: File, progress: (Long, Long) -> Unit) {
         val monitorId = DownloadMonitor.begin()
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 30000
-            readTimeout = 60000
+        val connection = NetworkSettings.connection(URL(url)).apply {
+            connectTimeout = NetworkSettings.timeoutMs()
+            readTimeout = NetworkSettings.timeoutMs()
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
             setRequestProperty("Accept-Encoding", "identity")

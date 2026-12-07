@@ -9,6 +9,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 fun Context.findActivityOrNull(): Activity? {
@@ -21,6 +22,7 @@ fun Context.findActivityOrNull(): Activity? {
 }
 
 object WindowMode {
+    @Suppress("DEPRECATION")
     fun apply(activity: Activity) {
         val window = activity.window
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
@@ -38,7 +40,7 @@ object WindowMode {
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.setDecorFitsSystemWindows(false)
+            WindowCompat.setDecorFitsSystemWindows(window, false)
             val controller = window.insetsController
             if (controller != null) {
                 if (LauncherPrefs.fullscreen) {

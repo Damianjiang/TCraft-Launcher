@@ -88,7 +88,6 @@ import top.tcraft.launcher.Haptics
 import top.tcraft.launcher.R
 import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.theme.CardShape
-import top.tcraft.launcher.ui.theme.FluentOut2
 import top.tcraft.launcher.ui.theme.FluentOut3
 import top.tcraft.launcher.ui.theme.FluentOut4
 import top.tcraft.launcher.ui.theme.BackOut2
@@ -99,35 +98,7 @@ import kotlin.math.roundToInt
 
 @Composable
 fun PageEnterBlock(index: Int, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
-    if (index >= 8) {
-        Box(modifier, content = content)
-        return
-    }
-    val baseDelay = LocalPageEnterDelay.current
-    val counter = LocalCascadeCounter.current
-    val alpha = remember(counter, index) { Animatable(0f) }
-    val offset = remember(counter, index) { Animatable(-12f) }
-    LaunchedEffect(counter, index) {
-        if (LauncherPrefs.animSpeed <= 0) {
-            alpha.snapTo(1f)
-            offset.snapTo(0f)
-            return@LaunchedEffect
-        }
-        delay(animDuration(baseDelay + index * 14, LauncherPrefs.animSpeed).toLong())
-        launch {
-            alpha.animateTo(1f, tween(animDuration(140, LauncherPrefs.animSpeed), easing = FluentOut2))
-        }
-        launch {
-            offset.animateTo(0f, tween(animDuration(260, LauncherPrefs.animSpeed), easing = FluentOut3))
-        }
-    }
-    Box(
-        modifier.graphicsLayer {
-            this.alpha = alpha.value
-            translationY = offset.value * density
-        },
-        content = content
-    )
+    Box(modifier, content = content)
 }
 
 class CascadeCounter(private val start: Int = 0) {
@@ -598,29 +569,11 @@ fun Sidebar(
     contentPadding: PaddingValues = PaddingValues(vertical = 6.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val alpha = remember { Animatable(0f) }
-    val scale = remember { Animatable(0.96f) }
-    val enterDelay = LocalPageEnterDelay.current
-    LaunchedEffect(Unit) {
-        if (LauncherPrefs.animSpeed <= 0) {
-            alpha.snapTo(1f)
-            scale.snapTo(1f)
-            return@LaunchedEffect
-        }
-        delay(animDuration(enterDelay, LauncherPrefs.animSpeed).toLong())
-        launch { alpha.animateTo(1f, tween(animDuration(80, LauncherPrefs.animSpeed), easing = LinearEasing)) }
-        launch { scale.animateTo(1f, tween(animDuration(260, LauncherPrefs.animSpeed), easing = FluentOut3)) }
-    }
     val onRight = LocalSidebarOnRight.current
     Box(
         Modifier
             .width(width)
             .fillMaxHeight()
-            .graphicsLayer {
-                this.alpha = alpha.value
-                scaleX = scale.value
-                scaleY = scale.value
-            }
     ) {
         Column(
             Modifier

@@ -30,7 +30,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
-import java.net.HttpURLConnection
+import top.tcraft.launcher.BuildConfig
+import top.tcraft.launcher.NetworkSettings
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
@@ -50,11 +51,11 @@ private fun loadCape(uuid: String): Bitmap? {
     if (uuid.isBlank()) return null
     if (capeCache.containsKey(uuid)) return capeCache[uuid]
     val bitmap = runCatching {
-        val connection = (URL("https://crafatar.com/capes/$uuid").openConnection() as HttpURLConnection).apply {
-            connectTimeout = 5000
-            readTimeout = 10000
+        val connection = NetworkSettings.connection(URL("https://crafatar.com/capes/$uuid")).apply {
+            connectTimeout = NetworkSettings.timeoutMs()
+            readTimeout = NetworkSettings.timeoutMs()
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "TCraft-Launcher-Android/1.9.0")
+            setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
         }
         try {
             if (connection.responseCode !in 200..299) return@runCatching null
@@ -75,11 +76,11 @@ private fun loadSkin(uuid: String): Bitmap? {
     if (uuid.isBlank()) return null
     if (skinCache.containsKey(uuid)) return skinCache[uuid]
     val bitmap = runCatching {
-        val connection = (URL("https://crafatar.com/skins/$uuid").openConnection() as HttpURLConnection).apply {
-            connectTimeout = 5000
-            readTimeout = 10000
+        val connection = NetworkSettings.connection(URL("https://crafatar.com/skins/$uuid")).apply {
+            connectTimeout = NetworkSettings.timeoutMs()
+            readTimeout = NetworkSettings.timeoutMs()
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "TCraft-Launcher-Android/1.9.0")
+            setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
         }
         try {
             if (connection.responseCode !in 200..299) return@runCatching null

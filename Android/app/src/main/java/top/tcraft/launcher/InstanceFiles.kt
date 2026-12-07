@@ -79,6 +79,14 @@ object InstanceFiles {
         }.getOrDefault(false)
     }
 
+    fun applyPreferredLanguage(instance: top.tcraft.launcher.model.Instance) {
+        if (!LauncherPrefs.settingBool("ToolHelpChinese", true)) return
+        val language = readOption(instance, "lang")
+        if (language.startsWith("en_", true)) {
+            writeOption(instance, "lang", "zh_cn")
+        }
+    }
+
     fun exportZip(context: Context, instance: top.tcraft.launcher.model.Instance, includeSaves: Boolean): File {
         val root = InstancePaths.dataDir(instance)
         require(root.isDirectory) { "实例目录不存在" }

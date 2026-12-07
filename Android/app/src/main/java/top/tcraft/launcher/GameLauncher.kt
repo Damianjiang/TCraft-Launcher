@@ -24,7 +24,7 @@ object GameLauncher {
 
     fun preflight(context: Context, instance: top.tcraft.launcher.model.Instance): String? {
         if (!NativeGameLauncher.isSupported(context)) return "当前设备缺少 arm64 原生运行库，无法启动游戏"
-        if (instance.gameDir.isBlank()) return "这是界面示例实例，请先在下载页安装一个版本"
+        if (instance.gameDir.isBlank()) return "当前实例还没有本地游戏目录，请先在下载页安装一个版本"
         val gameRoot = File(instance.gameDir)
         if (!gameRoot.isDirectory) return "实例目录不存在：${instance.gameDir}"
         val versionDir = File(gameRoot, "versions/${instance.version}")
@@ -66,6 +66,16 @@ object GameLauncher {
             if (!auto.isFile) return "Java $major 运行时尚未就绪，启动时会自动下载并解压"
         }
         return null
+    }
+
+    fun resume(context: Context): Boolean {
+        if (!GameRunState.isRunning(context)) return false
+        val intent = android.content.Intent(context, GameActivity::class.java)
+        intent.addFlags(
+            android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+        )
+        return runCatching { context.startActivity(intent) }.isSuccess
     }
 
     fun launch(
@@ -137,6 +147,7 @@ object GameLauncher {
         if (GameRunState.marked(context)) GameRunState.clear(context)
         val gameRoot = File(instance.gameDir)
         val dataRoot = InstancePaths.dataDir(instance)
+        InstanceFiles.applyPreferredLanguage(instance)
         val versionDir = File(gameRoot, "versions/${instance.version}")
         val json = loadVersionWithInheritance(gameRoot, instance.version) ?: run {
             onResult("版本 JSON 无法解析", "")
@@ -250,6 +261,7 @@ object GameLauncher {
         LauncherPrefs.settingString("LaunchJvmArgs")
             .let { splitArgs(it) }
             .forEach { jvmArgs.add(it) }
+        NetworkSettings.gameJvmArgs().forEach { jvmArgs.add(it) }
         val instanceIpStack = InstanceConfig.ipStack(instance.name)
         when (if (instanceIpStack >= 0) instanceIpStack else LauncherPrefs.settingInt("LaunchIpStack", 1)) {
             0 -> jvmArgs.add("-Djava.net.preferIPv4Stack=true")

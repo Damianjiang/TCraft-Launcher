@@ -17,6 +17,7 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
+        resourceConfigurations += listOf("zh-rCN", "zh-rTW", "en")
     }
 
     buildTypes {

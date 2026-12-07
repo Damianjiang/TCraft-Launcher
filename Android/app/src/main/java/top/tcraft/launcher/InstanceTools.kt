@@ -263,8 +263,6 @@ object InstanceTools {
     fun shareFile(context: Context, file: File, mime: String = "*/*"): Boolean =
         InstanceFiles.share(context, file, mime)
 
-    // ---------- options.txt ----------
-
     fun readOptions(instance: Instance): LinkedHashMap<String, String> {
         val map = LinkedHashMap<String, String>()
         val file = File(InstancePaths.dataDir(instance), "options.txt")
@@ -379,8 +377,6 @@ object InstanceTools {
     fun setShader(instance: Instance, name: String?): Boolean =
         setOption(instance, "shaderPack", name ?: "OFF")
 
-    // ---------- saves ----------
-
     fun saves(instance: Instance): List<SaveEntry> {
         val dir = dirOf(instance, "saves")
         return listDirs(dir).map { save ->
@@ -487,8 +483,6 @@ object InstanceTools {
         }
         target
     }
-
-    // ---------- servers.dat ----------
 
     fun servers(instance: Instance): List<ServerEntry> {
         val file = File(InstancePaths.dataDir(instance), "servers.dat")
@@ -610,7 +604,6 @@ object InstanceTools {
         }
     }
 
-    // pack manifests
 
     fun packManifest(instance: Instance): PackManifest? {
         val base = InstancePaths.dataDir(instance)
@@ -865,7 +858,6 @@ object InstanceTools {
         return done to failed
     }
 
-    // logs and crash reports
 
     fun logFiles(instance: Instance): List<File> {
         val dir = dirOf(instance, "logs")
@@ -956,7 +948,6 @@ object InstanceTools {
         return CrashResult(hits, fallback)
     }
 
-    // mod metadata, backups and presets
 
     fun modMeta(file: File): ModMeta? {
         if (!file.isFile) return null
@@ -1323,7 +1314,6 @@ object InstanceTools {
     private fun safeName(value: String): String =
         value.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "instance" }
 
-    // text helpers
 
     fun textOf(value: Any?): String = when (value) {
         null -> ""
@@ -1343,7 +1333,6 @@ object InstanceTools {
     }
 }
 
-// minimal NBT for level.dat and servers.dat
 
 sealed class Nbt {
     class Compound(val map: LinkedHashMap<String, Nbt>) : Nbt() {

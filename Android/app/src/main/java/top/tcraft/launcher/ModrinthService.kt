@@ -147,6 +147,11 @@ object ModrinthService {
         result.sortedByDescending { it.date }
     }
 
+    suspend fun detail(project: ModrinthProject): String = withContext(Dispatchers.IO) {
+        val root = JSONObject(get("$API/project/${project.id}"))
+        root.optString("body")
+    }
+
     suspend fun installVersion(        project: ModrinthProject,
         category: String,
         version: ResourceFileVersion,
@@ -162,10 +167,11 @@ object ModrinthService {
             "world" -> File(InstancePaths.dataDir(instance), "saves")
             else -> File(InstancePaths.dataDir(instance), "modpacks")
         }.apply { mkdirs() }
-        val target = File(targetDir, version.fileName)
-        onProgress("下载 ${version.fileName}")
+        val targetFile = DownloadNaming.preferred(project.title, version.versionNumber, version.fileName)
+        val target = File(targetDir, targetFile)
+        onProgress("下载 $targetFile")
         download(version.downloadUrl, target)
-        InstalledResource(project.title, version.fileName)
+        InstalledResource(project.title, targetFile)
     }
 
     private fun JSONArray.toStringList(): List<String> {
@@ -222,7 +228,11 @@ object ModrinthService {
             if (fileJson == null) fileJson = candidate
         }
         val file = fileJson ?: throw IllegalStateException("没有可下载文件")
-        val fileName = file.optString("filename").ifBlank { "${project.slug}.jar" }
+        val fileName = DownloadNaming.preferred(
+            project.title,
+            version.optString("version_number"),
+            file.optString("filename").ifBlank { "${project.slug}.jar" }
+        )
         val url = file.optString("url")
         if (url.isBlank()) throw IllegalStateException("下载地址为空")
         val target = File(targetDir, fileName)
@@ -432,12 +442,12 @@ object ModrinthService {
     }
 
     private fun post(url: String, body: JSONObject): String {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        val connection = NetworkSettings.connection(URL(url)).apply {
             requestMethod = "POST"
             doOutput = true
-            connectTimeout = 15000
-            readTimeout = 20000
-            setRequestProperty("User-Agent", "TCraft-Launcher-Android/1.6.0")
+            connectTimeout = NetworkSettings.timeoutMs()
+            readTimeout = NetworkSettings.timeoutMs()
+            setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "application/json")
         }
@@ -454,26 +464,34 @@ object ModrinthService {
     suspend fun installModpack(
         context: android.content.Context,
         project: ModrinthProject,
+        selectedVersion: ResourceFileVersion? = null,
         onProgress: (String) -> Unit
     ): InstalledResource = withContext(Dispatchers.IO) {
         onProgress("读取整合包版本")
-        val versions = JSONArray(runCatching { get("$API/project/${project.id}/version") }.getOrElse {
-            throw IllegalStateException("无法读取整合包版本")
-        })
-        val version = versions.optJSONObject(0) ?: throw IllegalStateException("整合包没有可用版本")
-        val files = version.optJSONArray("files") ?: throw IllegalStateException("整合包没有文件")
-        var fileJson: JSONObject? = null
-        for (i in 0 until files.length()) {
-            val candidate = files.optJSONObject(i) ?: continue
-            if (candidate.optBoolean("primary", false)) {
-                fileJson = candidate
-                break
+        val fileName: String
+        val url: String
+        if (selectedVersion != null) {
+            fileName = selectedVersion.fileName
+            url = selectedVersion.downloadUrl
+        } else {
+            val versions = JSONArray(runCatching { get("$API/project/${project.id}/version") }.getOrElse {
+                throw IllegalStateException("无法读取整合包版本")
+            })
+            val version = versions.optJSONObject(0) ?: throw IllegalStateException("整合包没有可用版本")
+            val files = version.optJSONArray("files") ?: throw IllegalStateException("整合包没有文件")
+            var fileJson: JSONObject? = null
+            for (i in 0 until files.length()) {
+                val candidate = files.optJSONObject(i) ?: continue
+                if (candidate.optBoolean("primary", false)) {
+                    fileJson = candidate
+                    break
+                }
+                if (fileJson == null) fileJson = candidate
             }
-            if (fileJson == null) fileJson = candidate
+            val file = fileJson ?: throw IllegalStateException("整合包没有文件")
+            fileName = file.optString("filename").ifBlank { "${project.slug}.mrpack" }
+            url = file.optString("url")
         }
-        val file = fileJson ?: throw IllegalStateException("整合包没有文件")
-        val fileName = file.optString("filename").ifBlank { "${project.slug}.mrpack" }
-        val url = file.optString("url")
         if (url.isBlank()) throw IllegalStateException("整合包下载地址为空")
         val temp = File(context.cacheDir, "modpack-${project.slug}-${System.currentTimeMillis()}.mrpack")
         onProgress("下载整合包 $fileName")
@@ -665,11 +683,11 @@ object ModrinthService {
         var lastError: Exception? = null
         for (candidate in candidates) {
             try {
-                val connection = (URL(candidate).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 20000
-                    readTimeout = 60000
+                val connection = NetworkSettings.connection(URL(candidate)).apply {
+                    connectTimeout = NetworkSettings.timeoutMs()
+                    readTimeout = NetworkSettings.timeoutMs()
                     instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "TCraft-Launcher-Android/1.9.0")
+                    setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
                 }
                 try {
                     val code = connection.responseCode
@@ -699,11 +717,11 @@ object ModrinthService {
         }
         var lastError: Exception? = null
         for (candidate in candidates.distinct()) {
-            val connection = (URL(candidate).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15000
-                readTimeout = 20000
+            val connection = NetworkSettings.connection(URL(candidate)).apply {
+                connectTimeout = NetworkSettings.timeoutMs()
+                readTimeout = NetworkSettings.timeoutMs()
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "TCraft-Launcher-Android/1.9.0")
+                setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
                 setRequestProperty("Accept", "application/json")
             }
             try {

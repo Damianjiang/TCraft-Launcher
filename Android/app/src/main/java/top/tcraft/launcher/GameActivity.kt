@@ -28,6 +28,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import androidx.core.view.WindowCompat
 import android.widget.FrameLayout
 import android.widget.Button
 import android.widget.LinearLayout
@@ -153,6 +154,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         }
     }
 
+    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         LauncherPrefs.init(this)
@@ -832,7 +834,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     private fun applyFullscreen() {
         if (!fullscreen) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                window.setDecorFitsSystemWindows(true)
+                WindowCompat.setDecorFitsSystemWindows(window, true)
                 window.insetsController?.show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
             } else {
                 @Suppress("DEPRECATION")
@@ -841,7 +843,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.setDecorFitsSystemWindows(false)
+            WindowCompat.setDecorFitsSystemWindows(window, false)
         } else {
             @Suppress("DEPRECATION")
             window.decorView.systemUiVisibility = (

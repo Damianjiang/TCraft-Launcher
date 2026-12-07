@@ -8,9 +8,11 @@ import java.util.Locale
 
 object AppLog {
     private var logDir: File? = null
+    private var appContext: Context? = null
     private val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
 
     fun init(context: Context) {
+        appContext = context.applicationContext
         val dir = File(context.filesDir, "logs")
         if (!dir.exists()) dir.mkdirs()
         logDir = dir
@@ -24,6 +26,14 @@ object AppLog {
     }
 
     fun log(tag: String, message: String) {
+        val level = appContext
+            ?.getSharedPreferences("tcl_launcher", Context.MODE_PRIVATE)
+            ?.getInt("UiLogLevel", 0) ?: 0
+        val lower = message.lowercase(Locale.ROOT)
+        val isError = lower.contains("error") || lower.contains("fatal") ||
+            lower.contains("失败") || lower.contains("异常") || lower.contains("crash")
+        val isWarn = isError || lower.contains("warn") || lower.contains("警告")
+        if ((level >= 2 && !isError) || (level == 1 && !isWarn)) return
         val file = file()
         runCatching {
             file.parentFile?.mkdirs()

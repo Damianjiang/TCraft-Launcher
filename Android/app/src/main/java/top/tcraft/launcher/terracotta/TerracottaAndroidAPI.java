@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * <p>For each state, self-increased {@code index} and {@code state} fields are provided.
  * A state with a greater {@code index} should be considered as a new state, while {@code state} reveals the type of the specific state.</p>
  *
- * <p>For state definitions, view <a href="https://github.com/HMCL-dev/HMCL/blob/main/HMCL/src/main/java/org/jackhuang/hmcl/terracotta/TerracottaState.java#L108-L120">all subclasses of Ready</a></p>
+ * <p>For state definitions, view the state classes exposed by the API.</p>
  *
  * <h1>VpnService</h1>
  *
@@ -270,7 +270,7 @@ public final class TerracottaAndroidAPI {
      * Room types supported by Terracotta Android
      */
     public enum RoomType {
-        TERRACOTTA_LEGACY, PCL2CE, SCAFFOLDING
+        TERRACOTTA_LEGACY, LEGACY_COMPAT, SCAFFOLDING
     }
 
     /**
@@ -293,7 +293,7 @@ public final class TerracottaAndroidAPI {
             case 1:
                 return RoomType.TERRACOTTA_LEGACY;
             case 2:
-                return RoomType.PCL2CE;
+                return RoomType.LEGACY_COMPAT;
             case 3:
                 return RoomType.SCAFFOLDING;
             default:

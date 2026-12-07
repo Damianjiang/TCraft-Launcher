@@ -53,9 +53,7 @@ import top.tcraft.launcher.ModrinthService
 import top.tcraft.launcher.R
 import top.tcraft.launcher.RemoteVersion
 import top.tcraft.launcher.VersionRepository
-import top.tcraft.launcher.model.McVersion
-import top.tcraft.launcher.model.ResourceItem
-import top.tcraft.launcher.model.SampleData
+import top.tcraft.launcher.model.ResourceCatalog
 import top.tcraft.launcher.ui.TclDialog
 import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.components.GlassCard
@@ -91,6 +89,12 @@ fun DownloadPage(
     var detailCategory by remember { mutableStateOf(category) }
     var installVersion by remember { mutableStateOf<RemoteVersion?>(null) }
     val pageScroll = rememberScrollState()
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        runCatching { top.tcraft.launcher.EngineManager.autoCheck(context) }
+        val release = runCatching { top.tcraft.launcher.MiscService.startupUpdate() }.getOrNull()
+        if (release != null) onToast("发现启动器更新", "v${release.version}，可在关于页安装")
+    }
     LaunchedEffect(category) {
         detailProject = null
         installVersion = null
@@ -108,7 +112,7 @@ fun DownloadPage(
                         onCategory("原版游戏")
                     }
                     SidebarLabel("社区资源", Modifier.padding(top = 20.dp, bottom = 2.dp))
-                    SampleData.resourceCategories.forEach { cat ->
+                    ResourceCatalog.categories.forEach { cat ->
                         val icon = when (cat) {
                             "Mod" -> TclIcons.puzzle
                             "整合包" -> TclIcons.packageIcon
@@ -149,7 +153,7 @@ fun DownloadPage(
                                     onToast = onToast
                                 )
                             } else {
-                                VanillaContent(showDialog, onToast) { installVersion = it }
+                                VanillaContent { installVersion = it }
                             }
                         } else {
                             ResourceContent(category, showDialog, onToast) { item, type ->
@@ -173,33 +177,12 @@ fun DownloadPage(
 
 @Composable
 private fun VanillaContent(
-    showDialog: (TclDialog) -> Unit,
-    onToast: (String, String) -> Unit,
     onSelectInstall: (RemoteVersion) -> Unit
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var versions by remember { mutableStateOf<List<RemoteVersion>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
-    var downloading by remember { mutableStateOf(if (InstallManager.running) InstallManager.versionId else null) }
-
-    LaunchedEffect(InstallManager.running) {
-        if (InstallManager.running) downloading = InstallManager.versionId
-    }
-
-    LaunchedEffect(InstallManager.completedAt) {
-        val result = InstallManager.lastResult ?: return@LaunchedEffect
-        if (downloading != null) {
-            if (!result.success) {
-                showDialog(TclDialog.Info(result.title, result.message))
-            } else {
-                onToast(result.title, result.message)
-            }
-            downloading = null
-        }
-    }
 
     LaunchedEffect(reload) {
         loading = true
@@ -208,17 +191,6 @@ private fun VanillaContent(
             .onSuccess { versions = it }
             .onFailure { error = it.message ?: "网络请求失败" }
         loading = false
-    }
-
-    fun startInstall(version: RemoteVersion, type: String, loaderVersion: String? = null) {
-        if (InstallManager.running) {
-            onToast("正在安装", "请等待当前版本安装完成")
-            return
-        }
-        downloading = version.id
-        if (!InstallManager.start(context, version, type, loaderVersion)) {
-            downloading = null
-        }
     }
 
     fun install(version: RemoteVersion) {
@@ -266,8 +238,7 @@ private fun VanillaContent(
 private data class LoaderSpec(
     val type: String,
     val title: String,
-    val description: String,
-    val supported: Boolean = true
+    val description: String
 )
 
 private val loaderSpecs = listOf(
@@ -276,13 +247,7 @@ private val loaderSpecs = listOf(
     LoaderSpec("NeoForge", "NeoForge", "适用于较新版本的 NeoForge 模组。"),
     LoaderSpec("Fabric", "Fabric", "轻量加载器，适合 Fabric 模组。"),
     LoaderSpec("Quilt", "Quilt", "Fabric 生态的衍生加载器。"),
-    LoaderSpec("LegacyFabric", "Legacy Fabric", "Android 端暂未接入 Legacy Fabric 安装器。", false),
-    LoaderSpec("FabricAPI", "Fabric API", "请到 Mod 资源页搜索 Fabric API，并安装到对应实例。", false),
-    LoaderSpec("OptiFine", "OptiFine", "OptiFine 安装器依赖桌面 Java 流程，Android 端暂不支持。", false),
-    LoaderSpec("OptiFabric", "OptiFabric", "需要先安装 OptiFine，Android 端暂不支持。", false),
-    LoaderSpec("LiteLoader", "LiteLoader", "LiteLoader 安装器未适配 Android，暂不支持。", false),
-    LoaderSpec("Cleanroom", "Cleanroom", "Cleanroom 安装器仅支持桌面环境，暂不支持。", false),
-    LoaderSpec("LabyMod", "LabyMod", "LabyMod 安装器仅提供桌面版本，暂不支持。", false)
+    LoaderSpec("LegacyFabric", "Legacy Fabric", "为旧版本 Minecraft 提供 Fabric 加载器。")
 )
 
 @Composable
@@ -335,7 +300,7 @@ private fun VersionInstallPage(
         Spacer(Modifier.height(8.dp))
     }
     TclText(
-        "Android 端只提供能够真实完成安装的加载器；桌面专用安装器不会显示成可点击的假入口。",
+        "支持原版、Forge、NeoForge、Fabric、Quilt 与 Legacy Fabric；列表中的每一项都能在当前设备完成真实安装。",
         10.5f,
         TclColors.TextTertiary,
         lineHeight = 15f
@@ -351,12 +316,6 @@ private fun InstallLoaderCard(
     onToast: (String, String) -> Unit
 ) {
     val context = LocalContext.current
-    if (!spec.supported) {
-        GlassCard(title = spec.title) {
-            TclText(spec.description, 11.5f, TclColors.TextTertiary, lineHeight = 16f)
-        }
-        return
-    }
     var expanded by remember(spec.type, version.id) { mutableStateOf(false) }
     var versions by remember(spec.type, version.id) { mutableStateOf<List<String>>(emptyList()) }
     var loading by remember(spec.type, version.id) { mutableStateOf(false) }
@@ -1030,59 +989,6 @@ private fun ResourceRow(
             )
         }
         TclIcon(TclIcons.chevron_right, 14.dp, TclColors.TextTertiary)
-    }
-}
-
-@Composable
-private fun ResourceCard(
-    item: ModrinthProject,
-    icon: Int,
-    modifier: Modifier,
-    favorite: Boolean,
-    onFavorite: () -> Unit,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(TclColors.cardBg)
-            .border(1.dp, TclColors.CardBorder, RoundedCornerShape(12.dp))
-            .clickNoRipple(onClick)
-            .padding(11.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(TclColors.Accent.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-            ) {
-                TclPic(icon, 26.dp)
-            }
-            Spacer(Modifier.width(9.dp))
-            Column(Modifier.weight(1f)) {
-                TclText(item.title, 13f, TclColors.Text, FontWeight.SemiBold, maxLines = 1)
-                TclText(item.author.ifBlank { if (item.source == "curseforge") "CurseForge" else "Modrinth" }, 10.5f, TclColors.TextTertiary, maxLines = 1)
-            }
-            Box(
-                Modifier
-                    .size(26.dp)
-                    .clickNoRipple(onFavorite),
-                contentAlignment = Alignment.Center
-            ) {
-                TclIcon(
-                    TclIcons.heart,
-                    14.dp,
-                    if (favorite) TclColors.Red else TclColors.TextTertiary
-                )
-            }
-            TclIcon(TclIcons.download, 13.dp, TclColors.TextSecondary)
-        }
-        Spacer(Modifier.height(7.dp))
-        TclText(item.description, 11f, TclColors.TextSecondary, lineHeight = 15f, maxLines = 2)
-        Spacer(Modifier.height(5.dp))
-        TclText("${formatDownloads(item.downloads)} 次下载", 9.5f, TclColors.TextTertiary, maxLines = 1)
     }
 }
 

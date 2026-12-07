@@ -49,6 +49,15 @@ object EngineManager {
 
     private var cachedVersion = -1
     private var cachedTerms: Map<String, String> = emptyMap()
+    private var autoChecked = false
+
+    suspend fun autoCheck(context: Context) {
+        if (autoChecked) return
+        autoChecked = true
+        if (!LauncherPrefs.settingBool("ChineseEngineAutoCheck", true)) return
+        if (!installed(context)) return
+        update(context) {}
+    }
 
     fun translate(context: Context, query: String): String {
         if (query.isBlank()) return query
@@ -126,7 +135,7 @@ object EngineManager {
         for (base in bases) {
             try {
                 onStatus("正在读取引擎信息")
-                val text = getText(base + "version.txt?t=${System.currentTimeMillis()}", 8000)
+                val text = getText(base + "version.txt?t=${System.currentTimeMillis()}")
                 val manifest = parse(text, base) ?: throw IllegalStateException("引擎信息格式错误")
                 return manifest
             } catch (t: Throwable) {
@@ -150,12 +159,10 @@ object EngineManager {
         return Manifest(version, file, size, sha, properties.getProperty("notes", "").trim(), base, text)
     }
 
-    private fun getText(url: String, timeout: Int): String {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = timeout
-            readTimeout = timeout
+    private fun getText(url: String): String {
+        val connection = NetworkSettings.connection(URL(url)).apply {
             setRequestProperty("Cache-Control", "no-cache")
-            setRequestProperty("User-Agent", "TCraft-Launcher-Android/1.7.1")
+            setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
         }
         try {
             val code = connection.responseCode
@@ -167,10 +174,10 @@ object EngineManager {
     }
 
     private fun download(url: String, target: File, expectedSize: Long) {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15000
-            readTimeout = 30000
-            setRequestProperty("User-Agent", "TCraft-Launcher-Android/1.7.1")
+        val connection = NetworkSettings.connection(URL(url)).apply {
+            connectTimeout = NetworkSettings.timeoutMs()
+            readTimeout = NetworkSettings.timeoutMs()
+            setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
         }
         try {
             val code = connection.responseCode

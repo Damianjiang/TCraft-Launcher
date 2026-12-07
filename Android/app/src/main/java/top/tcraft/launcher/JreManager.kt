@@ -135,11 +135,11 @@ object JreManager {
             val monitorId = DownloadMonitor.begin()
             var connection: HttpURLConnection? = null
             try {
-                connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 12000
-                    readTimeout = 60000
+                connection = NetworkSettings.connection(URL(url)).apply {
+                    connectTimeout = NetworkSettings.timeoutMs()
+                    readTimeout = NetworkSettings.timeoutMs()
                     instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "TCraft-Launcher-Android/1.9.0")
+                    setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
                 }
                 val code = connection.responseCode
                 if (code !in 200..299) throw IllegalStateException("HTTP $code")

@@ -21,8 +21,9 @@ import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.tcraft.launcher.AccountStore
+import top.tcraft.launcher.BuildConfig
 import top.tcraft.launcher.model.AccountItem
-import java.net.HttpURLConnection
+import top.tcraft.launcher.NetworkSettings
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
@@ -42,12 +43,12 @@ fun AccountAvatar(account: AccountItem, size: Dp, modifier: Modifier = Modifier)
         if (uuid.isBlank() || avatarCache.containsKey(uuid)) return@produceState
         value = withContext(Dispatchers.IO) {
             runCatching {
-                val connection = (URL("https://crafatar.com/avatars/$uuid?overlay&size=64").openConnection() as HttpURLConnection)
+                val connection = NetworkSettings.connection(URL("https://crafatar.com/avatars/$uuid?overlay&size=64"))
                     .apply {
-                        connectTimeout = 5000
-                        readTimeout = 8000
+                        connectTimeout = NetworkSettings.timeoutMs()
+                        readTimeout = NetworkSettings.timeoutMs()
                         instanceFollowRedirects = true
-                        setRequestProperty("User-Agent", "TCraft-Launcher-Android/1.7.1")
+                        setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
                     }
                 try {
                     if (connection.responseCode !in 200..299) return@runCatching null

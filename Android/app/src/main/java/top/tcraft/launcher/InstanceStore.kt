@@ -120,6 +120,7 @@ object InstanceStore {
                 lower.contains("neoforge") -> "NeoForge"
                 lower.contains("forge") -> "Forge"
                 lower.contains("quilt") -> "Quilt"
+                lower.contains("legacyfabric") || lower.contains("legacy-fabric") -> "LegacyFabric"
                 lower.contains("fabric") -> "Fabric"
                 else -> "Vanilla"
             }

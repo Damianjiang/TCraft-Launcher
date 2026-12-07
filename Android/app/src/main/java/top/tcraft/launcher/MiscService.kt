@@ -13,7 +13,39 @@ import java.net.URL
 object MiscService {
     const val REPO = "Damianjiang/TCraft-Launcher"
 
-    data class ApkRelease(val version: String, val url: String, val name: String, val notes: String = "")
+    data class ApkRelease(
+        val version: String,
+        val url: String,
+        val name: String,
+        val notes: String = "",
+        val pageUrl: String = ""
+    )
+
+    private var startupChecked = false
+
+    fun isNewer(remote: String, current: String): Boolean = compareVersion(remote, current) > 0
+
+    private fun compareVersion(remote: String, current: String): Int {
+        val remoteParts = remote.removePrefix("v").removeSuffix("-android")
+            .split('.', '-', '+').mapNotNull { it.toIntOrNull() }
+        val currentParts = current.removePrefix("v").removeSuffix("-android")
+            .split('.', '-', '+').mapNotNull { it.toIntOrNull() }
+        val size = maxOf(remoteParts.size, currentParts.size)
+        for (index in 0 until size) {
+            val left = remoteParts.getOrElse(index) { 0 }
+            val right = currentParts.getOrElse(index) { 0 }
+            if (left != right) return left.compareTo(right)
+        }
+        return 0
+    }
+
+    suspend fun startupUpdate(): ApkRelease? {
+        if (startupChecked) return null
+        startupChecked = true
+        if (!LauncherPrefs.settingBool("CheckUpdateOnStartup", true)) return null
+        val release = latestApk() ?: return null
+        return release.takeIf { isNewer(it.version, BuildConfig.VERSION_NAME) }
+    }
 
     fun cacheSize(context: Context): Long {
         val dir = context.cacheDir
@@ -30,30 +62,39 @@ object MiscService {
 
     suspend fun latestApk(): ApkRelease? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         runCatching {
-            val root = JSONObject(get("https://api.github.com/repos/$REPO/releases/latest"))
-            val tag = root.optString("tag_name").removePrefix("v")
-            val notes = root.optString("body")
-            val assets = root.optJSONArray("assets") ?: return@runCatching null
-            var fallback: ApkRelease? = null
-            for (i in 0 until assets.length()) {
-                val item = assets.optJSONObject(i) ?: continue
-                val name = item.optString("name")
-                val url = item.optString("browser_download_url")
-                if (!name.endsWith(".apk", true) || url.isBlank()) continue
-                val release = ApkRelease(tag, url, name, notes)
-                if (name.contains("android", true)) return@runCatching release
-                if (fallback == null) fallback = release
+            val releases = org.json.JSONArray(
+                get("https://api.github.com/repos/$REPO/releases?per_page=30")
+            )
+            for (index in 0 until releases.length()) {
+                val root = releases.optJSONObject(index) ?: continue
+                if (root.optBoolean("draft")) continue
+                val tag = root.optString("tag_name").removePrefix("v")
+                if (!tag.contains("android", true)) continue
+                val notes = root.optString("body")
+                val pageUrl = root.optString("html_url")
+                val assets = root.optJSONArray("assets") ?: continue
+                var fallback: ApkRelease? = null
+                for (i in 0 until assets.length()) {
+                    val item = assets.optJSONObject(i) ?: continue
+                    val name = item.optString("name")
+                    val url = item.optString("browser_download_url")
+                    if (!name.endsWith(".apk", true) || url.isBlank()) continue
+                    val release = ApkRelease(tag, url, name, notes, pageUrl)
+                    if (name.contains("android", true)) return@runCatching release
+                    if (fallback == null) fallback = release
+                }
+                fallback?.let { return@runCatching it }
             }
-            fallback
+            null
         }.getOrNull()
     }
 
     suspend fun downloadApk(context: Context, release: ApkRelease, onProgress: (Int) -> Unit): File =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val target = File(context.cacheDir, "update-${release.version}.apk")
-            val connection = (URL(release.url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 20000
-                readTimeout = 60000
+            val connection = NetworkSettings.connection(URL(release.url)).apply {
+                connectTimeout = NetworkSettings.timeoutMs()
+                readTimeout = NetworkSettings.timeoutMs()
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
                 setRequestProperty("Accept", "application/octet-stream")
@@ -95,13 +136,10 @@ object MiscService {
         true
     }.getOrDefault(false)
 
-    suspend fun latestRelease(): Pair<String, String>? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        runCatching {
-            val root = JSONObject(get("https://api.github.com/repos/$REPO/releases/latest"))
-            val tag = root.optString("tag_name").removePrefix("v")
-            val url = root.optString("html_url")
-            if (tag.isBlank()) null else tag to url
-        }.getOrNull()
+    suspend fun latestRelease(): Pair<String, String>? {
+        val release = latestApk() ?: return null
+        val pageUrl = release.pageUrl.ifBlank { "https://github.com/$REPO/releases" }
+        return release.version to pageUrl
     }
 
     suspend fun news(): List<NewsItem> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -135,18 +173,12 @@ object MiscService {
         }.getOrDefault(false)
     }
 
-    fun installedPlugins(context: Context): List<File> {
-        val dir = File(context.filesDir, "plugins").apply { mkdirs() }
-        return dir.listFiles()?.filter { it.isFile && it.name.endsWith(".jar") }
-            ?.sortedBy { it.name.lowercase() }.orEmpty()
-    }
-
     private fun get(url: String): String {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15000
-            readTimeout = 20000
+        val connection = NetworkSettings.connection(URL(url)).apply {
+            connectTimeout = NetworkSettings.timeoutMs()
+            readTimeout = NetworkSettings.timeoutMs()
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "TCraft-Launcher-Android/1.5.5")
+            setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
             setRequestProperty("Accept", "application/json")
         }
         try {

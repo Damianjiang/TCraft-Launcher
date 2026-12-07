@@ -18,10 +18,10 @@ object LogUploader {
             }
         }
         val payload = "content=" + URLEncoder.encode(sanitize(text), "UTF-8")
-        val connection = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
+        val connection = NetworkSettings.connection(URL(ENDPOINT)).apply {
             requestMethod = "POST"
-            connectTimeout = 15000
-            readTimeout = 30000
+            connectTimeout = NetworkSettings.timeoutMs()
+            readTimeout = NetworkSettings.timeoutMs()
             doOutput = true
             setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
             setRequestProperty("User-Agent", "TCL-Launcher-Android")

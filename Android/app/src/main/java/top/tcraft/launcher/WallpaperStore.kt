@@ -57,6 +57,29 @@ object WallpaperStore {
         clearCurrent()
     }
 
+    fun rotateMinutes(): Int = LauncherPrefs.settingInt("UiBackgroundRotate", 0).coerceIn(0, 60)
+
+    fun setRotateMinutes(minutes: Int) {
+        LauncherPrefs.setSetting("UiBackgroundRotate", minutes.coerceIn(0, 60))
+        version++
+    }
+
+    fun suit(): Int = LauncherPrefs.settingInt("UiBackgroundSuit", 0).coerceIn(0, 12)
+
+    fun setSuit(value: Int) {
+        LauncherPrefs.setSetting("UiBackgroundSuit", value.coerceIn(0, 12))
+        version++
+    }
+
+    fun next(context: Context): File? {
+        val files = list(context)
+        if (files.size < 2) return current(context)
+        val index = files.indexOfFirst { it.name == current(context)?.name }
+        val next = files[(index + 1) % files.size]
+        select(context, next)
+        return next
+    }
+
     fun opacity(): Int = LauncherPrefs.settingInt("UiWallpaperOpacity", 100).coerceIn(10, 100)
 
     fun setOpacity(value: Int) {

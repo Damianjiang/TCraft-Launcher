@@ -15,10 +15,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -93,7 +91,6 @@ import top.tcraft.launcher.LinkStore
 import top.tcraft.launcher.R
 import top.tcraft.launcher.terracotta.TerracottaController
 import top.tcraft.launcher.model.Instance
-import top.tcraft.launcher.model.SampleData
 import top.tcraft.launcher.ui.components.AccountBadge
 import top.tcraft.launcher.ui.components.DialogButtons
 import top.tcraft.launcher.ui.components.DialogTitle
@@ -272,8 +269,39 @@ fun LauncherApp(startWithIntro: Boolean = true) {
             runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
         }
     }
+    val wallpaperSuit = top.tcraft.launcher.WallpaperStore.suit()
+    val wallpaperScale = when (wallpaperSuit) {
+        1 -> ContentScale.None
+        2 -> ContentScale.Fit
+        3 -> ContentScale.FillBounds
+        4 -> ContentScale.Crop
+        in 5..12 -> ContentScale.Fit
+        else -> ContentScale.Crop
+    }
+    val wallpaperAlign = when (wallpaperSuit) {
+        5 -> Alignment.TopStart
+        6 -> Alignment.TopEnd
+        7 -> Alignment.BottomStart
+        8 -> Alignment.BottomEnd
+        9 -> Alignment.CenterStart
+        10 -> Alignment.CenterEnd
+        11 -> Alignment.TopCenter
+        12 -> Alignment.BottomCenter
+        else -> Alignment.Center
+    }
     val videoVersion = top.tcraft.launcher.VideoWallpaperStore.version
     val videoFile = remember(videoVersion) { top.tcraft.launcher.VideoWallpaperStore.current(context) }
+    val lowMemory = remember { top.tcraft.launcher.LauncherPerformance.lowMemory(context) }
+    val rotateMinutes = top.tcraft.launcher.WallpaperStore.rotateMinutes()
+    val wallpaperCount = top.tcraft.launcher.WallpaperStore.list(context).size
+    LaunchedEffect(rotateMinutes, wallpaperCount) {
+        if (rotateMinutes > 0 && wallpaperCount > 1) {
+            while (true) {
+                delay(rotateMinutes * 60_000L)
+                top.tcraft.launcher.WallpaperStore.next(context)
+            }
+        }
+    }
 
     val baseDensity = LocalDensity.current
     val configuration = LocalConfiguration.current
@@ -361,8 +389,9 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                         .graphicsLayer {
                             alpha = if (videoFile == null) top.tcraft.launcher.WallpaperStore.opacity() / 100f else 0f
                         }
-                        .blur(top.tcraft.launcher.WallpaperStore.blur().dp),
-                    contentScale = ContentScale.Crop
+                        .blur(if (lowMemory) 0.dp else top.tcraft.launcher.WallpaperStore.blur().dp),
+                    contentScale = wallpaperScale,
+                    alignment = wallpaperAlign
                 )
                 val dim = top.tcraft.launcher.WallpaperStore.dim() / 100f
                 if (videoFile == null && dim > 0f) {
@@ -421,27 +450,23 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                         .weight(1f)
                         .padding(start = safeLeft, end = safeRight, bottom = bottomInset)
                 ) {
-                    CompositionLocalProvider(LocalPageEnterDelay provides 90) {
+                    CompositionLocalProvider(LocalPageEnterDelay provides 0) {
+                    val pageEnterOffset = with(density) { 8.dp.roundToPx() }
+                    val pageExitOffset = with(density) { 7.dp.roundToPx() }
                     AnimatedContent(
                         targetState = route,
                         transitionSpec = {
-                            val exitMs = animDuration(120, LauncherPrefs.animSpeed)
-                            val enterMs = animDuration(220, LauncherPrefs.animSpeed)
+                            val pageMs = animDuration(210, LauncherPrefs.animSpeed)
                             (
-                                fadeIn(tween(enterMs, easing = top.tcraft.launcher.ui.theme.FluentOut2)) +
-                                    slideInHorizontally(
-                                        animationSpec = tween(enterMs, easing = top.tcraft.launcher.ui.theme.FluentOut3)
-                                    ) { it / 24 } +
-                                    scaleIn(
-                                        initialScale = 0.985f,
-                                        animationSpec = tween(enterMs, easing = top.tcraft.launcher.ui.theme.FluentOut2)
-                                    )
+                                fadeIn(tween(pageMs, easing = top.tcraft.launcher.ui.theme.FluentOut3)) +
+                                    slideInVertically(
+                                        animationSpec = tween(pageMs, easing = top.tcraft.launcher.ui.theme.FluentOut3)
+                                    ) { pageEnterOffset }
                                 ) togetherWith (
-                                fadeOut(tween(exitMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)) +
-                                    scaleOut(
-                                        targetScale = 0.985f,
-                                        animationSpec = tween(exitMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)
-                                    )
+                                fadeOut(tween(pageMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)) +
+                                    slideOutVertically(
+                                        animationSpec = tween(pageMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)
+                                    ) { -pageExitOffset }
                                 )
                         },
                         label = "page"
@@ -487,21 +512,35 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                                     lastMain = "other"
                                     route = "settings"
                                 },
-                                showDialog = ui::show,
-                                onToast = ui::toast
-                            )
-                            "instanceDetail" -> InstanceDetailPage(
-                                instance = selected ?: InstanceStore.instances.firstOrNull() ?: SampleData.instances.first(),
-                                section = instanceSection,
-                                onSection = { instanceSection = it },
-                                onBack = { route = "instance" },
-                                onOpenDownload = {
-                                    lastMain = "launch"
-                                    route = "download"
+                                onOpenAccount = {
+                                    lastMain = "other"
+                                    route = "account"
                                 },
                                 showDialog = ui::show,
                                 onToast = ui::toast
                             )
+                            "instanceDetail" -> {
+                                val detailInstance = selected ?: InstanceStore.instances.firstOrNull()
+                                if (detailInstance == null) {
+                                    LaunchedEffect(Unit) {
+                                        ui.toast("实例不存在", "请先下载游戏")
+                                        route = "instance"
+                                    }
+                                } else {
+                                    InstanceDetailPage(
+                                        instance = detailInstance,
+                                        section = instanceSection,
+                                        onSection = { instanceSection = it },
+                                        onBack = { route = "instance" },
+                                        onOpenDownload = {
+                                            lastMain = "launch"
+                                            route = "download"
+                                        },
+                                        showDialog = ui::show,
+                                        onToast = ui::toast
+                                    )
+                                }
+                            }
                             "settings" -> SettingsPage(
                                 section = settingsSection,
                                 onSection = { settingsSection = it },
@@ -588,6 +627,10 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                     searchOpen = false
                     openMain(it)
                 },
+                onOpenVersions = {
+                    searchOpen = false
+                    route = "versions"
+                },
                 onOpenInstance = {
                     searchOpen = false
                     InstanceStore.select(it)
@@ -617,8 +660,15 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                 },
                 onOpenInstanceSection = { section ->
                     searchOpen = false
-                    instanceSection = section
-                    route = "instanceDetail"
+                    val current = selected
+                    if (current == null) {
+                        instanceSection = section
+                        openMain("instance")
+                        ui.toast("没有可用的实例", "请先下载游戏")
+                    } else {
+                        instanceSection = section
+                        route = "instanceDetail"
+                    }
                 },
                 onOpenAccount = {
                     searchOpen = false
@@ -891,6 +941,7 @@ private fun SearchOverlay(
     instances: List<Instance>,
     onClose: () -> Unit,
     onOpenMain: (String) -> Unit,
+    onOpenVersions: () -> Unit,
     onOpenInstance: (Instance) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSettingsSection: (String) -> Unit,
@@ -942,7 +993,7 @@ private fun SearchOverlay(
 
     val entries = buildList {
         add(SearchHit("启动", "主页", TclIcons.play) { onOpenMain("launch") })
-        add(SearchHit("版本选择", "启动 → 版本选择", TclIcons.layers) { onOpenMain("launch") })
+        add(SearchHit("版本选择", "启动 → 版本选择", TclIcons.layers) { onOpenVersions() })
         add(SearchHit("实例", "实例管理", TclIcons.box) { onOpenMain("instance") })
         add(SearchHit("下载", "原版游戏与社区资源", TclIcons.download) { onOpenMain("download") })
         add(SearchHit("联机", "Terracotta 虚拟局域网", TclIcons.globe) { onOpenMain("link") })
@@ -964,7 +1015,7 @@ private fun SearchOverlay(
         add(SearchHit("开源地址", "关于", TclIcons.git_pull_request_arrow) { onOpenOtherSection("about") })
         add(SearchHit("参考与致谢", "关于", TclIcons.heart) { onOpenOtherSection("about") })
         add(SearchHit("原版游戏", "下载 → 原版游戏", TclIcons.box) { onOpenDownloadCategory("原版游戏") })
-        listOf("Mod", "整合包", "数据包", "资源包", "光影包", "世界", "甜饼资源").forEach { category ->
+        listOf("Mod", "整合包", "数据包", "资源包", "光影包", "世界", "收藏夹").forEach { category ->
             add(SearchHit(category, "下载 → $category", TclIcons.download) {
                 onOpenDownloadCategory(category)
             })
@@ -976,10 +1027,10 @@ private fun SearchOverlay(
         }
         val instanceSections = listOf(
             "概览" to "overview", "游戏选项" to "options", "设置" to "settings", "更新" to "updates",
-            "模组" to "mods", "资源包" to "resourcepacks", "光影包" to "shaderpacks",
-            "存档" to "saves", "数据包" to "savedatapack", "截图" to "screenshots",
+            "模组" to "mods", "资源包" to "resourcepacks", "光影包" to "shaders",
+            "存档" to "saves", "数据包" to "savesdatapack", "截图" to "screenshots",
             "原理图" to "schematics", "嵌套依赖" to "jarinjar", "整合包清单" to "complist",
-            "服务器" to "servers", "诊断" to "diagnostics", "历史" to "history", "导出" to "export"
+            "服务器" to "server", "诊断" to "diagnostics", "历史" to "history", "导出" to "export"
         )
         instanceSections.forEach { (label, key) ->
             add(SearchHit("实例 - $label", "版本设置", TclIcons.settings) {
@@ -1000,15 +1051,16 @@ private fun SearchOverlay(
             "启动选项" to "launch", "默认版本隔离" to "launch", "游戏窗口标题" to "launch",
             "内存分配" to "launch", "联机设置" to "link", "主题" to "ui", "背景图片" to "ui",
             "背景音乐" to "ui", "自定义字体" to "ui", "外观模式" to "ui", "动画速度" to "ui",
-            "窗口圆角" to "ui", "文件下载源" to "system", "HTTP 代理" to "system",
+            "界面缩放" to "mobile", "屏幕方向" to "mobile", "全屏显示" to "mobile",
+            "文件下载源" to "system", "HTTP 代理" to "network", "测试当前代理" to "network",
             "语言" to "system", "Java 运行时" to "java", "启动日志" to "log",
             "存储与清理" to "cache", "下载源测速" to "network", "数据备份" to "more",
-            "恢复默认" to "more"
+            "中文引擎" to "engine"
         )
         settingNames.forEach { (label, section) ->
             if (none { it.title == "设置 - $label" }) {
                 add(SearchHit("设置 - $label", "设置", TclIcons.settings) {
-                    onOpenSettingsSection(section)
+                    if (section == "engine") onOpenOtherSection("engine") else onOpenSettingsSection(section)
                 })
             }
         }

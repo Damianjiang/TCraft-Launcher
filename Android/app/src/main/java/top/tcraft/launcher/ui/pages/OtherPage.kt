@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -68,10 +67,7 @@ import top.tcraft.launcher.ui.components.SidebarScaffold
 import top.tcraft.launcher.ui.components.TclButton
 import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclCheckbox
-import top.tcraft.launcher.ui.components.TclIcon
-import top.tcraft.launcher.ui.components.TclIconButton
 import top.tcraft.launcher.ui.components.TclProgress
-import top.tcraft.launcher.ui.components.TclSwitch
 import top.tcraft.launcher.ui.components.TclText
 import top.tcraft.launcher.ui.components.clickNoRipple
 import top.tcraft.launcher.ui.theme.TclColors
@@ -81,6 +77,7 @@ fun OtherPage(
     section: String,
     onSection: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenAccount: () -> Unit,
     showDialog: (TclDialog) -> Unit = {},
     onToast: (String, String) -> Unit
 ) {
@@ -117,8 +114,7 @@ fun OtherPage(
             ) {
                 when (section) {
                     "tasks" -> AutoCascadeContent(section) { TasksContent(onToast) }
-                    "tools" -> AutoCascadeContent(section) { ToolsContent(showDialog, onToast, onSection) }
-                    "plugins" -> AutoCascadeContent(section) { PluginsContent() }
+                    "tools" -> AutoCascadeContent(section) { ToolsContent(showDialog, onToast, onSection, onOpenAccount) }
                     "engine" -> AutoCascadeContent(section) { EngineContent(onToast) }
                     "news" -> AutoCascadeContent(section) { NewsContent(onToast) }
                     else -> AutoCascadeContent(section) { AboutContent(showDialog, onToast) }
@@ -232,6 +228,9 @@ private fun AboutContent(
             TclButton("加入 QQ 群", TclButtonType.Theme) {
                 openBrowser(context, "https://qm.qq.com/q/UONlv4VgwE", onToast)
             }
+            TclButton("开源地址", TclButtonType.Normal) {
+                openBrowser(context, "https://github.com/Damianjiang/TCraft-Launcher", onToast)
+            }
             TclButton(if (updating) "下载 ${updateText}" else "检查并安装更新", TclButtonType.Highlight) {
                 if (updating) return@TclButton
                 scope.launch {
@@ -240,8 +239,7 @@ private fun AboutContent(
                     runCatching {
                         val release = MiscService.latestApk()
                             ?: throw IllegalStateException("最新 Release 没有 Android 安装包")
-                        val latest = release.version.removeSuffix("-android")
-                        if (latest == BuildConfig.VERSION_NAME.removeSuffix("-android")) {
+                        if (!MiscService.isNewer(release.version, BuildConfig.VERSION_NAME)) {
                             onToast("已是最新版本", "v${BuildConfig.VERSION_NAME}")
                             return@runCatching
                         }
@@ -304,7 +302,8 @@ private fun AboutContent(
 private fun ToolsContent(
     showDialog: (TclDialog) -> Unit,
     onToast: (String, String) -> Unit,
-    onSection: (String) -> Unit
+    onSection: (String) -> Unit,
+    onOpenAccount: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -318,7 +317,7 @@ private fun ToolsContent(
         ButtonFlow {
             TclButton("打开游戏目录", TclButtonType.Normal) {
                 if (gameDir != null) showDialog(TclDialog.FileBrowser("游戏目录", gameDir))
-                else showDialog(TclDialog.Info("游戏目录", "当前是示例实例，还没有本地游戏目录。\n请先在下载页安装一个版本。"))
+                else showDialog(TclDialog.Info("游戏目录", "当前实例还没有本地游戏目录。\n请先在下载页安装一个版本。"))
             }
             TclButton("打开日志目录", TclButtonType.Normal) {
                 val dir = gameDir?.let { File(it, "logs") }
@@ -344,13 +343,34 @@ private fun ToolsContent(
                 onToast("清理完成", "释放 $freed MB")
             }
         }
+        SettingRow("清理游戏垃圾", "删除当前实例的崩溃报告与日志，不影响存档") {
+            TclButton("清理", TclButtonType.Normal) {
+                if (gameDir == null) {
+                    onToast("没有可清理的内容", "当前实例还没有游戏目录")
+                } else {
+                    val root = File(gameDir)
+                    val count = gameJunkCount(root)
+                    showDialog(
+                        TclDialog.Confirm(
+                            "清理游戏垃圾",
+                            "将删除崩溃报告与日志文件，共 $count 个。存档、配置与 Mod 不会被删除。",
+                            "清理",
+                            true
+                        ) {
+                            val removed = clearGameJunk(root)
+                            onToast("已清理垃圾", "删除了 $removed 个文件")
+                        }
+                    )
+                }
+            }
+        }
         SettingRow("检查启动器更新", "从 GitHub Releases 读取最新版本") {
             TclButton("检查", TclButtonType.Highlight) {
                 scope.launch {
                     val release = MiscService.latestRelease()
                     if (release == null) {
                         onToast("检查失败", "无法连接 GitHub")
-                    } else if (release.first == BuildConfig.VERSION_NAME) {
+                    } else if (!MiscService.isNewer(release.first, BuildConfig.VERSION_NAME)) {
                         onToast("已是最新版本", "v${release.first}")
                     } else {
                         onToast("发现新版本", "v${release.first}")
@@ -364,50 +384,66 @@ private fun ToolsContent(
     GlassCard(title = "快捷入口") {
         ButtonFlow {
             TclButton("皮肤管理", TclButtonType.Normal) {
-                onToast("皮肤管理", "在账户页切换当前账户与皮肤")
+                onOpenAccount()
             }
             TclButton("任务中心", TclButtonType.Normal) {
                 onSection("tasks")
+            }
+            TclButton("今日人品", TclButtonType.Normal) {
+                showLuck(showDialog)
             }
         }
     }
 }
 
-@Composable
-private fun PluginsContent() {
-    PageHeader("插件", "Windows 版插件页在 Android 端无法兼容。")
-    GlassCard {
-        Column(
-            Modifier.fillMaxWidth().padding(vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(
-                Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(TclColors.Accent.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center
-            ) {
-                TclIcon(TclIcons.puzzle, 27.dp, TclColors.Accent)
+private fun gameJunkDirs(root: File): List<File> =
+    listOf(File(root, "crash-reports"), File(root, "logs"))
+
+private fun gameJunkCount(root: File): Int = gameJunkDirs(root).sumOf { dir ->
+    if (dir.isDirectory) dir.walkTopDown().count { it.isFile } else 0
+}
+
+private fun clearGameJunk(root: File): Int {
+    var removed = 0
+    for (dir in gameJunkDirs(root)) {
+        if (!dir.isDirectory) continue
+        dir.listFiles()?.forEach { child ->
+            if (child.isDirectory) {
+                removed += child.walkTopDown().count { it.isFile }
+                child.deleteRecursively()
+            } else if (child.delete()) {
+                removed++
             }
-            Spacer(Modifier.height(12.dp))
-            TclText(
-                "插件页面暂不支持",
-                16f,
-                TclColors.Text,
-                FontWeight.Bold,
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            )
-            Spacer(Modifier.height(6.dp))
-            TclText(
-                "Windows 版通过 Java 插件扩展启动器，Android 版运行环境不同，无法加载或兼容 .jar 插件。这里不再提供导入、启用和删除入口，避免出现看起来能用、实际无效的功能。",
-                12f,
-                TclColors.TextSecondary,
-                lineHeight = 18f,
-                modifier = Modifier.widthIn(max = 430.dp)
-            )
         }
     }
+    return removed
+}
+
+private fun showLuck(showDialog: (TclDialog) -> Unit) {
+    val day = java.time.LocalDate.now()
+    val seedText = day.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd")) +
+        (Build.MODEL ?: "") + "android"
+    var hash = 5381L
+    for (c in seedText) hash = (hash * 33 + c.code) and 0xFFFFFFFFL
+    val value = java.util.Random(hash).nextInt(101)
+    val date = day.format(java.time.format.DateTimeFormatter.ofPattern("yyyy/M/d"))
+    val message = if (value >= 60) {
+        "今日人品：$value 分！\n评价：${luckRating(value)}"
+    } else {
+        "今日人品：$value 分。\n评价：${luckRating(value)}"
+    }
+    showDialog(TclDialog.Info("今日人品 · $date", message))
+}
+
+private fun luckRating(value: Int): String = when {
+    value == 100 -> "满分！天选之子非你莫属，欧气拉满，掉啥爆啥！"
+    value >= 95 -> "鸿运当头，连挖都是稀有货，今天掉块钻石都不奇怪！"
+    value >= 90 -> "运气爆棚，下界见龙蛋、刷怪塔爆满，冲就完事了！"
+    value >= 60 -> "运势不错，今天是个好日子，正常肝基本不会亏。"
+    value >= 40 -> "平平淡淡，掉率回到平均线，稳住就好，别指望逆天。"
+    value >= 30 -> "运气偏背，抽卡、开盲盒先缓缓，动手前深呼吸。"
+    value >= 10 -> "今天掉的全是沙子和煤炭，背到连刷怪塔都在坑你。"
+    else -> "大凶之日，宜躺平、宜频繁存档，出门前多存几份档。"
 }
 
 @Composable
@@ -483,6 +519,7 @@ private fun EngineContent(onToast: (String, String) -> Unit) {
 
 @Composable
 private fun TasksContent(onToast: (String, String) -> Unit) {
+    val context = LocalContext.current
     var stats by remember { mutableStateOf(DownloadMonitor.Stats()) }
     LaunchedEffect(InstallManager.running) {
         if (InstallManager.running) {
@@ -585,7 +622,9 @@ private fun TasksContent(onToast: (String, String) -> Unit) {
             RRow("状态", top.tcraft.launcher.GameLauncher.lastStatus.ifBlank { "运行中" })
             Spacer(Modifier.height(6.dp))
             TclButton("回到游戏", TclButtonType.Highlight, Modifier.height(30.dp)) {
-                onToast("游戏正在运行", runningGame)
+                if (!top.tcraft.launcher.GameLauncher.resume(context)) {
+                    onToast("游戏没有运行", "实例 $runningGame 可能已经退出")
+                }
             }
         }
         val last = InstallManager.lastResult

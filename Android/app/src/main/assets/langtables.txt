@@ -1,13 +1,10 @@
 下载	Download	下載
 实用工具	Utilities	實用工具
-下载节点	Download Node	下載節點
 连接选项	Connection Options	連線選項
 下载方式	Download Mode	下載方式
-指定节点	Specify Node	指定節點
 自定义节点	Custom Node	自訂節點
 节点	Node	節點
 模式	Mode	模式
-自动选择最快节点	Auto (fastest node)	自動選擇最快節點
 优先直连	Prefer direct connect	優先直連
 优先低延迟	Prefer low latency	優先低延遲
 Java	Java	Java
@@ -2731,3 +2728,36 @@ Atom 中没有 tag	No tag in Atom feed	Atom 中沒有 tag
 Java 链接路径无效：	Invalid Java link path: 	Java 連結路徑無效：
 Java 运行时链接目标不存在：	Java runtime link target does not exist: 	Java 執行階段連結目標不存在：
 Java 运行时链接创建失败：	Failed to create the Java runtime link: 	Java 執行階段連結建立失敗：
+
+游戏进程也使用代理	Use proxy for the game process	遊戲行程也使用代理
+当前没有启用代理	Proxy is not enabled	目前沒有啟用代理
+请先填写代理地址	Enter a proxy address first	請先填寫代理位址
+发现启动器更新	Launcher update available	發現啟動器更新
+可在关于页安装	Install it from About	可在關於頁安裝
+开启后减少背景模糊与并发下载线程，降低内存占用。	Reduces background blur and download concurrency to lower memory use.	開啟後減少背景模糊與並行下載執行緒，降低記憶體佔用。
+背景图片在窗口中的填充与对齐方式	How the background image fills and aligns in the window	背景圖片在視窗中的填滿與對齊方式
+在 TCL/Pictures 中的图片之间循环	Cycle through images in TCL/Pictures	在 TCL/Pictures 中的圖片之間循環
+左上（保持比例）	Top left (keep ratio)	左上（保持比例）
+左中（保持比例）	Center left (keep ratio)	左中（保持比例）
+左下（保持比例）	Bottom left (keep ratio)	左下（保持比例）
+中上（保持比例）	Top center (keep ratio)	中上（保持比例）
+居中（保持比例）	Center (keep ratio)	居中（保持比例）
+中下（保持比例）	Bottom center (keep ratio)	中下（保持比例）
+右上（保持比例）	Top right (keep ratio)	右上（保持比例）
+右中（保持比例）	Center right (keep ratio)	右中（保持比例）
+右下（保持比例）	Bottom right (keep ratio)	右下（保持比例）
+清理游戏垃圾	Clear game junk	清理遊戲垃圾
+回到游戏	Back to game	回到遊戲
+简介	Overview	簡介
+展开全部	Show all	展開全部
+收起	Collapse	收起
+以全屏模式启动游戏	Start game in fullscreen	以全螢幕模式啟動遊戲
+删除当前实例的崩溃报告与日志，不影响存档	Delete crash reports and logs for this instance; saves are kept	刪除目前實例的崩潰報告與日誌，不影響存檔
+游戏没有运行	The game is not running	遊戲沒有執行
+皮肤管理	Skin management	皮膚管理
+没有可用的实例	No available instance	沒有可用的實例
+实例不存在	Instance not found	實例不存在
+请先下载游戏	Download a game first	請先下載遊戲
+支持原版、Forge、NeoForge、Fabric、Quilt 与 Legacy Fabric；列表中的每一项都能在当前设备完成真实安装。	Supports Vanilla, Forge, NeoForge, Fabric, Quilt and Legacy Fabric. Every item in the list can be installed on this device.	支援原版、Forge、NeoForge、Fabric、Quilt 與 Legacy Fabric；清單中的每一項都能在目前裝置完成真實安裝。
+当前实例还没有本地游戏目录，请先在下载页安装一个版本	This instance has no local game directory yet; install a version from Downloads	目前實例還沒有本機遊戲目錄，請先在下載頁安裝一個版本
+当前实例还没有本地游戏目录。\n请先在下载页安装一个版本。	This instance has no local game directory yet.\nInstall a version from Downloads first.	目前實例還沒有本機遊戲目錄。\n請先在下載頁安裝一個版本。

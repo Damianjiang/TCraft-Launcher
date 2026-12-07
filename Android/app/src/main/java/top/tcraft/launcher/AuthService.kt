@@ -102,14 +102,14 @@ object AuthService {
         }
 
     private fun postJson(url: String, body: String): JSONObject {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        val connection = NetworkSettings.connection(URL(url)).apply {
             requestMethod = "POST"
-            connectTimeout = 15000
-            readTimeout = 20000
+            connectTimeout = NetworkSettings.timeoutMs()
+            readTimeout = NetworkSettings.timeoutMs()
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "TCraft-Launcher-Android/1.5.5")
+            setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
         }
         try {
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }

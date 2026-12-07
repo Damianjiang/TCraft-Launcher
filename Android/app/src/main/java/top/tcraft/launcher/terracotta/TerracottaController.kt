@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.LinkStore
 
 data class TerracottaSnapshot(
@@ -104,7 +105,7 @@ object TerracottaController {
             runCatching {
                 TerracottaAndroidAPI.setWaiting()
                 LinkStore.prepare(true)
-                TerracottaAndroidAPI.setScanning(null, player, null)
+                TerracottaAndroidAPI.setScanning(null, player, extraNodes())
             }.onFailure { lastError = it.message ?: "创建房间失败" }
         }
     }
@@ -124,7 +125,7 @@ object TerracottaController {
                 TerracottaAndroidAPI.setWaiting()
                 LinkStore.prepare(false)
                 LinkStore.updateRoom(clean, false, 1)
-                val accepted = TerracottaAndroidAPI.setGuesting(clean, player, null)
+                val accepted = TerracottaAndroidAPI.setGuesting(clean, player, extraNodes())
                 if (!accepted) {
                     lastError = "联机码校验失败"
                     LinkStore.leave()
@@ -132,6 +133,22 @@ object TerracottaController {
             }.onFailure { lastError = it.message ?: "加入房间失败" }
         }
         return true
+    }
+
+    private fun extraNodes(): List<String> {
+        val fixed = listOf(
+            "https://etnode.zkitefly.eu.org/node1",
+            "tcp://225284.xyz:11010",
+            "tcp://et1.fuis.top:11010"
+        )
+        return when (LauncherPrefs.settingInt("LinkPeer", 0)) {
+            in 1..3 -> listOf(fixed[LauncherPrefs.settingInt("LinkPeer", 0) - 1])
+            4 -> LauncherPrefs.settingString("LinkCustomPeer")
+                .split(',', '，')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            else -> emptyList()
+        }
     }
 
     fun stop(context: Context) {

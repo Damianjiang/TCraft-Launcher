@@ -36,8 +36,6 @@ object LauncherPrefs {
         private set
     var animSpeed by mutableIntStateOf(100)
         private set
-    var smoothScroll by mutableStateOf(true)
-        private set
     var listButtonsAlways by mutableStateOf(false)
         private set
     var accountBadge by mutableStateOf(true)
@@ -101,7 +99,6 @@ object LauncherPrefs {
         colorfulBackground = sp.getBoolean("UiBackgroundColorful", true)
         menuAnimation = sp.getBoolean("UiMenuAnimation", true)
         animSpeed = sp.getInt("UiAnimSpeed", 100)
-        smoothScroll = sp.getBoolean("UiSmoothScroll", true)
         listButtonsAlways = sp.getBoolean("UiListButtonsAlwaysShow", false)
         accountBadge = sp.getBoolean("UiTitleAccountBadge", true)
         titleBarHeight = sp.getInt("UiTitleBarHeight", 48)
@@ -325,11 +322,6 @@ object LauncherPrefs {
         save { putInt("UiAnimSpeed", animSpeed) }
     }
 
-    fun updateSmoothScroll(value: Boolean) {
-        smoothScroll = value
-        save { putBoolean("UiSmoothScroll", value) }
-    }
-
     fun updateListButtonsAlways(value: Boolean) {
         listButtonsAlways = value
         save { putBoolean("UiListButtonsAlwaysShow", value) }
@@ -449,7 +441,6 @@ object LauncherPrefs {
         colorfulBackground = true
         menuAnimation = true
         animSpeed = 100
-        smoothScroll = true
         listButtonsAlways = false
         accountBadge = true
         titleBarHeight = 48
@@ -473,7 +464,6 @@ object LauncherPrefs {
             putBoolean("UiBackgroundColorful", true)
             putBoolean("UiMenuAnimation", true)
             putInt("UiAnimSpeed", 100)
-            putBoolean("UiSmoothScroll", true)
             putBoolean("UiListButtonsAlwaysShow", false)
             putBoolean("UiTitleAccountBadge", true)
             putInt("UiTitleBarHeight", 48)
@@ -517,8 +507,6 @@ object LauncherPrefs {
         "LaunchVisibility" to 5,
         "LaunchPriority" to 1,
         "LaunchWindowType" to 1,
-        "LaunchWindowWidth" to "854",
-        "LaunchWindowHeight" to "480",
         "LaunchRamType" to 0,
         "LaunchRamMax" to 4096,
         "LaunchRamMin" to 0,
@@ -532,7 +520,6 @@ object LauncherPrefs {
         "LaunchIpStack" to 1,
         "LaunchAdvanceClasspathHead" to "",
         "LaunchAdvanceLockMemory" to false,
-        "LaunchConsole" to false,
         "LaunchCrashAnalysis" to true,
         "LaunchAdvanceRenderer" to RendererPolicy.MOBILE_GLUES,
         "LaunchGamepadSensitivity" to 100,
@@ -541,11 +528,8 @@ object LauncherPrefs {
     )
 
     private val LINK_DEFAULTS = mapOf(
-        "LinkLatencyMode" to 0,
         "LinkCustomPeer" to "",
         "LinkPeer" to 0,
-        "LinkDownloadMode" to 0,
-        "LinkDownloadNode" to 0
     )
 
     private val SYSTEM_DEFAULTS = mapOf(
@@ -556,19 +540,14 @@ object LauncherPrefs {
         "SystemDownloadMode" to 0,
         "SystemMaxThreads" to "64",
         "SystemSpeedLimit" to "",
-        "SystemSystemCache" to "",
         "SystemToolDownloadMod" to 0,
         "SystemToolModLocalNameStyle" to 0,
         "SystemToolDownloadTranslateV2" to 0,
         "SystemCurseKey" to "",
         "SystemLanguage" to 0,
         "SystemDebugMode" to false,
-        "SystemCrashAnalysis" to true,
         "SystemLowMemoryMode" to "auto",
-        "SystemDisableHardwareAcceleration" to false,
         "CheckUpdateOnStartup" to true,
-        "ToolUpdateRelease" to true,
-        "ToolUpdateSnapshot" to false,
         "ToolHelpChinese" to true
     )
 
@@ -586,10 +565,6 @@ object LauncherPrefs {
 
     private val NETWORK_DEFAULTS = mapOf(
         "SystemDownloadSource" to 2,
-        "SystemMirrorMode" to 1,
-        "SystemMirrorUrl" to "",
-        "SystemUpdateMirrorMode" to 1,
-        "SystemUpdateMirrorUrl" to "",
         "SystemHttpProxyType" to 1,
         "SystemHttpProxyHost" to "",
         "SystemHttpProxyPort" to "7890",
