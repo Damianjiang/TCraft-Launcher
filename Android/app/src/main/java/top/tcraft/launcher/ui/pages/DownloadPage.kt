@@ -1021,8 +1021,7 @@ private fun DownloadTaskBar(modifier: Modifier = Modifier) {
             Spacer(Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TclText(
-                    "已下载 ${DownloadMonitor.formatBytes(stats.bytes)} / " +
-                        if (stats.total > 0L) DownloadMonitor.formatBytes(stats.total) else "未知",
+                    "已下载 ${DownloadMonitor.formatBytes(stats.bytes)} / ${if (stats.total > 0L) DownloadMonitor.formatBytes(stats.total) else "未知"}",
                     10.5f,
                     TclColors.TextSecondary,
                     modifier = Modifier.weight(1f),

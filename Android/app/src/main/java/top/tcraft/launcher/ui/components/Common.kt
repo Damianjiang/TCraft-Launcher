@@ -98,7 +98,21 @@ import kotlin.math.roundToInt
 
 @Composable
 fun PageEnterBlock(index: Int, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
-    Box(modifier, content = content)
+    val animationsOn = LauncherPrefs.animSpeed > 0
+    val progress = remember { Animatable(if (animationsOn) 0f else 1f) }
+    LaunchedEffect(animationsOn) {
+        if (!animationsOn) {
+            progress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        delay((index.coerceAtMost(8) * 14).toLong())
+        progress.animateTo(1f, tween(animDuration(260, LauncherPrefs.animSpeed), easing = FluentOut3))
+    }
+    val density = LocalDensity.current.density
+    Box(modifier.graphicsLayer {
+        alpha = progress.value
+        translationY = -12f * density * (1f - progress.value)
+    }, content = content)
 }
 
 class CascadeCounter(private val start: Int = 0) {

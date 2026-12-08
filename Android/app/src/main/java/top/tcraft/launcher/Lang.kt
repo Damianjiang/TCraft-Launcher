@@ -13,6 +13,16 @@ object Lang {
 
     private val table: Map<String, Pair<String, String>> by lazy { loadTable() }
 
+    private val templates: List<Triple<Regex, Pair<String, String>, Int>> by lazy {
+        table.entries.filter { it.key.contains('#') }
+            .sortedByDescending { it.key.length }
+            .map { entry ->
+            val parts = entry.key.split('#')
+            val regex = parts.joinToString("([\\s\\S]+?)") { Regex.escape(it) }.let(::Regex)
+            Triple(regex, entry.value, parts.size - 1)
+        }
+    }
+
     fun switchTo(value: Int) {
         mode = value.coerceIn(0, 3)
         LauncherPrefs.setSetting("SystemLanguage", mode)
@@ -35,9 +45,38 @@ object Lang {
     fun translate(text: String): String {
         val active = effectiveMode()
         if (active == 0 || text.isBlank()) return text
-        val row = table[text] ?: return text
+        table[text]?.let { row ->
+            val value = if (active == 1) row.first else row.second
+            if (value.isNotBlank()) return value
+        }
+        translateTemplate(text, active)?.let { return it }
+        return translateNumbered(text, active) ?: text
+    }
+
+    private fun translateTemplate(text: String, active: Int): String? {
+        for ((regex, row, count) in templates) {
+            val match = regex.matchEntire(text) ?: continue
+            val value = if (active == 1) row.first else row.second
+            if (value.isBlank()) continue
+            var group = 1
+            return Regex("#").replace(value) {
+                if (group <= count) match.groupValues[group++] else ""
+            }
+        }
+        return null
+    }
+
+    private val numberPattern = Regex("\\d+")
+
+    // Match numeric variants through # templates, then restore the captured digits.
+    private fun translateNumbered(text: String, active: Int): String? {
+        val numbers = numberPattern.findAll(text).map { it.value }.toList()
+        if (numbers.isEmpty()) return null
+        val row = table[numberPattern.replace(text, "#")] ?: return null
         val value = if (active == 1) row.first else row.second
-        return value.ifBlank { text }
+        if (value.isBlank()) return null
+        var index = 0
+        return Regex("#").replace(value) { numbers.getOrElse(index++) { "" } }
     }
 
     private fun loadTable(): Map<String, Pair<String, String>> {

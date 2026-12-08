@@ -45,7 +45,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
     private val panelColor = Color.argb(244, 26, 25, 22)
     private val ballSize = dp(54)
     private val touchSlop = dp(8).toFloat()
-    private val tabNames = listOf("仪表", "触控", "鼠标", "手柄", "旋转", "终端")
+    private val tabNames = listOf("仪表", "触控", "鼠标", "手柄", "旋转", "终端").map(Lang::translate)
 
     private val ball: TextView
     private val panel: LinearLayout
@@ -88,7 +88,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
             isFocusable = true
             background = circle(panelColor, accent, 2)
             elevation = dp(8).toFloat()
-            contentDescription = "TCraft 游戏菜单"
+            contentDescription = Lang.translate("TCraft 游戏菜单")
         }
         panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -126,7 +126,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
             gravity = Gravity.CENTER_VERTICAL
         }
         val title = TextView(context).apply {
-            text = "游戏菜单"
+            text = Lang.translate("游戏菜单")
             setTextColor(textColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             setTypeface(typeface, Typeface.BOLD)
@@ -219,19 +219,19 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         content.addView(menuRow("返回启动器") {
             hideMenu()
             AlertDialog.Builder(context)
-                .setTitle("返回启动器")
-                .setMessage("游戏会退出，未保存的世界进度可能丢失。确定返回吗？")
-                .setPositiveButton("返回") { _, _ -> listener?.onReturnLauncher() }
-                .setNegativeButton("取消", null)
+                .setTitle(Lang.translate("返回启动器"))
+                .setMessage(Lang.translate("游戏会退出，未保存的世界进度可能丢失。确定返回吗？"))
+                .setPositiveButton(Lang.translate("返回")) { _, _ -> listener?.onReturnLauncher() }
+                .setNegativeButton(Lang.translate("取消"), null)
                 .show()
         })
         content.addView(menuRow("退出游戏") {
             hideMenu()
             AlertDialog.Builder(context)
-                .setTitle("退出游戏")
-                .setMessage("确定退出当前游戏吗？未保存的世界进度可能丢失。")
-                .setPositiveButton("退出") { _, _ -> listener?.onExitGame() }
-                .setNegativeButton("取消", null)
+                .setTitle(Lang.translate("退出游戏"))
+                .setMessage(Lang.translate("确定退出当前游戏吗？未保存的世界进度可能丢失。"))
+                .setPositiveButton(Lang.translate("退出")) { _, _ -> listener?.onExitGame() }
+                .setNegativeButton(Lang.translate("取消"), null)
                 .show()
         })
     }
@@ -266,7 +266,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         content.addView(sectionLabel("手柄"))
         gamepadRow = menuRow("") {
             if (!gamepadConnected) {
-                info.text = "未检测到手柄，请连接蓝牙或 USB 手柄"
+                info.text = Lang.translate("未检测到手柄，请连接蓝牙或 USB 手柄")
                 return@menuRow
             }
             gamepadEnabled = listener?.onToggleGamepad() ?: !gamepadEnabled
@@ -281,7 +281,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         content.addView(sectionLabel("屏幕旋转"))
         val labels = listOf("跟随重力感应", "锁定横屏", "锁定反向横屏")
         labels.forEachIndexed { mode, label ->
-            content.addView(menuRow("$label${if (rotationMode == mode) "  ✓" else ""}") {
+            content.addView(menuRow(Lang.translate(label) + if (rotationMode == mode) "  ✓" else "") {
                 rotationMode = mode
                 prefs.edit().putInt("rotation_mode", mode).apply()
                 listener?.onRotate(mode)
@@ -307,26 +307,26 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         content.addView(menuRow("复制设备信息") {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("TCraft", info.text))
-            info.text = "${info.text} · 已复制"
+            info.text = "${info.text} · ${Lang.translate("已复制")}"
         })
     }
 
     private fun sectionLabel(text: String): TextView = TextView(context).apply {
-        this.text = text
+        this.text = Lang.translate(text)
         setTextColor(accent)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
         setPadding(dp(2), dp(2), 0, dp(4))
     }
 
     private fun hint(text: String): TextView = TextView(context).apply {
-        this.text = text
+        this.text = Lang.translate(text)
         setTextColor(muted)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
         setPadding(dp(2), dp(6), dp(2), dp(2))
     }
 
     private fun menuRow(label: String, action: () -> Unit): TextView = TextView(context).apply {
-        text = label
+        text = Lang.translate(label)
         setTextColor(textColor)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         gravity = Gravity.CENTER_VERTICAL
@@ -354,24 +354,26 @@ class GameMenuView(context: Context) : FrameLayout(context) {
     }
 
     private fun updatePerformanceRow() {
-        performanceRow?.text = "性能信息：${if (performanceOn) "开" else "关"}"
+        performanceRow?.text = Lang.translate("性能信息：") + Lang.translate(if (performanceOn) "开" else "关")
     }
 
     private fun updateMouseRow() {
-        mouseRow?.text = "鼠标：${if (mouseGrabbed) "已抓取" else "指针模式"}"
+        mouseRow?.text = Lang.translate("鼠标：") + Lang.translate(if (mouseGrabbed) "已抓取" else "指针模式")
     }
 
     private fun updateGamepadRow() {
-        gamepadRow?.text = when {
-            !gamepadConnected -> "手柄：未连接"
-            gamepadEnabled -> "手柄：已连接 · 开启"
-            else -> "手柄：已连接 · 关闭"
-        }
+        gamepadRow?.text = Lang.translate(
+            when {
+                !gamepadConnected -> "手柄：未连接"
+                gamepadEnabled -> "手柄：已连接 · 开启"
+                else -> "手柄：已连接 · 关闭"
+            }
+        )
         gamepadRow?.alpha = if (gamepadConnected) 1f else 0.5f
     }
 
     private fun updateTouchRow() {
-        touchRow?.text = "触控控件：${if (touchVisible) "显示" else "隐藏"}"
+        touchRow?.text = Lang.translate("触控控件：") + Lang.translate(if (touchVisible) "显示" else "隐藏")
     }
 
     fun setGamepadConnected(value: Boolean) {
@@ -388,7 +390,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
 
     fun setCrashAvailable(value: Boolean) {
         crashAvailable = value
-        logRow?.text = if (value) "查看崩溃日志" else "查看运行日志"
+        logRow?.text = Lang.translate(if (value) "查看崩溃日志" else "查看运行日志")
     }
 
     fun showMenu() {

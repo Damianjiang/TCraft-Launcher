@@ -1637,7 +1637,7 @@ private fun openBrowser(context: Context, url: String) {
     runCatching {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }.onFailure {
-        android.widget.Toast.makeText(context, "无法打开浏览器", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(context, top.tcraft.launcher.Lang.translate("无法打开浏览器"), android.widget.Toast.LENGTH_SHORT).show()
     }
 }
 

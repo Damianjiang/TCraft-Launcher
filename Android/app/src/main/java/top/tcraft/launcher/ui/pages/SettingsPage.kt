@@ -1316,7 +1316,8 @@ private fun RuntimeSettings(
                 }
             }
             TclButton("打开游戏目录", TclButtonType.Normal, Modifier.height(30.dp)) {
-                showDialog(TclDialog.Info("游戏目录", root.absolutePath))
+                if (root.isDirectory) showDialog(TclDialog.FileBrowser("游戏目录", root.absolutePath))
+                else showDialog(TclDialog.Info("游戏目录", root.absolutePath))
             }
         }
     }

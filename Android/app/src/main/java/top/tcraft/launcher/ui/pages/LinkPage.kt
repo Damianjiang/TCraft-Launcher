@@ -65,7 +65,7 @@ fun LinkPage(showDialog: (TclDialog) -> Unit) {
     val playerName = AccountStore.current?.name ?: "TCraftPlayer"
     val createRoom = {
         if (activity == null) {
-            android.widget.Toast.makeText(context, "当前环境无法申请 VPN 权限", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context, top.tcraft.launcher.Lang.translate("当前环境无法申请 VPN 权限"), android.widget.Toast.LENGTH_SHORT).show()
         } else {
             TerracottaController.beginHost(activity, playerName)
         }
@@ -233,13 +233,13 @@ private fun LinkRoom() {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TclButton("复制联机码", TclButtonType.Theme) {
                                 if (LinkStore.roomCode.isBlank()) {
-                                    android.widget.Toast.makeText(context, "联机码尚未生成", android.widget.Toast.LENGTH_SHORT).show()
+                                    android.widget.Toast.makeText(context, top.tcraft.launcher.Lang.translate("联机码尚未生成"), android.widget.Toast.LENGTH_SHORT).show()
                                 } else {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     clipboard.setPrimaryClip(
                                         ClipData.newPlainText("联机码", LinkStore.roomCode)
                                     )
-                                    android.widget.Toast.makeText(context, "已复制联机码", android.widget.Toast.LENGTH_SHORT).show()
+                                    android.widget.Toast.makeText(context, top.tcraft.launcher.Lang.translate("已复制联机码"), android.widget.Toast.LENGTH_SHORT).show()
                                 }
                             }
                             TclButton("离开房间", TclButtonType.Red) {

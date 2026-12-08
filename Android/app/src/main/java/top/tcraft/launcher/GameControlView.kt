@@ -158,7 +158,7 @@ class GameControlView(context: Context) : View(context) {
                 }
                 text.textSize = r * 0.34f
                 val offset = (text.descent() + text.ascent()) / 2f
-                canvas.drawText("移动", cx, cy + outer + r * 0.48f - offset, text)
+                canvas.drawText(Lang.translate("移动"), cx, cy + outer + r * 0.48f - offset, text)
                 return@forEach
             }
             canvas.drawCircle(cx, cy, r, fill)
@@ -169,7 +169,7 @@ class GameControlView(context: Context) : View(context) {
             val base = r * 0.62f
             text.textSize = if (item.label.length > 1) base * 0.72f else base
             val offset = (text.descent() + text.ascent()) / 2f
-            canvas.drawText(item.label, cx, cy - offset, text)
+            canvas.drawText(Lang.translate(item.label), cx, cy - offset, text)
         }
     }
 

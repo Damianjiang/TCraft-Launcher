@@ -210,7 +210,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         }
         if (instance.name.isBlank() || spec.javaPath.isBlank()) {
             setContentView(TextView(this).apply {
-                text = "启动参数丢失，请返回启动器重试"
+                text = Lang.translate("启动参数丢失，请返回启动器重试")
                 setTextColor(android.graphics.Color.WHITE)
                 textSize = 18f
                 gravity = Gravity.CENTER
@@ -237,7 +237,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         }
         gamepad = GamepadHandler()
         loading = TextView(this).apply {
-            text = "TCraft 正在启动游戏"
+            text = Lang.translate("TCraft 正在启动游戏")
             setTextColor(Color.WHITE)
             textSize = 18f
             gravity = Gravity.CENTER
@@ -319,12 +319,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         }
         surfaceView.postDelayed({
             if (loading.visibility == View.VISIBLE) {
-                loading.text = "游戏仍在启动，请稍候…"
+                loading.text = Lang.translate("游戏仍在启动，请稍候…")
             }
         }, 8000)
         surfaceView.postDelayed({
             if (loading.visibility == View.VISIBLE) {
-                loading.text = "启动时间较长，仍在加载游戏核心…"
+                loading.text = Lang.translate("启动时间较长，仍在加载游戏核心…")
             }
         }, 30000)
         surfaceView.postDelayed({
@@ -332,7 +332,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
                 menuView.visibility = View.VISIBLE
                 menuView.setGameInfo(instance.version, RendererPolicy.label(spec.renderer))
                 menuView.setGamepadConnected(gamepad.hasGamepad(this))
-                loading.text = "启动时间较长，可点右下角按钮查看日志或退出"
+                loading.text = Lang.translate("启动时间较长，可点右下角按钮查看日志或退出")
             }
         }, 45000)
     }
@@ -360,7 +360,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         CallbackBridge.sendKeycode(FCLKeycodes.KEY_T, '\u0000', 0, 0, true)
         CallbackBridge.sendKeycode(FCLKeycodes.KEY_T, '\u0000', 0, 0, false)
         val input = android.widget.EditText(this).apply {
-            hint = "输入聊天内容或命令"
+            hint = Lang.translate("输入聊天内容或命令")
             setSingleLine(true)
             setTextColor(android.graphics.Color.WHITE)
             setHintTextColor(android.graphics.Color.LTGRAY)
@@ -368,10 +368,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             setPadding(24, 12, 24, 12)
         }
         val dialog = android.app.AlertDialog.Builder(this)
-            .setTitle("游戏内聊天")
+            .setTitle(Lang.translate("游戏内聊天"))
             .setView(input)
-            .setPositiveButton("发送") { _, _ -> sendChat(input.text.toString()) }
-            .setNegativeButton("取消", null)
+            .setPositiveButton(Lang.translate("发送")) { _, _ -> sendChat(input.text.toString()) }
+            .setNegativeButton(Lang.translate("取消"), null)
             .create()
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         dialog.show()
@@ -436,10 +436,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         bar.addView(barButton("放大") { controlView.scaleSelected(1.1f) })
         bar.addView(barButton("重置") {
             AlertDialog.Builder(this)
-                .setTitle("重置控件")
-                .setMessage("恢复默认控件布局？当前布局会被覆盖。")
-                .setPositiveButton("重置") { _, _ -> controlView.resetLayout() }
-                .setNegativeButton("取消", null)
+                .setTitle(Lang.translate("重置控件"))
+                .setMessage(Lang.translate("恢复默认控件布局？当前布局会被覆盖。"))
+                .setPositiveButton(Lang.translate("重置")) { _, _ -> controlView.resetLayout() }
+                .setNegativeButton(Lang.translate("取消"), null)
                 .show()
         })
         bar.addView(barButton("删除") {
@@ -459,7 +459,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     }
 
     private fun barButton(label: String, action: () -> Unit): TextView = TextView(this).apply {
-        text = label
+        text = Lang.translate(label)
         setTextColor(Color.rgb(255, 248, 230))
         textSize = 13f
         gravity = Gravity.CENTER
@@ -491,8 +491,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             Triple("右键", KeyEvent.KEYCODE_UNKNOWN, 1)
         )
         AlertDialog.Builder(this)
-            .setTitle("添加控件")
-            .setItems(presets.map { it.first }.toTypedArray()) { _, index ->
+            .setTitle(Lang.translate("添加控件"))
+            .setItems(presets.map { Lang.translate(it.first) }.toTypedArray()) { _, index ->
                 val preset = presets.getOrElse(index) { presets.first() }
                 controlView.addItem(
                     GameControlItem(
@@ -506,7 +506,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
                     )
                 )
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(Lang.translate("取消"), null)
             .show()
     }
 
@@ -694,7 +694,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             setPadding(dp(18), dp(8), dp(18), dp(6))
         }
         val summary = TextView(this).apply {
-            text = failure.summary
+            text = Lang.translate(failure.summary)
             setTextColor(Color.rgb(255, 248, 230))
             textSize = 14f
             setPadding(0, 0, 0, dp(8))
@@ -730,7 +730,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             exitProcessSoon()
         })
         errorDialog = AlertDialog.Builder(this)
-            .setTitle(failure.title)
+            .setTitle(Lang.translate(failure.title))
             .setView(content)
             .setCancelable(false)
             .create()
@@ -741,7 +741,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     }
 
     private fun dialogAction(label: String, action: () -> Unit): Button = Button(this).apply {
-        text = label
+        text = Lang.translate(label)
         textSize = 13f
         setOnClickListener { action() }
         layoutParams = LinearLayout.LayoutParams(
@@ -756,9 +756,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         val file = report ?: log
         val text = if (file.isFile) {
             runCatching { file.readLines(Charsets.UTF_8).takeLast(500).joinToString("\n") }
-                .getOrDefault("日志读取失败")
+                .getOrDefault(Lang.translate("日志读取失败"))
         } else {
-            "还没有生成日志。"
+            Lang.translate("还没有生成日志。")
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -779,7 +779,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         })
         content.addView(dialogAction("关闭") { errorDialog?.dismiss() })
         errorDialog = AlertDialog.Builder(this)
-            .setTitle(if (report != null) "最近崩溃日志" else "运行日志")
+            .setTitle(Lang.translate(if (report != null) "最近崩溃日志" else "运行日志"))
             .setView(content)
             .create()
             .also { it.show() }
@@ -800,7 +800,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     }
 
     private fun showToast(message: String) {
-        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, Lang.translate(message), android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun exitProcessSoon() {
