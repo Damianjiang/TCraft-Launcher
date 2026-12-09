@@ -90,6 +90,7 @@ import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.theme.CardShape
 import top.tcraft.launcher.ui.theme.FluentOut3
 import top.tcraft.launcher.ui.theme.FluentOut4
+import top.tcraft.launcher.ui.theme.BackOut15
 import top.tcraft.launcher.ui.theme.BackOut2
 import top.tcraft.launcher.ui.theme.TclColors
 import top.tcraft.launcher.ui.theme.animDuration
@@ -807,7 +808,17 @@ fun TclInputField(
 }
 
 @Composable
-fun ComboBox(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun ComboBox(
+    text: String,
+    modifier: Modifier = Modifier,
+    expanded: Boolean = false,
+    onClick: () -> Unit
+) {
+    val arrow by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(animDuration(180, LauncherPrefs.animSpeed), easing = FluentOut3),
+        label = "comboArrow"
+    )
     Row(
         modifier
             .height(30.dp)
@@ -819,7 +830,12 @@ fun ComboBox(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         TclText(text, 13f, TclColors.Text, modifier = Modifier.weight(1f), maxLines = 1)
-        TclIcon(TclIcons.chevron_down, 12.dp, TclColors.TextSecondary)
+        TclIcon(
+            TclIcons.chevron_down,
+            12.dp,
+            TclColors.TextSecondary,
+            modifier = Modifier.graphicsLayer { rotationZ = arrow }
+        )
     }
 }
 
@@ -833,7 +849,11 @@ fun TclDropdown(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier) {
-        ComboBox(options.getOrElse(selected.coerceIn(0, options.lastIndex.coerceAtLeast(0))) { "" }, Modifier.width(width)) {
+        ComboBox(
+            options.getOrElse(selected.coerceIn(0, options.lastIndex.coerceAtLeast(0))) { "" },
+            Modifier.width(width),
+            expanded = expanded
+        ) {
             expanded = true
         }
         TclPopupMenu(
@@ -862,8 +882,36 @@ fun TclPopupMenu(
     alignment: Alignment = Alignment.TopEnd,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    if (!expanded) return
+    var rendered by remember { mutableStateOf(expanded) }
+    val alpha = remember { Animatable(if (expanded) 1f else 0f) }
+    val menuScale = remember { Animatable(if (expanded) 1f else 0.94f) }
+    val menuY = remember { Animatable(if (expanded) 0f else 10f) }
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            rendered = true
+            alpha.snapTo(0f)
+            menuScale.snapTo(0.94f)
+            menuY.snapTo(10f)
+            launch { alpha.animateTo(1f, tween(animDuration(130, LauncherPrefs.animSpeed))) }
+            launch {
+                menuScale.animateTo(
+                    1f,
+                    tween(animDuration(220, LauncherPrefs.animSpeed), easing = BackOut15)
+                )
+            }
+            launch {
+                menuY.animateTo(0f, tween(animDuration(220, LauncherPrefs.animSpeed), easing = FluentOut3))
+            }
+        } else if (rendered) {
+            launch { alpha.animateTo(0f, tween(animDuration(80, LauncherPrefs.animSpeed))) }
+            launch { menuScale.animateTo(0.96f, tween(animDuration(90, LauncherPrefs.animSpeed))) }
+            kotlinx.coroutines.delay(animDuration(90, LauncherPrefs.animSpeed).toLong())
+            rendered = false
+        }
+    }
+    if (!rendered) return
     val density = LocalDensity.current
+    val densityScale = density.density
     Popup(
         alignment = alignment,
         offset = IntOffset(0, with(density) { 34.dp.roundToPx() }),
@@ -876,6 +924,13 @@ fun TclPopupMenu(
     ) {
         Column(
             Modifier
+                .graphicsLayer {
+                    this.alpha = alpha.value
+                    scaleX = menuScale.value
+                    scaleY = menuScale.value
+                    translationY = menuY.value * densityScale
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                }
                 .width(width)
                 .heightIn(max = 320.dp)
                 .shadow(
@@ -885,7 +940,7 @@ fun TclPopupMenu(
                     spotColor = TclColors.Text.copy(alpha = 0.32f)
                 )
                 .clip(RoundedCornerShape(10.dp))
-                .background(TclColors.DialogBg)
+                .background(TclColors.cardBg.copy(alpha = maxOf(TclColors.cardBg.alpha, 0.85f)))
                 .border(1.dp, TclColors.Text.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
                 .padding(8.dp)
                 .verticalScroll(rememberScrollState()),

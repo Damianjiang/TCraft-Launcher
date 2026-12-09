@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.io.File
 
 object InstallManager {
     data class Result(
@@ -185,6 +186,24 @@ object InstallManager {
                         next.loaderVersion,
                         next.instanceName
                     ) { p, s -> report(next.id, p, s) }
+                }
+            }
+            if (result.isSuccess) {
+                val installedId = result.getOrNull()
+                val instance = installedId?.let { id ->
+                    InstanceStore.instances.firstOrNull { it.version == id }
+                }
+                if (instance != null) {
+                    report(next.id, 0.995f, "补全运行库")
+                    val gameRoot = File(instance.gameDir)
+                    val merged = GameLauncher.loadVersionWithInheritance(gameRoot, instance.version)
+                    if (merged != null) {
+                        runCatching {
+                            VersionRepository.repairLibraries(gameRoot, merged) { text ->
+                                report(next.id, 0.997f, text)
+                            }
+                        }
+                    }
                 }
             }
             main.post {

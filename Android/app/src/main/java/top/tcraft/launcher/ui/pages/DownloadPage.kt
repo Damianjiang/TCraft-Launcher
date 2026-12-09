@@ -3,8 +3,12 @@ package top.tcraft.launcher.ui.pages
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -88,6 +92,7 @@ fun DownloadPage(
     var detailProject by remember { mutableStateOf<ModrinthProject?>(null) }
     var detailCategory by remember { mutableStateOf(category) }
     var installVersion by remember { mutableStateOf<RemoteVersion?>(null) }
+    var refreshKey by remember { mutableIntStateOf(0) }
     val pageScroll = rememberScrollState()
     val context = LocalContext.current
     LaunchedEffect(Unit) {
@@ -108,7 +113,12 @@ fun DownloadPage(
             val edge = 25.dp
             SidebarScaffold(sideWidth, sidebar = {
                     Spacer(Modifier.height(12.dp))
-                    SideNavItem("原版游戏", TclIcons.box, selected = category == "原版游戏", height = 36.dp) {
+                    SideNavItem("原版游戏", TclIcons.box, selected = category == "原版游戏", height = 36.dp, trailing = {
+                        SidebarRefresh {
+                            if (category != "原版游戏") onCategory("原版游戏")
+                            refreshKey++
+                        }
+                    }) {
                         onCategory("原版游戏")
                     }
                     SidebarLabel("社区资源", Modifier.padding(top = 20.dp, bottom = 2.dp))
@@ -122,7 +132,12 @@ fun DownloadPage(
                             "世界" -> TclIcons.earth
                             else -> TclIcons.heart
                         }
-                        SideNavItem(cat, icon, selected = category == cat, height = 36.dp) {
+                        SideNavItem(cat, icon, selected = category == cat, height = 36.dp, trailing = {
+                            SidebarRefresh {
+                                if (category != cat) onCategory(cat)
+                                refreshKey++
+                            }
+                        }) {
                             onCategory(cat)
                         }
                     }
@@ -153,10 +168,10 @@ fun DownloadPage(
                                     onToast = onToast
                                 )
                             } else {
-                                VanillaContent { installVersion = it }
+                                VanillaContent(refreshKey) { installVersion = it }
                             }
                         } else {
-                            ResourceContent(category, showDialog, onToast) { item, type ->
+                            ResourceContent(category, refreshKey, showDialog, onToast) { item, type ->
                                 detailProject = item
                                 detailCategory = type
                             }
@@ -165,18 +180,12 @@ fun DownloadPage(
                 }
             }
         }
-        if (InstallManager.running) {
-            DownloadTaskBar(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 18.dp, vertical = 12.dp)
-            )
-        }
     }
 }
 
 @Composable
 private fun VanillaContent(
+    refreshKey: Int = 0,
     onSelectInstall: (RemoteVersion) -> Unit
 ) {
     var versions by remember { mutableStateOf<List<RemoteVersion>>(emptyList()) }
@@ -184,7 +193,7 @@ private fun VanillaContent(
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(reload) {
+    LaunchedEffect(reload, refreshKey) {
         loading = true
         error = null
         runCatching { VersionRepository.loadVersions() }
@@ -364,6 +373,11 @@ private fun InstallLoaderCard(
         }
     }
 
+    val chevronRotation by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (expanded) 0f else -90f,
+        animationSpec = androidx.compose.animation.core.tween(200),
+        label = "loaderChevron"
+    )
     GlassCard(
         title = spec.title,
         trailing = {
@@ -373,9 +387,10 @@ private fun InstallLoaderCard(
                     Spacer(Modifier.width(6.dp))
                 }
                 TclIcon(
-                    if (expanded) TclIcons.chevron_down else TclIcons.chevron_right,
+                    TclIcons.chevron_down,
                     14.dp,
-                    TclColors.TextSecondary
+                    TclColors.TextSecondary,
+                    modifier = Modifier.rotate(chevronRotation)
                 )
             }
         },
@@ -395,78 +410,88 @@ private fun InstallLoaderCard(
             }
             return@GlassCard
         }
-        if (expanded) {
-            Spacer(Modifier.height(8.dp))
-            when {
-                loading -> {
-                    TclLoadCard(spec.title, "拉取版本清单…")
-                }
-                error != null -> {
-                    TclText("获取失败：$error", 11f, TclColors.RedDark, lineHeight = 15f)
-                    Spacer(Modifier.height(5.dp))
-                    TclButton("重试", TclButtonType.Normal, Modifier.height(26.dp)) { reload++ }
-                }
-                versions.isEmpty() -> TclText("该 Minecraft 版本没有可用的 ${spec.title}。", 11f, TclColors.TextTertiary)
-                else -> {
-                    val pageSize = 10
-                    val pages = (versions.size + pageSize - 1) / pageSize
-                    val safePage = page.coerceIn(0, (pages - 1).coerceAtLeast(0))
-                    val visible = versions.drop(safePage * pageSize).take(pageSize)
-                    visible.forEachIndexed { index, loaderVersion ->
-                        val chosen = selected == loaderVersion
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(if (chosen) TclColors.AccentPale2.copy(alpha = 0.30f) else Color.Transparent)
-                                .clickNoRipple { selected = loaderVersion }
-                                .padding(vertical = 6.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TclIcon(
-                                if (chosen) TclIcons.check else TclIcons.file_box,
-                                14.dp,
-                                if (chosen) TclColors.Green else TclColors.TextTertiary
-                            )
-                            Spacer(Modifier.width(7.dp))
-                            TclText(loaderVersion, 11.5f, TclColors.Text, maxLines = 1)
-                        }
-                        if (index != visible.lastIndex) DividerLine()
+        androidx.compose.animation.AnimatedVisibility(
+            visible = expanded,
+            enter = androidx.compose.animation.expandVertically(
+                androidx.compose.animation.core.tween(170)
+            ) + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(140)),
+            exit = androidx.compose.animation.shrinkVertically(
+                androidx.compose.animation.core.tween(150)
+            ) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(100))
+        ) {
+            Column {
+                Spacer(Modifier.height(8.dp))
+                when {
+                    loading -> {
+                        TclLoadCard(spec.title, "拉取版本清单…")
                     }
-                    if (pages > 1) {
+                    error != null -> {
+                        TclText("获取失败：$error", 11f, TclColors.RedDark, lineHeight = 15f)
                         Spacer(Modifier.height(5.dp))
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TclIconButton(TclIcons.chevron_left, 26.dp, 13.dp, TclColors.TextSecondary) {
-                                if (safePage > 0) page = safePage - 1
+                        TclButton("重试", TclButtonType.Normal, Modifier.height(26.dp)) { reload++ }
+                    }
+                    versions.isEmpty() -> TclText("该 Minecraft 版本没有可用的 ${spec.title}。", 11f, TclColors.TextTertiary)
+                    else -> {
+                        val pageSize = 10
+                        val pages = (versions.size + pageSize - 1) / pageSize
+                        val safePage = page.coerceIn(0, (pages - 1).coerceAtLeast(0))
+                        val visible = versions.drop(safePage * pageSize).take(pageSize)
+                        visible.forEachIndexed { index, loaderVersion ->
+                            val chosen = selected == loaderVersion
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(if (chosen) TclColors.AccentPale2.copy(alpha = 0.30f) else Color.Transparent)
+                                    .clickNoRipple { selected = loaderVersion }
+                                    .padding(vertical = 6.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TclIcon(
+                                    if (chosen) TclIcons.check else TclIcons.file_box,
+                                    14.dp,
+                                    if (chosen) TclColors.Green else TclColors.TextTertiary
+                                )
+                                Spacer(Modifier.width(7.dp))
+                                TclText(loaderVersion, 11.5f, TclColors.Text, maxLines = 1)
                             }
-                            Spacer(Modifier.width(8.dp))
-                            TclText("${safePage + 1} / $pages", 11f, TclColors.AccentDark)
-                            Spacer(Modifier.width(8.dp))
-                            TclIconButton(TclIcons.chevron_right, 26.dp, 13.dp, TclColors.TextSecondary) {
-                                if (safePage < pages - 1) page = safePage + 1
+                            if (index != visible.lastIndex) DividerLine()
+                        }
+                        if (pages > 1) {
+                            Spacer(Modifier.height(5.dp))
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TclIconButton(TclIcons.chevron_left, 26.dp, 13.dp, TclColors.TextSecondary) {
+                                    if (safePage > 0) page = safePage - 1
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                TclText("${safePage + 1} / $pages", 11f, TclColors.AccentDark)
+                                Spacer(Modifier.width(8.dp))
+                                TclIconButton(TclIcons.chevron_right, 26.dp, 13.dp, TclColors.TextSecondary) {
+                                    if (safePage < pages - 1) page = safePage + 1
+                                }
                             }
                         }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TclText(
-                            selected?.let { "已选择 ${spec.title} $it" } ?: "请选择一个 ${spec.title} 版本",
-                            10.5f,
-                            TclColors.TextTertiary,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1
-                        )
-                        TclButton(
-                            if (InstallManager.running) "正在安装…" else "安装",
-                            TclButtonType.Highlight,
-                            Modifier.height(28.dp),
-                            enabled = !InstallManager.running && selected != null
-                        ) {
-                            install(selected)
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TclText(
+                                selected?.let { "已选择 ${spec.title} $it" } ?: "请选择一个 ${spec.title} 版本",
+                                10.5f,
+                                TclColors.TextTertiary,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1
+                            )
+                            TclButton(
+                                if (InstallManager.running) "正在安装…" else "安装",
+                                TclButtonType.Highlight,
+                                Modifier.height(28.dp),
+                                enabled = !InstallManager.running && selected != null
+                            ) {
+                                install(selected)
+                            }
                         }
                     }
                 }
@@ -559,18 +584,42 @@ private fun VersionGroup(
 }
 
 @Composable
+private fun SidebarRefresh(onClick: () -> Unit) {
+    var turns by remember { mutableIntStateOf(0) }
+    val rotation by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = turns * 360f,
+        animationSpec = androidx.compose.animation.core.tween(520),
+        label = "sidebarRefresh"
+    )
+    Box(Modifier.rotate(rotation)) {
+        TclIconButton(TclIcons.refresh_cw, 22.dp, 13.dp, TclColors.TextTertiary) {
+            turns++
+            onClick()
+        }
+    }
+}
+
+@Composable
 private fun VersionRow(
     version: RemoteVersion,
     highlighted: Boolean,
     installed: Boolean,
     onDownload: () -> Unit
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val rowBg by animateColorAsState(
+        targetValue = if (pressed) TclColors.Text.copy(alpha = 0.055f) else Color.Transparent,
+        animationSpec = androidx.compose.animation.core.tween(110),
+        label = "versionRowPress"
+    )
     Row(
         Modifier
             .fillMaxWidth()
             .height(if (highlighted) 44.dp else 42.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (highlighted) TclColors.AccentPale2.copy(alpha = 0.28f) else Color.Transparent),
+            .clip(RoundedCornerShape(4.dp))
+            .background(rowBg)
+            .clickable(interactionSource = interaction, indication = null, onClick = onDownload),
         verticalAlignment = Alignment.CenterVertically
     ) {
         TclPic(
@@ -598,6 +647,7 @@ private fun VersionRow(
 @Composable
 private fun ResourceContent(
     category: String,
+    refreshKey: Int = 0,
     showDialog: (TclDialog) -> Unit,
     onToast: (String, String) -> Unit,
     onOpenDetail: (ModrinthProject, String) -> Unit
@@ -655,7 +705,7 @@ private fun ResourceContent(
         reload++
     }
 
-    LaunchedEffect(category, query, page, reload, FavoriteStore.items) {
+    LaunchedEffect(category, query, page, reload, refreshKey, FavoriteStore.items) {
         if (!isFavorites) return@LaunchedEffect
         loading = true
         error = null
@@ -668,7 +718,7 @@ private fun ResourceContent(
         loading = false
     }
 
-    LaunchedEffect(category, query, page, reload, source, versionFilter, loaderFilter, tagFilter) {
+    LaunchedEffect(category, query, page, reload, refreshKey, source, versionFilter, loaderFilter, tagFilter) {
         if (isFavorites) return@LaunchedEffect
         loading = true
         error = null
@@ -989,57 +1039,6 @@ private fun ResourceRow(
             )
         }
         TclIcon(TclIcons.chevron_right, 14.dp, TclColors.TextTertiary)
-    }
-}
-
-@Composable
-private fun DownloadTaskBar(modifier: Modifier = Modifier) {
-    val progress = InstallManager.progress
-    val status = InstallManager.status
-    var stats by remember { mutableStateOf(DownloadMonitor.Stats()) }
-    LaunchedEffect(InstallManager.running) {
-        while (InstallManager.running) {
-            stats = DownloadMonitor.snapshot()
-            delay(250L)
-        }
-    }
-    GlassCard(
-        modifier = modifier.widthIn(max = 620.dp),
-        title = "正在安装 ${InstallManager.versionId.orEmpty()}"
-    ) {
-        TclProgress(progress, Modifier.fillMaxWidth())
-        Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TclText(status, 11.5f, TclColors.TextSecondary, modifier = Modifier.weight(1f), maxLines = 1)
-            TclText("${(progress * 100).toInt()}%", 11.5f, TclColors.TextSecondary)
-            Spacer(Modifier.width(8.dp))
-            TclButton("取消", TclButtonType.Normal, Modifier.height(24.dp)) {
-                InstallManager.cancel()
-            }
-        }
-        if (stats.bytes > 0L || stats.active > 0) {
-            Spacer(Modifier.height(3.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TclText(
-                    "已下载 ${DownloadMonitor.formatBytes(stats.bytes)} / ${if (stats.total > 0L) DownloadMonitor.formatBytes(stats.total) else "未知"}",
-                    10.5f,
-                    TclColors.TextSecondary,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1
-                )
-                TclText("${DownloadMonitor.formatBytes(stats.speed)}/秒", 10.5f, TclColors.TextSecondary)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TclText(
-                    if (stats.filesTotal > 0) "文件 ${stats.filesDone}/${stats.filesTotal} · 并发 ${stats.active}" else "正在获取文件列表",
-                    10.5f,
-                    TclColors.TextTertiary,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1
-                )
-                TclText("剩余 ${DownloadMonitor.formatEta(stats.remainingSeconds)}", 10.5f, TclColors.TextTertiary)
-            }
-        }
     }
 }
 

@@ -102,14 +102,15 @@ fun InstanceSectionContent(
     instance: Instance,
     showDialog: (TclDialog) -> Unit,
     onToast: (String, String) -> Unit,
-    onOpenSection: (String) -> Unit = {}
+    onOpenSection: (String) -> Unit = {},
+    onOpenDownload: (String) -> Unit = {}
 ) {
     when (section) {
-        "mods" -> ModsSection(instance, showDialog, onToast)
-        "resourcepacks" -> PacksSection(instance, false, showDialog, onToast)
-        "shaders" -> PacksSection(instance, true, showDialog, onToast)
-        "saves" -> SavesSection(instance, showDialog, onToast, onOpenSection)
-        "savesdatapack" -> SaveDatapacksSection(instance, showDialog, onToast)
+        "mods" -> ModsSection(instance, showDialog, onToast, onOpenDownload)
+        "resourcepacks" -> PacksSection(instance, false, showDialog, onToast, onOpenDownload)
+        "shaders" -> PacksSection(instance, true, showDialog, onToast, onOpenDownload)
+        "saves" -> SavesSection(instance, showDialog, onToast, onOpenSection, onOpenDownload)
+        "savesdatapack" -> SaveDatapacksSection(instance, showDialog, onToast, onOpenDownload)
         "schematics" -> SchematicsSection(instance, showDialog, onToast)
         "screenshots" -> ScreenshotsSection(instance, showDialog, onToast)
         "server" -> ServersSection(instance, showDialog, onToast)
@@ -156,7 +157,8 @@ private fun IconMenu(
 private fun ModsSection(
     instance: Instance,
     showDialog: (TclDialog) -> Unit,
-    onToast: (String, String) -> Unit
+    onToast: (String, String) -> Unit,
+    onOpenDownload: (String) -> Unit
 ) {
     val context = LocalContext.current
     var refresh by remember(instance.name) { mutableIntStateOf(0) }
@@ -203,7 +205,8 @@ private fun ModsSection(
         }
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TinyButton("导入", TclButtonType.Highlight) { importer.launch(arrayOf("*/*")) }
+            TinyButton("下载 Mod", TclButtonType.Highlight) { onOpenDownload("Mod") }
+            TinyButton("导入") { importer.launch(arrayOf("*/*")) }
             TclIconButton(TclIcons.folder_open, 28.dp, 15.dp) {
                 showDialog(TclDialog.FileBrowser("mods 目录", InstanceTools.dirOf(instance, "mods").absolutePath))
             }
@@ -351,7 +354,8 @@ private fun PacksSection(
     instance: Instance,
     shader: Boolean,
     showDialog: (TclDialog) -> Unit,
-    onToast: (String, String) -> Unit
+    onToast: (String, String) -> Unit,
+    onOpenDownload: (String) -> Unit
 ) {
     val context = LocalContext.current
     val folder = if (shader) "shaderpacks" else "resourcepacks"
@@ -386,7 +390,10 @@ private fun PacksSection(
         if (files.isEmpty()) "这个实例还没有安装$title，可在下载页获取。" else "共 ${files.size} 个文件，开启后写入 options.txt。"
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TinyButton("导入", TclButtonType.Highlight) { importer.launch(arrayOf("*/*")) }
+            TinyButton("下载$title", TclButtonType.Highlight) {
+                onOpenDownload(if (shader) "光影包" else "资源包")
+            }
+            TinyButton("导入") { importer.launch(arrayOf("*/*")) }
             TinyButton(if (multiMode) "完成" else "多选") {
                 multiMode = !multiMode
                 if (!multiMode) picked = emptySet()
@@ -565,7 +572,8 @@ private fun SavesSection(
     instance: Instance,
     showDialog: (TclDialog) -> Unit,
     onToast: (String, String) -> Unit,
-    onOpenSection: (String) -> Unit
+    onOpenSection: (String) -> Unit,
+    onOpenDownload: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -657,7 +665,8 @@ private fun SavesSection(
     SectionHeader("存档", if (saves.isEmpty()) "还没有世界存档。" else "${saves.size} 个世界，可备份、重命名或导出。")
     {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TinyButton("导入存档", TclButtonType.Highlight) { importLauncher.launch(arrayOf("application/zip", "*/*")) }
+            TinyButton("下载世界", TclButtonType.Highlight) { onOpenDownload("世界") }
+            TinyButton("导入存档") { importLauncher.launch(arrayOf("application/zip", "*/*")) }
             TclIconButton(TclIcons.folder_open, 28.dp, 15.dp) {
                 showDialog(TclDialog.FileBrowser("saves 目录", InstanceTools.dirOf(instance, "saves").absolutePath))
             }
@@ -792,7 +801,8 @@ private fun SavesSection(
 private fun SaveDatapacksSection(
     instance: Instance,
     showDialog: (TclDialog) -> Unit,
-    onToast: (String, String) -> Unit
+    onToast: (String, String) -> Unit,
+    onOpenDownload: (String) -> Unit
 ) {
     val context = LocalContext.current
     var refresh by remember(instance.name) { mutableIntStateOf(0) }
@@ -808,7 +818,9 @@ private fun SaveDatapacksSection(
             onToast("数据包已安装", it.name)
         }.onFailure { onToast("安装失败", it.message ?: "请重试") }
     }
-    SectionHeader("存档数据包", if (saves.isEmpty()) "还没有存档。" else "按世界管理 datapacks，禁用会移动到 .tcl_disabled。")
+    SectionHeader("存档数据包", if (saves.isEmpty()) "还没有存档。" else "按世界管理 datapacks，禁用会移动到 .tcl_disabled。") {
+        TinyButton("下载数据包", TclButtonType.Highlight) { onOpenDownload("数据包") }
+    }
     GlassCard {
         if (saves.isEmpty()) {
             EmptyHint("没有存档")
@@ -1022,6 +1034,20 @@ private fun ScreenshotsSection(
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         TclText("分享", 8.5f, TclColors.Accent, modifier = Modifier.clickNoRipple {
                                             if (!InstanceTools.shareFile(context, shot, "image/*")) onToast("无法分享", shot.name)
+                                        })
+                                        TclText("设为背景", 8.5f, TclColors.TextSecondary, modifier = Modifier.clickNoRipple {
+                                            runCatching {
+                                                val target = java.io.File(
+                                                    top.tcraft.launcher.WallpaperStore.dir(context),
+                                                    "screenshot-${System.currentTimeMillis()}.png"
+                                                )
+                                                shot.copyTo(target, overwrite = true)
+                                                top.tcraft.launcher.WallpaperStore.select(context, target)
+                                            }.onSuccess {
+                                                onToast("已设为背景", shot.name)
+                                            }.onFailure {
+                                                onToast("设置失败", it.message ?: "无法复制图片")
+                                            }
                                         })
                                         TclText("删除", 8.5f, TclColors.Red, modifier = Modifier.clickNoRipple {
                                             showDialog(

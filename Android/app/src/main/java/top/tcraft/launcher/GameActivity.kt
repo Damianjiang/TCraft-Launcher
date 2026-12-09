@@ -45,7 +45,7 @@ import java.io.FileOutputStream
 class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listener {
     private lateinit var surfaceView: SurfaceView
     private lateinit var controlView: GameControlView
-    private lateinit var loading: TextView
+    private lateinit var launchOverlay: GameLaunchOverlay
     private lateinit var root: FrameLayout
     private lateinit var menuView: GameMenuView
     private lateinit var gamepad: GamepadHandler
@@ -158,6 +158,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         LauncherPrefs.init(this)
+        AccountStore.init(this)
         lookSensitivity = (LauncherPrefs.settingInt("LaunchLookSensitivity", 100).coerceIn(25, 300)) / 100f
         InstanceConfig.init(this)
         HistoryStore.init(this)
@@ -236,18 +237,16 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             visibility = View.INVISIBLE
         }
         gamepad = GamepadHandler()
-        loading = TextView(this).apply {
-            text = Lang.translate("TCraft 正在启动游戏")
-            setTextColor(Color.WHITE)
-            textSize = 18f
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.argb(150, 0, 0, 0))
+        launchOverlay = GameLaunchOverlay(this).apply {
+            bind(instance.name)
+            onCancel = { finishGame() }
         }
         root.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
         root.addView(controlView, FrameLayout.LayoutParams(-1, -1))
-        root.addView(loading, FrameLayout.LayoutParams(-1, -1))
+        root.addView(launchOverlay, FrameLayout.LayoutParams(-1, -1))
         root.addView(menuView, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
+        launchOverlay.showPanel()
         menuView.setGamepadConnected(gamepad.hasGamepad(this))
         menuView.setTouchControlsVisible(controlView.controlsVisible)
         menuView.setCrashAvailable(GameErrorReporter.latestReport(this, instance) != null)
@@ -261,14 +260,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             return
         }
         started = true
-        showToast("正在加载游戏核心")
+        launchOverlay.setStage(Lang.translate("正在加载游戏核心"), 0.08f)
         try {
             NativeGameLauncher.start(
                 this,
                 holder.surface,
                 spec,
                 onExit = { code ->
-                    loading.visibility = View.GONE
+                    launchOverlay.hideNow()
                     GameLauncher.nativeExited(this, instance, code)
                     GameRunState.clear(this)
                     if (code == 0) {
@@ -285,7 +284,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
                     }
                 },
                 onError = { message ->
-                    loading.visibility = View.GONE
+                    launchOverlay.hideNow()
                     GameLauncher.nativeExited(this, instance, -1)
                     GameRunState.clear(this)
                     showGameError(
@@ -297,7 +296,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
                     )
                 },
                 onReady = {
-                    loading.visibility = View.GONE
+                    launchOverlay.finish()
                     menuView.visibility = View.VISIBLE
                     menuView.setGameInfo(instance.version, RendererPolicy.label(spec.renderer))
                     menuView.setMouseGrabbed(CallbackBridge.isGrabbing())
@@ -305,7 +304,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
                 }
             )
         } catch (t: Throwable) {
-            loading.visibility = View.GONE
+            launchOverlay.hideNow()
             GameLauncher.nativeExited(this, instance, -1)
             GameRunState.clear(this)
             showGameError(
@@ -318,21 +317,21 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             return
         }
         surfaceView.postDelayed({
-            if (loading.visibility == View.VISIBLE) {
-                loading.text = Lang.translate("游戏仍在启动，请稍候…")
+            if (launchOverlay.visibility == View.VISIBLE) {
+                launchOverlay.setStage(Lang.translate("游戏仍在启动，请稍候…"))
             }
         }, 8000)
         surfaceView.postDelayed({
-            if (loading.visibility == View.VISIBLE) {
-                loading.text = Lang.translate("启动时间较长，仍在加载游戏核心…")
+            if (launchOverlay.visibility == View.VISIBLE) {
+                launchOverlay.setStage(Lang.translate("启动时间较长，仍在加载游戏核心…"))
             }
         }, 30000)
         surfaceView.postDelayed({
-            if (loading.visibility == View.VISIBLE) {
+            if (launchOverlay.visibility == View.VISIBLE) {
                 menuView.visibility = View.VISIBLE
                 menuView.setGameInfo(instance.version, RendererPolicy.label(spec.renderer))
                 menuView.setGamepadConnected(gamepad.hasGamepad(this))
-                loading.text = Lang.translate("启动时间较长，可点右下角按钮查看日志或退出")
+                launchOverlay.setStage(Lang.translate("启动时间较长，可点右下角按钮查看日志或退出"))
             }
         }, 45000)
     }

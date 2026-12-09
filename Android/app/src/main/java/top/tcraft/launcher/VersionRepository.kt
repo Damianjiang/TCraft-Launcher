@@ -490,6 +490,44 @@ object VersionRepository {
         profileId
     }
 
+    suspend fun repairLibraries(
+        gameRoot: File,
+        merged: JSONObject,
+        onProgress: (String) -> Unit = {}
+    ): Int = withContext(Dispatchers.IO) {
+        val librariesRoot = File(gameRoot, "libraries").apply { mkdirs() }
+        val jobs = ArrayList<DownloadJob>()
+        val libraries = merged.optJSONArray("libraries") ?: JSONArray()
+        for (i in 0 until libraries.length()) {
+            val library = libraries.optJSONObject(i) ?: continue
+            if (!rulesAllow(library.optJSONArray("rules"))) continue
+            val downloads = library.optJSONObject("downloads")
+            val artifact = downloads?.optJSONObject("artifact")
+            if (artifact == null && downloads?.optJSONObject("classifiers") != null) continue
+            val path = artifact?.optString("path").orEmpty().ifBlank { mavenPath(library.optString("name")) }
+            if (path.isBlank()) continue
+            val base = library.optString("url").trimEnd('/')
+            val url = artifact?.optString("url").orEmpty().ifBlank {
+                when {
+                    base.isNotBlank() -> "$base/$path"
+                    library.optString("name").isNotBlank() -> "https://libraries.minecraft.net/$path"
+                    else -> ""
+                }
+            }
+            if (url.isBlank()) continue
+            val target = File(librariesRoot, path)
+            if (!target.isFile || target.length() == 0L) {
+                jobs.add(DownloadJob(url, target, artifact?.optString("sha1").orEmpty()))
+            }
+        }
+        if (jobs.isEmpty()) return@withContext 0
+        onProgress("补全 ${jobs.size} 个运行库")
+        downloadBatch(jobs, downloadThreads()) { done, total ->
+            onProgress("补全运行库 $done/$total")
+        }
+        jobs.size
+    }
+
     private fun mergeArrays(first: JSONArray?, second: JSONArray?): JSONArray {
         val result = JSONArray()
         fun append(array: JSONArray?) {

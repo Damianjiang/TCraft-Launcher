@@ -107,6 +107,7 @@ import top.tcraft.launcher.ui.components.TclPic
 import top.tcraft.launcher.ui.components.TclPopupMenu
 import top.tcraft.launcher.ui.components.TclPopupMenuRow
 import top.tcraft.launcher.ui.components.TclRadio
+import top.tcraft.launcher.ui.components.TaskOrb
 import top.tcraft.launcher.ui.components.TclText
 import top.tcraft.launcher.ui.components.TitleTab
 import top.tcraft.launcher.ui.components.clickNoRipple
@@ -164,11 +165,12 @@ fun LauncherApp(startWithIntro: Boolean = true) {
     var frameStarted by remember { mutableStateOf(!startWithIntro) }
     var logoStarted by remember { mutableStateOf(!startWithIntro) }
 
-    val inSub = route == "instanceDetail" || route == "account" || route == "versions"
+    val inSub = route == "instanceDetail" || route == "account" || route == "versions" || route == "tasks"
     val subTitle = when (route) {
-        "instanceDetail" -> "版本设置 · ${selected?.name ?: ""}"
-        "versions" -> "版本选择"
-        "account" -> "账户管理"
+        "instanceDetail" -> Lang.translate("版本设置") + " · " + (selected?.name ?: "")
+        "versions" -> Lang.translate("版本选择")
+        "account" -> Lang.translate("账户管理")
+        "tasks" -> Lang.translate("任务管理")
         else -> ""
     }
     val introAlpha by animateFloatAsState(
@@ -241,6 +243,11 @@ fun LauncherApp(startWithIntro: Boolean = true) {
             "account" -> lastMain
             else -> lastMain
         }
+    }
+
+    fun openTasks() {
+        if (route in listOf("launch", "instance", "download", "link", "other")) lastMain = route
+        route = "tasks"
     }
 
     LaunchedEffect(Unit) {
@@ -429,11 +436,7 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                             )
                         }
                     },
-                    onTasks = {
-                        lastMain = route.takeIf { it in listOf("launch", "instance", "download", "link", "other") } ?: "launch"
-                        otherSection = "tasks"
-                        route = "other"
-                    },
+                    onTasks = { openTasks() },
                     onMinimize = {
                         val home = Intent(Intent.ACTION_MAIN).apply {
                             addCategory(Intent.CATEGORY_HOME)
@@ -536,6 +539,11 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                                             lastMain = "launch"
                                             route = "download"
                                         },
+                                        onOpenDownloadCategory = { category ->
+                                            downloadCategory = category
+                                            lastMain = "launch"
+                                            route = "download"
+                                        },
                                         showDialog = ui::show,
                                         onToast = ui::toast
                                     )
@@ -545,6 +553,15 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                                 section = settingsSection,
                                 onSection = { settingsSection = it },
                                 onBack = { route = lastMain },
+                                showDialog = ui::show,
+                                onToast = ui::toast
+                            )
+                            "tasks" -> OtherPage(
+                                section = "tasks",
+                                onSection = {},
+                                onOpenSettings = { route = "settings" },
+                                onOpenAccount = { route = "account" },
+                                standalone = true,
                                 showDialog = ui::show,
                                 onToast = ui::toast
                             )
@@ -615,6 +632,13 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                             )
                         }
                     }
+                    TaskOrb(
+                        onClick = { openTasks() },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 15.dp, bottom = 14.dp),
+                        visible = top.tcraft.launcher.InstallManager.running && route != "tasks" && !legalVisible && !setupVisible
+                    )
                 }
             }
             }
@@ -650,8 +674,12 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                 },
                 onOpenOtherSection = { section ->
                     searchOpen = false
-                    otherSection = section
-                    openMain("other")
+                    if (section == "tasks") {
+                        openTasks()
+                    } else {
+                        otherSection = section
+                        openMain("other")
+                    }
                 },
                 onOpenDownloadCategory = { category ->
                     searchOpen = false
@@ -884,22 +912,6 @@ private fun TitleBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TclIconButton(TclIcons.search, 28.dp, 16.dp, Color.White, onClick = onSearch)
-                    if (LauncherPrefs.settingBool("UiBackgroundMusic", true)) {
-                        TclIconButton(TclIcons.music, 28.dp, 16.dp, Color.White, onClick = onMusic)
-                    }
-                    Box {
-                        TclIconButton(TclIcons.layout_list, 28.dp, 16.dp, Color.White, onClick = onTasks)
-                        if (top.tcraft.launcher.InstallManager.running) {
-                            Box(
-                                Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 3.dp, end = 3.dp)
-                                    .size(6.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(TclColors.Red)
-                            )
-                        }
-                    }
                     Box {
                         TclIconButton(TclIcons.languages, 28.dp, 17.dp, Color.White) { languageOpen = true }
                         TclPopupMenu(

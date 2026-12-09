@@ -39,7 +39,8 @@ data class ResourceFileVersion(
     val fileName: String,
     val downloadUrl: String,
     val downloads: Long,
-    val date: String
+    val date: String,
+    val requiredDependencies: List<String> = emptyList()
 )
 
 data class ModUpdate(
@@ -140,7 +141,14 @@ object ModrinthService {
                     fileName = file.optString("filename").ifBlank { "${project.slug}.jar" },
                     downloadUrl = url,
                     downloads = version.optLong("downloads"),
-                    date = version.optString("date_published")
+                    date = version.optString("date_published"),
+                    requiredDependencies = version.optJSONArray("dependencies")?.let { deps ->
+                        (0 until deps.length()).mapNotNull { index ->
+                            val dep = deps.optJSONObject(index) ?: return@mapNotNull null
+                            if (dep.optString("dependency_type", "required") != "required") null
+                            else dep.optString("project_id").takeIf { it.isNotBlank() }
+                        }
+                    }.orEmpty()
                 )
             )
         }
@@ -159,18 +167,41 @@ object ModrinthService {
         onProgress: (String) -> Unit
     ): InstalledResource = withContext(Dispatchers.IO) {
         val type = projectType(category)
+        val base = InstancePaths.dataDir(instance)
         val targetDir = when (type) {
-            "mod" -> File(InstancePaths.dataDir(instance), "mods")
-            "resourcepack" -> File(InstancePaths.dataDir(instance), "resourcepacks")
-            "shader" -> File(InstancePaths.dataDir(instance), "shaderpacks")
-            "datapack" -> File(InstancePaths.dataDir(instance), "datapacks")
-            "world" -> File(InstancePaths.dataDir(instance), "saves")
-            else -> File(InstancePaths.dataDir(instance), "modpacks")
+            "mod" -> File(base, "mods")
+            "resourcepack" -> File(base, "resourcepacks")
+            "shader" -> File(base, "shaderpacks")
+            "datapack" -> File(base, "datapacks")
+            "world" -> File(base, "saves")
+            else -> File(base, "modpacks")
         }.apply { mkdirs() }
         val targetFile = DownloadNaming.preferred(project.title, version.versionNumber, version.fileName)
         val target = File(targetDir, targetFile)
         onProgress("下载 $targetFile")
         download(version.downloadUrl, target)
+        if (type == "mod" && version.requiredDependencies.isNotEmpty()) {
+            val dependencyJson = JSONObject().put(
+                "dependencies",
+                JSONArray().apply {
+                    version.requiredDependencies.forEach { id ->
+                        put(
+                            JSONObject()
+                                .put("project_id", id)
+                                .put("dependency_type", "required")
+                        )
+                    }
+                }
+            )
+            installDependencies(
+                dependencyJson,
+                instance,
+                base,
+                onProgress,
+                linkedSetOf(project.id),
+                0
+            )
+        }
         InstalledResource(project.title, targetFile)
     }
 

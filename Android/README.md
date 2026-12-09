@@ -2,7 +2,7 @@
 
 TCraft Launcher 的 Android 客户端，使用 Kotlin 与 Jetpack Compose 编写，面向 Android 8.0 及以上、arm64 设备。
 
-> 当前为 **1.0.1 测试版**：启动、版本安装、实例管理、资源下载、账户与设置等主流程已经可用，实例详情、文件管理、外观与备份能力持续补齐。遇到问题请附版本号、设备型号、Android 版本和日志提交 Issue。
+> 当前为 **1.0.2 测试版**：启动、版本安装、实例管理、资源下载、账户与设置等主流程已经可用，实例详情、文件管理、外观与备份能力持续补齐。遇到问题请附版本号、设备型号、Android 版本和日志提交 Issue。
 
 ## 功能
 
@@ -26,10 +26,10 @@ TCraft Launcher 的 Android 客户端，使用 Kotlin 与 Jetpack Compose 编写
 需要 JDK 17 及以上、Android SDK 35。仓库自带 Gradle Wrapper：
 
 ```bash
-./gradlew :app:assembleRelease
+./gradlew :app:assembleDebug
 ```
 
-Windows 使用 `gradlew.bat`。产物位于 `app/build/outputs/apk/release/app-release.apk`。
+Windows 使用 `gradlew.bat`。产物位于 `app/build/outputs/apk/debug/app-debug.apk`。
 
 - 只打包 `arm64-v8a`，x86 模拟器无法安装。
 - `app/src/main/assets` 内含 JRE 与渲染运行库，体积较大，属于运行必需资源。

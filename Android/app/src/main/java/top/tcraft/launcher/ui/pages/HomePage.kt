@@ -3,6 +3,7 @@ package top.tcraft.launcher.ui.pages
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -13,6 +14,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -23,11 +25,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +54,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import top.tcraft.launcher.Haptics
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.model.Instance
 import top.tcraft.launcher.ui.TclIcons
@@ -226,38 +232,44 @@ fun HomePage(
             Column(
                 Modifier
                     .width(204.dp)
+                    .heightIn(max = 220.dp)
                     .shadow(18.dp, RoundedCornerShape(10.dp))
                     .clip(RoundedCornerShape(10.dp))
                     .background(TclColors.DialogBg.copy(alpha = menuAlpha))
-                    .padding(8.dp)
             ) {
-                MenuRow(TclIcons.layers, "版本选择") {
-                    closeMenu()
-                    onOpenVersionSelect()
-                }
-                Spacer(Modifier.height(2.dp))
-                MenuRow(
-                    TclIcons.settings,
-                    "版本设置",
-                    enabled = instance != null
+                Column(
+                    Modifier
+                        .padding(8.dp)
+                        .verticalScroll(rememberScrollState())
                 ) {
-                    closeMenu()
-                    onOpenInstanceSettings()
-                }
-                Spacer(Modifier.height(2.dp))
-                MenuRow(TclIcons.folder_open, "打开游戏目录", enabled = instance != null) {
-                    closeMenu()
-                    onOpenFolder()
-                }
-                Spacer(Modifier.height(2.dp))
-                MenuRow(TclIcons.external_link, "创建桌面快捷方式", enabled = instance != null) {
-                    closeMenu()
-                    onCreateShortcut()
-                }
-                Spacer(Modifier.height(2.dp))
-                MenuRow(TclIcons.packageIcon, "导出整合包", enabled = instance != null) {
-                    closeMenu()
-                    onExportPack()
+                    MenuRow(TclIcons.layers, "版本选择") {
+                        closeMenu()
+                        onOpenVersionSelect()
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    MenuRow(
+                        TclIcons.settings,
+                        "版本设置",
+                        enabled = instance != null
+                    ) {
+                        closeMenu()
+                        onOpenInstanceSettings()
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    MenuRow(TclIcons.folder_open, "打开游戏目录", enabled = instance != null) {
+                        closeMenu()
+                        onOpenFolder()
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    MenuRow(TclIcons.external_link, "创建桌面快捷方式", enabled = instance != null) {
+                        closeMenu()
+                        onCreateShortcut()
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    MenuRow(TclIcons.packageIcon, "导出整合包", enabled = instance != null) {
+                        closeMenu()
+                        onExportPack()
+                    }
                 }
             }
         }
@@ -337,12 +349,34 @@ private fun MenuButton(open: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun MenuRow(icon: Int, text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.98f else 1f,
+        animationSpec = tween(animDuration(if (pressed) 108 else 144, LauncherPrefs.animSpeed)),
+        label = "menuRowScale"
+    )
+    val bg by animateColorAsState(
+        targetValue = if (pressed && enabled) TclColors.AccentPale2 else Color.Transparent,
+        animationSpec = tween(animDuration(if (pressed) 120 else 180, LauncherPrefs.animSpeed)),
+        label = "menuRowBg"
+    )
     Row(
         Modifier
             .fillMaxWidth()
             .height(42.dp)
+            .scale(scale)
             .clip(RoundedCornerShape(4.dp))
-            .clickNoRipple { if (enabled) onClick() }
+            .background(bg)
+            .clickable(
+                enabled = enabled,
+                interactionSource = interaction,
+                indication = null
+            ) {
+                Haptics.click(context)
+                onClick()
+            }
             .padding(horizontal = 8.dp)
             .alpha(if (enabled) 1f else 0.45f),
         verticalAlignment = Alignment.CenterVertically

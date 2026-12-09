@@ -171,7 +171,7 @@ object NativeGameLauncher {
                 env["LIBGL_ES"] = "3"
                 env["LIBGL_EGL"] = "libmobileglues.so"
                 env["MG_DIR_PATH"] = MobileGluesConfig.prepare(context).absolutePath
-                env["MG_COUNT_LAUNCH"] = "1"
+                if (LauncherPrefs.settingBool("MgCountLaunch", true)) env["MG_COUNT_LAUNCH"] = "1"
             } else {
                 env["LIBGL_ES"] = "2"
                 env["LIBGL_MIPMAP"] = "3"

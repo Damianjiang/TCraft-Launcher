@@ -4096,3 +4096,62 @@ Java # 运行时准备失败，请检查网络、存储空间或手动指定 Jav
 缺少资源索引 #，请重新下载该版本	Missing asset index #; reinstall this version.	缺少資源索引 #，請重新下載該版本
 设备：# # / Android # / #	Device: # # / Android # / #	裝置：# # / Android # / #
 退出码：#\n原因：#	Exit code: #\nReason: #	退出碼：#\n原因：#
+微软登录	Microsoft sign-in	微軟登入
+首次启动会校验游戏文件，之后启动会更快。	The first launch verifies game files; later launches are faster.	首次啟動會校驗遊戲檔案，之後啟動會更快。
+可以在设置里调整内存、渲染器和触控布局。	Adjust memory, renderer and touch layout in Settings.	可以在設定裡調整記憶體、渲染器和觸控佈局。
+启动失败时可在任务详情里查看完整日志。	If launching fails, open the task details for the full log.	啟動失敗時可在任務詳情裡查看完整日誌。
+长按游戏画面可以打开菜单，随时返回启动器。	Long-press the game screen to open the menu and return to the launcher.	長按遊戲畫面可以開啟選單，隨時返回啟動器。
+
+补全运行库	Rebuilding runtime libraries	補全執行階段程式庫
+先准备存储、Java 和图形后端，完成后进入启动页。	Set up storage, Java, and the graphics backend before entering the launcher.	先準備儲存空間、Java 和圖形後端，完成後進入啟動頁。
+首次启动	First launch	首次啟動
+支持原生启动	Native launch supported	支援原生啟動
+不支持原生启动	Native launch unavailable	不支援原生啟動
+内置，安装时解压	Bundled, extracted during install	內建，安裝時解壓縮
+需联网下载	Download required	需連線下載
+安装中…	Installing…	安裝中…
+MobileGlues 适用于 Minecraft 1.17 及以上；低版本会自动回退 GL4ES。渲染器的详细参数可在“设置 → 运行环境 → MobileGlues 设置”中调整，改动会自动保存。	MobileGlues supports Minecraft 1.17 and later; older versions fall back to GL4ES. Adjust renderer details in Settings → Runtime → MobileGlues settings; changes are saved automatically.	MobileGlues 適用於 Minecraft 1.17 及以上；低版本會自動回退 GL4ES。渲染器的詳細參數可在「設定 → 執行環境 → MobileGlues 設定」中調整，變更會自動儲存。
+正在准备…	Preparing…	正在準備…
+进入启动器	Enter launcher	進入啟動器
+下载世界	Download world	下載世界
+下载数据包	Download datapacks	下載資料包
+无法复制图片	Could not copy image	無法複製圖片
+（默认）	(Default)	（預設）
+可运行	Supported	可執行
+不支持启动	Cannot launch	不支援啟動
+MobileGlues 设置	MobileGlues settings	MobileGlues 設定
+已自动保存	Saved automatically	已自動儲存
+记录启动次数（MG_COUNT_LAUNCH）	Count launches (MG_COUNT_LAUNCH)	記錄啟動次數（MG_COUNT_LAUNCH）
+按设备自动	Automatic by device	依裝置自動
+尽量启用	Prefer enabled	盡量啟用
+强制关闭	Force off	強制關閉
+强制启用	Force on	強制啟用
+ANGLE 兼容层	ANGLE compatibility layer	ANGLE 相容層
+部分 Adreno 设备需要 ANGLE 才能正常渲染	Some Adreno devices need ANGLE for correct rendering	部分 Adreno 裝置需要 ANGLE 才能正常繪製
+等级 1（部分忽略）	Level 1 (partially ignored)	等級 1（部分忽略）
+等级 2（完全忽略）	Level 2 (fully ignored)	等級 2（完全忽略）
+GL 错误处理	GL error handling	GL 錯誤處理
+忽略驱动返回的错误，兼容性优先	Ignore driver errors, prioritize compatibility	忽略驅動程式傳回的錯誤，相容性優先
+角深度清除修复	Corner depth clear fix	角落深度清除修正
+自动（默认）	Automatic (default)	自動（預設）
+报告 GL 版本	Report GL version	回報 GL 版本
+伪装给游戏读取的 OpenGL 版本	OpenGL version reported to the game	偽裝給遊戲讀取的 OpenGL 版本
+GLSL 缓存上限	GLSL cache limit	GLSL 快取上限
+0 表示不限制缓存，默认 32 MB。	0 means no cache limit; default is 32 MB.	0 表示不限制快取，預設 32 MB。
+扩展计时查询（EXT_timer_query）	Timer query extension (EXT_timer_query)	擴充計時查詢（EXT_timer_query）
+计算着色器扩展（EXT_compute_shader）	Compute shader extension (EXT_compute_shader)	運算著色器擴充（EXT_compute_shader）
+直接状态访问扩展（EXT_direct_state_access）	Direct state access extension (EXT_direct_state_access)	直接狀態存取擴充（EXT_direct_state_access）
+超高质量	Ultra quality	超高品質
+质量	Quality	品質
+平衡	Balanced	平衡
+性能	Performance	效能
+FSR 1.0 超分	FSR 1.0 upscaling	FSR 1.0 超解析
+降低 GPU 压力，画面会略微变软	Reduces GPU load; the image softens slightly	降低 GPU 負載，畫面會略微變軟
+隐藏并伪装版本	Hide and mask version	隱藏並偽裝版本
+隐藏 MobileGlues 标识	Hide MobileGlues identity	隱藏 MobileGlues 標識
+避免部分反作弊或整合包识别渲染器	Prevent some anti-cheat tools or modpacks from detecting the renderer	避免部分反作弊或整合包識別渲染器
+MultiDraw 优先级	MultiDraw priority	MultiDraw 優先順序
+逗号分隔，越靠前越优先；留空使用默认顺序	Comma-separated; earlier entries have higher priority; leave empty for default order	逗號分隔，越前面越優先；留空使用預設順序
+内置包可用，可立即安装	Bundled package available; install now	內建套件可用，可立即安裝
+未内置，安装时联网下载（约 38 MB）	Not bundled; downloaded during install (about 38 MB)	未內建，安裝時連線下載（約 38 MB）
+内置 MobileGlues 2.x 渲染核心。以下选项直接写入 #，无需保存按钮，重启游戏后生效。	Built-in MobileGlues 2.x render core. These options are written to #; no save button is needed, and changes take effect after restarting the game.	內建 MobileGlues 2.x 渲染核心。以下選項直接寫入 #，無需儲存按鈕，重新啟動遊戲後生效。

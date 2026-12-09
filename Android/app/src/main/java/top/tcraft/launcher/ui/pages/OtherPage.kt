@@ -78,9 +78,25 @@ fun OtherPage(
     onSection: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAccount: () -> Unit,
+    standalone: Boolean = false,
     showDialog: (TclDialog) -> Unit = {},
     onToast: (String, String) -> Unit
 ) {
+    if (standalone) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val narrow = maxWidth < 760.dp
+            val edge = if (narrow) 16.dp else 28.dp
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = edge, end = edge, top = if (narrow) 16.dp else 25.dp, bottom = 28.dp)
+            ) {
+                AutoCascadeContent("tasks") { TasksContent(onToast) }
+            }
+        }
+        return
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val narrow = maxWidth < 760.dp
         val sideWidth = if (maxWidth < 560.dp) 138.dp else 160.dp
@@ -89,9 +105,6 @@ fun OtherPage(
                 Spacer(Modifier.height(12.dp))
                 SideNavItem("关于", TclIcons.info, selected = section == "about", height = 36.dp) {
                     onSection("about")
-                }
-                SideNavItem("任务", TclIcons.download, selected = section == "tasks", height = 36.dp) {
-                    onSection("tasks")
                 }
                 SideNavItem("实用工具", TclIcons.wrench, selected = section == "tools", height = 36.dp) {
                     onSection("tools")

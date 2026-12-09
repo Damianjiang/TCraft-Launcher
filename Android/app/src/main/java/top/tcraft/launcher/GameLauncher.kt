@@ -131,6 +131,13 @@ object GameLauncher {
         extraArgs: List<String>,
         onResult: (String?, String) -> Unit
     ) {
+        val repairRoot = File(instance.gameDir)
+        val repairJson = loadVersionWithInheritance(repairRoot, instance.version)
+        if (repairJson != null) {
+            runCatching {
+                runBlocking { VersionRepository.repairLibraries(repairRoot, repairJson) }
+            }
+        }
         val problem = preflight(context, instance)
         if (problem != null) {
             onResult(problem, "")
@@ -666,7 +673,9 @@ object GameLauncher {
             for (i in 0 until array.length()) {
                 val library = array.optJSONObject(i) ?: continue
                 if (!rulesAllow(library.optJSONArray("rules"))) continue
-                val artifact = library.optJSONObject("downloads")?.optJSONObject("artifact")
+                val downloads = library.optJSONObject("downloads")
+                val artifact = downloads?.optJSONObject("artifact")
+                if (artifact == null && downloads?.optJSONObject("classifiers") != null) continue
                 val path = artifact?.optString("path").orEmpty().ifBlank { mavenPath(library.optString("name")) }
                 if (path.isBlank()) continue
                 val file = File(gameRoot, "libraries/$path")
@@ -751,7 +760,7 @@ object GameLauncher {
         }
     }
 
-    private fun loadVersionWithInheritance(root: File, id: String): JSONObject? {
+    internal fun loadVersionWithInheritance(root: File, id: String): JSONObject? {
         val file = File(root, "versions/$id/$id.json")
         val child = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return null
         val parentId = child.optString("inheritsFrom").ifBlank { return child }

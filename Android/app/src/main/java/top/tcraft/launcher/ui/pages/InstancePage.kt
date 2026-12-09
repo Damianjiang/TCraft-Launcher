@@ -1048,6 +1048,7 @@ fun InstanceDetailPage(
     onSection: (String) -> Unit,
     onBack: () -> Unit,
     onOpenDownload: () -> Unit = {},
+    onOpenDownloadCategory: (String) -> Unit = {},
     showDialog: (TclDialog) -> Unit = {},
     onToast: (String, String) -> Unit
 ) {
@@ -1206,7 +1207,7 @@ fun InstanceDetailPage(
                         onLog = { showLog() }
                     )
                 } else {
-                    DetailSectionContent(section, instance, showDialog, onToast, onSection)
+                    DetailSectionContent(section, instance, showDialog, onToast, onSection, onOpenDownloadCategory)
                 }
             }
         }
@@ -1331,11 +1332,12 @@ private fun DetailSectionContent(
     instance: Instance,
     showDialog: (TclDialog) -> Unit,
     onToast: (String, String) -> Unit,
-    onOpenSection: (String) -> Unit
+    onOpenSection: (String) -> Unit,
+    onOpenDownload: (String) -> Unit
 ) {
     if (section != "settings") {
         AutoCascadeContent(section) {
-            InstanceSectionContent(section, instance, showDialog, onToast, onOpenSection)
+            InstanceSectionContent(section, instance, showDialog, onToast, onOpenSection, onOpenDownload)
         }
         return
     }

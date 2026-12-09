@@ -1,5 +1,6 @@
 package top.tcraft.launcher.ui.components
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -8,14 +9,13 @@ import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,7 +36,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import top.tcraft.launcher.ui.theme.BackOut15
+import top.tcraft.launcher.ui.theme.FluentOut3
 import top.tcraft.launcher.ui.theme.TclColors
 
 private const val PICKAXE_PATH =
@@ -46,6 +46,11 @@ private const val PICKAXE_PATH =
         "67.6 595.8 65.1 735.9 63.315254 883.82034 65.077966 837.29308 144.2 695.488 212.4 " +
         "593.588 228.888 492.4 321.088 395.2 L 873.9 948 c 0.60001 0.59999 1.6 0.6 2.2 0 " +
         "l 87.5 -87.5 c 0.6 -0.7 0.6 -1.6 0 -2.3 z"
+
+private const val STAGE_W = 60f
+private const val STAGE_H = 47f
+private val JfxEaseIn = CubicBezierEasing(0.42f, 0f, 1f, 1f)
+private val JfxEaseOut = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 
 @Composable
 fun TclLoading(
@@ -62,10 +67,10 @@ fun TclLoading(
             animation = keyframes {
                 durationMillis = 2400
                 55f at 0 using LinearEasing
-                55f at 250
-                -20f at 600 using androidx.compose.animation.core.FastOutSlowInEasing
-                30f at 1500 using androidx.compose.animation.core.LinearEasing
-                55f at 2400 using BackOut15
+                55f at 250 using LinearEasing
+                -20f at 600 using JfxEaseIn
+                30f at 1500 using JfxEaseOut
+                55f at 2400 using FluentOut3
             },
             repeatMode = RepeatMode.Restart
         ),
@@ -81,47 +86,83 @@ fun TclLoading(
                 0f at 1499
                 1f at 1500
                 0f at 1650
-                0f at 2399
+                0f at 2400
             },
             repeatMode = RepeatMode.Restart
         ),
         label = "spark"
     )
+    val sparkFly by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = keyframes {
+                durationMillis = 2400
+                0f at 0
+                0f at 1500
+                1f at 1680 using FluentOut3
+                0f at 2400 using LinearEasing
+            },
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "sparkFly"
+    )
     val path = remember { PathParser().parsePathString(PICKAXE_PATH).toPath() }
+    val bounds = remember { path.getBounds() }
+    val sparkPath = remember {
+        Path().apply {
+            moveTo(0f, 0f)
+            lineTo(2f, 0f)
+            lineTo(1f, 4f)
+            close()
+        }
+    }
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
-        Canvas(Modifier.size(size * 1.28f, size)) {
-            val k = this.size.height / 47f
-            val scale = 35f / 948f * k
-            val left = this.size.width / 2f - 30f * k
-            val top = 0f
-            withTransform({
-                translate(left, top)
-                scale(scale, scale, pivot = Offset.Zero)
-                rotate(angle, pivot = Offset(55f, 40f))
-                translate(-62f, -45f)
-            }) {
-                drawPath(path, color, style = Stroke(width = 2f / scale))
-            }
-            if (spark > 0.05f) {
-                val y = top + 41f * k
-                val centerX = left + 10f * k
-                drawLine(
-                    color.copy(alpha = spark),
-                    Offset(centerX - 6f * k, y),
-                    Offset(centerX - 10f * k, y - 7f * k),
-                    strokeWidth = 2f * k
-                )
-                drawLine(
-                    color.copy(alpha = spark),
-                    Offset(centerX + 6f * k, y),
-                    Offset(centerX + 11f * k, y - 7f * k),
-                    strokeWidth = 2f * k
-                )
+        val targetHeight = size.value
+        Box(Modifier.width(size * 1.4f).height(size), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.width(size * 1.4f).height(size)) {
+                val k = (targetHeight - 2f).coerceAtLeast(14f) / STAGE_H
+                val stageW = STAGE_W * k
+                val stageH = STAGE_H * k
+                val left = (this.size.width - stageW) / 2f
+                val top = (this.size.height - stageH) / 2f
+                withTransform({
+                    translate(left, top)
+                    scale(k, k, pivot = Offset.Zero)
+                }) {
+                    drawLine(color, Offset(0f, 48f), Offset(25f, 48f), strokeWidth = 2f)
+                    if (spark > 0.05f) {
+                        val dx = 5f * sparkFly
+                        val dy = 6f * sparkFly
+                        withTransform({
+                            translate(7f - dx, 41f - dy)
+                            rotate(-45f, pivot = Offset.Zero)
+                        }) {
+                            drawPath(sparkPath, color.copy(alpha = spark))
+                        }
+                        withTransform({
+                            translate(14f + dx, 41f - dy)
+                            rotate(45f, pivot = Offset.Zero)
+                        }) {
+                            drawPath(sparkPath, color.copy(alpha = spark))
+                        }
+                    }
+                    withTransform({
+                        rotate(angle, pivot = Offset(55f, 40f))
+                        translate(
+                            10f + bounds.width * (35f / bounds.height) / 2f - bounds.center.x * (35f / bounds.height),
+                            6f + 17.5f - bounds.center.y * (35f / bounds.height)
+                        )
+                        scale(35f / bounds.height, 35f / bounds.height, pivot = Offset.Zero)
+                    }) {
+                        drawPath(path, color, style = Stroke(width = 2f / (35f / bounds.height)))
+                    }
+                }
             }
         }
         if (!text.isNullOrBlank()) {
-            Spacer(Modifier.height(6.dp))
-            TclText(text, 12f, TclColors.TextSecondary, maxLines = 1)
+            Spacer(Modifier.height(4.dp))
+            TclText(text, 16f, TclColors.Text, maxLines = 1)
         }
     }
 }
@@ -132,54 +173,39 @@ fun TclLoadCard(
     stage: String,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "loadCard")
-    val shift by transition.animateFloat(
-        initialValue = -0.35f,
-        targetValue = 1.35f,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 3200
-                -0.35f at 0 using LinearEasing
-                1.35f at 3200 using LinearEasing
-            },
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "barShift"
-    )
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier
-            .widthIn(max = 380.dp)
+            .widthIn(max = 360.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(TclColors.CardTop.copy(alpha = 0.72f))
-            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .clip(shape)
+            .background(TclColors.cardBrush, shape)
+            .border(1.dp, TclColors.CardBorder, shape)
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp)
     ) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TclLoading(size = 34.dp)
+                TclLoading(size = 40.dp)
                 Spacer(Modifier.width(10.dp))
-                TclText(title, 13f, TclColors.Text, FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(9.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(TclColors.Line.copy(alpha = 0.45f))
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(0.26f)
-                        .height(4.dp)
-                        .offset(x = (shift * 250).dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(TclColors.Accent)
+                TclText(
+                    title,
+                    13.5f,
+                    TclColors.Text,
+                    FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
                 )
             }
-            Spacer(Modifier.height(7.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TclText(stage, 11.5f, TclColors.TextSecondary, maxLines = 1, modifier = Modifier.weight(1f))
+            Spacer(Modifier.height(9.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TclText(
+                    stage,
+                    12f,
+                    TclColors.TextSecondary,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+                TclText("", 11f, TclColors.TextTertiary)
             }
         }
     }

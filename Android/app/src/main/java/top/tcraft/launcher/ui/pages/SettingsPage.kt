@@ -71,6 +71,7 @@ import top.tcraft.launcher.InstanceStore
 import top.tcraft.launcher.JreManager
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.MiscService
+import top.tcraft.launcher.MobileGluesConfig
 import top.tcraft.launcher.NativeGameLauncher
 import top.tcraft.launcher.RendererPolicy
 import top.tcraft.launcher.findActivityOrNull
@@ -532,7 +533,7 @@ private fun UiSettings(showDialog: (TclDialog) -> Unit, onToast: (String, String
         val heights = listOf(40, 44, 48, 54, 60)
         SettingRow("标题栏高度") {
             TclDropdown(
-                heights.map { "$it${if (it == 48) "（默认）" else ""}" },
+                heights.map { "$it" + if (it == 48) top.tcraft.launcher.Lang.translate("（默认）") else "" },
                 heights.indexOf(titleHeight).coerceAtLeast(0),
                 width = 140.dp
             ) { i ->
@@ -1276,8 +1277,19 @@ private fun RuntimeSettings(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
+    var javaInstallingMajor by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf("") }
     var tick by remember { mutableIntStateOf(0) }
+    var gluesTick by remember { mutableIntStateOf(0) }
+    val glues = remember(gluesTick) { MobileGluesConfig.snapshot(context) }
+    fun saveGluesInt(key: String, value: Int) {
+        MobileGluesConfig.putInt(context, key, value)
+        gluesTick++
+    }
+    fun saveGluesText(key: String, value: String) {
+        MobileGluesConfig.putString(context, key, value)
+        gluesTick++
+    }
     val root = remember(tick) { GamePaths.root(context) }
     val selected = InstanceStore.selected
     val requiredMajor = selected?.let { GameLauncher.requiredJavaMajor(context, it) } ?: 21
@@ -1334,6 +1346,81 @@ private fun RuntimeSettings(
     }
     Spacer(Modifier.height(12.dp))
 
+    GlassCard(
+        title = "MobileGlues 设置",
+        trailing = {
+            if (gluesTick > 0) TclText("已自动保存", 10.5f, TclColors.Green)
+        }
+    ) {
+        val gluesConfig = File(context.filesDir, "mobileglues/config.json").absolutePath
+        TclText(
+            top.tcraft.launcher.Lang.translate("内置 MobileGlues 2.x 渲染核心。以下选项直接写入 #，无需保存按钮，重启游戏后生效。")
+                .replace("#", gluesConfig),
+            11.5f,
+            TclColors.TextTertiary,
+            lineHeight = 16f
+        )
+        Spacer(Modifier.height(4.dp))
+        TclCheckbox(
+            LauncherPrefs.settingBool("MgCountLaunch", true),
+            "记录启动次数（MG_COUNT_LAUNCH）"
+        ) {
+            LauncherPrefs.setSetting("MgCountLaunch", it)
+            gluesTick++
+        }
+        val angleOptions = listOf("按设备自动", "尽量启用", "强制关闭", "强制启用")
+        val angle = (glues["enableANGLE"]?.toIntOrNull() ?: 0).coerceIn(0, 3)
+        ChoiceSetting("ANGLE 兼容层", "部分 Adreno 设备需要 ANGLE 才能正常渲染", angleOptions, angle, showDialog, width = 160.dp) {
+            saveGluesInt("enableANGLE", it)
+        }
+        val noErrorOptions = listOf("自动", "关闭", "等级 1（部分忽略）", "等级 2（完全忽略）")
+        val noError = (glues["enableNoError"]?.toIntOrNull() ?: 0).coerceIn(0, 3)
+        ChoiceSetting("GL 错误处理", "忽略驱动返回的错误，兼容性优先", noErrorOptions, noError, showDialog, width = 170.dp) {
+            saveGluesInt("enableNoError", it)
+        }
+        TclCheckbox((glues["angleDepthClearFixMode"]?.toIntOrNull() ?: 0) != 0, "角深度清除修复") {
+            saveGluesInt("angleDepthClearFixMode", if (it) 1 else 0)
+        }
+        val glValues = listOf(0, 46, 45, 44, 43, 42, 41, 40, 33, 32)
+        val glLabels = listOf("自动（默认）", "4.6", "4.5", "4.4", "4.3", "4.2", "4.1", "4.0", "3.3", "3.2")
+        val customGl = (glues["customGLVersion"]?.toIntOrNull() ?: 0).coerceIn(0, 46)
+        val glIndex = glValues.indexOf(customGl).let { if (it < 0) 0 else it }
+        ChoiceSetting("报告 GL 版本", "伪装给游戏读取的 OpenGL 版本", glLabels, glIndex, showDialog, width = 155.dp) {
+            saveGluesInt("customGLVersion", glValues[it])
+        }
+        val cache = (glues["maxGlslCacheSize"]?.toIntOrNull() ?: 32).coerceIn(0, 512)
+        SliderRow("GLSL 缓存上限", cache.toFloat(), 0f, 512f, " MB") { raw ->
+            saveGluesInt("maxGlslCacheSize", raw.roundToInt().coerceIn(0, 512))
+        }
+        TclText("0 表示不限制缓存，默认 32 MB。", 10.5f, TclColors.TextTertiary, lineHeight = 15f)
+        TclCheckbox((glues["enableExtTimerQuery"]?.toIntOrNull() ?: 1) != 0, "扩展计时查询（EXT_timer_query）") {
+            saveGluesInt("enableExtTimerQuery", if (it) 1 else 0)
+        }
+        TclCheckbox((glues["enableExtComputeShader"]?.toIntOrNull() ?: 0) != 0, "计算着色器扩展（EXT_compute_shader）") {
+            saveGluesInt("enableExtComputeShader", if (it) 1 else 0)
+        }
+        TclCheckbox((glues["enableExtDirectStateAccess"]?.toIntOrNull() ?: 0) != 0, "直接状态访问扩展（EXT_direct_state_access）") {
+            saveGluesInt("enableExtDirectStateAccess", if (it) 1 else 0)
+        }
+        val fsrOptions = listOf("关闭", "超高质量", "质量", "平衡", "性能")
+        val fsr = (glues["fsr1Setting"]?.toIntOrNull() ?: 0).coerceIn(0, 4)
+        ChoiceSetting("FSR 1.0 超分", "降低 GPU 压力，画面会略微变软", fsrOptions, fsr, showDialog, width = 145.dp) {
+            saveGluesInt("fsr1Setting", it)
+        }
+        val hideOptions = listOf("关闭", "隐藏并伪装版本")
+        val hide = (glues["hideMGEnvLevel"]?.toIntOrNull() ?: 0).coerceIn(0, 1)
+        ChoiceSetting("隐藏 MobileGlues 标识", "避免部分反作弊或整合包识别渲染器", hideOptions, hide, showDialog, width = 170.dp) {
+            saveGluesInt("hideMGEnvLevel", it)
+        }
+        TextSetting(
+            "MultiDraw 优先级",
+            "逗号分隔，越靠前越优先；留空使用默认顺序",
+            glues["multidrawOrder"].orEmpty(),
+            240.dp
+        ) { saveGluesText("multidrawOrder", it) }
+    }
+    Spacer(Modifier.height(12.dp))
+
     GlassCard(title = "Java 运行时") {
         javaMajors.forEachIndexed { index, major ->
             val path = JreManager.javaPath(context, major)
@@ -1343,16 +1430,38 @@ private fun RuntimeSettings(
                 "Java $major · ${JreManager.versionFor(major)}",
                 when {
                     installed -> "已解压 · ${path.absolutePath}"
-                    bundled -> "内置包可用，启动对应版本时自动解压"
-                    JreManager.remoteSupported(major) -> "未内置，首次启动自动下载（约 38 MB）"
+                    bundled -> "内置包可用，可立即安装"
+                    JreManager.remoteSupported(major) -> "未内置，安装时联网下载（约 38 MB）"
                     else -> "当前安装包未内置"
                 },
-                installed
+                installed,
+                action = {
+                    TclButton(
+                        if (javaInstallingMajor == major) "安装中…" else if (installed) "重新安装" else "安装",
+                        TclButtonType.Normal,
+                        Modifier.height(24.dp),
+                        enabled = javaInstallingMajor == 0 && (bundled || JreManager.remoteSupported(major))
+                    ) {
+                        javaInstallingMajor = major
+                        message = "正在准备 Java $major…"
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) {
+                                JreManager.ensure(context, major) { message = it }
+                            }
+                            javaInstallingMajor = 0
+                            tick++
+                            onToast(
+                                if (ok) "Java $major 已就绪" else "Java $major 安装失败",
+                                JreManager.javaPath(context, major).absolutePath
+                            )
+                        }
+                    }
+                }
             )
             if (index != javaMajors.lastIndex) DividerLine()
         }
         Spacer(Modifier.height(8.dp))
-        TclButton("初始化 Java $requiredMajor", TclButtonType.Normal, Modifier.height(28.dp), enabled = !busy) {
+        TclButton("安装当前实例所需 Java $requiredMajor", TclButtonType.Normal, Modifier.height(28.dp), enabled = !busy) {
             busy = true
             message = "正在准备 Java $requiredMajor…"
             scope.launch {
@@ -1398,7 +1507,12 @@ private fun RuntimeSettings(
 }
 
 @Composable
-private fun RuntimeStatusRow(title: String, value: String, ok: Boolean) {
+private fun RuntimeStatusRow(
+    title: String,
+    value: String,
+    ok: Boolean,
+    action: (@Composable () -> Unit)? = null
+) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1412,6 +1526,7 @@ private fun RuntimeStatusRow(title: String, value: String, ok: Boolean) {
         Spacer(Modifier.width(8.dp))
         TclText(title, 12.5f, TclColors.Text, modifier = Modifier.width(116.dp), maxLines = 1)
         TclText(value, 11.5f, TclColors.TextSecondary, modifier = Modifier.weight(1f), maxLines = 2)
+        action?.invoke()
     }
 }
 
