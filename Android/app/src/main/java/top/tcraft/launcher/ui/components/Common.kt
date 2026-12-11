@@ -71,6 +71,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -238,11 +239,12 @@ fun DialogButtons(
 @Composable
 fun Modifier.clickNoRipple(onClick: () -> Unit): Modifier {
     val context = LocalContext.current
+    val view = LocalView.current
     return this.clickable(
         interactionSource = MutableInteractionSource(),
         indication = null,
         onClick = {
-            Haptics.click(context)
+            Haptics.click(context, view)
             onClick()
         }
     )
@@ -547,7 +549,7 @@ fun TitleTab(
 }
 
 @Composable
-fun AccountBadge(name: String, avatar: Int, onClick: () -> Unit, showName: Boolean = true) {
+fun AccountBadge(account: top.tcraft.launcher.model.AccountItem?, onClick: () -> Unit, showName: Boolean = true) {
     Row(
         Modifier
             .height(26.dp)
@@ -557,18 +559,22 @@ fun AccountBadge(name: String, avatar: Int, onClick: () -> Unit, showName: Boole
             .padding(start = 5.dp, end = if (showName) 10.dp else 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier
-                .size(18.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(Color(0xFF2C2C2C))
-        ) {
-            TclPic(avatar, 18.dp)
+        if (account != null) {
+            AccountAvatar(account, 18.dp)
+        } else {
+            Box(
+                Modifier
+                    .size(18.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Color(0xFF2C2C2C))
+            ) {
+                TclPic(top.tcraft.launcher.R.drawable.steve_head, 18.dp)
+            }
         }
         if (showName) {
             Spacer(Modifier.width(7.dp))
             TclText(
-                name,
+                account?.name ?: "未登录",
                 12.5f,
                 Color.White,
                 modifier = Modifier.widthIn(max = 90.dp),

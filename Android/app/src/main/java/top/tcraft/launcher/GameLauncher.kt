@@ -115,13 +115,30 @@ object GameLauncher {
                     onResult("指定的 Java 路径不存在：$manualPath", "")
                 }
             } else {
-                val ready = manual.isFile || JreManager.ensure(context, major) { lastStatus = it }
+                val ready = manual.isFile || ensureJavaForLaunch(context, major)
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    if (!ready) onResult("Java 运行时解压失败，请在设置中手动指定 Java 路径", "")
+                    if (!ready) onResult("Java $major 还没下载好，请到设置 → Java 重新下载", "")
                     else launchInternal(context, instance, major, extraArgs, onResult)
                 }
             }
         }.apply { isDaemon = true; name = "tcl-runtime" }.start()
+    }
+
+    // A missing runtime goes through the install queue, no separate progress bar
+    private fun ensureJavaForLaunch(context: Context, major: Int): Boolean {
+        if (JreManager.installed(context, major)) return true
+        InstallManager.startJava(context, major)
+        val deadline = System.currentTimeMillis() + 30L * 60L * 1000L
+        while (System.currentTimeMillis() < deadline) {
+            if (JreManager.installed(context, major)) return true
+            val task = InstallManager.tasks.lastOrNull { it.javaMajor == major }
+            if (task != null) {
+                lastStatus = task.status
+                if (task.state == InstallManager.STATE_FAILED || task.state == InstallManager.STATE_CANCELLED) return false
+            }
+            Thread.sleep(400L)
+        }
+        return JreManager.installed(context, major)
     }
 
     private fun launchInternal(

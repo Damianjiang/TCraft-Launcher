@@ -207,12 +207,10 @@ fun FirstRunSetup(
                         listOf(8, 17, 21, 25).forEachIndexed { index, major ->
                             val path = JreManager.javaPath(context, major)
                             val installed = path.isFile
-                            val bundled = JreManager.bundled(context, major)
                             val status = when {
                                 installed -> "已安装"
-                                bundled -> "内置，安装时解压"
-                                JreManager.remoteSupported(major) -> "需联网下载"
-                                else -> "当前包未内置"
+                                !JreManager.archSupported(major) -> "当前设备不支持"
+                                else -> "未安装 · 约 ${JreManager.downloadMb(major)} MB"
                             }
                             Row(
                                 Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -234,7 +232,7 @@ fun FirstRunSetup(
                                     if (javaInstallingMajor == major) "安装中…" else if (installed) "重新安装" else "安装",
                                     TclButtonType.Normal,
                                     Modifier.height(24.dp),
-                                    enabled = javaInstallingMajor == 0 && (!installed || bundled || JreManager.remoteSupported(major))
+                                    enabled = javaInstallingMajor == 0 && JreManager.archSupported(major)
                                 ) {
                                     javaInstallingMajor = major
                                     message = "正在准备 Java $major…"

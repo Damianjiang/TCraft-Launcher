@@ -24,7 +24,8 @@ data class AccountItem(
     val accessToken: String = "",
     val clientToken: String = "",
     val refreshToken: String = "",
-    val xuid: String = ""
+    val xuid: String = "",
+    val skin: String = ""
 )
 
 object ResourceCatalog {

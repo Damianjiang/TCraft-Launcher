@@ -77,7 +77,7 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
         lineParams.topMargin = dp(6f)
         content.addView(line, lineParams)
 
-        val pickaxeParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(86f))
+        val pickaxeParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96f))
         pickaxeParams.topMargin = dp(8f)
         content.addView(pickaxe, pickaxeParams)
 
@@ -137,7 +137,7 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
             cornerRadius = dp(3f).toFloat()
         }
         cancelButton.setOnClickListener { onCancel?.invoke() }
-        val cancelParams = LinearLayout.LayoutParams(dp(86f), dp(36f))
+        val cancelParams = LinearLayout.LayoutParams(dp(96f), dp(36f))
         cancelParams.gravity = Gravity.END
         cancelParams.topMargin = dp(16f)
         content.addView(cancelButton, cancelParams)
@@ -291,16 +291,12 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
             style = Paint.Style.FILL
             color = TclColors.Accent.toArgb()
         }
-        private val path: Path = PathParser.createPathFromPathData(PICKAXE_PATH) ?: Path()
-        private val bounds = RectF(49f, 49f, 964f, 949f)
-        private val sparkPath = Path().apply {
-            moveTo(0f, 0f)
-            lineTo(2f, 0f)
-            lineTo(1f, 4f)
-            close()
-        }
-        private val animator = ValueAnimator.ofFloat(0f, 2400f).apply {
-            duration = 2400
+        private val path: Path = PathParser.createPathFromPathData(PickaxeStage.PATH) ?: Path()
+        private val bounds = boundsOf(path)
+        private val glyphScale = PickaxeStage.GLYPH_H / bounds.height().coerceAtLeast(1f)
+        private val shard = Path()
+        private val animator = ValueAnimator.ofFloat(0f, PickaxeStage.CYCLE_MS).apply {
+            duration = PickaxeStage.CYCLE_MS.toLong()
             repeatCount = ValueAnimator.INFINITE
             repeatMode = ValueAnimator.RESTART
             interpolator = android.view.animation.LinearInterpolator()
@@ -318,53 +314,104 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
         override fun onDraw(canvas: Canvas) {
             val t = animator.animatedValue as? Float ?: 0f
             val angle = when {
-                t <= 250f -> 55f
-                t <= 600f -> lerp(55f, -20f, easeIn((t - 250f) / 350f))
-                t <= 1500f -> lerp(-20f, 30f, easeOut((t - 600f) / 900f))
-                else -> lerp(30f, 55f, easeOut3((t - 1500f) / 900f))
+                t <= PickaxeStage.REST_MS -> PickaxeStage.REST_ANGLE
+                t <= PickaxeStage.STRIKE_MS -> lerp(
+                    PickaxeStage.REST_ANGLE,
+                    PickaxeStage.STRIKE_ANGLE,
+                    easeIn((t - PickaxeStage.REST_MS) / (PickaxeStage.STRIKE_MS - PickaxeStage.REST_MS))
+                )
+                t <= PickaxeStage.LIFT_MS -> lerp(
+                    PickaxeStage.STRIKE_ANGLE,
+                    PickaxeStage.LIFT_ANGLE,
+                    easeOut((t - PickaxeStage.STRIKE_MS) / (PickaxeStage.LIFT_MS - PickaxeStage.STRIKE_MS))
+                )
+                else -> lerp(
+                    PickaxeStage.LIFT_ANGLE,
+                    PickaxeStage.REST_ANGLE,
+                    easeOut3((t - PickaxeStage.LIFT_MS) / (PickaxeStage.CYCLE_MS - PickaxeStage.LIFT_MS))
+                )
             }
-            val spark = when {
-                t in 1499f..1650f -> 1f
-                else -> 0f
-            }
-            val fly = when {
-                t <= 1500f -> 0f
-                t <= 1680f -> easeOut3((t - 1500f) / 180f)
-                else -> 1f
-            }
-            val k = (height - 2f) / 47f
-            val stageW = 60f * k
-            val stageH = 47f * k
+            val debris = if (t <= PickaxeStage.STRIKE_MS) 0f
+            else ((t - PickaxeStage.STRIKE_MS) / PickaxeStage.DEBRIS_MS).coerceIn(0f, 1f)
+            val flash = if (t >= PickaxeStage.STRIKE_MS && t <= PickaxeStage.STRIKE_MS + 150f) {
+                1f - (t - PickaxeStage.STRIKE_MS) / 150f
+            } else 0f
+
+            val k = (height - 2f) / PickaxeStage.H
+            val stageW = PickaxeStage.W * k
+            val stageH = PickaxeStage.H * k
             val left = (width - stageW) / 2f
             val top = (height - stageH) / 2f
             canvas.save()
             canvas.translate(left, top)
             canvas.scale(k, k)
-            paint.strokeWidth = 2f
-            canvas.drawLine(0f, 48f, 25f, 48f, paint)
-            if (spark > 0.05f) {
-                val dx = 5f * fly
-                val dy = 6f * fly
-                sparkPaint.alpha = (spark * 255).toInt()
-                drawSpark(canvas, 7f - dx, 41f - dy, -45f)
-                drawSpark(canvas, 14f + dx, 41f - dy, 45f)
+            canvas.clipRect(0f, 0f, PickaxeStage.W, PickaxeStage.H)
+
+            val groundY = PickaxeStage.GROUND_Y
+            paint.strokeWidth = 1.1f
+            paint.alpha = 72
+            canvas.drawLine(
+                PickaxeStage.GROUND_X0 + 5f, groundY + 3.2f,
+                PickaxeStage.GROUND_X1 - 6f, groundY + 3.2f, paint
+            )
+            paint.alpha = 255
+            paint.strokeWidth = 2.2f
+            canvas.drawLine(PickaxeStage.GROUND_X0, groundY, PickaxeStage.GROUND_X1, groundY, paint)
+            if (flash > 0.01f) {
+                paint.strokeWidth = 2.2f + 2.4f * flash
+                canvas.drawLine(
+                    PickaxeStage.IMPACT_X - 4.5f, groundY,
+                    PickaxeStage.IMPACT_X + 4.5f, groundY, paint
+                )
+                paint.strokeWidth = 2.2f
             }
-            val scale = 35f / bounds.height()
-            canvas.save()
-            canvas.rotate(angle, 55f, 40f)
-            canvas.translate(10f + bounds.width() * scale / 2f - bounds.centerX() * scale, 6f + 17.5f - bounds.centerY() * scale)
-            canvas.scale(scale, scale)
-            paint.strokeWidth = 2f / scale
+
+            if (debris > 0.02f) drawDebris(canvas, debris)
+
+            // Clip at the ground line so the swing never draws over it
+            val glyphSave = canvas.save()
+            canvas.clipRect(0f, 0f, PickaxeStage.W, PickaxeStage.GROUND_Y)
+            canvas.rotate(angle, PickaxeStage.PIVOT_X, PickaxeStage.PIVOT_Y)
+            canvas.translate(
+                PickaxeStage.GLYPH_CX - bounds.centerX() * glyphScale,
+                PickaxeStage.GLYPH_CY - bounds.centerY() * glyphScale
+            )
+            canvas.scale(glyphScale, glyphScale)
+            paint.strokeWidth = 2.2f / glyphScale
             canvas.drawPath(path, paint)
-            canvas.restore()
+            canvas.restoreToCount(glyphSave)
+
             canvas.restore()
         }
 
-        private fun drawSpark(canvas: Canvas, x: Float, y: Float, rotation: Float) {
+        private fun drawDebris(canvas: Canvas, progress: Float) {
+            val eased = 1f - (1f - progress) * (1f - progress)
+            val alpha = (1f - eased).coerceIn(0f, 1f)
+            if (alpha <= 0.02f) return
+            val y = PickaxeStage.GROUND_Y
+            val x = PickaxeStage.IMPACT_X
+            sparkPaint.alpha = (alpha * 0.9f * 255).toInt()
+            shardAt(canvas, x - 3.4f - 6.5f * eased, y - 1.2f - 7.4f * eased, -34f + 26f * eased, 1.5f)
+            sparkPaint.alpha = (alpha * 0.85f * 255).toInt()
+            shardAt(canvas, x + 3.2f + 5.6f * eased, y - 1.4f - 6.2f * eased, 30f - 22f * eased, 1.25f)
+            sparkPaint.alpha = (alpha * 0.7f * 255).toInt()
+            shardAt(canvas, x + 0.6f, y - 2.2f - 9.2f * eased, 12f + 18f * eased, 0.95f)
+            sparkPaint.alpha = 255
+        }
+
+        // Path.getBounds() is API 34, computeBounds is the only option at minSdk 26
+        @Suppress("DEPRECATION")
+        private fun boundsOf(p: Path): RectF = RectF().also { p.computeBounds(it, true) }
+
+        private fun shardAt(canvas: Canvas, x: Float, y: Float, rotation: Float, size: Float) {
+            shard.reset()
+            shard.moveTo(x - size, y + size * 0.5f)
+            shard.lineTo(x + size * 0.7f, y - size)
+            shard.lineTo(x + size, y + size * 0.8f)
+            shard.close()
             canvas.save()
-            canvas.translate(x, y)
-            canvas.rotate(rotation)
-            canvas.drawPath(sparkPath, sparkPaint)
+            canvas.rotate(rotation, x, y)
+            canvas.drawPath(shard, sparkPaint)
             canvas.restore()
         }
 
@@ -375,14 +422,6 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
     }
 
     companion object {
-        private const val PICKAXE_PATH =
-            "M 963.6 858.2 410.816 305.504 C 508.116 213.304 609.204 196.8 711.104 128.6 " +
-                "837.11367 49.573762 879.34045 50.334062 751.5 49.5 611.3 52 471.8 96.2 353.3 182.4 " +
-                "309.8 155.7 252.1 161.2 214.5 198.9 176.9 236.6 171.3 294.2 198 337.7 111.8 456.3 " +
-                "67.6 595.8 65.1 735.9 63.315254 883.82034 65.077966 837.29308 144.2 695.488 212.4 " +
-                "593.588 228.888 492.4 321.088 395.2 L 873.9 948 c 0.60001 0.59999 1.6 0.6 2.2 0 " +
-                "l 87.5 -87.5 c 0.6 -0.7 0.6 -1.6 0 -2.3 z"
-
         private val HINTS = listOf(
             "首次启动会校验游戏文件，之后启动会更快。",
             "可以在设置里调整内存、渲染器和触控布局。",
@@ -391,3 +430,4 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
         )
     }
 }
+

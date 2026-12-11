@@ -12,6 +12,7 @@ import java.net.URL
 
 object MiscService {
     const val REPO = "Damianjiang/TCraft-Launcher"
+    private const val CONTENT_HOST = "https://launchercontent.mojang.com"
 
     data class ApkRelease(
         val version: String,
@@ -149,13 +150,21 @@ object MiscService {
             val list = ArrayList<NewsItem>()
             for (i in 0 until entries.length()) {
                 val item = entries.optJSONObject(i) ?: continue
+                // news image is relative to the content host
+                val image = item.optJSONObject("newsPageImage")?.optString("url").orEmpty()
+                    .ifBlank { item.optJSONObject("playPageImage")?.optString("url").orEmpty() }
                 list.add(
                     NewsItem(
                         title = item.optString("title"),
                         category = item.optString("category"),
                         date = item.optString("date").take(10),
                         summary = item.optString("tagline").ifBlank { item.optString("text") },
-                        link = item.optString("readMoreLink")
+                        link = item.optString("readMoreLink"),
+                        image = when {
+                            image.isBlank() -> ""
+                            image.startsWith("http") -> image
+                            else -> CONTENT_HOST + image
+                        }
                     )
                 )
             }
@@ -196,5 +205,6 @@ data class NewsItem(
     val category: String,
     val date: String,
     val summary: String,
-    val link: String
+    val link: String,
+    val image: String = ""
 )

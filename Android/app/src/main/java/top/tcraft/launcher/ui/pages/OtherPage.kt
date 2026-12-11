@@ -2,6 +2,8 @@
 
 package top.tcraft.launcher.ui.pages
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,15 +23,28 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import android.os.Build
@@ -49,6 +64,7 @@ import top.tcraft.launcher.InstancePaths
 import top.tcraft.launcher.InstanceStore
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.MiscService
+import top.tcraft.launcher.NetworkSettings
 import top.tcraft.launcher.NewsItem
 import top.tcraft.launcher.ui.TclDialog
 import top.tcraft.launcher.ui.TclIcons
@@ -56,8 +72,11 @@ import top.tcraft.launcher.ui.components.DividerLine
 import top.tcraft.launcher.ui.components.AutoCascadeContent
 import top.tcraft.launcher.ui.components.EmptyHint
 import top.tcraft.launcher.ui.components.Tag
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.net.URL
 import top.tcraft.launcher.ui.components.GlassCard
 import top.tcraft.launcher.ui.components.KVRow
 import top.tcraft.launcher.ui.components.PageHeader
@@ -176,18 +195,20 @@ private fun AboutContent(
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(36.dp)
-                .clickNoRipple { legalOpen = !legalOpen },
+                .clickNoRipple { legalOpen = !legalOpen }
+                .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             TclText(
-                "NOT AN OFFICIAL MINECRAFT PRODUCT.",
-                12.5f,
+                "NOT AN OFFICIAL MINECRAFT PRODUCT.\nNOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.\n" +
+                    "非 MINECRAFT 官方产品。未经 MOJANG 或 MICROSOFT 批准，也不与 MOJANG 或 MICROSOFT 关联。",
+                12f,
                 TclColors.Text,
                 FontWeight.Bold,
                 modifier = Modifier.weight(1f),
-                maxLines = 1
+                lineHeight = 17f
             )
+            Spacer(Modifier.width(10.dp))
             TclText(if (legalOpen) "收起" else "展开", 11f, TclColors.Accent)
         }
         androidx.compose.animation.AnimatedVisibility(
@@ -195,19 +216,50 @@ private fun AboutContent(
             enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
             exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
         ) {
-            TclText(
-                "非 MINECRAFT 官方产品。未经 MOJANG 或 MICROSOFT 批准，也不与 MOJANG 或 MICROSOFT 关联。\n\n" +
-                    "TCraft Launcher（简称 TCL）由个人开发者 Damian2012 独立开发与维护，与 Mojang Studios、" +
-                    "Microsoft、网易均无隶属、赞助、授权、合作或背书关系。\n\n" +
-                    "本启动器不包含、不分发 Minecraft 游戏本体或任何游戏文件，不提供破解、盗版或绕过正版验证的功能。",
-                11.5f,
-                TclColors.TextSecondary,
-                lineHeight = 17f
-            )
+            Column {
+                Spacer(Modifier.height(8.dp))
+                TclText(
+                    "Minecraft、Minecraft 徽标及相关名称、品牌、图像与音效的著作权和商标权，均归 Mojang Synergies AB 与 Microsoft 所有，" +
+                        "本启动器不主张任何权利，也不将 Minecraft 名称用作自身的主标题或标识。\n\n" +
+                        "TCraft Launcher（简称 TCL）由个人开发者 Damian2012 独立开发与维护，与 Mojang Studios、Microsoft、" +
+                        "网易（Minecraft 中国代理）均无隶属、赞助、授权、合作或背书关系，也未获其审查或认可。\n\n" +
+                        "本启动器不包含、不分发 Minecraft 游戏本体或任何游戏文件，不提供破解、盗版、绕过正版验证或规避付费的功能；" +
+                        "游戏本体与更新始终来自官方渠道。TCL 不运营也不代理任何 Minecraft 服务器，联机功能只负责把你已连接的设备互相连通。\n\n" +
+                        "使用本启动器前，请确认：你已通过官方渠道购买 Minecraft: Java Edition 并持有有效账户，" +
+                        "已阅读并同意《Minecraft 最终用户许可协议》（EULA）与《Minecraft 使用准则》；未成年人须取得监护人同意。" +
+                        "首次启动时还需阅读并同意本启动器的《用户协议》与《隐私政策》。使用本软件的风险由你自行承担。\n\n" +
+                        "本启动器完全免费，不出售、不租赁、不设付费解锁，也不将 Minecraft 品牌用于商业推广。" +
+                        "任何以 TCL 名义收费的行为均与本人无关，也不能作为获得 Minecraft 的途径。",
+                    11.5f,
+                    TclColors.TextSecondary,
+                    lineHeight = 18f
+                )
+                Spacer(Modifier.height(10.dp))
+                TclText(
+                    "开发者、发布者与责任方均为个人开发者 Damian2012。本软件按「现状」提供，不对使用或无法使用本软件造成的直接、" +
+                        "间接损失承担责任；对存档、配置等文件的操作请自行备份。\n\n" +
+                        "侵权投诉、合规问题与功能反馈：orange38665@qq.com；GitHub Issues" +
+                        "（https://github.com/Damianjiang/TCraft-Launcher/issues）。涉及 Minecraft 品牌的投诉，" +
+                        "也可通过 https://help.minecraft.net/ 联系 Mojang。\n\n" +
+                        "Minecraft EULA：https://www.minecraft.net/eula\n" +
+                        "Minecraft 使用准则：https://www.minecraft.net/usage-guidelines\n" +
+                        "本启动器使用了 Lucide 图标库（ISC 协议）等开源组件，相关权利归各自作者所有。",
+                    11.5f,
+                    TclColors.TextSecondary,
+                    lineHeight = 18f
+                )
+            }
         }
     }
     Spacer(Modifier.height(16.dp))
     GlassCard(title = "法律与隐私") {
+        TclText(
+            "使用本启动器前，请阅读并同意以下文档：",
+            12f,
+            TclColors.TextSecondary,
+            lineHeight = 17f
+        )
+        Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             TclText(
                 "用户协议",
@@ -241,7 +293,7 @@ private fun AboutContent(
             TclButton("加入 QQ 群", TclButtonType.Theme) {
                 openBrowser(context, "https://qm.qq.com/q/UONlv4VgwE", onToast)
             }
-            TclButton("开源地址", TclButtonType.Normal) {
+            TclButton("打开 GitHub 仓库", TclButtonType.Normal) {
                 openBrowser(context, "https://github.com/Damianjiang/TCraft-Launcher", onToast)
             }
             TclButton(if (updating) "下载 ${updateText}" else "检查并安装更新", TclButtonType.Highlight) {
@@ -271,6 +323,8 @@ private fun AboutContent(
                 }
             }
         }
+        Spacer(Modifier.height(6.dp))
+        TclText("群号 1131373915 · 获取更新、反馈问题", 11f, TclColors.TextTertiary)
         Spacer(Modifier.height(8.dp))
         TclText("当前构建：v${BuildConfig.VERSION_NAME}", 11.5f, TclColors.TextSecondary)
         Spacer(Modifier.height(6.dp))
@@ -302,12 +356,25 @@ private fun AboutContent(
     Spacer(Modifier.height(16.dp))
     GlassCard(title = "参考与致谢") {
         TclText(
-            "TCL 的功能规划与交互设计参考了社区启动器的通用做法，界面与代码均为独立编写。" +
+            "TCL 的功能规划与交互设计参考了社区启动器的通用做法，界面与代码均为独立编写，与其他启动器无隶属、赞助或背书关系。\n" +
                 "图标来自 Lucide（ISC），联机能力来自 EasyTier，图形兼容层使用 MobileGlues（LGPL-2.1），在此一并致谢。",
             11.5f,
             TclColors.TextSecondary,
+            lineHeight = 18f
+        )
+    }
+    Spacer(Modifier.height(16.dp))
+    GlassCard(title = "开源地址") {
+        TclText(
+            "欢迎提交 Issue 与 Pull Request，也欢迎 Star 支持。",
+            12f,
+            TclColors.TextSecondary,
             lineHeight = 17f
         )
+        Spacer(Modifier.height(10.dp))
+        TclButton("打开 GitHub 仓库", TclButtonType.Normal) {
+            openBrowser(context, "https://github.com/Damianjiang/TCraft-Launcher", onToast)
+        }
     }
 }
 
@@ -546,7 +613,7 @@ private fun TasksContent(onToast: (String, String) -> Unit) {
     val tasks = InstallManager.tasks
     val runningGame = top.tcraft.launcher.GameLauncher.runningInstance
     PageHeader("任务", "安装任务按顺序执行，可以同时排队多个版本；游戏运行状态也集中在这里。")
-    GlassCard(title = if (InstallManager.running) "安装队列 · 进行中" else "安装队列") {
+    GlassCard(title = if (InstallManager.running) "任务队列 · 进行中" else "任务队列") {
         if (tasks.isEmpty()) {
             TclText("暂无安装任务。", 12f, TclColors.TextSecondary)
         } else {
@@ -554,8 +621,14 @@ private fun TasksContent(onToast: (String, String) -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         TclText(
-                            "${task.version.id} · ${task.type}" +
-                                (task.loaderVersion?.takeIf { it.isNotBlank() }?.let { " $it" } ?: ""),
+                            when {
+                                task.javaMajor > 0 -> "Java ${task.javaMajor} 运行时"
+                                task.isResource -> task.resourceProject?.title.orEmpty() +
+                                    " · ${task.resourceCategory}" +
+                                    (task.resourceTarget.takeIf { it.isNotBlank() }?.let { " → $it" } ?: "")
+                                else -> "${task.version.id} · ${task.type}" +
+                                    (task.loaderVersion?.takeIf { it.isNotBlank() }?.let { " $it" } ?: "")
+                            },
                             12.5f,
                             TclColors.Text,
                             FontWeight.SemiBold,
@@ -591,16 +664,24 @@ private fun TasksContent(onToast: (String, String) -> Unit) {
                 if (task.state == InstallManager.STATE_RUNNING) {
                     Spacer(Modifier.height(5.dp))
                     TclProgress(task.progress, Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(4.dp))
-                    Row {
-                        TclText(
-                            "已下载 ${DownloadMonitor.formatBytes(stats.bytes)} · 文件 ${stats.filesDone}/${stats.filesTotal}",
-                            10.5f,
-                            TclColors.TextTertiary,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1
-                        )
-                        TclText("${DownloadMonitor.formatBytes(stats.speed)}/秒", 10.5f, TclColors.TextTertiary)
+                    if (!task.isResource || stats.bytes > 0L) {
+                        Spacer(Modifier.height(4.dp))
+                        val detail = buildList {
+                            if (stats.bytes > 0L) add("已下载 ${DownloadMonitor.formatBytes(stats.bytes)}")
+                            if (stats.filesTotal > 0) add("文件 ${stats.filesDone}/${stats.filesTotal}")
+                        }.joinToString(" · ")
+                        Row {
+                            TclText(
+                                detail.ifBlank { "准备下载" },
+                                10.5f,
+                                TclColors.TextTertiary,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1
+                            )
+                            if (stats.speed > 0L) {
+                                TclText("${DownloadMonitor.formatBytes(stats.speed)}/秒", 10.5f, TclColors.TextTertiary)
+                            }
+                        }
                     }
                 }
                 if (index != tasks.lastIndex) {
@@ -675,35 +756,165 @@ private fun NewsContent(onToast: (String, String) -> Unit) {
         loading = false
     }
     PageHeader("Minecraft 新闻", "来自 Mojang 官方启动器内容接口。")
-    GlassCard(title = "最新") {
-        when {
-            loading -> TclText("正在加载新闻…", 12f, TclColors.TextSecondary)
-            error != null -> {
-                TclText("加载失败：$error", 12f, TclColors.RedDark)
-                Spacer(Modifier.height(6.dp))
-                TclButton("重试", TclButtonType.Theme, Modifier.height(28.dp)) { reload++ }
+    val shown = news.take(12)
+    when {
+        loading -> NewsSkeleton()
+        error != null -> GlassCard {
+            TclText("加载失败：$error", 12f, TclColors.RedDark)
+            Spacer(Modifier.height(6.dp))
+            TclButton("重试", TclButtonType.Theme, Modifier.height(28.dp)) { reload++ }
+        }
+        shown.isEmpty() -> GlassCard { EmptyHint("暂时没有新闻") }
+        else -> shown.forEachIndexed { index, item ->
+            NewsCard(item) {
+                if (!MiscService.openUrl(context, item.link)) onToast("无法打开", item.link)
             }
-            news.isEmpty() -> EmptyHint("暂时没有新闻")
-            else -> news.take(12).forEachIndexed { index, item ->
-                Column(
+            if (index != shown.lastIndex) Spacer(Modifier.height(14.dp))
+        }
+    }
+}
+
+@Composable
+private fun NewsSkeleton() {
+    val pulse = rememberInfiniteTransition(label = "newsSkeleton")
+    val alpha by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.45f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(750, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "newsSkeletonAlpha"
+    )
+    repeat(5) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .graphicsLayer { this.alpha = alpha }
+                .clip(RoundedCornerShape(8.dp))
+                .background(TclColors.cardBg)
+                .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 18.dp)
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                SkeletonBar(Modifier.width(150.dp).height(14.dp), 4.dp)
+                Spacer(Modifier.height(10.dp))
+                Box(
                     Modifier
                         .fillMaxWidth()
-                        .clickNoRipple {
-                            if (!MiscService.openUrl(context, item.link)) onToast("无法打开", item.link)
-                        }
-                        .padding(vertical = 6.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TclText(item.title, 12.5f, TclColors.Text, FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 2)
-                        Spacer(Modifier.width(6.dp))
-                        TclText(item.date, 10.5f, TclColors.TextTertiary)
-                    }
-                    if (item.summary.isNotBlank()) {
-                        TclText(item.summary, 11f, TclColors.TextSecondary, lineHeight = 15f, maxLines = 2)
-                    }
-                }
-                if (index != news.take(12).lastIndex) DividerLine()
+                        .height(120.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(TclColors.Line),
+                    contentAlignment = Alignment.Center
+                ) { SkeletonSpinner() }
+                Spacer(Modifier.height(10.dp))
+                SkeletonBar(Modifier.fillMaxWidth(0.6f).height(11.dp), 4.dp)
+                Spacer(Modifier.height(8.dp))
+                SkeletonBar(Modifier.fillMaxWidth(0.48f).height(11.dp), 4.dp)
             }
+        }
+        Spacer(Modifier.height(14.dp))
+    }
+}
+
+@Composable
+private fun SkeletonBar(modifier: Modifier, radius: Dp) {
+    Box(modifier.clip(RoundedCornerShape(radius)).background(TclColors.Line))
+}
+
+@Composable
+private fun SkeletonSpinner() {
+    val spin = rememberInfiniteTransition(label = "newsSkeletonSpin")
+    val angle by spin.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "newsSkeletonAngle"
+    )
+    androidx.compose.foundation.Canvas(Modifier.size(22.dp)) {
+        drawArc(
+            color = TclColors.Text.copy(alpha = 0.35f),
+            startAngle = angle,
+            sweepAngle = 270f,
+            useCenter = false,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = 2.5.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round
+            )
+        )
+    }
+}
+
+@Composable
+private fun NewsCard(item: NewsItem, onOpen: () -> Unit) {
+    GlassCard(title = item.title.ifBlank { "Minecraft 新闻" }) {
+        if (item.image.isNotBlank()) {
+            NewsImage(item.image)
+            Spacer(Modifier.height(10.dp))
+        }
+        if (item.date.isNotBlank()) {
+            TclText(item.date, 11.5f, TclColors.TextTertiary)
+            Spacer(Modifier.height(4.dp))
+        }
+        if (item.summary.isNotBlank()) {
+            TclText(item.summary, 12.5f, TclColors.Text, lineHeight = 18f)
+        }
+        if (item.link.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            TclText(
+                "查看原文",
+                12f,
+                TclColors.Accent,
+                modifier = Modifier.clickNoRipple(onOpen)
+            )
+        }
+    }
+}
+
+private val newsImageCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+
+@Composable
+private fun NewsImage(url: String) {
+    val bitmap by produceState<ImageBitmap?>(initialValue = newsImageCache[url], key1 = url) {
+        value = newsImageCache[url]
+        if (value != null) return@produceState
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val connection = NetworkSettings.connection(URL(url)).apply {
+                    connectTimeout = NetworkSettings.timeoutMs()
+                    readTimeout = NetworkSettings.timeoutMs()
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
+                }
+                try {
+                    if (connection.responseCode !in 200..299) return@runCatching null
+                    connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                        ?.asImageBitmap()
+                        ?.also { newsImageCache[url] = it }
+                } finally {
+                    connection.disconnect()
+                }
+            }.getOrNull()
+        }
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(160.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(TclColors.Line.copy(alpha = 0.22f)),
+        contentAlignment = Alignment.Center
+    ) {
+        val image = bitmap
+        if (image != null) {
+            Image(
+                bitmap = image,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
         }
     }
 }

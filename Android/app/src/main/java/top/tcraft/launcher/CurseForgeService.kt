@@ -150,13 +150,14 @@ object CurseForgeService {
         category: String,
         version: ResourceFileVersion,
         instance: top.tcraft.launcher.model.Instance,
-        onProgress: (String) -> Unit
+        onProgress: (String) -> Unit,
+        onBytes: ((Long, Long) -> Unit)? = null
     ): InstalledResource = withContext(Dispatchers.IO) {
         val targetDir = File(InstancePaths.dataDir(instance), folder(category)).apply { mkdirs() }
         val targetFile = DownloadNaming.preferred(project.title, version.versionNumber, version.fileName)
         val target = File(targetDir, targetFile)
         onProgress("下载 $targetFile")
-        download(version.downloadUrl, target)
+        download(version.downloadUrl, target, onBytes)
         InstalledResource(project.title, targetFile)
     }
 
@@ -164,7 +165,8 @@ object CurseForgeService {
         context: android.content.Context,
         project: ModrinthProject,
         selectedVersion: ResourceFileVersion? = null,
-        onProgress: (String) -> Unit
+        onProgress: (String) -> Unit,
+        onBytes: ((Long, Long) -> Unit)? = null
     ): InstalledResource = withContext(Dispatchers.IO) {
         onProgress("读取 CurseForge 整合包")
         val fileName: String
@@ -193,7 +195,7 @@ object CurseForgeService {
         if (url.isBlank()) throw IllegalStateException("整合包下载地址为空")
         val temp = File(context.cacheDir, "cf-modpack-${project.id}-${System.currentTimeMillis()}.zip")
         onProgress("下载整合包 $fileName")
-        download(url, temp)
+        download(url, temp, onBytes)
         try {
             var manifestText: String? = null
             java.util.zip.ZipInputStream(temp.inputStream().buffered()).use { zip ->
@@ -464,12 +466,12 @@ object CurseForgeService {
         }
     }
 
-    private fun download(url: String, target: File) {
+    private fun download(url: String, target: File, onBytes: ((Long, Long) -> Unit)? = null) {
         val candidates = listOf(url, mirrorFile(url)).filter { it.isNotBlank() }.distinct()
         var last: Throwable? = null
         for (candidate in candidates) {
             try {
-                downloadOnce(candidate, target)
+                downloadOnce(candidate, target, onBytes)
                 return
             } catch (t: Throwable) {
                 last = t
@@ -490,7 +492,7 @@ object CurseForgeService {
         return ""
     }
 
-    private fun downloadOnce(url: String, target: File) {
+    private fun downloadOnce(url: String, target: File, onBytes: ((Long, Long) -> Unit)? = null) {
         val connection = NetworkSettings.connection(URL(url)).apply {
             connectTimeout = NetworkSettings.timeoutMs()
             readTimeout = NetworkSettings.timeoutMs()
@@ -501,8 +503,11 @@ object CurseForgeService {
             val code = connection.responseCode
             if (code !in 200..299) throw IllegalStateException("下载失败（HTTP $code）")
             target.parentFile?.mkdirs()
+            val length = connection.contentLengthLong
             connection.inputStream.use { input ->
-                FileOutputStream(target).use { output -> NetThrottle.copy(input, output) }
+                FileOutputStream(target).use { output ->
+                    NetThrottle.copy(input, output) { done -> onBytes?.invoke(done, length) }
+                }
             }
         } finally {
             connection.disconnect()

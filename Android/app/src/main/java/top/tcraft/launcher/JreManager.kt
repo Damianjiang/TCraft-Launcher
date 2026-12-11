@@ -8,16 +8,32 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
+import java.util.concurrent.CancellationException
 import kotlin.math.max
 
+// Java runtimes are downloaded on demand, the package ships no JRE
+// Sources are the Android OpenJDK volumes: universal holds shared files, bin-<abi> the arch bits
 object JreManager {
     private const val REMOTE_ROOT =
         "https://raw.githubusercontent.com/FCL-Team/FoldCraftLauncher/main/FCL/src/main/jreAssets/app_runtime/java"
 
+    private val MIRRORS = listOf(
+        "https://gh-proxy.com/",
+        "https://ghfast.top/"
+    )
+
     private val KNOWN_HASHES = mapOf(
         "jre25/universal.tar.xz" to "8e6471a849f73b4ece16191fab24b00a83d5ad34bcd65a34139811a8f0d541cb",
         "jre25/bin-arm64.tar.xz" to "c64de04c6fc45ec381962c92ac4f72579e0818d2812cabe6f9920c5cb51dcfaf"
+    )
+
+    // Rounded sizes in MB, shown to the user before downloading. jre25 has no x86 volume
+    private val universalMb = mapOf("jre8" to 9, "jre17" to 16, "jre21" to 18, "jre25" to 31)
+    private val platformMb = mapOf(
+        "jre8" to mapOf("arm64" to 4, "arm" to 3, "x86_64" to 5, "x86" to 4),
+        "jre17" to mapOf("arm64" to 4, "arm" to 4, "x86_64" to 6, "x86" to 5),
+        "jre21" to mapOf("arm64" to 5, "arm" to 5, "x86_64" to 6, "x86" to 5),
+        "jre25" to mapOf("arm64" to 5)
     )
 
     fun versionFor(major: Int): String = when {
@@ -32,16 +48,7 @@ object JreManager {
 
     fun installed(context: Context, major: Int = 21): Boolean = javaPath(context, major).isFile
 
-    fun bundled(context: Context, major: Int = 21): Boolean {
-        val version = versionFor(major)
-        val arch = abiTag()
-        return hasAsset(context, "jre/$version/universal.tar.xz") &&
-            hasAsset(context, "jre/$version/bin-$arch.tar.xz")
-    }
-
-    fun remoteSupported(major: Int = 25): Boolean = versionFor(major) == "jre25"
-
-    private fun abiTag(): String {
+    fun abiTag(): String {
         val abi = android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
         return when {
             abi.contains("arm64") -> "arm64"
@@ -52,86 +59,95 @@ object JreManager {
         }
     }
 
-    fun ensure(context: Context, major: Int = 21, onProgress: (String) -> Unit): Boolean {
-        val preferred = versionFor(major)
-        val candidates = when {
-            major <= 8 -> listOf(preferred)
-            major <= 17 -> listOf(preferred, "jre21")
-            else -> listOf(preferred)
-        }.distinct()
-        val arch = abiTag()
-        for (version in candidates) {
-            val root = File(context.filesDir, "java/$version")
-            val java = File(root, "bin/java")
-            if (java.isFile) {
-                LauncherPrefs.setSetting("JavaDefaultPath", java.absolutePath)
-                return true
-            }
-            val universalAsset = "jre/$version/universal.tar.xz"
-            val platformAsset = "jre/$version/bin-$arch.tar.xz"
-            if (!hasAsset(context, universalAsset) && !remoteSupported(major)) continue
-            root.deleteRecursively()
-            root.mkdirs()
-            val ok = runCatching {
-                val universal = if (hasAsset(context, universalAsset)) {
-                    null
-                } else {
-                    onProgress("下载 Java 运行时 $version")
-                    downloadRemote(context, version, "universal.tar.xz") { percent ->
-                        onProgress("下载 Java $version 核心 $percent%")
-                    } ?: throw IllegalStateException("Java 运行时下载失败")
-                }
-                onProgress("解压 Java 运行时 $version")
-                if (universal != null) extractFile(universal, root) else extractAsset(context, universalAsset, root)
-                if (universal != null) universal.delete()
+    // Whether this device has an arch volume for the requested version
+    fun archSupported(major: Int): Boolean =
+        platformMb[versionFor(major)]?.containsKey(abiTag()) == true
 
-                val platform = if (hasAsset(context, platformAsset)) {
-                    null
-                } else {
-                    onProgress("下载 Java $version 平台库")
-                    downloadRemote(context, version, "bin-$arch.tar.xz") { percent ->
-                        onProgress("下载 Java $version 平台库 $percent%")
-                    }
-                }
-                if (platform != null) {
-                    onProgress("解压 $arch 平台文件")
-                    extractFile(platform, root)
-                    platform.delete()
-                } else if (hasAsset(context, platformAsset)) {
-                    onProgress("解压 $arch 平台文件")
-                    extractAsset(context, platformAsset, root)
-                }
-                patch(root)
-                java.isFile
-            }.getOrDefault(false)
-            if (ok) {
-                LauncherPrefs.setSetting("JavaDefaultPath", java.absolutePath)
-                return true
-            }
-            root.deleteRecursively()
-        }
-        return false
+    // Estimated download size in MB, universal plus arch volume
+    fun downloadMb(major: Int): Int {
+        val version = versionFor(major)
+        val universal = universalMb[version] ?: 0
+        val platform = platformMb[version]?.get(abiTag()) ?: 0
+        return universal + platform
     }
 
-    private fun hasAsset(context: Context, path: String): Boolean = runCatching {
-        context.assets.open(path).use { true }
-    }.getOrDefault(false)
+    fun ensure(context: Context, major: Int = 21, onProgress: (String) -> Unit): Boolean =
+        ensure(context, major, onProgress = { text, value ->
+            val percent = (value * 100).toInt()
+            onProgress(if (value > 0.001f && value < 0.999f) "$text $percent%" else text)
+        })
+
+    fun ensure(
+        context: Context,
+        major: Int = 21,
+        onProgress: (String, Float) -> Unit,
+        isCancelled: () -> Boolean = { false }
+    ): Boolean {
+        val version = versionFor(major)
+        if (!archSupported(major)) {
+            onProgress("Java $major 没有 ${abiTag()} 分卷", 0f)
+            return false
+        }
+        val root = File(context.filesDir, "java/$version")
+        val java = File(root, "bin/java")
+        if (java.isFile) {
+            adoptDefault(context, major, java)
+            return true
+        }
+        root.deleteRecursively()
+        root.mkdirs()
+        val arch = abiTag()
+        val ok = runCatching {
+            onProgress("下载 Java $major（1/2）", 0.01f)
+            val universal = downloadRemote(context, version, "universal.tar.xz", 0f, 0.5f, onProgress, isCancelled)
+                ?: throw IllegalStateException("Java $major 下载失败，请检查网络")
+
+            onProgress("解压 Java $major", 0.52f)
+            extractFile(universal, root)
+            universal.delete()
+
+            onProgress("下载 Java $major 平台库（2/2）", 0.62f)
+            val platform = downloadRemote(context, version, "bin-$arch.tar.xz", 0.62f, 0.92f, onProgress, isCancelled)
+                ?: throw IllegalStateException("Java $major 平台库下载失败")
+
+            onProgress("解压 $arch 平台文件", 0.93f)
+            extractFile(platform, root)
+            platform.delete()
+            patch(root)
+            if (!java.isFile) throw IllegalStateException("Java $major 解压后缺少 bin/java")
+            onProgress("Java $major 已就绪", 1f)
+            true
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            root.deleteRecursively()
+            false
+        }
+        if (ok) adoptDefault(context, major, java)
+        return ok
+    }
+
+    // Only takes over when the default Java is blank or broken, never overrides a user choice
+    private fun adoptDefault(context: Context, major: Int, java: File) {
+        val current = LauncherPrefs.settingString("JavaDefaultPath")
+        if (current.isBlank() || !File(current).isFile) {
+            LauncherPrefs.setSetting("JavaDefaultPath", java.absolutePath)
+        }
+    }
 
     private fun downloadRemote(
         context: Context,
         version: String,
         name: String,
-        onProgress: (Int) -> Unit
+        from: Float,
+        to: Float,
+        onProgress: (String, Float) -> Unit,
+        isCancelled: () -> Boolean
     ): File? {
         val target = File(context.cacheDir, "jre-download/${version}_$name")
         target.parentFile?.mkdirs()
-        val proxies = listOf(
-            "https://gh-proxy.com/",
-            "https://ghfast.top/"
-        )
-        val candidates = proxies.map { "$it$REMOTE_ROOT/$version/$name" } + "$REMOTE_ROOT/$version/$name"
-        var lastError: Exception? = null
+        val candidates = MIRRORS.map { "$it$REMOTE_ROOT/$version/$name" } + "$REMOTE_ROOT/$version/$name"
         for (url in candidates) {
+            if (isCancelled()) throw CancellationException("已取消")
             val monitorId = DownloadMonitor.begin()
             var connection: HttpURLConnection? = null
             try {
@@ -151,6 +167,7 @@ object JreManager {
                     FileOutputStream(target).use { output ->
                         val buffer = ByteArray(128 * 1024)
                         while (true) {
+                            if (isCancelled()) throw CancellationException("已取消")
                             val count = input.read(buffer)
                             if (count < 0) break
                             output.write(buffer, 0, count)
@@ -158,10 +175,15 @@ object JreManager {
                             DownloadMonitor.update(monitorId, readTotal, total)
                             NetThrottle.throttle(count)
                             if (total > 0L) {
-                                val percent = (readTotal * 100L / total).toInt().coerceIn(0, 100)
+                                val fraction = (from + (to - from) * (readTotal.toFloat() / total.toFloat()))
+                                    .coerceIn(from, to)
+                                val percent = (fraction * 100).toInt()
                                 if (percent != lastPercent) {
                                     lastPercent = percent
-                                    onProgress(percent)
+                                    onProgress(
+                                        if (name.startsWith("universal")) "下载 Java 核心" else "下载 ${abiTag()} 平台库",
+                                        fraction
+                                    )
                                 }
                             }
                         }
@@ -175,19 +197,19 @@ object JreManager {
                 DownloadMonitor.finish(monitorId)
                 return target
             } catch (e: Exception) {
-                lastError = e
                 target.delete()
+                if (e is CancellationException) throw e
             } finally {
                 DownloadMonitor.finish(monitorId)
                 connection?.disconnect()
             }
         }
-        if (lastError != null) target.delete()
+        target.delete()
         return null
     }
 
     private fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buffer = ByteArray(64 * 1024)
             while (true) {
@@ -214,10 +236,6 @@ object JreManager {
         runCatching {
             File(root, "resolv.conf").writeText("nameserver 223.5.5.5\nnameserver 119.29.29.29\n")
         }
-    }
-
-    private fun extractAsset(context: Context, asset: String, dest: File) {
-        context.assets.open(asset).use { input -> extract(input, dest) }
     }
 
     private fun extractFile(file: File, dest: File) {

@@ -17,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,9 +25,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import top.tcraft.launcher.CurseForgeService
 import top.tcraft.launcher.FavoriteStore
+import top.tcraft.launcher.InstallManager
 import top.tcraft.launcher.InstanceStore
 import top.tcraft.launcher.ModrinthProject
 import top.tcraft.launcher.ModrinthService
@@ -42,6 +41,7 @@ import top.tcraft.launcher.ui.components.PageHeader
 import top.tcraft.launcher.ui.components.TclButton
 import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclIcon
+import top.tcraft.launcher.ui.components.RemoteIcon
 import top.tcraft.launcher.ui.components.TclPic
 import top.tcraft.launcher.ui.components.TclProgress
 import top.tcraft.launcher.ui.components.TclText
@@ -57,15 +57,12 @@ fun ResourceDetailPage(
     onToast: (String, String) -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     BackHandler(onBack = onBack)
     var versions by remember(project.id) { mutableStateOf<List<ResourceFileVersion>>(emptyList()) }
     var versionPage by remember(project.id) { mutableIntStateOf(0) }
     var loading by remember(project.id) { mutableStateOf(true) }
     var error by remember(project.id) { mutableStateOf<String?>(null) }
     var reload by remember(project.id) { mutableStateOf(0) }
-    var installing by remember { mutableStateOf<String?>(null) }
-    var status by remember { mutableStateOf("") }
     var detailText by remember(project.id) { mutableStateOf("") }
     var descExpanded by remember(project.id) { mutableStateOf(false) }
     val favorite = FavoriteStore.isFavorite(project.id)
@@ -84,32 +81,21 @@ fun ResourceDetailPage(
             if (project.source == "curseforge") CurseForgeService.versions(project)
             else ModrinthService.versions(project)
         }.onSuccess { versions = it; versionPage = 0 }
-            .onFailure { error = it.message ?: "无法读取文件列表" }
+            .onFailure {
+                if (it !is kotlinx.coroutines.CancellationException) error = it.message ?: "无法读取文件列表"
+            }
         loading = false
     }
 
     fun installVersion(version: ResourceFileVersion) {
-        if (installing != null) {
-            onToast("正在安装", "请等待当前任务完成")
+        val queued = InstallManager.resourceTask(project.id, version.fileName)
+        if (queued != null) {
+            onToast("已在任务队列", "右下角任务球可查看进度")
             return
         }
         if (category == "整合包") {
-            installing = version.fileName
-            status = "准备安装整合包"
-            scope.launch {
-                runCatching {
-                    if (project.source == "curseforge") {
-                        CurseForgeService.installModpack(context, project, version) { status = it }
-                    } else {
-                        ModrinthService.installModpack(context, project, version) { status = it }
-                    }
-                }.onSuccess {
-                    onToast("整合包安装完成", "已创建实例 ${it.title}")
-                }.onFailure {
-                    onToast("整合包安装失败", it.message ?: "未知错误")
-                }
-                installing = null
-            }
+            InstallManager.startResource(context, project, version, category)
+            onToast("已加入任务队列", "${project.title} 开始安装，进度见任务球")
             return
         }
         val targets = InstanceStore.instances.filter { it.gameDir.isNotBlank() }
@@ -121,21 +107,10 @@ fun ResourceDetailPage(
         showDialog(
             TclDialog.Choice("安装到实例", targets.map { "${it.name} · ${it.version}" }, selectedIndex) { index ->
                 val target = targets.getOrNull(index) ?: return@Choice
-                installing = version.fileName
-                status = "准备下载"
-                scope.launch {
-                    runCatching {
-                        if (project.source == "curseforge") {
-                            CurseForgeService.installVersion(project, category, version, target) { status = it }
-                        } else {
-                            ModrinthService.installVersion(project, category, version, target) { status = it }
-                        }
-                    }.onSuccess {
-                        onToast("安装完成", "${it.title} → ${it.fileName}")
-                    }.onFailure {
-                        onToast("安装失败", it.message ?: "未知错误")
-                    }
-                    installing = null
+                if (InstallManager.startResource(context, project, version, category, target.name)) {
+                    onToast("已加入任务队列", "${project.title} → ${target.name}")
+                } else {
+                    onToast("已在任务队列", "右下角任务球可查看进度")
                 }
             }
         )
@@ -165,7 +140,7 @@ fun ResourceDetailPage(
         Spacer(Modifier.height(10.dp))
         GlassCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TclPic(resourceIcon(category), 42.dp)
+                RemoteIcon(project.iconUrl, 42.dp, resourceIcon(category))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     TclText(project.title, 16f, TclColors.Text, FontWeight.Bold, maxLines = 1)
@@ -203,8 +178,14 @@ fun ResourceDetailPage(
                         }.onFailure { onToast("无法打开网页", project.url) }
                     }
                 }
-                if (installing != null) {
-                    TclText(status.ifBlank { "正在安装" }, 11f, TclColors.TextSecondary, modifier = Modifier.align(Alignment.CenterVertically))
+                val headTask = InstallManager.tasks.lastOrNull { !it.finished && it.resourceProject?.id == project.id }
+                if (headTask != null) {
+                    TclText(
+                        headTask.status.ifBlank { "正在安装" },
+                        11f,
+                        TclColors.TextSecondary,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
                 }
             }
         }
@@ -289,10 +270,16 @@ fun ResourceDetailPage(
                                     maxLines = 1
                                 )
                             }
-                            if (installing == version.fileName) {
-                                TclText("安装中", 10.5f, TclColors.AccentDark)
-                            } else {
-                                TclText("安装", 11f, TclColors.AccentDark)
+                            val rowTask = InstallManager.resourceTask(project.id, version.fileName)
+                            val rowDone = rowTask == null && InstallManager.tasks.any {
+                                it.resourceProject?.id == project.id &&
+                                    it.resourceVersion?.fileName == version.fileName &&
+                                    it.state == InstallManager.STATE_DONE
+                            }
+                            when {
+                                rowTask != null -> TclText("安装中", 10.5f, TclColors.AccentDark)
+                                rowDone -> TclText("已安装", 10.5f, TclColors.TextTertiary)
+                                else -> TclText("安装", 11f, TclColors.AccentDark)
                             }
                         }
                         if (index != visible.lastIndex) DividerLine()
@@ -342,3 +329,4 @@ private fun formatDownloads(value: Long): String = when {
     value >= 1_000 -> String.format("%.1fK", value / 1_000f)
     else -> value.toString()
 }
+

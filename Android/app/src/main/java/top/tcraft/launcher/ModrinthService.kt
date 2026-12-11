@@ -164,7 +164,8 @@ object ModrinthService {
         category: String,
         version: ResourceFileVersion,
         instance: top.tcraft.launcher.model.Instance,
-        onProgress: (String) -> Unit
+        onProgress: (String) -> Unit,
+        onBytes: ((Long, Long) -> Unit)? = null
     ): InstalledResource = withContext(Dispatchers.IO) {
         val type = projectType(category)
         val base = InstancePaths.dataDir(instance)
@@ -179,7 +180,7 @@ object ModrinthService {
         val targetFile = DownloadNaming.preferred(project.title, version.versionNumber, version.fileName)
         val target = File(targetDir, targetFile)
         onProgress("下载 $targetFile")
-        download(version.downloadUrl, target)
+        download(version.downloadUrl, target, onBytes)
         if (type == "mod" && version.requiredDependencies.isNotEmpty()) {
             val dependencyJson = JSONObject().put(
                 "dependencies",
@@ -496,7 +497,8 @@ object ModrinthService {
         context: android.content.Context,
         project: ModrinthProject,
         selectedVersion: ResourceFileVersion? = null,
-        onProgress: (String) -> Unit
+        onProgress: (String) -> Unit,
+        onBytes: ((Long, Long) -> Unit)? = null
     ): InstalledResource = withContext(Dispatchers.IO) {
         onProgress("读取整合包版本")
         val fileName: String
@@ -526,7 +528,7 @@ object ModrinthService {
         if (url.isBlank()) throw IllegalStateException("整合包下载地址为空")
         val temp = File(context.cacheDir, "modpack-${project.slug}-${System.currentTimeMillis()}.mrpack")
         onProgress("下载整合包 $fileName")
-        download(url, temp)
+        download(url, temp, onBytes)
         try {
             var indexText: String? = null
             ZipInputStream(temp.inputStream().buffered()).use { zip ->
@@ -700,7 +702,7 @@ object ModrinthService {
         overridesDir.deleteRecursively()
     }
 
-    private fun download(url: String, target: File) {
+    private fun download(url: String, target: File, onBytes: ((Long, Long) -> Unit)? = null) {
         val mirror = if (url.startsWith("https://cdn.modrinth.com")) {
             "https://mod.mcimirror.top" + url.removePrefix("https://cdn.modrinth.com")
         } else {
@@ -724,8 +726,11 @@ object ModrinthService {
                     val code = connection.responseCode
                     if (code !in 200..299) throw IllegalStateException("下载失败（HTTP $code）")
                     target.parentFile?.mkdirs()
+                    val length = connection.contentLengthLong
                     connection.inputStream.use { input ->
-                        FileOutputStream(target).use { output -> NetThrottle.copy(input, output) }
+                        FileOutputStream(target).use { output ->
+                            NetThrottle.copy(input, output) { done -> onBytes?.invoke(done, length) }
+                        }
                     }
                     return
                 } finally {

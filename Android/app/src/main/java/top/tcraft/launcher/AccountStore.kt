@@ -134,6 +134,15 @@ object AccountStore {
         return if (account?.userType == "legacy") R.drawable.alex_head else R.drawable.steve_head
     }
 
+    fun setSkin(index: Int, skin: String) {
+        if (index !in accounts.indices) return
+        val next = accounts.toMutableList()
+        next[index] = next[index].copy(skin = skin)
+        accounts = next
+        Skins.clear()
+        persist()
+    }
+
     private fun load() {
         val raw = prefs?.getString("AccountsJson", null) ?: return
         runCatching {
@@ -153,7 +162,8 @@ object AccountStore {
                         accessToken = item.optString("accessToken"),
                         clientToken = item.optString("clientToken"),
                         refreshToken = item.optString("refreshToken"),
-                        xuid = item.optString("xuid")
+                        xuid = item.optString("xuid"),
+                        skin = item.optString("skin")
                     )
                 )
             }
@@ -180,6 +190,7 @@ object AccountStore {
                     .put("clientToken", account.clientToken)
                     .put("refreshToken", account.refreshToken)
                     .put("xuid", account.xuid)
+                    .put("skin", account.skin)
             )
         }
         store.edit()

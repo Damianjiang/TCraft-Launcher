@@ -73,6 +73,7 @@ import top.tcraft.launcher.ui.components.TclButton
 import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclDropdown
 import top.tcraft.launcher.ui.components.TclIcon
+import top.tcraft.launcher.ui.components.RemoteIcon
 import top.tcraft.launcher.ui.components.TclLoadCard
 import top.tcraft.launcher.ui.components.TclPic
 import top.tcraft.launcher.ui.components.TclProgress
@@ -198,7 +199,7 @@ private fun VanillaContent(
         error = null
         runCatching { VersionRepository.loadVersions() }
             .onSuccess { versions = it }
-            .onFailure { error = it.message ?: "网络请求失败" }
+            .onFailure { if (it !is kotlinx.coroutines.CancellationException) error = it.message ?: "网络请求失败" }
         loading = false
     }
 
@@ -349,8 +350,10 @@ private fun InstallLoaderCard(
             versions = it
             selected = it.firstOrNull()
         }.onFailure {
-            versions = emptyList()
-            error = it.message ?: "无法获取版本列表"
+            if (it !is kotlinx.coroutines.CancellationException) {
+                versions = emptyList()
+                error = it.message ?: "无法获取版本列表"
+            }
         }
         loading = false
     }
@@ -660,7 +663,7 @@ private fun ResourceContent(
     var page by remember(category) { mutableIntStateOf(0) }
     var hasMore by remember(category) { mutableStateOf(false) }
     var versionFilter by remember(category) { mutableStateOf("全部") }
-    var loaderFilter by remember(category) { mutableStateOf("任意 Mod 加载器") }
+    var loaderFilter by remember(category) { mutableStateOf("任意加载器") }
     var tagFilter by remember(category) { mutableStateOf("全部") }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -676,7 +679,7 @@ private fun ResourceContent(
                 listOf("1.21.8", "1.21.5", "1.21.1", "1.20.6", "1.20.4", "1.20.1", "1.19.2", "1.18.2", "1.16.5", "1.12.2")
             ).distinct()
     }
-    val loaderOptions = listOf("任意 Mod 加载器", "Forge", "NeoForge", "Fabric", "Quilt")
+    val loaderOptions = listOf("任意加载器", "Forge", "NeoForge", "Fabric", "Quilt")
     val tagOptions = if (category == "Mod") modTagOptions else listOf(ResourceTag("全部", 0, ""))
     val pageSize = 20
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -724,7 +727,7 @@ private fun ResourceContent(
         error = null
         val offset = page * pageSize
         val selectedTag = tagOptions.firstOrNull { it.label == tagFilter } ?: tagOptions.first()
-        val loader = if (category == "Mod" && loaderFilter != "任意 Mod 加载器") loaderFilter.lowercase() else ""
+        val loader = if (category == "Mod" && loaderFilter != "任意加载器") loaderFilter.lowercase() else ""
         val gameVersion = versionFilter.takeIf { it != "全部" }.orEmpty()
         runCatching {
             when (source) {
@@ -747,7 +750,9 @@ private fun ResourceContent(
                 items = it
                 hasMore = it.size >= pageSize
             }
-            .onFailure { error = it.message ?: "无法连接资源站" }
+            .onFailure {
+                if (it !is kotlinx.coroutines.CancellationException) error = it.message ?: "无法连接资源站"
+            }
         loading = false
     }
 
@@ -762,107 +767,101 @@ private fun ResourceContent(
         }
         if (!isFavorites) {
             Spacer(Modifier.height(8.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TclText("来源", 11.5f, TclColors.TextSecondary)
-                    val sources = if (category == "世界") {
-                        listOf("curseforge" to "CurseForge")
-                    } else {
-                        listOf("all" to "全部", "curseforge" to "CurseForge", "modrinth" to "Modrinth")
-                    }
-                    TclDropdown(
-                        sources.map { it.second },
-                        sources.indexOfFirst { it.first == source }.coerceAtLeast(0),
-                        width = 110.dp
-                    ) { index ->
-                        source = sources.getOrNull(index)?.first ?: source
-                        reloadFromFirstPage()
-                    }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TclText("来源", 11.5f, TclColors.TextSecondary)
+                val sources = if (category == "世界") {
+                    listOf("curseforge" to "CurseForge")
+                } else {
+                    listOf("all" to "全部", "curseforge" to "CurseForge", "modrinth" to "Modrinth")
                 }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TclText("版本", 11.5f, TclColors.TextSecondary)
-                    TclDropdown(
-                        versionOptions + "自定义版本…",
-                        versionOptions.indexOf(versionFilter).let { if (it < 0) versionOptions.size else it },
-                        width = 110.dp
-                    ) { index ->
-                        if (index == versionOptions.size) {
-                            showDialog(
-                                TclDialog.Input("自定义游戏版本", "例如 1.21.8 或 24w14a", versionFilter) { value ->
-                                    val custom = value.trim()
-                                    if (custom.isNotEmpty()) {
-                                        versionFilter = custom
-                                        reloadFromFirstPage()
-                                    }
+                TclDropdown(
+                    sources.map { it.second },
+                    sources.indexOfFirst { it.first == source }.coerceAtLeast(0),
+                    width = 104.dp
+                ) { index ->
+                    source = sources.getOrNull(index)?.first ?: source
+                    reloadFromFirstPage()
+                }
+                Spacer(Modifier.weight(1f))
+                TclText("版本", 11.5f, TclColors.TextSecondary)
+                TclDropdown(
+                    versionOptions + "自定义版本…",
+                    versionOptions.indexOf(versionFilter).let { if (it < 0) versionOptions.size else it },
+                    width = 104.dp
+                ) { index ->
+                    if (index == versionOptions.size) {
+                        showDialog(
+                            TclDialog.Input("自定义游戏版本", "例如 1.21.8 或 24w14a", versionFilter) { value ->
+                                val custom = value.trim()
+                                if (custom.isNotEmpty()) {
+                                    versionFilter = custom
+                                    reloadFromFirstPage()
                                 }
-                            )
-                        } else {
-                            versionFilter = versionOptions.getOrElse(index) { "全部" }
-                            reloadFromFirstPage()
-                        }
-                    }
-                }
-                if (category == "Mod") {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TclText("加载器", 11.5f, TclColors.TextSecondary)
-                        TclDropdown(
-                            loaderOptions,
-                            loaderOptions.indexOf(loaderFilter).coerceAtLeast(0),
-                            width = 130.dp
-                        ) {
-                            loaderFilter = loaderOptions.getOrElse(it) { "任意 Mod 加载器" }
-                            reloadFromFirstPage()
-                        }
-                    }
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TclText("类型", 11.5f, TclColors.TextSecondary)
-                    TclDropdown(
-                        tagOptions.map { it.label },
-                        tagOptions.indexOfFirst { it.label == tagFilter }.coerceAtLeast(0),
-                        width = 130.dp
-                    ) {
-                        tagFilter = tagOptions.getOrElse(it) { tagOptions.first() }.label
+                            }
+                        )
+                    } else {
+                        versionFilter = versionOptions.getOrElse(index) { "全部" }
                         reloadFromFirstPage()
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TclButton("搜索", TclButtonType.Theme, Modifier.weight(1f).height(30.dp)) { reloadFromFirstPage() }
-                TclButton("重置条件", TclButtonType.Normal, Modifier.weight(1f).height(30.dp)) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (category == "Mod") {
+                    TclText("加载器", 11.5f, TclColors.TextSecondary)
+                    TclDropdown(
+                        loaderOptions,
+                        loaderOptions.indexOf(loaderFilter).coerceAtLeast(0),
+                        width = 104.dp
+                    ) {
+                        loaderFilter = loaderOptions.getOrElse(it) { "任意加载器" }
+                        reloadFromFirstPage()
+                    }
+                    Spacer(Modifier.weight(1f))
+                }
+                TclText("类型", 11.5f, TclColors.TextSecondary)
+                TclDropdown(
+                    tagOptions.map { it.label },
+                    tagOptions.indexOfFirst { it.label == tagFilter }.coerceAtLeast(0),
+                    width = 104.dp
+                ) {
+                    tagFilter = tagOptions.getOrElse(it) { tagOptions.first() }.label
+                    reloadFromFirstPage()
+                }
+                if (category != "Mod") Spacer(Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.widthIn(max = if (category == "整合包") 452.dp else 300.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TclButton("搜索", TclButtonType.Theme, Modifier.weight(1f).height(32.dp)) { reloadFromFirstPage() }
+                TclButton("重置条件", TclButtonType.Normal, Modifier.weight(1f).height(32.dp)) {
                     query = ""
                     versionFilter = "全部"
-                    loaderFilter = "任意 Mod 加载器"
+                    loaderFilter = "任意加载器"
                     tagFilter = "全部"
                     source = defaultResourceSource(category)
                     reloadFromFirstPage()
                 }
-                if (source == "curseforge" && LauncherPrefs.settingString("SystemCurseKey").isBlank()) {
-                    TclText("公共镜像", 10.5f, TclColors.TextTertiary)
+                if (category == "整合包") {
+                    TclButton("安装已有整合包", TclButtonType.Normal, Modifier.weight(1.15f).height(32.dp)) {
+                        importPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
+                    }
                 }
             }
-            if (category == "整合包") {
-                Spacer(Modifier.height(8.dp))
-                TclButton("安装已有整合包", TclButtonType.Normal, Modifier.height(28.dp)) {
-                    importPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
-                }
+            if (source == "curseforge" && LauncherPrefs.settingString("SystemCurseKey").isBlank()) {
+                Spacer(Modifier.height(6.dp))
+                TclText("CurseForge 公共镜像", 10.5f, TclColors.TextTertiary)
             }
         }
     }
@@ -1020,13 +1019,10 @@ private fun ResourceRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            Modifier
-                .size(30.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .background(TclColors.Accent.copy(alpha = 0.14f)),
+            Modifier.size(30.dp),
             contentAlignment = Alignment.Center
         ) {
-            TclPic(icon, 24.dp)
+            RemoteIcon(item.iconUrl, 30.dp, icon)
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
@@ -1047,3 +1043,5 @@ private fun formatDownloads(value: Long): String = when {
     value >= 1_000 -> String.format("%.1fK", value / 1_000f)
     else -> value.toString()
 }
+
+

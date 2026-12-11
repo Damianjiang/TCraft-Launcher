@@ -68,6 +68,7 @@ import top.tcraft.launcher.BuildConfig
 import top.tcraft.launcher.GameLauncher
 import top.tcraft.launcher.GamePaths
 import top.tcraft.launcher.InstanceStore
+import top.tcraft.launcher.InstallManager
 import top.tcraft.launcher.JreManager
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.MiscService
@@ -761,23 +762,51 @@ private fun MobileSettings(
     }
     Spacer(Modifier.height(16.dp))
     GlassCard(title = "交互") {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val kept = activity?.window?.attributes?.flags?.let { flags ->
+            flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
+        } == true
         val toggleKeepOn: () -> Unit = {
             val next = !keepOn
             top.tcraft.launcher.LauncherPrefs.updateKeepScreenOn(next)
             activity?.let { act -> top.tcraft.launcher.WindowMode.apply(act) }
             Unit
         }
-        SettingRow("屏幕常亮", "启动器打开时保持屏幕不熄灭", onClick = toggleKeepOn) {
+        SettingRow(
+            "屏幕常亮",
+            when {
+                !keepOn -> "启动器打开时保持屏幕不熄灭"
+                kept -> "已生效：当前窗口保持常亮"
+                else -> "已开启，切回启动器或重新进入后生效"
+            },
+            onClick = toggleKeepOn
+        ) {
             TclSwitch(keepOn) {
                 top.tcraft.launcher.LauncherPrefs.updateKeepScreenOn(it)
                 activity?.let { act -> top.tcraft.launcher.WindowMode.apply(act) }
             }
         }
+        val hapticReady = top.tcraft.launcher.Haptics.available(context)
         val toggleHaptics = {
-            top.tcraft.launcher.LauncherPrefs.updateHaptics(!haptics)
+            if (hapticReady) {
+                val next = !haptics
+                top.tcraft.launcher.LauncherPrefs.updateHaptics(next)
+                if (next) top.tcraft.launcher.Haptics.tap(context)
+            }
         }
-        SettingRow("点击震动", "按钮与列表点击时给出轻微触感反馈", onClick = toggleHaptics) {
-            TclSwitch(haptics) { top.tcraft.launcher.LauncherPrefs.updateHaptics(it) }
+        SettingRow(
+            "点击震动",
+            if (hapticReady) "按钮与列表点击时给出轻微触感反馈" else "当前设备没有震动马达，这项设置不会产生效果",
+            onClick = toggleHaptics
+        ) {
+            if (hapticReady) {
+                TclSwitch(haptics) { on ->
+                    top.tcraft.launcher.LauncherPrefs.updateHaptics(on)
+                    if (on) top.tcraft.launcher.Haptics.tap(context)
+                }
+            } else {
+                TclText("不支持", 11f, TclColors.TextTertiary)
+            }
         }
     }
 }
@@ -1276,11 +1305,17 @@ private fun RuntimeSettings(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
-    var javaInstallingMajor by remember { mutableIntStateOf(0) }
-    var message by remember { mutableStateOf("") }
-    var tick by remember { mutableIntStateOf(0) }
     var gluesTick by remember { mutableIntStateOf(0) }
+    var advanced by remember { mutableStateOf(false) }
+    var fixing by remember { mutableStateOf(false) }
+    var fixMessage by remember { mutableStateOf("") }
+    val root = GamePaths.root(context)
+    val selected = InstanceStore.selected
+    val requiredMajor = selected?.let { GameLauncher.requiredJavaMajor(context, it) } ?: 21
+    val nativeReady = NativeGameLauncher.isSupported(context)
+    val abi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
+    val javaReady = JreManager.installed(context, requiredMajor)
+    val javaTask = InstallManager.javaTask(requiredMajor)
     val glues = remember(gluesTick) { MobileGluesConfig.snapshot(context) }
     fun saveGluesInt(key: String, value: Int) {
         MobileGluesConfig.putInt(context, key, value)
@@ -1290,218 +1325,164 @@ private fun RuntimeSettings(
         MobileGluesConfig.putString(context, key, value)
         gluesTick++
     }
-    val root = remember(tick) { GamePaths.root(context) }
-    val selected = InstanceStore.selected
-    val requiredMajor = selected?.let { GameLauncher.requiredJavaMajor(context, it) } ?: 21
-    val nativeReady = NativeGameLauncher.isSupported(context)
-    val abi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
-    val javaMajors = listOf(8, 17, 21, 25)
 
-    PageHeader("运行环境", "启动失败时先检查这里：Java、原生桥、图形库和游戏目录。")
+    PageHeader("运行环境", "只看三件事：Java、原生库、渲染库。")
 
-    GlassCard(title = "一键检查") {
+    GlassCard(title = "启动条件") {
+        val cannotRun = !nativeReady
+        val needJava = !javaReady && javaTask == null
         TclText(
-            if (message.isBlank()) "会按需下载并解压当前实例所需 Java（Java $requiredMajor）与游戏运行库，不会删除已有实例。"
-            else message,
-            12f,
-            if (message.startsWith("运行环境已就绪")) TclColors.Green else TclColors.TextSecondary,
-            lineHeight = 17f
+            when {
+                cannotRun -> "这台设备不能启动游戏"
+                javaTask != null -> "正在下载 Java $requiredMajor"
+                needJava -> "还差 Java $requiredMajor"
+                else -> "可以启动游戏"
+            },
+            13.5f,
+            if (cannotRun || needJava) TclColors.RedDark else TclColors.Green,
+            FontWeight.SemiBold
         )
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TclButton(
-                if (busy) "检查中…" else "检查并修复",
-                TclButtonType.Highlight,
-                Modifier.height(30.dp),
-                enabled = !busy
-            ) {
-                busy = true
-                message = "正在检查原生桥与 Java $requiredMajor…"
-                scope.launch {
-                    val problem = withContext(Dispatchers.IO) {
-                        NativeGameLauncher.prepare(context, requiredMajor) { message = it }
+        RuntimeStatusRow(
+            "Java $requiredMajor",
+            when {
+                javaTask != null -> "${(javaTask.progress * 100).toInt()}% · ${javaTask.status}"
+                javaReady -> "已安装"
+                else -> "未安装 · 约 ${JreManager.downloadMb(requiredMajor)} MB"
+            },
+            javaReady || javaTask != null,
+            action = if (needJava && !cannotRun) {
+                {
+                    TclButton("下载", TclButtonType.Normal, Modifier.height(26.dp)) {
+                        InstallManager.startJava(context, requiredMajor)
                     }
-                    message = problem ?: "运行环境已就绪，可以返回实例页启动游戏。"
-                    busy = false
-                    tick++
-                    if (problem == null) onToast("运行环境已就绪", "Java $requiredMajor 与原生库均可用")
                 }
-            }
-            TclButton("打开游戏目录", TclButtonType.Normal, Modifier.height(30.dp)) {
+            } else null
+        )
+        DividerLine()
+        RuntimeStatusRow(
+            "原生库",
+            if (nativeReady) "$abi · 正常" else "$abi · 安装包不支持这台设备",
+            nativeReady
+        )
+        DividerLine()
+        RuntimeStatusRow(
+            "渲染库",
+            if (File(context.applicationInfo.nativeLibraryDir, "libmobileglues.so").isFile) "MobileGlues 已加载"
+            else "GL4ES 基础渲染",
+            true
+        )
+        if (selected == null) {
+            Spacer(Modifier.height(5.dp))
+            TclText("还没有实例，先去「下载」装一个版本。", 11f, TclColors.TextSecondary, lineHeight = 16f)
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+
+    GlassCard(title = "游戏目录") {
+        TclText(root.absolutePath, 11.5f, TclColors.TextSecondary, lineHeight = 16f)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TclButton("打开", TclButtonType.Normal, Modifier.height(28.dp)) {
                 if (root.isDirectory) showDialog(TclDialog.FileBrowser("游戏目录", root.absolutePath))
                 else showDialog(TclDialog.Info("游戏目录", root.absolutePath))
             }
+            if (nativeReady && javaReady) {
+                TclButton(
+                    if (fixing) "修复中…" else "修复运行库",
+                    TclButtonType.Normal,
+                    Modifier.height(28.dp),
+                    enabled = !fixing
+                ) {
+                    fixing = true
+                    fixMessage = ""
+                    scope.launch {
+                        val problem = withContext(Dispatchers.IO) {
+                            NativeGameLauncher.prepare(context, requiredMajor) { }
+                        }
+                        fixing = false
+                        fixMessage = problem ?: "运行库已修复"
+                        onToast(if (problem == null) "运行库已修复" else "修复失败", problem ?: "可以启动游戏了")
+                    }
+                }
+            }
+        }
+        if (fixMessage.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            TclText(
+                fixMessage,
+                11f,
+                if (fixMessage == "运行库已修复") TclColors.Green else TclColors.RedDark,
+                lineHeight = 16f
+            )
         }
     }
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(10.dp))
 
-    GlassCard(title = "核心状态") {
-        RuntimeStatusRow("设备架构", "$abi · ${if (abi == "arm64-v8a") "可运行" else "不支持启动"}", nativeReady)
-        DividerLine()
-        RuntimeStatusRow("原生桥 libfcl", if (nativeReady) "已打包并可加载" else "缺失，请使用 arm64 安装包", nativeReady)
-        DividerLine()
-        RuntimeStatusRow("图形库", if (File(context.applicationInfo.nativeLibraryDir, "libmobileglues.so").isFile) "MobileGlues / GL4ES / VGPU" else "GL4ES 基础模式", true)
-        DividerLine()
-        RuntimeStatusRow("游戏目录", root.absolutePath, root.isDirectory)
-    }
-    Spacer(Modifier.height(12.dp))
-
-    GlassCard(
-        title = "MobileGlues 设置",
-        trailing = {
-            if (gluesTick > 0) TclText("已自动保存", 10.5f, TclColors.Green)
-        }
-    ) {
-        val gluesConfig = File(context.filesDir, "mobileglues/config.json").absolutePath
-        TclText(
-            top.tcraft.launcher.Lang.translate("内置 MobileGlues 2.x 渲染核心。以下选项直接写入 #，无需保存按钮，重启游戏后生效。")
-                .replace("#", gluesConfig),
-            11.5f,
-            TclColors.TextTertiary,
-            lineHeight = 16f
-        )
+    GlassCard(title = "渲染设置") {
+        TclText("默认值适合大多数设备，改完重启游戏生效。", 11.5f, TclColors.TextTertiary, lineHeight = 16f)
         Spacer(Modifier.height(4.dp))
-        TclCheckbox(
-            LauncherPrefs.settingBool("MgCountLaunch", true),
-            "记录启动次数（MG_COUNT_LAUNCH）"
-        ) {
-            LauncherPrefs.setSetting("MgCountLaunch", it)
-            gluesTick++
-        }
         val angleOptions = listOf("按设备自动", "尽量启用", "强制关闭", "强制启用")
         val angle = (glues["enableANGLE"]?.toIntOrNull() ?: 0).coerceIn(0, 3)
-        ChoiceSetting("ANGLE 兼容层", "部分 Adreno 设备需要 ANGLE 才能正常渲染", angleOptions, angle, showDialog, width = 160.dp) {
+        ChoiceSetting("ANGLE 兼容层", "部分 Adreno 设备要靠它才正常显示", angleOptions, angle, showDialog, width = 160.dp) {
             saveGluesInt("enableANGLE", it)
-        }
-        val noErrorOptions = listOf("自动", "关闭", "等级 1（部分忽略）", "等级 2（完全忽略）")
-        val noError = (glues["enableNoError"]?.toIntOrNull() ?: 0).coerceIn(0, 3)
-        ChoiceSetting("GL 错误处理", "忽略驱动返回的错误，兼容性优先", noErrorOptions, noError, showDialog, width = 170.dp) {
-            saveGluesInt("enableNoError", it)
-        }
-        TclCheckbox((glues["angleDepthClearFixMode"]?.toIntOrNull() ?: 0) != 0, "角深度清除修复") {
-            saveGluesInt("angleDepthClearFixMode", if (it) 1 else 0)
         }
         val glValues = listOf(0, 46, 45, 44, 43, 42, 41, 40, 33, 32)
         val glLabels = listOf("自动（默认）", "4.6", "4.5", "4.4", "4.3", "4.2", "4.1", "4.0", "3.3", "3.2")
-        val customGl = (glues["customGLVersion"]?.toIntOrNull() ?: 0).coerceIn(0, 46)
-        val glIndex = glValues.indexOf(customGl).let { if (it < 0) 0 else it }
-        ChoiceSetting("报告 GL 版本", "伪装给游戏读取的 OpenGL 版本", glLabels, glIndex, showDialog, width = 155.dp) {
+        val glRaw = (glues["customGLVersion"]?.toIntOrNull() ?: 0).coerceIn(0, 46)
+        val glIndex = glValues.indexOf(glRaw).let { if (it < 0) 0 else it }
+        ChoiceSetting("报告 GL 版本", "给游戏看的 OpenGL 版本号", glLabels, glIndex, showDialog, width = 120.dp) {
             saveGluesInt("customGLVersion", glValues[it])
-        }
-        val cache = (glues["maxGlslCacheSize"]?.toIntOrNull() ?: 32).coerceIn(0, 512)
-        SliderRow("GLSL 缓存上限", cache.toFloat(), 0f, 512f, " MB") { raw ->
-            saveGluesInt("maxGlslCacheSize", raw.roundToInt().coerceIn(0, 512))
-        }
-        TclText("0 表示不限制缓存，默认 32 MB。", 10.5f, TclColors.TextTertiary, lineHeight = 15f)
-        TclCheckbox((glues["enableExtTimerQuery"]?.toIntOrNull() ?: 1) != 0, "扩展计时查询（EXT_timer_query）") {
-            saveGluesInt("enableExtTimerQuery", if (it) 1 else 0)
-        }
-        TclCheckbox((glues["enableExtComputeShader"]?.toIntOrNull() ?: 0) != 0, "计算着色器扩展（EXT_compute_shader）") {
-            saveGluesInt("enableExtComputeShader", if (it) 1 else 0)
-        }
-        TclCheckbox((glues["enableExtDirectStateAccess"]?.toIntOrNull() ?: 0) != 0, "直接状态访问扩展（EXT_direct_state_access）") {
-            saveGluesInt("enableExtDirectStateAccess", if (it) 1 else 0)
         }
         val fsrOptions = listOf("关闭", "超高质量", "质量", "平衡", "性能")
         val fsr = (glues["fsr1Setting"]?.toIntOrNull() ?: 0).coerceIn(0, 4)
-        ChoiceSetting("FSR 1.0 超分", "降低 GPU 压力，画面会略微变软", fsrOptions, fsr, showDialog, width = 145.dp) {
+        ChoiceSetting("FSR 超分", "降低显卡压力，画面会略软", fsrOptions, fsr, showDialog, width = 110.dp) {
             saveGluesInt("fsr1Setting", it)
         }
-        val hideOptions = listOf("关闭", "隐藏并伪装版本")
-        val hide = (glues["hideMGEnvLevel"]?.toIntOrNull() ?: 0).coerceIn(0, 1)
-        ChoiceSetting("隐藏 MobileGlues 标识", "避免部分反作弊或整合包识别渲染器", hideOptions, hide, showDialog, width = 170.dp) {
-            saveGluesInt("hideMGEnvLevel", it)
+        Spacer(Modifier.height(4.dp))
+        TclButton(if (advanced) "收起高级选项" else "更多选项", TclButtonType.Normal, Modifier.height(26.dp)) {
+            advanced = !advanced
         }
-        TextSetting(
-            "MultiDraw 优先级",
-            "逗号分隔，越靠前越优先；留空使用默认顺序",
-            glues["multidrawOrder"].orEmpty(),
-            240.dp
-        ) { saveGluesText("multidrawOrder", it) }
-    }
-    Spacer(Modifier.height(12.dp))
-
-    GlassCard(title = "Java 运行时") {
-        javaMajors.forEachIndexed { index, major ->
-            val path = JreManager.javaPath(context, major)
-            val installed = path.isFile
-            val bundled = JreManager.bundled(context, major)
-            RuntimeStatusRow(
-                "Java $major · ${JreManager.versionFor(major)}",
-                when {
-                    installed -> "已解压 · ${path.absolutePath}"
-                    bundled -> "内置包可用，可立即安装"
-                    JreManager.remoteSupported(major) -> "未内置，安装时联网下载（约 38 MB）"
-                    else -> "当前安装包未内置"
-                },
-                installed,
-                action = {
-                    TclButton(
-                        if (javaInstallingMajor == major) "安装中…" else if (installed) "重新安装" else "安装",
-                        TclButtonType.Normal,
-                        Modifier.height(24.dp),
-                        enabled = javaInstallingMajor == 0 && (bundled || JreManager.remoteSupported(major))
-                    ) {
-                        javaInstallingMajor = major
-                        message = "正在准备 Java $major…"
-                        scope.launch {
-                            val ok = withContext(Dispatchers.IO) {
-                                JreManager.ensure(context, major) { message = it }
-                            }
-                            javaInstallingMajor = 0
-                            tick++
-                            onToast(
-                                if (ok) "Java $major 已就绪" else "Java $major 安装失败",
-                                JreManager.javaPath(context, major).absolutePath
-                            )
-                        }
-                    }
-                }
-            )
-            if (index != javaMajors.lastIndex) DividerLine()
-        }
-        Spacer(Modifier.height(8.dp))
-        TclButton("安装当前实例所需 Java $requiredMajor", TclButtonType.Normal, Modifier.height(28.dp), enabled = !busy) {
-            busy = true
-            message = "正在准备 Java $requiredMajor…"
-            scope.launch {
-                val ok = withContext(Dispatchers.IO) {
-                    JreManager.ensure(context, requiredMajor) { message = it }
-                }
-                busy = false
-                tick++
-                onToast(
-                    if (ok) "Java $requiredMajor 已就绪" else "Java 初始化失败",
-                    JreManager.javaPath(context, requiredMajor).absolutePath
-                )
-            }
-        }
-    }
-    Spacer(Modifier.height(12.dp))
-
-    GlassCard(title = "启动前检查") {
-        val instance = InstanceStore.selected
-        if (instance == null) {
-            TclText("尚未选择实例，先在下载页安装一个版本。", 12f, TclColors.TextSecondary)
-        } else {
-            TclText("当前实例：${instance.name} · ${instance.version}", 12f, TclColors.TextSecondary)
+        if (advanced) {
             Spacer(Modifier.height(6.dp))
-            val problem = GameLauncher.preflight(context, instance)
-            val autoJava = problem?.contains("自动下载") == true
-            RuntimeStatusRow(
-                "启动条件",
-                problem ?: "版本文件、客户端 JAR 与 Java 均可用",
-                problem == null || autoJava
-            )
-            if (problem != null) {
-                Spacer(Modifier.height(6.dp))
-                TclText(
-                    if (autoJava) "$problem，无需手动处理。" else problem,
-                    11.5f,
-                    if (autoJava) TclColors.TextSecondary else TclColors.RedDark,
-                    lineHeight = 16f
-                )
+            val gluesConfig = File(context.filesDir, "mobileglues/config.json").absolutePath
+            TclText("改动直接写入 $gluesConfig", 10.5f, TclColors.TextTertiary, lineHeight = 15f)
+            TclCheckbox(LauncherPrefs.settingBool("MgCountLaunch", true), "记录启动次数") {
+                LauncherPrefs.setSetting("MgCountLaunch", it)
+                gluesTick++
             }
+            val noErrorOptions = listOf("自动", "关闭", "等级 1（部分忽略）", "等级 2（完全忽略）")
+            val noError = (glues["enableNoError"]?.toIntOrNull() ?: 0).coerceIn(0, 3)
+            ChoiceSetting("GL 错误处理", "忽略驱动报错，兼容性优先", noErrorOptions, noError, showDialog, width = 170.dp) {
+                saveGluesInt("enableNoError", it)
+            }
+            TclCheckbox((glues["angleDepthClearFixMode"]?.toIntOrNull() ?: 0) != 0, "角深度清除修复") {
+                saveGluesInt("angleDepthClearFixMode", if (it) 1 else 0)
+            }
+            val cache = (glues["maxGlslCacheSize"]?.toIntOrNull() ?: 32).coerceIn(0, 512)
+            SliderRow("GLSL 缓存上限", cache.toFloat(), 0f, 512f, " MB") { raw ->
+                saveGluesInt("maxGlslCacheSize", raw.roundToInt().coerceIn(0, 512))
+            }
+            TclText("0 表示不限制，默认 32 MB。", 10.5f, TclColors.TextTertiary, lineHeight = 15f)
+            TclCheckbox((glues["enableExtTimerQuery"]?.toIntOrNull() ?: 1) != 0, "扩展计时查询") {
+                saveGluesInt("enableExtTimerQuery", if (it) 1 else 0)
+            }
+            TclCheckbox((glues["enableExtComputeShader"]?.toIntOrNull() ?: 0) != 0, "计算着色器扩展") {
+                saveGluesInt("enableExtComputeShader", if (it) 1 else 0)
+            }
+            TclCheckbox((glues["enableExtDirectStateAccess"]?.toIntOrNull() ?: 0) != 0, "直接状态访问扩展") {
+                saveGluesInt("enableExtDirectStateAccess", if (it) 1 else 0)
+            }
+            val hideOptions = listOf("关闭", "隐藏并伪装版本")
+            val hide = (glues["hideMGEnvLevel"]?.toIntOrNull() ?: 0).coerceIn(0, 1)
+            ChoiceSetting("隐藏渲染器标识", "避免个别整合包或反作弊识别", hideOptions, hide, showDialog, width = 150.dp) {
+                saveGluesInt("hideMGEnvLevel", it)
+            }
+            TextSetting(
+                "MultiDraw 顺序",
+                "逗号分隔，越靠前越优先；留空用默认顺序",
+                glues["multidrawOrder"].orEmpty(),
+                240.dp
+            ) { saveGluesText("multidrawOrder", it) }
         }
     }
 }
@@ -1514,7 +1495,7 @@ private fun RuntimeStatusRow(
     action: (@Composable () -> Unit)? = null
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -1524,7 +1505,7 @@ private fun RuntimeStatusRow(
                 .background(if (ok) TclColors.Green else TclColors.RedDark)
         )
         Spacer(Modifier.width(8.dp))
-        TclText(title, 12.5f, TclColors.Text, modifier = Modifier.width(116.dp), maxLines = 1)
+        TclText(title, 12.5f, TclColors.Text, modifier = Modifier.width(96.dp), maxLines = 1)
         TclText(value, 11.5f, TclColors.TextSecondary, modifier = Modifier.weight(1f), maxLines = 2)
         action?.invoke()
     }
@@ -1536,135 +1517,188 @@ private fun JavaSettings(
     onToast: (String, String) -> Unit
 ) {
     val context = LocalContext.current
-    val paths = javaRuntimePaths(context)
-    val defaultPath = LauncherPrefs.settingString("JavaDefaultPath")
+    var tick by remember { mutableIntStateOf(0) }
+    val custom = remember(tick) {
+        val official = listOf(8, 17, 21, 25)
+            .map { JreManager.javaPath(context, it).absolutePath }
+            .toSet()
+        javaRuntimePaths(context).filterNot { it in official }
+    }
 
-    PageHeader("Java", "管理可用的 Java 运行时与默认运行时。")
-    GlassCard(title = "Java 管理（${paths.size} 个）") {
-        TclText(
-            "内置 Java 8/17/21/25 会在首次启动对应版本时自动解压，也可以手动添加自定义路径。",
-            12f,
-            TclColors.TextSecondary,
-            lineHeight = 17f
-        )
-        Spacer(Modifier.height(4.dp))
-        if (paths.isEmpty()) {
-            TclText("尚未添加 Java 运行时", 12f, TclColors.TextTertiary)
-        } else {
-            paths.forEachIndexed { index, path ->
-                val active = path == defaultPath || (defaultPath.isBlank() && index == 0)
+    PageHeader("Java", "用哪个下哪个，下过的不会再重复。")
+
+    GlassCard(title = "Java 版本") {
+        listOf(8, 17, 21, 25).forEachIndexed { index, major ->
+            JavaVersionRow(major) { tick++ }
+            if (index != 3) DividerLine()
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+
+    GlassCard(title = "自己添加的 Java（${custom.size}）") {
+        TclText("只有当你在别处放了自己的 Java 时才需要。", 11f, TclColors.TextTertiary, lineHeight = 16f)
+        if (custom.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            val defaultPath = LauncherPrefs.settingString("JavaDefaultPath")
+            custom.forEachIndexed { index, path ->
                 Row(
-                    Modifier.fillMaxWidth().height(46.dp),
+                    Modifier.fillMaxWidth().height(42.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TclIcon(TclIcons.coffee, 18.dp, if (active) TclColors.Accent else TclColors.TextSecondary)
+                    TclIcon(TclIcons.coffee, 16.dp, TclColors.TextSecondary)
                     Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        TclText(
-                            File(path).name.ifBlank { path },
-                            12.5f,
-                            TclColors.Text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        TclText(
-                            path,
-                            10.5f,
-                            TclColors.TextTertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (active) {
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(TclColors.Green.copy(alpha = 0.15f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            TclText("默认", 10.5f, TclColors.Green)
-                        }
+                    TclText(
+                        path,
+                        11.5f,
+                        TclColors.Text,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (path == defaultPath) {
+                        TclText("当前使用", 10.5f, TclColors.Green)
                     } else {
                         TclButton("设为默认", TclButtonType.Normal, Modifier.height(24.dp)) {
                             LauncherPrefs.setSetting("JavaDefaultPath", path)
-                            onToast("默认 Java 已切换", File(path).name)
+                            LauncherPrefs.setSetting("LaunchJavaPath", path)
+                            tick++
+                            onToast("已切换", path)
                         }
                     }
                     Spacer(Modifier.width(4.dp))
                     TclIconButton(TclIcons.trash_2, 22.dp, 12.dp) {
-                        val next = paths.filterNot { it == path }
-                        saveJavaPaths(next)
+                        saveJavaPaths(custom.filterNot { it == path })
                         if (defaultPath == path) {
-                            LauncherPrefs.setSetting("JavaDefaultPath", next.firstOrNull() ?: "")
+                            LauncherPrefs.setSetting("JavaDefaultPath", "")
                             LauncherPrefs.setSetting("LaunchJavaPath", "")
                         }
-                        onToast("已移除 Java", File(path).name)
+                        tick++
+                        onToast("已移除", path)
                     }
                 }
-                if (index != paths.lastIndex) DividerLine()
+                if (index != custom.lastIndex) DividerLine()
             }
         }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            TclButton("添加 Java…", TclButtonType.Highlight, Modifier.height(28.dp)) {
+            TclButton("添加", TclButtonType.Normal, Modifier.height(26.dp)) {
                 showDialog(
-                    TclDialog.Input(
-                        "添加 Java",
-                        "输入 Java 可执行文件路径",
-                        defaultPath
-                    ) { input ->
+                    TclDialog.Input("添加 Java", "填 java 可执行文件的完整路径", "") { input ->
                         val path = input.trim()
-                        if (path.isBlank()) {
-                            onToast("路径为空", "未添加 Java")
-                        } else if (paths.contains(path)) {
-                            onToast("已存在", path)
-                        } else {
-                            saveJavaPaths(paths + path)
-                            if (defaultPath.isBlank()) {
-                                LauncherPrefs.setSetting("JavaDefaultPath", path)
+                        when {
+                            path.isBlank() -> onToast("路径为空", "没有添加")
+                            javaRuntimePaths(context).contains(path) -> onToast("已经有了", path)
+                            else -> {
+                                saveJavaPaths(custom + path)
+                                if (LauncherPrefs.settingString("JavaDefaultPath").isBlank()) {
+                                    LauncherPrefs.setSetting("JavaDefaultPath", path)
+                                }
+                                tick++
+                                onToast("已添加", path)
                             }
-                            AppLog.log("Java", "Added runtime $path")
-                            onToast("已添加 Java", File(path).name)
                         }
                     }
                 )
             }
-            TclButton("自动检测", TclButtonType.Normal, Modifier.height(28.dp)) {
-                val candidates = listOf(
-                    File(context.filesDir, "runtime/bin/java").absolutePath,
-                    File(context.applicationInfo.nativeLibraryDir, "java").absolutePath,
-                    "/system/bin/java",
-                    "/system/xbin/java",
-                    "/data/local/tmp/java"
-                )
-                val found = candidates.filter { File(it).isFile }
+            TclButton("自动检测", TclButtonType.Normal, Modifier.height(26.dp)) {
+                val found = listOf(
+                    File(context.filesDir, "runtime/bin/java"),
+                    File("/system/bin/java"),
+                    File("/system/xbin/java")
+                ).filter { it.isFile }.map { it.absolutePath }
                 if (found.isEmpty()) {
-                    onToast("未发现 Java", "可将自定义运行时路径手动添加")
+                    onToast("没有找到", "这台设备上没有额外的 Java")
                 } else {
-                    val merged = (paths + found).distinct()
-                    saveJavaPaths(merged)
-                    if (defaultPath.isBlank()) {
-                        LauncherPrefs.setSetting("JavaDefaultPath", merged.first())
-                    }
-                    onToast("检测完成", "新增 ${(merged.size - paths.size).coerceAtLeast(0)} 个 Java")
+                    saveJavaPaths((custom + found).distinct())
+                    tick++
+                    onToast("找到 ${found.size} 个", "")
                 }
-            }
-            TclButton("清空列表", TclButtonType.Normal, Modifier.height(28.dp)) {
-                saveJavaPaths(emptyList())
-                LauncherPrefs.setSetting("JavaDefaultPath", "")
-                LauncherPrefs.setSetting("LaunchJavaPath", "")
-                onToast("Java 列表已清空", "")
             }
         }
     }
-    Spacer(Modifier.height(12.dp))
-    GlassCard(title = "说明") {
+    Spacer(Modifier.height(10.dp))
+
+    GlassCard(title = "默认 Java") {
+        val defaultPath = LauncherPrefs.settingString("JavaDefaultPath")
         TclText(
-            "Java 路径、默认运行时与启动页中的 Java 列表共用同一份配置，修改后立即保存。",
+            if (defaultPath.isBlank()) "没有单独指定，按版本需要自动选择。"
+            else defaultPath,
             11.5f,
             TclColors.TextSecondary,
-            lineHeight = 17f
+            lineHeight = 16f
         )
+        if (defaultPath.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            TclButton("恢复自动选择", TclButtonType.Normal, Modifier.height(26.dp)) {
+                LauncherPrefs.setSetting("JavaDefaultPath", "")
+                LauncherPrefs.setSetting("LaunchJavaPath", "")
+                tick++
+                onToast("已恢复自动", "")
+            }
+        }
+    }
+}
+
+@Composable
+private fun JavaVersionRow(major: Int, onChanged: () -> Unit) {
+    val context = LocalContext.current
+    val java = JreManager.javaPath(context, major)
+    val installed = java.isFile
+    val task = InstallManager.javaTask(major)
+    val isDefault = installed && LauncherPrefs.settingString("JavaDefaultPath") == java.absolutePath
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(7.dp)
+                .clip(RoundedCornerShape(3.5.dp))
+                .background(if (installed) TclColors.Green else TclColors.TextTertiary.copy(alpha = 0.45f))
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            TclText("Java $major", 12.5f, TclColors.Text, FontWeight.SemiBold, maxLines = 1)
+            TclText(
+                when {
+                    task != null -> task.status
+                    installed -> if (isDefault) "已安装 · 在用" else "已安装"
+                    !JreManager.archSupported(major) -> "这台设备没有对应文件"
+                    else -> "未安装 · 约 ${JreManager.downloadMb(major)} MB"
+                },
+                10.5f,
+                when {
+                    task != null -> TclColors.Accent
+                    installed -> TclColors.Green
+                    else -> TclColors.TextSecondary
+                },
+                maxLines = 1,
+                lineHeight = 14f
+            )
+        }
+        when {
+            task != null -> TclText("${(task.progress * 100).toInt()}%", 11.5f, TclColors.Accent, FontWeight.SemiBold)
+            installed -> {
+                if (!isDefault) {
+                    TclButton("设为默认", TclButtonType.Normal, Modifier.height(24.dp)) {
+                        LauncherPrefs.setSetting("JavaDefaultPath", java.absolutePath)
+                        LauncherPrefs.setSetting("LaunchJavaPath", "")
+                        onChanged()
+                    }
+                }
+                Spacer(Modifier.width(4.dp))
+                TclIconButton(TclIcons.trash_2, 22.dp, 12.dp) {
+                    java.parentFile?.parentFile?.deleteRecursively()
+                    if (LauncherPrefs.settingString("JavaDefaultPath") == java.absolutePath) {
+                        LauncherPrefs.setSetting("JavaDefaultPath", "")
+                    }
+                    onChanged()
+                }
+            }
+            JreManager.archSupported(major) -> TclButton("下载", TclButtonType.Normal, Modifier.height(26.dp)) {
+                InstallManager.startJava(context, major)
+            }
+        }
     }
 }
 

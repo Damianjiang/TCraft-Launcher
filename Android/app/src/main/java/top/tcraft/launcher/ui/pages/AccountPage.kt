@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -41,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +68,7 @@ import top.tcraft.launcher.AuthService
 import top.tcraft.launcher.MicrosoftAuth
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.R
+import top.tcraft.launcher.Skins
 import top.tcraft.launcher.model.AccountItem
 import top.tcraft.launcher.ui.TclDialog
 import top.tcraft.launcher.ui.TclIcons
@@ -96,6 +100,7 @@ fun AccountPage(
     val currentIndex = AccountStore.selected
     val current = AccountStore.current
     var refreshing by remember { mutableStateOf(false) }
+    var skinPicker by remember { mutableStateOf<AccountItem?>(null) }
 
     fun refreshCurrent() {
         val account = current ?: return
@@ -176,6 +181,7 @@ fun AccountPage(
                             onSelect = { AccountStore.select(index) },
                             onToast = onToast,
                             showDialog = showDialog,
+                            onEditSkin = { skinPicker = it },
                             context = context
                         )
                         Spacer(Modifier.height(10.dp))
@@ -198,6 +204,15 @@ fun AccountPage(
             }
         }
     }
+
+    val picking = skinPicker
+    if (picking != null) {
+        SkinPickerDialog(
+            account = picking,
+            onDismiss = { skinPicker = null },
+            onToast = onToast
+        )
+    }
 }
 
 @Composable
@@ -208,6 +223,7 @@ private fun AccountRow(
     onSelect: () -> Unit,
     onToast: (String, String) -> Unit,
     showDialog: (TclDialog) -> Unit,
+    onEditSkin: (AccountItem) -> Unit,
     context: Context
 ) {
     val rowShape = RoundedCornerShape(6.dp)
@@ -254,7 +270,7 @@ private fun AccountRow(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AccountActions(account, onToast, showDialog, context, compact = true)
+                    AccountActions(account, onToast, showDialog, onEditSkin, context, compact = true)
                 }
             }
         } else {
@@ -262,7 +278,7 @@ private fun AccountRow(
                 Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) { AccountRadio(current) }
                 Box(Modifier.width(46.dp), contentAlignment = Alignment.CenterStart) { AccountFace(account) }
                 Column(Modifier.weight(1f)) { AccountTexts(account, info) }
-                AccountActions(account, onToast, showDialog, context, compact = false)
+                AccountActions(account, onToast, showDialog, onEditSkin, context, compact = false)
             }
         }
     }
@@ -281,8 +297,7 @@ private fun AccountFace(account: AccountItem) {
         Modifier
             .size(32.dp)
             .clip(RoundedCornerShape(4.dp))
-            .background(Color(0xFF2C2C2C))
-            .border(1.dp, TclColors.Text.copy(alpha = 0.16f), RoundedCornerShape(4.dp))
+            .background(Color.Black.copy(alpha = 0.20f))
     ) {
         AccountAvatar(account, 32.dp)
     }
@@ -326,6 +341,7 @@ private fun AccountActions(
     account: AccountItem,
     onToast: (String, String) -> Unit,
     showDialog: (TclDialog) -> Unit,
+    onEditSkin: (AccountItem) -> Unit,
     context: Context,
     compact: Boolean
 ) {
@@ -392,13 +408,7 @@ private fun AccountActions(
         }
         if (!account.online) {
             TclIconButton(TclIcons.palette, iconSize, iconGlyph, Color(0xFF808080)) {
-                showDialog(
-                    TclDialog.Info(
-                        "离线皮肤",
-                        "离线账户的皮肤由游戏内皮肤模组或服务器皮肤插件决定。" +
-                            "启动器会使用当前玩家名生成离线 UUID，不会伪造正版皮肤。"
-                    )
-                )
+                onEditSkin(account)
             }
         }
         val index = AccountStore.accounts.indexOf(account)
@@ -637,5 +647,203 @@ private fun openUrl(context: Context, url: String, onToast: (String, String) -> 
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }.onFailure {
         onToast("无法打开网页", url)
+    }
+}
+
+private data class SkinSource(val title: String, val info: String, val icon: Int)
+
+private val skinSources = listOf(
+    SkinSource("默认", "根据玩家名自动选择默认皮肤", TclIcons.user),
+    SkinSource("Steve", "经典 Steve 皮肤", TclIcons.user),
+    SkinSource("Alex", "细手臂 Alex 皮肤", TclIcons.user),
+    SkinSource("正版玩家皮肤", "输入一个正版 ID，套用它当前使用的皮肤", TclIcons.globe),
+    SkinSource("本地皮肤图片文件", "从手机中选择一张 64×32 或 64×64 的皮肤图片", TclIcons.image),
+    SkinSource("LittleSkin 皮肤站", "输入 LittleSkin 上的角色名，直接拉取该角色皮肤", TclIcons.cloud_download),
+    SkinSource("自定义皮肤站", "填写 Blessing Skin 等站点的 CSL 地址与角色名", TclIcons.server)
+)
+
+@Composable
+private fun SkinPickerDialog(
+    account: AccountItem,
+    onDismiss: () -> Unit,
+    onToast: (String, String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var type by remember { mutableIntStateOf(Skins.sourceOf(account.skin)) }
+    var preview by remember { mutableStateOf(account.skin) }
+    var previewPath by remember { mutableStateOf<String?>(null) }
+    var nameInput by remember { mutableStateOf("") }
+    var apiInput by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(preview) {
+        val skin = preview.ifBlank { Skins.defaultGender(account.uuid) }
+        previewPath = withContext(Dispatchers.IO) { Skins.materialize(context, skin) }
+    }
+
+    fun pick(index: Int) {
+        if (busy) return
+        type = index
+        when (index) {
+            0 -> preview = Skins.defaultGender(account.uuid)
+            1 -> preview = "Steve"
+            2 -> preview = "Alex"
+            else -> Unit
+        }
+    }
+
+    val localPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            busy = true
+            runCatching { withContext(Dispatchers.IO) { Skins.importLocal(context, uri, account.name) } }
+                .onSuccess { preview = it; type = 4 }
+                .onFailure { onToast("导入失败", it.message ?: "请选择 PNG 皮肤") }
+            busy = false
+        }
+    }
+
+    fun fetch() {
+        val who = nameInput.trim()
+        if (who.isEmpty()) {
+            onToast("缺少玩家名", "请先填写玩家名 / 角色名再获取皮肤。")
+            return
+        }
+        if (busy) return
+        busy = true
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    when (type) {
+                        3 -> Skins.fetchMojangSkin(context, who, account.name)
+                        5 -> Skins.fetchCslSkin(context, "https://littleskin.cn", who, account.name)
+                        else -> Skins.fetchCslSkin(context, apiInput.trim(), who, account.name)
+                    }
+                }
+            }
+            result.onSuccess {
+                preview = it
+                onToast("已获取皮肤", who)
+            }.onFailure {
+                onToast("获取皮肤失败", it.message ?: "请检查玩家名或网络")
+            }
+            busy = false
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .widthIn(max = 620.dp)
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(0.92f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(TclColors.DialogBg)
+                .padding(18.dp)
+        ) {
+            TclText("编辑皮肤 - ${account.name}", 15f, TclColors.Text, FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                Column(
+                    Modifier.width(106.dp).fillMaxHeight(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Skin3DView(
+                        uuid = account.uuid,
+                        skinFile = previewPath,
+                        modifier = Modifier.fillMaxWidth().weight(1f)
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    TclText("拖动旋转 · 自动展示", 9f, TclColors.TextTertiary)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    skinSources.forEachIndexed { index, source ->
+                        val selected = index == type
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(if (selected) TclColors.AccentPale3 else Color.Transparent)
+                                .clickNoRipple {
+                                    if (index == 4) localPicker.launch("image/png") else pick(index)
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TclIcon(source.icon, 15.dp, if (selected) TclColors.AccentDark else TclColors.Text)
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                TclText(source.title, 12.5f, TclColors.Text, FontWeight.SemiBold)
+                                TclText(source.info, 10.5f, TclColors.TextSecondary, lineHeight = 14f)
+                            }
+                        }
+                    }
+                    if (type >= 3) {
+                        Spacer(Modifier.height(8.dp))
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(TclColors.fieldBg)
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            top.tcraft.launcher.ui.components.TclInputField(
+                                nameInput,
+                                "玩家名 / 角色名",
+                                Modifier.fillMaxWidth().height(32.dp)
+                            ) { nameInput = it }
+                            if (type == 6) {
+                                Spacer(Modifier.height(6.dp))
+                                top.tcraft.launcher.ui.components.TclInputField(
+                                    apiInput,
+                                    "皮肤站地址，例如 https://littleskin.cn/csl",
+                                    Modifier.fillMaxWidth().height(32.dp)
+                                ) { apiInput = it }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            TclButton(
+                                if (busy) "获取中…" else "获取皮肤",
+                                TclButtonType.Theme,
+                                Modifier.height(30.dp)
+                            ) { fetch() }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TclText(
+                    "拖动模型可旋转查看，选好来源后点「确定」生效。",
+                    10.5f,
+                    TclColors.TextSecondary,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2
+                )
+                TclButton("取消", TclButtonType.Normal, Modifier.height(30.dp)) { onDismiss() }
+                Spacer(Modifier.width(8.dp))
+                TclButton("确定", TclButtonType.Theme, Modifier.height(30.dp)) {
+                    if (preview.isBlank()) {
+                        onToast("还没有可用的皮肤预览", "先选择一个来源并获取成功后，再点「确定」。")
+                        return@TclButton
+                    }
+                    val index = AccountStore.accounts.indexOfFirst { it.uuid == account.uuid }
+                    if (index < 0) {
+                        onToast("保存失败", "账户已不存在。")
+                        return@TclButton
+                    }
+                    AccountStore.setSkin(index, preview)
+                    invalidateAvatars()
+                    onToast("皮肤已更换", "${account.name} · ${preview.substringAfterLast('/')}")
+                    onDismiss()
+                }
+            }
+        }
     }
 }

@@ -97,6 +97,17 @@ private fun loadSkin(uuid: String): Bitmap? {
     return bitmap
 }
 
+private fun loadLocalSkin(path: String): Bitmap? {
+    if (skinCache.containsKey(path)) return skinCache[path]
+    val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+    val decoded = runCatching { BitmapFactory.decodeFile(path, options) }.getOrNull() ?: return null
+    val bitmap = if (decoded.width < 64 || decoded.height < 32 || decoded.width % 32 != 0) null
+    else if (decoded.width > 512) Bitmap.createScaledBitmap(decoded, 512, 512 * decoded.height / decoded.width, true)
+    else decoded
+    if (bitmap != null) skinCache[path] = bitmap
+    return bitmap
+}
+
 private class SkinFace(
     val points: FloatArray,
     val u: Int,
@@ -118,13 +129,18 @@ private class ProjectedFace(
 )
 
 @Composable
-fun Skin3DView(uuid: String, modifier: Modifier = Modifier) {
-    val key = uuid.replace("-", "")
+fun Skin3DView(uuid: String, modifier: Modifier = Modifier, skinFile: String? = null) {
+    val local = !skinFile.isNullOrBlank()
+    val key = if (local) "file:$skinFile" else uuid.replace("-", "")
     val skin by produceState<Bitmap?>(initialValue = skinCache[key], key1 = key) {
-        value = withContext(Dispatchers.IO) { loadSkin(key) }
+        value = skinCache[key]
+        if (value != null) return@produceState
+        value = withContext(Dispatchers.IO) {
+            if (local) loadLocalSkin(skinFile!!) else loadSkin(key)
+        }
     }
     val cape by produceState<Bitmap?>(initialValue = capeCache[key], key1 = key) {
-        value = withContext(Dispatchers.IO) { loadCape(key) }
+        value = if (local) null else withContext(Dispatchers.IO) { loadCape(key) }
     }
     var yaw by remember(key) { mutableFloatStateOf(22f) }
     var pitch by remember(key) { mutableFloatStateOf(6f) }

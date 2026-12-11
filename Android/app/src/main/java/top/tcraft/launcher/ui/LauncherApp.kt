@@ -870,8 +870,7 @@ private fun TitleBar(
                         }
                         if (LauncherPrefs.accountBadge && !tiny) {
                             AccountBadge(
-                                AccountStore.current?.name ?: "未登录",
-                                AccountStore.avatarOf(AccountStore.current),
+                                AccountStore.current,
                                 onAccount,
                                 showName = !compact
                             )

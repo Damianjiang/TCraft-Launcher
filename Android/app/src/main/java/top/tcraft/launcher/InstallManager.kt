@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import top.tcraft.launcher.model.Instance
 import java.io.File
 
 object InstallManager {
@@ -29,6 +30,11 @@ object InstallManager {
         val loaderVersion: String?,
         val instanceName: String,
         val createdAt: Long,
+        val javaMajor: Int = 0,
+        val resourceProject: ModrinthProject? = null,
+        val resourceVersion: ResourceFileVersion? = null,
+        val resourceCategory: String = "",
+        val resourceTarget: String = "",
         val state: String = STATE_QUEUED,
         val progress: Float = 0f,
         val status: String = "等待开始",
@@ -37,6 +43,9 @@ object InstallManager {
     ) {
         val finished: Boolean
             get() = state == STATE_DONE || state == STATE_FAILED || state == STATE_CANCELLED
+
+        val isResource: Boolean
+            get() = resourceVersion != null
     }
 
     const val STATE_QUEUED = "排队中"
@@ -77,6 +86,69 @@ object InstallManager {
         ?: tasks.firstOrNull { it.state == STATE_RUNNING }
 
     fun pendingCount(): Int = tasks.count { it.state == STATE_QUEUED }
+
+    // Java runtime downloads share this queue, so the orb and task center show them
+    fun startJava(context: Context, major: Int): Boolean {
+        if (tasks.any { !it.finished && it.javaMajor == major }) return false
+        val app = context.applicationContext
+        val task = Task(
+            id = nextId++,
+            version = RemoteVersion("Java $major", "runtime", "", 0L),
+            type = "运行时",
+            loaderVersion = null,
+            instanceName = "",
+            createdAt = System.currentTimeMillis(),
+            javaMajor = major
+        )
+        tasks = tasks + task
+        lastResult = null
+        if (job == null) {
+            running = true
+            job = scope.launch { worker(app) }
+        }
+        return true
+    }
+
+    fun javaTask(major: Int): Task? = tasks.firstOrNull { !it.finished && it.javaMajor == major }
+
+    // Resources (mod, modpack, pack) go through the same queue as game installs
+    fun startResource(
+        context: Context,
+        project: ModrinthProject,
+        version: ResourceFileVersion,
+        category: String,
+        target: String = ""
+    ): Boolean {
+        val duplicate = tasks.any {
+            !it.finished && it.resourceProject?.id == project.id &&
+                it.resourceVersion?.fileName == version.fileName
+        }
+        if (duplicate) return false
+        val app = context.applicationContext
+        val task = Task(
+            id = nextId++,
+            version = RemoteVersion(project.title, version.versionNumber, "", 0L),
+            type = if (category == "整合包") "整合包" else category,
+            loaderVersion = null,
+            instanceName = target,
+            createdAt = System.currentTimeMillis(),
+            resourceProject = project,
+            resourceVersion = version,
+            resourceCategory = category,
+            resourceTarget = target
+        )
+        tasks = tasks + task
+        lastResult = null
+        if (job == null) {
+            running = true
+            job = scope.launch { worker(app) }
+        }
+        return true
+    }
+
+    fun resourceTask(projectId: String, fileName: String): Task? = tasks.firstOrNull {
+        !it.finished && it.resourceProject?.id == projectId && it.resourceVersion?.fileName == fileName
+    }
 
     fun cancel(taskId: Long? = null) {
         val id = taskId ?: activeId
@@ -161,14 +233,37 @@ object InstallManager {
                 versionId = next.version.id
                 installType = next.type
                 progress = 0f
-                status = "准备安装 ${next.type}"
-                DownloadMonitor.reset()
+                status = if (next.javaMajor > 0) "准备下载 Java ${next.javaMajor}"
+                else if (next.isResource) "准备安装 ${next.resourceProject?.title.orEmpty()}"
+                else "准备安装 ${next.type}"
                 updateTask(next.id) {
-                    it.copy(state = STATE_RUNNING, status = "准备安装 ${next.type}")
+                    it.copy(
+                        state = STATE_RUNNING,
+                        status = if (next.javaMajor > 0) "准备下载 Java ${next.javaMajor}"
+                        else if (next.isResource) "准备安装 ${next.resourceProject?.title.orEmpty()}"
+                        else "准备安装 ${next.type}"
+                    )
                 }
             }
-            val result = runCatching {
-                when (next.type) {
+            DownloadMonitor.reset()
+            val result = runCatching<Any?> {
+                if (next.javaMajor > 0) {
+                    val ok = JreManager.ensure(
+                        context,
+                        next.javaMajor,
+                        onProgress = { text, value -> report(next.id, value, text) },
+                        isCancelled = { cancelRequested }
+                    )
+                    if (!ok) {
+                        throw IllegalStateException(
+                            if (cancelRequested) "已取消"
+                            else "Java ${next.javaMajor} 下载失败，检查网络后重试"
+                        )
+                    }
+                    JreManager.javaPath(context, next.javaMajor).absolutePath
+                } else if (next.resourceVersion != null) {
+                    installResource(context, next)
+                } else when (next.type) {
                     "原版" -> VersionRepository.install(context, next.version, next.instanceName) { p, s ->
                         report(next.id, p, s)
                     }
@@ -189,7 +284,7 @@ object InstallManager {
                 }
             }
             if (result.isSuccess) {
-                val installedId = result.getOrNull()
+                val installedId = result.getOrNull() as? String
                 val instance = installedId?.let { id ->
                     InstanceStore.instances.firstOrNull { it.version == id }
                 }
@@ -207,6 +302,22 @@ object InstallManager {
                 }
             }
             main.post {
+                val isJava = next.javaMajor > 0
+                val isResource = next.isResource
+                val resourceName = next.resourceProject?.title.orEmpty()
+                val doneTitle = when {
+                    isJava -> "Java ${next.javaMajor} 已就绪"
+                    isResource && next.resourceCategory == "整合包" -> "$resourceName 已安装"
+                    isResource -> "$resourceName 已安装"
+                    else -> "安装完成"
+                }
+                val outcome = result.getOrNull() as? String
+                val doneMessage = when {
+                    isJava -> "需要 Java ${next.javaMajor} 的版本现在可以启动了"
+                    isResource && next.resourceCategory == "整合包" -> outcome ?: "已创建实例"
+                    isResource -> "${outcome ?: next.resourceVersion?.fileName} · ${next.resourceTarget}"
+                    else -> "${next.version.id} · ${next.type}"
+                }
                 if (cancelRequested) {
                     updateTask(next.id) {
                         it.copy(
@@ -215,32 +326,39 @@ object InstallManager {
                             finishedAt = System.currentTimeMillis()
                         )
                     }
-                    lastResult = Result(false, "已取消", "${next.version.id} 安装已取消")
+                    lastResult = Result(
+                        false,
+                        "已取消",
+                        if (isResource) "$resourceName 安装已取消"
+                        else if (isJava) "Java ${next.javaMajor} 下载已取消" else "${next.version.id} 安装已取消"
+                    )
                 } else if (result.isSuccess) {
                     updateTask(next.id) {
                         it.copy(
                             state = STATE_DONE,
                             progress = 1f,
-                            status = "安装完成",
-                            result = Result(true, "安装完成", "${next.version.id} · ${next.type}"),
+                            status = doneTitle,
+                            result = Result(true, doneTitle, doneMessage),
                             finishedAt = System.currentTimeMillis()
                         )
                     }
                     progress = 1f
-                    status = "安装完成"
-                    lastResult = Result(true, "安装完成", "${next.version.id} · ${next.type}")
+                    status = doneTitle
+                    lastResult = Result(true, doneTitle, doneMessage)
                 } else {
                     val error = result.exceptionOrNull()
-                    val failed = Result(false, "安装失败", error?.message ?: "未知错误")
+                    val failTitle = if (isJava) "Java ${next.javaMajor} 下载失败"
+                    else if (isResource) "$resourceName 安装失败" else "安装失败"
+                    val failed = Result(false, failTitle, error?.message ?: "未知错误")
                     updateTask(next.id) {
                         it.copy(
                             state = STATE_FAILED,
-                            status = "安装失败",
+                            status = failTitle,
                             result = failed,
                             finishedAt = System.currentTimeMillis()
                         )
                     }
-                    status = "安装失败"
+                    status = failTitle
                     lastResult = failed
                 }
                 completedAt = System.currentTimeMillis()
@@ -253,6 +371,49 @@ object InstallManager {
             activeId = 0L
             ensureRunningFlag()
             if (!running) job = null
+        }
+    }
+
+    // Byte counts drive progress while downloading; later phases step per callback
+    // Progress never goes backwards, so a retry cannot jump the bar back
+    private suspend fun installResource(context: Context, task: Task): String {
+        val project = task.resourceProject ?: throw IllegalStateException("缺少资源信息")
+        val version = task.resourceVersion ?: throw IllegalStateException("缺少文件信息")
+        val monitor = DownloadMonitor.begin()
+        var shown = 0.02f
+        var lastText = task.status
+        fun push(value: Float, text: String) {
+            if (text.isNotBlank()) lastText = text
+            shown = maxOf(shown, value).coerceIn(0f, 0.97f)
+            report(task.id, shown, lastText)
+        }
+        val onStatus: (String) -> Unit = { text -> push(shown + 0.03f, text) }
+        val onBytes: (Long, Long) -> Unit = { bytes, total ->
+            DownloadMonitor.update(monitor, bytes, total)
+            if (total > 0L) push(0.02f + 0.5f * (bytes.toFloat() / total), lastText)
+            else push(shown, lastText)
+        }
+        try {
+            return if (task.resourceCategory == "整合包") {
+                val installed = if (project.source == "curseforge")
+                    CurseForgeService.installModpack(context, project, version, onStatus, onBytes)
+                else
+                    ModrinthService.installModpack(context, project, version, onStatus, onBytes)
+                push(0.99f, "整合包已就绪")
+                installed.title
+            } else {
+                val target = InstanceStore.instances.firstOrNull { it.name == task.resourceTarget }
+                    ?: throw IllegalStateException("实例 ${task.resourceTarget} 不存在")
+                if (!File(target.gameDir).exists()) throw IllegalStateException("实例目录不存在")
+                val installed = if (project.source == "curseforge")
+                    CurseForgeService.installVersion(project, task.resourceCategory, version, target, onStatus, onBytes)
+                else
+                    ModrinthService.installVersion(project, task.resourceCategory, version, target, onStatus, onBytes)
+                push(0.99f, "写入 ${installed.fileName}")
+                installed.fileName
+            }
+        } finally {
+            DownloadMonitor.finish(monitor)
         }
     }
 
