@@ -294,7 +294,7 @@ public class PageTasks implements Page {
                 update();
             });
             cancel.setPrefHeight(28);
-            // 取消任务 is four characters plus 18px padding a side, a fixed 76px cut the label
+            // Four CJK characters plus horizontal padding exceed a fixed 76px, which clipped the label
             cancel.setMinWidth(Region.USE_PREF_SIZE);
             HBox head = new HBox(8, title, stateLabel, sp, cancel);
             head.setMinWidth(0);

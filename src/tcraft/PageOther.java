@@ -14,6 +14,7 @@ import java.util.List;
 
 public class PageOther implements Page {
 
+    private static volatile String windowsDownloadsCache;
     private final MainWindow win;
     private final Data data = Data.get();
 
@@ -681,9 +682,107 @@ public class PageOther implements Page {
         url.requestFocus();
     }
 
-    // Downloads live in their own folder, never inside versions or mods
+    // Prefer the OS download folder, fall back to the portable game folder
     private String customDownloadDir() {
+        File system = systemDownloadsDir();
+        if (system != null) return system.getAbsolutePath();
         return new File(data.gameDir, "downloads").getAbsolutePath();
+    }
+
+    // Each platform has its own convention for the user download folder
+    private static File systemDownloadsDir() {
+        File home = new File(System.getProperty("user.home", ""));
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        List<File> candidates = new ArrayList<>();
+        if (os.contains("win")) {
+            String known = windowsDownloadsFolder();
+            if (known != null) candidates.add(new File(known));
+            String profile = System.getenv("USERPROFILE");
+            if (profile != null && !profile.isBlank()) candidates.add(new File(profile, "Downloads"));
+        } else if (os.contains("mac")) {
+            candidates.add(new File(home, "Downloads"));
+        } else {
+            String xdg = linuxDownloadsFolder(home);
+            if (xdg != null) candidates.add(new File(xdg));
+            candidates.add(new File(home, "Downloads"));
+        }
+        for (File dir : candidates) {
+            if (dir.isDirectory() && dir.canWrite()) return dir;
+        }
+        return null;
+    }
+
+    // Windows may redirect Downloads through the known-folder registry value
+    private static String windowsDownloadsFolder() {
+        if (windowsDownloadsCache != null) return windowsDownloadsCache.isEmpty() ? null : windowsDownloadsCache;
+        String result = null;
+        try {
+            Process process = new ProcessBuilder("reg.exe", "query",
+                    "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders",
+                    "/v", "{374DE290-123F-4565-9164-39C4925E467B}").redirectErrorStream(true).start();
+            if (process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) {
+                try (java.io.InputStream in = process.getInputStream()) {
+                    String text = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                    java.util.regex.Matcher m = java.util.regex.Pattern
+                            .compile("\\{374DE290-123F-4565-9164-39C4925E467B\\}\\s+REG_[A-Z_]+\\s+(.+)")
+                            .matcher(text);
+                    if (m.find()) result = expandEnv(m.group(1).trim());
+                }
+            } else {
+                process.destroyForcibly();
+            }
+        } catch (Exception ignored) {
+        }
+        windowsDownloadsCache = result == null ? "" : result;
+        return result;
+    }
+
+    private static String expandEnv(String value) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("%([^%]+)%").matcher(value);
+        StringBuilder out = new StringBuilder();
+        while (m.find()) {
+            String env = System.getenv(m.group(1));
+            m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(env == null ? m.group(0) : env));
+        }
+        m.appendTail(out);
+        return out.toString();
+    }
+
+    // XDG config wins over the default ~/Downloads
+    private static String linuxDownloadsFolder(File home) {
+        String env = System.getenv("XDG_DOWNLOAD_DIR");
+        if (env != null && !env.isBlank()) {
+            String path = expandHome(env.trim(), home);
+            if (new File(path).isAbsolute()) return path;
+        }
+        String configHome = System.getenv("XDG_CONFIG_HOME");
+        File configDir = configHome == null || configHome.isBlank()
+                ? new File(home, ".config") : new File(configHome);
+        File config = new File(configDir, "user-dirs.dirs");
+        if (config.isFile()) {
+            try {
+                for (String line : java.nio.file.Files.readAllLines(config.toPath(),
+                        java.nio.charset.StandardCharsets.UTF_8)) {
+                    String trimmed = line.trim();
+                    if (!trimmed.startsWith("XDG_DOWNLOAD_DIR=")) continue;
+                    String path = trimmed.substring("XDG_DOWNLOAD_DIR=".length()).trim();
+                    if (path.length() >= 2 && path.startsWith("\"") && path.endsWith("\"")) {
+                        path = path.substring(1, path.length() - 1);
+                    }
+                    path = expandHome(path, home);
+                    if (new File(path).isAbsolute()) return path;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static String expandHome(String value, File home) {
+        String path = value.replace("${HOME}", home.getAbsolutePath()).replace("$HOME", home.getAbsolutePath());
+        if (path.equals("~")) return home.getAbsolutePath();
+        if (path.startsWith("~/")) return home.getAbsolutePath() + path.substring(1);
+        return path;
     }
 
     private void startCustomDownload(String link, File folder) {
@@ -734,11 +833,12 @@ public class PageOther implements Page {
         int slash = link.lastIndexOf('/');
         String name = slash >= 0 ? link.substring(slash + 1) : "";
         try {
-            name = java.net.URLDecoder.decode(name, java.nio.charset.StandardCharsets.UTF_8);
+            // Keep literal plus signs, URLDecoder only treats %XX escapes
+            name = java.net.URLDecoder.decode(name.replace("+", "%2B"), java.nio.charset.StandardCharsets.UTF_8);
         } catch (Exception ignored) {
         }
-        // Windows refuses these characters in file names
-        name = name.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+        // Windows refuses these characters in file names, control chars included
+        name = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim();
         if (name.equals(".") || name.equals("..")) return "";
         return name;
     }
