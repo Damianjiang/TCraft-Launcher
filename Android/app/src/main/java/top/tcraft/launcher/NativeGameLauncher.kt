@@ -13,6 +13,7 @@ import org.lwjgl.glfw.CallbackBridge
 
 object NativeGameLauncher {
     private var currentBridge: FCLBridge? = null
+    private val originalPath = System.getenv("PATH").orEmpty()
 
     private data class RendererRuntime(
         val name: String,
@@ -62,11 +63,33 @@ object NativeGameLauncher {
         return File(nativeDir, "libpojavexec.so").isFile && File(nativeDir, "libfcl.so").isFile
     }
 
-    fun prepare(context: Context, javaMajor: Int = 21, onProgress: (String) -> Unit = {}): String? {
+    fun prepare(context: Context, javaMajor: Int = 21, onProgress: (String) -> Unit = {}): String? =
+        prepareDetailed(context, javaMajor) { text, _, _ -> onProgress(text) }
+
+    fun prepareDetailed(
+        context: Context,
+        javaMajor: Int = 21,
+        onProgress: (String, Float, Boolean) -> Unit
+    ): String? {
         if (!isSupported(context)) return "当前设备缺少 arm64 原生运行库，无法启动游戏"
-        val runtimeError = runCatching { ensureRuntimeAssets(context) }.exceptionOrNull()
+        val runtimeError = runCatching {
+            ensureRuntimeAssets(context) { text, done, total ->
+                val fraction = if (total > 0) done.toFloat() / total.toFloat() else 0f
+                onProgress("解压 $text", fraction * 0.08f, false)
+            }
+        }.exceptionOrNull()
         if (runtimeError != null) return "运行库解压失败：${runtimeError.message ?: runtimeError.javaClass.simpleName}"
-        if (!JreManager.ensure(context, javaMajor, onProgress)) {
+        var mapped = 0.08f
+        if (!JreManager.ensureDetailed(
+                context,
+                javaMajor,
+                onProgress = { text, value ->
+                    mapped = 0.08f + value.coerceIn(0f, 1f) * 0.92f
+                    onProgress(text, mapped, false)
+                },
+                onDetail = { text, _, _ -> onProgress("解压 $text", mapped, false) }
+            )
+        ) {
             return "Java $javaMajor 运行时准备失败，请检查网络、存储空间或手动指定 Java"
         }
         MobileGluesConfig.prepare(context)
@@ -138,6 +161,9 @@ object NativeGameLauncher {
         try {
             val layout = JavaRuntime.layout(spec.javaPath)
                 ?: throw IllegalStateException("Java 路径无效")
+            if (!JreManager.isComplete(File(spec.javaPath))) {
+                throw IllegalStateException("Java 运行时缺少 libjava/libjvm，请在设置中重新安装 Java")
+            }
             val nativeDir = context.applicationInfo.nativeLibraryDir
             val runtime = rendererRuntime(context, spec.renderer)
             val lwjglDir = File(context.filesDir, "runtime/lwjgl")
@@ -152,7 +178,7 @@ object NativeGameLauncher {
                 "FCL_NATIVEDIR" to nativeDir,
                 "POJAV_NATIVEDIR" to nativeDir,
                 "TMPDIR" to context.cacheDir.absolutePath,
-                "PATH" to File(layout.home, "bin").absolutePath + ":" + (System.getenv("PATH") ?: ""),
+                "PATH" to File(layout.home, "bin").absolutePath + ":" + originalPath,
                 "LD_LIBRARY_PATH" to libPath,
                 "POJAV_RENDERER" to runtime.name,
                 "POJAVEXEC_EGL" to runtime.egl,
@@ -216,7 +242,8 @@ object NativeGameLauncher {
         val nativeDir = context.applicationInfo.nativeLibraryDir
         val lwjglDir = File(context.filesDir, "runtime/lwjgl")
         val lwjglNatives = File(lwjglDir, "natives")
-        val isJava8 = spec.javaMajor <= 8
+        val actualMajor = JavaRuntime.majorVersion(layout.home).takeIf { it > 0 } ?: spec.javaMajor
+        val isJava8 = actualMajor <= 8
         val cacioDir = File(context.filesDir, if (isJava8) "runtime/caciocavallo" else "runtime/caciocavallo17")
         val gameDir = File(context.filesDir, "runtime/game")
         val versionDir = File(spec.gameRoot, "versions/${spec.version}")
@@ -230,12 +257,16 @@ object NativeGameLauncher {
         }
         val oldClasspath = args[cpIndex + 1]
         val jars = ArrayList<String>()
-        if (!versionUsesLwjgl2(spec)) {
-            File(lwjglDir, "lwjgl.jar").takeIf { it.isFile }?.let { jars.add(it.absolutePath) }
-            lwjglDir.listFiles { file -> file.isFile && file.name.endsWith(".jar") && file.name != "lwjgl.jar" }
-                ?.sortedBy { it.name }
-                ?.forEach { jars.add(it.absolutePath) }
+        File(lwjglDir, "lwjgl.jar").takeIf { it.isFile }?.let { jars.add(it.absolutePath) }
+        if (versionUsesLwjgl2(spec)) {
+            File(lwjglDir, "lwjgl-lwjglx.jar").takeIf { it.isFile }?.let { jars.add(it.absolutePath) }
         }
+        lwjglDir.listFiles { file ->
+            file.isFile && file.name.endsWith(".jar") &&
+                file.name != "lwjgl.jar" && file.name != "lwjgl-lwjglx.jar"
+        }
+            ?.sortedBy { it.name }
+            ?.forEach { jars.add(it.absolutePath) }
         File(gameDir, "MioLaunchWrapper.jar").takeIf { it.isFile }?.let { jars.add(it.absolutePath) }
         if (oldClasspath.isNotBlank()) jars.addAll(oldClasspath.split(File.pathSeparator))
         args[cpIndex + 1] = jars.joinToString(File.pathSeparator)
@@ -260,8 +291,13 @@ object NativeGameLauncher {
         extras.add("-Dcacio.font.fontmanager=sun.awt.X11FontManager")
         extras.add("-Dcacio.font.fontscaler=sun.font.FreetypeFontScaler")
         extras.add("-Dswing.defaultlaf=javax.swing.plaf.nimbus.NimbusLookAndFeel")
-        extras.add("-Dawt.toolkit=com.github.caciocavallosilab.cacio.ctc.CTCToolkit")
-        extras.add("-Djava.awt.graphicsenv=com.github.caciocavallosilab.cacio.ctc.CTCGraphicsEnvironment")
+        if (isJava8) {
+            extras.add("-Dawt.toolkit=net.java.openjdk.cacio.ctc.CTCToolkit")
+            extras.add("-Djava.awt.graphicsenv=net.java.openjdk.cacio.ctc.CTCGraphicsEnvironment")
+        } else {
+            extras.add("-Dawt.toolkit=com.github.caciocavallosilano.cacio.ctc.CTCToolkit")
+            extras.add("-Djava.awt.graphicsenv=com.github.caciocavallosilano.cacio.ctc.CTCGraphicsEnvironment")
+        }
         extras.add("-Dorg.lwjgl.opengl.libname=$graphicsLib")
         extras.add("-Dorg.lwjgl.egl.libname=${runtime.egl}")
         extras.add("-Dorg.lwjgl.openal.libname=$nativeDir/libopenal.so")
@@ -319,8 +355,12 @@ object NativeGameLauncher {
         val cacioJars = cacioDir.listFiles { file -> file.isFile && file.name.endsWith(".jar") }
             ?.sortedBy { it.name }?.joinToString(":") { it.absolutePath }.orEmpty()
         if (cacioJars.isNotBlank()) {
-            if (isJava8) extras.add("-Xbootclasspath/a:$cacioJars")
-            else extras.add("-javaagent:${File(cacioDir, "cacio-agent.jar").absolutePath}")
+            extras.add("-Xbootclasspath/${if (isJava8) "p" else "a"}:$cacioJars")
+        }
+        if (!isJava8) {
+            File(cacioDir, "cacio-agent.jar").takeIf { it.isFile }?.let {
+                extras.add("-javaagent:${it.absolutePath}")
+            }
         }
 
         args.addAll(cpIndex, extras)
@@ -426,24 +466,75 @@ object NativeGameLauncher {
         runCatching { CallbackBridge.setupBridgeWindow(surface) }
     }
 
-    private fun ensureRuntimeAssets(context: Context) {
+    fun ensureRuntimeAssets(context: Context, onProgress: (String, Int, Int) -> Unit = { _, _, _ -> }) {
         val runtime = File(context.filesDir, "runtime")
-        val marker = File(runtime, ".assets-${BuildConfig.VERSION_CODE}")
-        if (marker.isFile) return
-        copyAssetDir(context, "runtime/lwjgl", File(runtime, "lwjgl"))
-        copyAssetDir(context, "runtime/caciocavallo", File(runtime, "caciocavallo"))
-        copyAssetDir(context, "runtime/caciocavallo17", File(runtime, "caciocavallo17"))
-        copyAssetDir(context, "runtime/game", File(runtime, "game"))
-        copyAssetDir(context, "runtime/forge", File(runtime, "forge"))
-        if (context.assets.list("runtime")?.contains("authlib-injector.jar") == true) {
-            copyAssetDir(context, "runtime/authlib-injector.jar", File(runtime, "authlib-injector.jar"))
+        val required = runtimeRequired(context)
+        if (required.all { it.isFile && it.length() > 0L }) {
+            onProgress("运行库", 1, 1)
+            return
         }
-        marker.writeText("ready")
+        val roots = listOf(
+            "runtime/lwjgl" to File(runtime, "lwjgl"),
+            "runtime/caciocavallo" to File(runtime, "caciocavallo"),
+            "runtime/caciocavallo17" to File(runtime, "caciocavallo17"),
+            "runtime/game" to File(runtime, "game"),
+            "runtime/forge" to File(runtime, "forge")
+        ) + if (context.assets.list("runtime")?.contains("authlib-injector.jar") == true) {
+            listOf("runtime/authlib-injector.jar" to File(runtime, "authlib-injector.jar"))
+        } else {
+            emptyList()
+        }
+        val total = roots.sumOf { countAssetFiles(context, it.first) }
+        var done = 0
+        roots.forEach { (assetPath, dest) ->
+            copyAssetDir(context, assetPath, dest) { copied ->
+                done++
+                onProgress(copied, done, total)
+            }
+        }
+        val missing = required.filter { !it.isFile || it.length() == 0L }
+        if (missing.isNotEmpty()) {
+            throw IllegalStateException("运行库解压不完整：${missing.joinToString("、") { it.name }}")
+        }
+        File(runtime, ".assets-${BuildConfig.VERSION_CODE}").writeText("ready")
     }
 
-    private fun copyAssetDir(context: Context, assetPath: String, dest: File) {
+    // Recheck every launch; an old version marker must not hide an incomplete extraction.
+    private fun runtimeRequired(context: Context): List<File> {
+        val runtime = File(context.filesDir, "runtime")
+        return listOf(
+            File(runtime, "game/MioLaunchWrapper.jar"),
+            File(runtime, "game/MioLibPatcher.jar"),
+            File(runtime, "lwjgl/lwjgl.jar"),
+            File(runtime, "lwjgl/lwjgl-3.3.3-merged-modules.jar"),
+            File(runtime, "lwjgl/lwjgl-lwjglx.jar"),
+            File(runtime, "lwjgl/lwjgl-openal.jar"),
+            File(runtime, "lwjgl/lwjgl-stb.jar"),
+            File(runtime, "lwjgl/lwjgl-tinyfd.jar"),
+            File(runtime, "lwjgl/lwjgl-freetype.jar"),
+            File(runtime, "lwjgl/natives/liblwjgl.so"),
+            File(runtime, "lwjgl/natives/libfreetype.so"),
+            File(runtime, "caciocavallo/version"),
+            File(runtime, "caciocavallo17/version"),
+            File(runtime, "caciocavallo17/cacio-agent.jar"),
+            File(runtime, "forge/ForgeInstallerBridge.jar")
+        )
+    }
+
+    private fun countAssetFiles(context: Context, assetPath: String): Int {
+        val children = context.assets.list(assetPath).orEmpty()
+        return if (children.isEmpty()) 1 else children.sumOf { countAssetFiles(context, "$assetPath/$it") }
+    }
+
+    private fun copyAssetDir(
+        context: Context,
+        assetPath: String,
+        dest: File,
+        onFile: (String) -> Unit = {}
+    ) {
         val children = context.assets.list(assetPath).orEmpty()
         if (children.isEmpty()) {
+            onFile(assetPath.substringAfterLast('/'))
             dest.parentFile?.mkdirs()
             context.assets.open(assetPath).use { input ->
                 FileOutputStream(dest).use { output -> input.copyTo(output) }
@@ -453,7 +544,7 @@ object NativeGameLauncher {
         }
         dest.mkdirs()
         for (child in children) {
-            copyAssetDir(context, "$assetPath/$child", File(dest, child))
+            copyAssetDir(context, "$assetPath/$child", File(dest, child), onFile)
         }
     }
 

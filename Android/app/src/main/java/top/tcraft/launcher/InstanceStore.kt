@@ -94,6 +94,25 @@ object InstanceStore {
         persist()
     }
 
+    fun renameCollection(oldName: String, newName: String) {
+        val cleanOld = oldName.trim()
+        val cleanNew = newName.trim()
+        if (cleanOld.isBlank() || cleanNew.isBlank()) return
+        instances = instances.map {
+            if (it.collection == cleanOld) it.copy(collection = cleanNew) else it
+        }
+        persist()
+    }
+
+    fun deleteCollection(name: String) {
+        val clean = name.trim()
+        if (clean.isBlank()) return
+        instances = instances.map {
+            if (it.collection == clean) it.copy(collection = "") else it
+        }
+        persist()
+    }
+
     fun duplicate(instance: Instance, newName: String): Boolean {
         val clean = newName.trim()
         if (clean.isEmpty() || instances.any { it.name == clean }) return false
@@ -112,7 +131,7 @@ object InstanceStore {
         for (dir in versions) {
             val jsonFile = File(dir, "${dir.name}.json")
             if (!jsonFile.isFile) continue
-            if (instances.any { it.version == dir.name }) continue
+            if (instances.any { it.version == dir.name && sameFolder(it.gameDir, gameRoot) }) continue
             val json = runCatching { JSONObject(jsonFile.readText()) }.getOrNull() ?: continue
             val id = json.optString("id").ifBlank { dir.name }
             val lower = id.lowercase()
@@ -124,10 +143,28 @@ object InstanceStore {
                 lower.contains("fabric") -> "Fabric"
                 else -> "Vanilla"
             }
-            addInstalled(id, id, loader, "本地导入", gameRoot)
+            val display = uniqueName(id, root)
+            addInstalled(display, id, loader, "本地导入", gameRoot)
             changed = true
         }
         if (changed) persist()
+    }
+
+    private fun sameFolder(first: String, second: String): Boolean = runCatching {
+        File(first).canonicalFile == File(second).canonicalFile
+    }.getOrDefault(false)
+
+    // Keep the same version name in two game folders from overwriting each other.
+    private fun uniqueName(version: String, root: File): String {
+        if (instances.none { it.name == version }) return version
+        val folderName = root.name.ifBlank { "游戏目录" }
+        var candidate = "$version · $folderName"
+        var index = 2
+        while (instances.any { it.name == candidate }) {
+            candidate = "$version · $folderName $index"
+            index++
+        }
+        return candidate
     }
 
     fun addInstalled(name: String, version: String, loader: String, subtitle: String, gameDir: String) {
@@ -172,11 +209,7 @@ object InstanceStore {
         val dir = runCatching { InstancePaths.dataDir(instance).absolutePath }.getOrNull() ?: return false
         if (dir.isBlank()) return false
         val root = java.io.File(dir)
-        if (!root.name.startsWith("instances")) {
-            val parent = root.parentFile?.name ?: return false
-            if (parent != "instances") return false
-        }
-        if (!root.absolutePath.contains("/game")) return false
+        if (!root.absolutePath.contains("/instances/")) return false
         val deleted = runCatching { root.deleteRecursively() }.getOrDefault(false)
         return deleted
     }

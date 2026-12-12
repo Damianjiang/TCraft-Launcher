@@ -3,12 +3,13 @@ package top.tcraft.launcher
 import android.content.Context
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.CancellationException
+import java.util.concurrent.CompletableFuture
 import kotlin.math.max
 
 // Java runtimes are downloaded on demand, the package ships no JRE
@@ -46,7 +47,16 @@ object JreManager {
     fun javaPath(context: Context, major: Int = 21): File =
         File(context.filesDir, "java/${versionFor(major)}/bin/java")
 
-    fun installed(context: Context, major: Int = 21): Boolean = javaPath(context, major).isFile
+    fun installed(context: Context, major: Int = 21): Boolean = isComplete(javaPath(context, major))
+
+    // bin/java alone marks a half-extracted runtime as usable; libjava/libjvm then fail at launch.
+    fun isComplete(java: File): Boolean {
+        if (!java.isFile || java.length() == 0L) return false
+        val layout = JavaRuntime.layout(java.absolutePath) ?: return false
+        val libJava = File(layout.libDir, "libjava.so")
+        val libJvm = File(layout.jvmDir, "libjvm.so")
+        return libJava.isFile && libJvm.isFile
+    }
 
     fun abiTag(): String {
         val abi = android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
@@ -77,10 +87,14 @@ object JreManager {
             onProgress(if (value > 0.001f && value < 0.999f) "$text $percent%" else text)
         })
 
-    fun ensure(
+    fun ensure(context: Context, major: Int = 21, onProgress: (String, Float) -> Unit, isCancelled: () -> Boolean = { false }): Boolean =
+        ensureDetailed(context, major, onProgress, isCancelled = isCancelled)
+
+    fun ensureDetailed(
         context: Context,
         major: Int = 21,
         onProgress: (String, Float) -> Unit,
+        onDetail: (String, Long, Long) -> Unit = { _, _, _ -> },
         isCancelled: () -> Boolean = { false }
     ): Boolean {
         val version = versionFor(major)
@@ -90,8 +104,8 @@ object JreManager {
         }
         val root = File(context.filesDir, "java/$version")
         val java = File(root, "bin/java")
-        if (java.isFile) {
-            adoptDefault(context, major, java)
+        if (installed(context, major)) {
+            adoptDefault(java)
             return true
         }
         root.deleteRecursively()
@@ -99,19 +113,45 @@ object JreManager {
         val arch = abiTag()
         val ok = runCatching {
             onProgress("下载 Java $major（1/2）", 0.01f)
-            val universal = downloadRemote(context, version, "universal.tar.xz", 0f, 0.5f, onProgress, isCancelled)
+            val universal = downloadRemote(context, version, "universal.tar.xz", 0.01f, 0.30f, onProgress, isCancelled)
                 ?: throw IllegalStateException("Java $major 下载失败，请检查网络")
 
-            onProgress("解压 Java $major", 0.52f)
-            extractFile(universal, root)
+            // The platform volume is small and independent from the universal tree. Fetch it
+            // while the big modules image is being unpacked instead of waiting for it afterwards.
+            val platformFuture = CompletableFuture<File?>()
+            val platformThread = Thread {
+                platformFuture.complete(
+                    runCatching {
+                        downloadRemote(
+                            context, version, "bin-$arch.tar.xz", 0.30f, 0.30f,
+                            { _, _ -> }, isCancelled
+                        )
+                    }.getOrNull()
+                )
+            }.apply {
+                name = "tcraft-jre-platform"
+                start()
+            }
+
+            onProgress("解压 Java $major", 0.30f)
+            extractFile(universal, root) { name, done, total ->
+                val fraction = if (total > 0L) 0.30f + 0.48f * (done.toFloat() / total.toFloat()) else 0.30f
+                onProgress("解压 $name", fraction.coerceAtMost(0.78f))
+                onDetail(name, done, total)
+            }
             universal.delete()
 
-            onProgress("下载 Java $major 平台库（2/2）", 0.62f)
-            val platform = downloadRemote(context, version, "bin-$arch.tar.xz", 0.62f, 0.92f, onProgress, isCancelled)
+            onProgress("下载 Java $major 平台库（2/2）", 0.78f)
+            val platform = runCatching { platformFuture.get() }.getOrNull()
                 ?: throw IllegalStateException("Java $major 平台库下载失败")
+            platformThread.join()
 
-            onProgress("解压 $arch 平台文件", 0.93f)
-            extractFile(platform, root)
+            onProgress("解压 $arch 平台文件", 0.88f)
+            extractFile(platform, root) { name, done, total ->
+                val fraction = if (total > 0L) 0.88f + 0.10f * (done.toFloat() / total.toFloat()) else 0.88f
+                onProgress("解压 $name", fraction.coerceAtMost(0.99f))
+                onDetail(name, done, total)
+            }
             platform.delete()
             patch(root)
             if (!java.isFile) throw IllegalStateException("Java $major 解压后缺少 bin/java")
@@ -122,14 +162,14 @@ object JreManager {
             root.deleteRecursively()
             false
         }
-        if (ok) adoptDefault(context, major, java)
+        if (ok) adoptDefault(java)
         return ok
     }
 
     // Only takes over when the default Java is blank or broken, never overrides a user choice
-    private fun adoptDefault(context: Context, major: Int, java: File) {
+    private fun adoptDefault(java: File) {
         val current = LauncherPrefs.settingString("JavaDefaultPath")
-        if (current.isBlank() || !File(current).isFile) {
+        if (current.isBlank() || !isComplete(File(current))) {
             LauncherPrefs.setSetting("JavaDefaultPath", java.absolutePath)
         }
     }
@@ -191,7 +231,7 @@ object JreManager {
                 }
                 if (readTotal <= 0L) throw IllegalStateException("下载内容为空")
                 val expected = KNOWN_HASHES["$version/$name"]
-                if (expected != null && !expected.equals(sha256(target), ignoreCase = true)) {
+                if (expected != null && !expected.equals(MiscService.sha256(target), ignoreCase = true)) {
                     throw IllegalStateException("运行时校验失败")
                 }
                 DownloadMonitor.finish(monitorId)
@@ -206,19 +246,6 @@ object JreManager {
         }
         target.delete()
         return null
-    }
-
-    private fun sha256(file: File): String {
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                digest.update(buffer, 0, count)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun patch(root: File) {
@@ -238,32 +265,45 @@ object JreManager {
         }
     }
 
-    private fun extractFile(file: File, dest: File) {
-        file.inputStream().use { input -> extract(input, dest) }
-    }
-
-    private fun extract(input: InputStream, dest: File) {
-        XZCompressorInputStream(input).use { xz ->
-            TarArchiveInputStream(xz).use { tar ->
-                while (true) {
-                    val entry = tar.nextEntry ?: break
-                    val name = entry.name.removePrefix("./")
-                    if (name.isBlank() || name.contains("..")) continue
-                    val target = File(dest, name)
-                    if (entry.isDirectory) {
-                        target.mkdirs()
-                    } else if (entry.isSymbolicLink) {
-                        target.parentFile?.mkdirs()
-                        runCatching {
-                            android.system.Os.symlink(entry.linkName, target.absolutePath)
+    private fun extractFile(file: File, dest: File, onDetail: (String, Long, Long) -> Unit) {
+        val compressedTotal = file.length()
+        val buffer = ByteArray(256 * 1024)
+        file.inputStream().use { input ->
+            XZCompressorInputStream(input).use { xz ->
+                TarArchiveInputStream(xz).use { tar ->
+                    var lastReport = 0L
+                    while (true) {
+                        val entry = tar.nextEntry ?: break
+                        val name = entry.name.removePrefix("./")
+                        if (name.isBlank() || name.contains("..")) continue
+                        val now = System.currentTimeMillis()
+                        if (now - lastReport >= 80L || entry.isDirectory) {
+                            lastReport = now
+                            onDetail(name, xz.compressedCount, compressedTotal)
                         }
-                    } else {
-                        target.parentFile?.mkdirs()
-                        FileOutputStream(target).use { output -> tar.copyTo(output) }
-                        if (name.startsWith("bin/") || (entry.mode and 0b001001001) != 0) {
-                            target.setExecutable(true, false)
+                        val target = File(dest, name)
+                        if (entry.isDirectory) {
+                            target.mkdirs()
+                        } else if (entry.isSymbolicLink) {
+                            target.parentFile?.mkdirs()
+                            runCatching {
+                                android.system.Os.symlink(entry.linkName, target.absolutePath)
+                            }
+                        } else {
+                            target.parentFile?.mkdirs()
+                            BufferedOutputStream(FileOutputStream(target), 64 * 1024).use { output ->
+                                while (true) {
+                                    val count = tar.read(buffer)
+                                    if (count < 0) break
+                                    output.write(buffer, 0, count)
+                                }
+                            }
+                            if (name.startsWith("bin/") || (entry.mode and 0b001001001) != 0) {
+                                target.setExecutable(true, false)
+                            }
                         }
                     }
+                    onDetail("解压完成", compressedTotal, compressedTotal)
                 }
             }
         }

@@ -1,7 +1,5 @@
 package top.tcraft.launcher
 
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,13 +19,8 @@ class MainActivity : ComponentActivity() {
             InstanceStore.init(this)
             InstanceStore.instances.firstOrNull { it.name == name }?.let { InstanceStore.select(it) }
         }
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 9001)
-        }
-        TclFonts.refresh(this)
-        MusicPlayer.init(this)
+        LauncherPrefs.init(this)
+        WindowMode.apply(this)
         setContent {
             LauncherRoot(this@MainActivity)
         }
@@ -63,6 +56,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         GameLauncher.refreshRunning(this)
-        WindowMode.apply(this)
+        if (LauncherPrefs.isReady()) WindowMode.apply(this)
     }
 }

@@ -117,6 +117,37 @@ object InstanceConfig {
         write(name, read(name).put("isolation", value))
     }
 
+    fun windowTitle(name: String): String = read(name).optString("windowTitle", "")
+
+    fun setWindowTitle(name: String, value: String) {
+        write(name, read(name).put("windowTitle", value.trim()))
+    }
+
+    fun customInfo(name: String): String = read(name).optString("customInfo", "")
+
+    fun setCustomInfo(name: String, value: String) {
+        write(name, read(name).put("customInfo", value.trim()))
+    }
+
+    fun serverEnter(name: String): String = read(name).optString("serverEnter", "")
+
+    fun setServerEnter(name: String, value: String) {
+        write(name, read(name).put("serverEnter", value.trim()))
+    }
+
+    fun loginRequire(name: String): Int = read(name).optInt("loginRequire", 0).coerceIn(0, 3)
+
+    fun setLoginRequire(name: String, value: Int) {
+        write(name, read(name).put("loginRequire", value.coerceIn(0, 3)))
+    }
+
+    fun optimizeRam(name: String): Boolean = read(name)
+        .optBoolean("optimizeRam", LauncherPrefs.settingBool("LaunchOptimizeRam", true))
+
+    fun setOptimizeRam(name: String, value: Boolean) {
+        write(name, read(name).put("optimizeRam", value))
+    }
+
     fun rendererFollowGlobal(name: String): Boolean = read(name).optBoolean("rendererFollowGlobal", true)
 
     fun setRendererFollowGlobal(name: String, value: Boolean) {

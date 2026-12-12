@@ -12,8 +12,8 @@ android {
         applicationId = "top.tcraft.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "1.0.3"
+        versionCode = 48
+        versionName = "1.0.24"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

@@ -6,7 +6,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
@@ -152,14 +151,14 @@ object CurseForgeService {
         instance: top.tcraft.launcher.model.Instance,
         onProgress: (String) -> Unit,
         onBytes: ((Long, Long) -> Unit)? = null
-    ): InstalledResource = withContext(Dispatchers.IO) {
-        val targetDir = File(InstancePaths.dataDir(instance), folder(category)).apply { mkdirs() }
-        val targetFile = DownloadNaming.preferred(project.title, version.versionNumber, version.fileName)
-        val target = File(targetDir, targetFile)
-        onProgress("下载 $targetFile")
-        download(version.downloadUrl, target, onBytes)
-        InstalledResource(project.title, targetFile)
-    }
+    ): InstalledResource = install(
+        project = project,
+        category = category,
+        instance = instance,
+        onProgress = onProgress,
+        onBytes = onBytes,
+        chosen = version
+    )
 
     suspend fun installModpack(
         context: android.content.Context,
@@ -295,11 +294,58 @@ object CurseForgeService {
         }
     }
 
+    internal suspend fun installLocalArchive(
+        zipFile: File,
+        base: File,
+        manifest: JSONObject,
+        onProgress: (String, Int, Int) -> Unit
+    ) = withContext(Dispatchers.IO) {
+        onProgress("释放 overrides", 0, 0)
+        java.util.zip.ZipInputStream(zipFile.inputStream().buffered()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                val name = entry.name.replace('\\', '/')
+                if (name.startsWith("overrides/")) {
+                    val relative = name.removePrefix("overrides/")
+                    if (relative.isNotBlank() && !relative.contains("..") && !relative.startsWith("/")) {
+                        val target = File(base, relative)
+                        if (entry.isDirectory) target.mkdirs() else {
+                            target.parentFile?.mkdirs()
+                            FileOutputStream(target).use { output -> zip.copyTo(output) }
+                        }
+                    }
+                }
+                zip.closeEntry()
+            }
+        }
+        val manual = manifest.optJSONArray("files") ?: JSONArray()
+        for (i in 0 until manual.length()) {
+            val item = manual.optJSONObject(i) ?: continue
+            val projectId = item.optLong("projectID")
+            val itemFileId = item.optLong("fileID")
+            if (projectId <= 0 || itemFileId <= 0) continue
+            onProgress("下载整合包文件 ${i + 1}/${manual.length()}", i, manual.length())
+            val detail = runCatching {
+                JSONObject(get("${base()}/mods/$projectId/files/$itemFileId")).optJSONObject("data")
+            }.getOrNull() ?: continue
+            val name = detail.optString("fileName")
+            if (name.isBlank()) continue
+            val itemUrl = detail.optString("downloadUrl").ifBlank {
+                "https://edge.forgecdn.net/files/${itemFileId / 1000}/${itemFileId % 1000}/$name"
+            }
+            val target = File(base, "mods/$name")
+            if (!target.isFile || target.length() == 0L) download(itemUrl, target)
+        }
+        onProgress("整合包安装完成", 100, 100)
+    }
+
     suspend fun install(
         project: ModrinthProject,
         category: String,
         instance: top.tcraft.launcher.model.Instance,
-        onProgress: (String) -> Unit
+        onProgress: (String) -> Unit,
+        onBytes: ((Long, Long) -> Unit)? = null,
+        chosen: ResourceFileVersion? = null
     ): InstalledResource = withContext(Dispatchers.IO) {
         val gameRoot = InstancePaths.dataDir(instance)
         val targetDir = File(gameRoot, folder(category)).apply { mkdirs() }
@@ -313,6 +359,11 @@ object CurseForgeService {
             val item = files.optJSONObject(i) ?: continue
             if (item.optString("fileName").isBlank()) continue
             if (fallback == null) fallback = item
+            if (chosen != null && item.optString("fileName") == chosen.fileName) {
+                selected = item
+                break
+            }
+            if (chosen != null) continue
             val versions = item.optJSONArray("gameVersions") ?: continue
             var matchesGame = false
             var matchesLoader = wantedLoader.isBlank()
@@ -328,11 +379,17 @@ object CurseForgeService {
                 if (item.optInt("releaseType", 1) == 1) break
             }
         }
-        val file = selected ?: fallback ?: throw IllegalStateException("没有可下载文件")
+        val file = selected ?: if (chosen != null) {
+            JSONObject()
+                .put("fileName", chosen.fileName)
+                .put("downloadUrl", chosen.downloadUrl)
+        } else {
+            fallback ?: throw IllegalStateException("没有可下载文件")
+        }
         val originalName = file.optString("fileName")
         val fileName = DownloadNaming.preferred(
             project.title,
-            file.optString("displayName"),
+            if (chosen != null) chosen.versionNumber else file.optString("displayName"),
             originalName
         )
         val fileId = file.optLong("id")
@@ -343,38 +400,18 @@ object CurseForgeService {
         if (url.isBlank()) throw IllegalStateException("没有下载地址")
         val target = File(targetDir, fileName)
         onProgress("下载 $fileName")
-        download(url, target)
+        download(url, target, onBytes)
+        var installedName = fileName
         if (category == "世界" && target.isFile && fileName.endsWith(".zip", true)) {
-            val worldName = fileName.removeSuffix(".zip").ifBlank { project.slug }
-            unzipWorld(target, File(targetDir, worldName))
+            onProgress("安装世界存档")
+            val world = InstanceTools.installWorldArchive(target, File(gameRoot, "saves"), project.title)
             target.delete()
+            installedName = world.name
         }
         if (category == "Mod") {
             installDependencies(file, instance, targetDir, onProgress, linkedSetOf(project.id), 0)
         }
-        InstalledResource(project.title, fileName)
-    }
-
-    private fun unzipWorld(zipFile: File, targetDir: File) {
-        targetDir.mkdirs()
-        java.util.zip.ZipInputStream(zipFile.inputStream().buffered()).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                val name = entry.name.replace('\\', '/')
-                if (name.isBlank() || name.contains("..") || name.startsWith("/")) {
-                    zip.closeEntry()
-                    continue
-                }
-                val out = File(targetDir, name)
-                if (entry.isDirectory) {
-                    out.mkdirs()
-                } else {
-                    out.parentFile?.mkdirs()
-                    FileOutputStream(out).use { output -> zip.copyTo(output) }
-                }
-                zip.closeEntry()
-            }
-        }
+        InstalledResource(project.title, installedName)
     }
 
     private fun installDependencies(

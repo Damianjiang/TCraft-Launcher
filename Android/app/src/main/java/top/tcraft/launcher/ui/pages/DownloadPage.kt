@@ -4,8 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -43,14 +43,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.tcraft.launcher.DownloadMonitor
 import top.tcraft.launcher.InstanceStore
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.CurseForgeService
 import top.tcraft.launcher.FavoriteStore
 import top.tcraft.launcher.ForgeInstaller
+import top.tcraft.launcher.ExtraLoaderService
 import top.tcraft.launcher.InstallManager
 import top.tcraft.launcher.ModrinthProject
 import top.tcraft.launcher.ModrinthService
@@ -61,9 +60,7 @@ import top.tcraft.launcher.model.ResourceCatalog
 import top.tcraft.launcher.ui.TclDialog
 import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.components.GlassCard
-import top.tcraft.launcher.ui.components.KVRow
 import top.tcraft.launcher.ui.components.DividerLine
-import top.tcraft.launcher.ui.components.PageHeader
 import top.tcraft.launcher.ui.components.SearchField
 import top.tcraft.launcher.ui.components.PageEnterBlock
 import top.tcraft.launcher.ui.components.SideNavItem
@@ -76,11 +73,11 @@ import top.tcraft.launcher.ui.components.TclIcon
 import top.tcraft.launcher.ui.components.RemoteIcon
 import top.tcraft.launcher.ui.components.TclLoadCard
 import top.tcraft.launcher.ui.components.TclPic
-import top.tcraft.launcher.ui.components.TclProgress
 import top.tcraft.launcher.ui.components.TclIconButton
 import top.tcraft.launcher.ui.components.TclInputField
 import top.tcraft.launcher.ui.components.TclText
-import top.tcraft.launcher.ui.components.clickNoRipple
+import top.tcraft.launcher.ui.components.formatDownloads
+import top.tcraft.launcher.ui.components.tclPress
 import top.tcraft.launcher.ui.theme.TclColors
 
 @Composable
@@ -110,10 +107,10 @@ fun DownloadPage(
     LaunchedEffect(detailProject) { pageScroll.scrollTo(0) }
     Box(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val sideWidth = if (maxWidth < 560.dp) 136.dp else 160.dp
-            val edge = 25.dp
-            SidebarScaffold(sideWidth, sidebar = {
-                    Spacer(Modifier.height(12.dp))
+            val sideWidth = if (maxWidth < 640.dp) 240.dp else 160.dp
+            val edge = if (maxWidth < 640.dp) 14.dp else 25.dp
+            SidebarScaffold(sideWidth, compactLabel = "下载分类", sidebar = {
+                    Spacer(Modifier.height(18.dp))
                     SideNavItem("原版游戏", TclIcons.box, selected = category == "原版游戏", height = 36.dp, trailing = {
                         SidebarRefresh {
                             if (category != "原版游戏") onCategory("原版游戏")
@@ -189,15 +186,16 @@ private fun VanillaContent(
     refreshKey: Int = 0,
     onSelectInstall: (RemoteVersion) -> Unit
 ) {
-    var versions by remember { mutableStateOf<List<RemoteVersion>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    var versions by remember { mutableStateOf(VersionRepository.cachedVersions().orEmpty()) }
+    var loading by remember { mutableStateOf(versions.isEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(reload, refreshKey) {
-        loading = true
+        if (reload == 0 && refreshKey == 0 && versions.isNotEmpty()) return@LaunchedEffect
+        loading = versions.isEmpty()
         error = null
-        runCatching { VersionRepository.loadVersions() }
+        runCatching { VersionRepository.loadVersions(force = reload > 0 || refreshKey > 0) }
             .onSuccess { versions = it }
             .onFailure { if (it !is kotlinx.coroutines.CancellationException) error = it.message ?: "网络请求失败" }
         loading = false
@@ -248,7 +246,8 @@ private fun VanillaContent(
 private data class LoaderSpec(
     val type: String,
     val title: String,
-    val description: String
+    val description: String,
+    val manual: Boolean = false
 )
 
 private val loaderSpecs = listOf(
@@ -257,8 +256,52 @@ private val loaderSpecs = listOf(
     LoaderSpec("NeoForge", "NeoForge", "适用于较新版本的 NeoForge 模组。"),
     LoaderSpec("Fabric", "Fabric", "轻量加载器，适合 Fabric 模组。"),
     LoaderSpec("Quilt", "Quilt", "Fabric 生态的衍生加载器。"),
-    LoaderSpec("LegacyFabric", "Legacy Fabric", "为旧版本 Minecraft 提供 Fabric 加载器。")
+    LoaderSpec("LegacyFabric", "Legacy Fabric", "为旧版本 Minecraft 提供 Fabric 加载器。"),
+    LoaderSpec("Cleanroom", "Cleanroom（仅支持 1.12.2，点击下载安装器）", "仅支持 1.12.2。下载安装器后由用户手动注入。", manual = true),
+    LoaderSpec("LabyMod", "LabyMod（点击下载安装器）", "下载官方安装器后由用户手动注入。", manual = true),
+    LoaderSpec("OptiFine", "OptiFine", "下载 OptiFine 安装器，运行时手动注入。", manual = true)
 )
+
+@Composable
+private fun LoaderVersionRow(
+    loaderVersion: String,
+    chosen: Boolean,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val background by animateColorAsState(
+        targetValue = when {
+            pressed -> TclColors.AccentPale2
+            chosen -> TclColors.AccentPale2.copy(alpha = 0.30f)
+            else -> Color.Transparent
+        },
+        animationSpec = androidx.compose.animation.core.tween(
+            if (pressed) 120 else 180,
+            easing = LinearEasing
+        ),
+        label = "loaderRowPress"
+    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .tclPress(pressed, 0.98f)
+            .clip(RoundedCornerShape(5.dp))
+            .background(background)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 4.dp)
+            .height(40.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TclIcon(
+            if (chosen) TclIcons.check else TclIcons.file_box,
+            20.dp,
+            if (chosen) TclColors.Green else TclColors.TextTertiary
+        )
+        Spacer(Modifier.width(9.dp))
+        TclText(loaderVersion, 12.5f, TclColors.Text, maxLines = 1)
+    }
+}
 
 @Composable
 private fun VersionInstallPage(
@@ -278,27 +321,28 @@ private fun VersionInstallPage(
             else onToast(it.title, it.message)
         }
     }
-    GlassCard(contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
+    GlassCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TclIconButton(TclIcons.arrow_left, 30.dp, 16.dp, TclColors.TextSecondary) { onBack() }
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(10.dp))
             TclPic(R.drawable.grass, 30.dp)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 TclInputField(instanceName, "实例名称（必填）", Modifier.fillMaxWidth()) { instanceName = it }
-                Spacer(Modifier.height(3.dp))
-                TclText(
-                    if (instanceName.isBlank()) "名称不能为空" else "Minecraft ${version.id} · ${version.group}",
-                    10.5f,
-                    if (instanceName.isBlank()) TclColors.RedDark else TclColors.TextTertiary,
-                    maxLines = 1
-                )
+                if (instanceName != version.id) {
+                    Spacer(Modifier.height(3.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TclText("原名称：${version.id}", 11f, TclColors.TextTertiary, maxLines = 1)
+                        Spacer(Modifier.width(3.dp))
+                        TclIconButton(TclIcons.rotate_ccw, 20.dp, 11.dp) {
+                            instanceName = version.id
+                        }
+                    }
+                }
             }
         }
     }
     Spacer(Modifier.height(10.dp))
-    PageHeader("安装 ${version.id}", "选择加载器与版本，安装到当前游戏目录。")
-    Spacer(Modifier.height(8.dp))
     loaderSpecs.forEach { spec ->
         InstallLoaderCard(
             spec = spec,
@@ -309,12 +353,6 @@ private fun VersionInstallPage(
         )
         Spacer(Modifier.height(8.dp))
     }
-    TclText(
-        "支持原版、Forge、NeoForge、Fabric、Quilt 与 Legacy Fabric；列表中的每一项都能在当前设备完成真实安装。",
-        10.5f,
-        TclColors.TextTertiary,
-        lineHeight = 15f
-    )
 }
 
 @Composable
@@ -326,9 +364,11 @@ private fun InstallLoaderCard(
     onToast: (String, String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var expanded by remember(spec.type, version.id) { mutableStateOf(false) }
     var versions by remember(spec.type, version.id) { mutableStateOf<List<String>>(emptyList()) }
     var loading by remember(spec.type, version.id) { mutableStateOf(false) }
+    var downloading by remember(spec.type, version.id) { mutableStateOf(false) }
     var error by remember(spec.type, version.id) { mutableStateOf<String?>(null) }
     var page by remember(spec.type, version.id) { mutableIntStateOf(0) }
     var selected by remember(spec.type, version.id) { mutableStateOf<String?>(null) }
@@ -341,7 +381,9 @@ private fun InstallLoaderCard(
         page = 0
         selected = null
         runCatching {
-            if (spec.type == "Forge" || spec.type == "NeoForge") {
+            if (spec.manual) {
+                ExtraLoaderService.versions(spec.type, version.id)
+            } else if (spec.type == "Forge" || spec.type == "NeoForge") {
                 ForgeInstaller.loaderVersions(version.id, spec.type)
             } else {
                 VersionRepository.loaderVersions(version, spec.type)
@@ -359,10 +401,6 @@ private fun InstallLoaderCard(
     }
 
     fun install(loaderVersion: String?) {
-        if (InstallManager.running) {
-            onToast("正在安装", "请等待当前安装任务完成")
-            return
-        }
         if (instanceName.isBlank()) {
             onToast("请输入实例名称", "实例名称不能为空")
             return
@@ -371,8 +409,33 @@ private fun InstallLoaderCard(
             onToast("实例名称已存在", "换一个名称，或先删除同名实例")
             return
         }
-        if (InstallManager.start(context, version, spec.type, loaderVersion, instanceName)) {
-            onToast("已开始安装", "${spec.title} ${loaderVersion ?: ""}".trim())
+        val queued = InstallManager.running
+        if (InstallManager.start(context, version, spec.type, loaderVersion, instanceName.trim())) {
+            onToast(if (queued) "已加入任务队列" else "已开始安装", "${spec.title} ${loaderVersion ?: ""}".trim())
+        } else {
+            onToast("已在任务队列", "相同任务不会重复添加")
+        }
+    }
+
+    fun downloadManual(loaderVersion: String?) {
+        val label = loaderVersion ?: return
+        if (downloading) return
+        downloading = true
+        scope.launch {
+            val result = runCatching {
+                ExtraLoaderService.downloadInstaller(context, spec.type, version.id, label)
+            }
+            downloading = false
+            result.onSuccess { file ->
+                showDialog(
+                    TclDialog.Info(
+                        "${spec.title} 安装器已下载",
+                        "文件：${file.absolutePath}\n\n安装器已保存到本机。按电脑版流程，使用对应安装器把 ${spec.title} 注入实例后即可启动。"
+                    )
+                )
+            }.onFailure {
+                onToast("安装器下载失败", it.message ?: "请检查网络后重试")
+            }
         }
     }
 
@@ -385,9 +448,17 @@ private fun InstallLoaderCard(
         title = spec.title,
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (versions.isNotEmpty() && expanded) {
-                    TclText("${versions.size} 个", 10.5f, TclColors.TextTertiary)
-                    Spacer(Modifier.width(6.dp))
+                TclText(
+                    selected ?: "可以添加",
+                    11.5f,
+                    if (selected != null) TclColors.Text else TclColors.TextTertiary,
+                    maxLines = 1
+                )
+                if (selected != null) {
+                    Spacer(Modifier.width(3.dp))
+                    TclIconButton(TclIcons.x, 22.dp, 11.dp, TclColors.TextSecondary) {
+                        selected = null
+                    }
                 }
                 TclIcon(
                     TclIcons.chevron_down,
@@ -405,10 +476,9 @@ private fun InstallLoaderCard(
             }
         }
     ) {
-        TclText(spec.description, 11.5f, TclColors.TextTertiary, lineHeight = 16f)
         if (spec.type == "原版") {
             Spacer(Modifier.height(8.dp))
-            TclButton("安装原版 ${version.id}", TclButtonType.Theme, Modifier.height(30.dp), enabled = !InstallManager.running) {
+            TclButton("安装原版 ${version.id}", TclButtonType.Theme, Modifier.height(30.dp), enabled = instanceName.isNotBlank()) {
                 install(null)
             }
             return@GlassCard
@@ -440,23 +510,8 @@ private fun InstallLoaderCard(
                         val safePage = page.coerceIn(0, (pages - 1).coerceAtLeast(0))
                         val visible = versions.drop(safePage * pageSize).take(pageSize)
                         visible.forEachIndexed { index, loaderVersion ->
-                            val chosen = selected == loaderVersion
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(if (chosen) TclColors.AccentPale2.copy(alpha = 0.30f) else Color.Transparent)
-                                    .clickNoRipple { selected = loaderVersion }
-                                    .padding(vertical = 6.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                TclIcon(
-                                    if (chosen) TclIcons.check else TclIcons.file_box,
-                                    14.dp,
-                                    if (chosen) TclColors.Green else TclColors.TextTertiary
-                                )
-                                Spacer(Modifier.width(7.dp))
-                                TclText(loaderVersion, 11.5f, TclColors.Text, maxLines = 1)
+                            LoaderVersionRow(loaderVersion, loaderVersion == selected) {
+                                selected = loaderVersion
                             }
                             if (index != visible.lastIndex) DividerLine()
                         }
@@ -488,12 +543,18 @@ private fun InstallLoaderCard(
                                 maxLines = 1
                             )
                             TclButton(
-                                if (InstallManager.running) "正在安装…" else "安装",
+                                when {
+                                    downloading -> "下载中…"
+                                    spec.manual -> "下载安装器"
+                                    InstallManager.running -> "加入队列"
+                                    else -> "安装"
+                                },
                                 TclButtonType.Highlight,
                                 Modifier.height(28.dp),
-                                enabled = !InstallManager.running && selected != null
+                                enabled = if (spec.manual) !downloading && selected != null
+                                else instanceName.isNotBlank() && selected != null
                             ) {
-                                install(selected)
+                                if (spec.manual) downloadManual(selected) else install(selected)
                             }
                         }
                     }
@@ -523,12 +584,22 @@ private fun VersionGroup(
         animationSpec = androidx.compose.animation.core.tween(200),
         label = "groupChevron"
     )
+    val headerInteraction = remember { MutableInteractionSource() }
+    val headerPressed by headerInteraction.collectIsPressedAsState()
+    val headerBg by animateColorAsState(
+        targetValue = if (headerPressed) TclColors.AccentPale2 else Color.Transparent,
+        animationSpec = androidx.compose.animation.core.tween(if (headerPressed) 120 else 180, easing = LinearEasing),
+        label = "groupPress"
+    )
     GlassCard {
         Row(
             Modifier
                 .fillMaxWidth()
                 .height(36.dp)
-                .clickNoRipple { open = !open },
+                .tclPress(headerPressed, 0.98f)
+                .clip(RoundedCornerShape(4.dp))
+                .background(headerBg)
+                .clickable(interactionSource = headerInteraction, indication = null) { open = !open },
             verticalAlignment = Alignment.CenterVertically
         ) {
             TclText(title, 13f, TclColors.Text, FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -612,14 +683,18 @@ private fun VersionRow(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val rowBg by animateColorAsState(
-        targetValue = if (pressed) TclColors.Text.copy(alpha = 0.055f) else Color.Transparent,
-        animationSpec = androidx.compose.animation.core.tween(110),
+        targetValue = if (pressed) TclColors.AccentPale2 else Color.Transparent,
+        animationSpec = androidx.compose.animation.core.tween(
+            if (pressed) 120 else 180,
+            easing = LinearEasing
+        ),
         label = "versionRowPress"
     )
     Row(
         Modifier
             .fillMaxWidth()
             .height(if (highlighted) 44.dp else 42.dp)
+            .tclPress(pressed, 0.98f)
             .clip(RoundedCornerShape(4.dp))
             .background(rowBg)
             .clickable(interactionSource = interaction, indication = null, onClick = onDownload),
@@ -659,6 +734,7 @@ private fun ResourceContent(
     var items by remember { mutableStateOf<List<ModrinthProject>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var warning by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var page by remember(category) { mutableIntStateOf(0) }
     var hasMore by remember(category) { mutableStateOf(false) }
@@ -682,25 +758,9 @@ private fun ResourceContent(
     val loaderOptions = listOf("任意加载器", "Forge", "NeoForge", "Fabric", "Quilt")
     val tagOptions = if (category == "Mod") modTagOptions else listOf(ResourceTag("全部", 0, ""))
     val pageSize = 20
+    val localPackImporter = rememberLocalPackImporter(showDialog, onToast)
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val target = InstanceStore.selected ?: InstanceStore.instances.firstOrNull()
-        if (target == null) {
-            onToast("请先安装游戏", "下载页安装一个版本后再导入整合包")
-            return@rememberLauncherForActivityResult
-        }
-        onToast("正在导入整合包", target.name)
-        scope.launch {
-            runCatching {
-                ModrinthService.importArchive(context, uri, target) { status ->
-                    onToast("正在导入", status.take(40))
-                }
-            }.onSuccess {
-                onToast("导入完成", "已写入 ${target.name}")
-            }.onFailure {
-                onToast("导入失败", it.message ?: "文件格式不受支持")
-            }
-        }
+        localPackImporter(uri)
     }
 
     fun reloadFromFirstPage() {
@@ -725,34 +785,43 @@ private fun ResourceContent(
         if (isFavorites) return@LaunchedEffect
         loading = true
         error = null
+        warning = null
         val offset = page * pageSize
         val selectedTag = tagOptions.firstOrNull { it.label == tagFilter } ?: tagOptions.first()
         val loader = if (category == "Mod" && loaderFilter != "任意加载器") loaderFilter.lowercase() else ""
         val gameVersion = versionFilter.takeIf { it != "全部" }.orEmpty()
-        runCatching {
-            when (source) {
-                "curseforge" -> CurseForgeService.search(
-                    category, query, gameVersion, loader, selectedTag.curseForgeId, offset, pageSize
-                )
-                "modrinth" -> ModrinthService.search(
+        val collected = ArrayList<ModrinthProject>()
+        val failures = ArrayList<String>()
+        var attempted = 0
+        if (source != "curseforge") {
+            attempted++
+            runCatching {
+                ModrinthService.search(
                     category, query, gameVersion, loader, selectedTag.modrinthSlug, offset, pageSize
                 )
-                else -> (
-                    ModrinthService.search(
-                        category, query, gameVersion, loader, selectedTag.modrinthSlug, offset, pageSize
-                    ) + CurseForgeService.search(
-                        category, query, gameVersion, loader, selectedTag.curseForgeId, offset, pageSize
-                    )
-                    ).sortedByDescending { it.downloads }
+            }.onSuccess { collected.addAll(it) }.onFailure {
+                if (it !is kotlinx.coroutines.CancellationException) failures.add("Modrinth")
             }
         }
-            .onSuccess {
-                items = it
-                hasMore = it.size >= pageSize
+        if (source != "modrinth") {
+            attempted++
+            runCatching {
+                CurseForgeService.search(
+                    category, query, gameVersion, loader, selectedTag.curseForgeId, offset, pageSize
+                )
+            }.onSuccess { collected.addAll(it) }.onFailure {
+                if (it !is kotlinx.coroutines.CancellationException) failures.add("CurseForge")
             }
-            .onFailure {
-                if (it !is kotlinx.coroutines.CancellationException) error = it.message ?: "无法连接资源站"
+        }
+        if (collected.isEmpty() && attempted > 0 && failures.size >= attempted) {
+            error = "无法连接资源站，请检查网络后重试"
+        } else {
+            items = collected.sortedByDescending { it.downloads }
+            hasMore = collected.size >= pageSize
+            if (failures.isNotEmpty()) {
+                warning = "${failures.joinToString("、")} 暂时不可用，已显示其余来源的结果"
             }
+        }
         loading = false
     }
 
@@ -866,6 +935,10 @@ private fun ResourceContent(
         }
     }
     Spacer(Modifier.height(10.dp))
+    warning?.let {
+        TclText(it, 10.5f, TclColors.TextTertiary, lineHeight = 15f)
+        Spacer(Modifier.height(6.dp))
+    }
     when {
         loading -> {
             TclLoadCard(
@@ -1010,11 +1083,21 @@ private fun ResourceRow(
     icon: Int,
     onClick: () -> Unit
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val rowBg by animateColorAsState(
+        targetValue = if (pressed) TclColors.AccentPale2 else Color.Transparent,
+        animationSpec = androidx.compose.animation.core.tween(if (pressed) 120 else 180, easing = LinearEasing),
+        label = "resourceRowPress"
+    )
     Row(
         Modifier
             .fillMaxWidth()
             .height(46.dp)
-            .clickNoRipple(onClick)
+            .tclPress(pressed, 0.98f)
+            .clip(RoundedCornerShape(4.dp))
+            .background(rowBg)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1037,11 +1120,4 @@ private fun ResourceRow(
         TclIcon(TclIcons.chevron_right, 14.dp, TclColors.TextTertiary)
     }
 }
-
-private fun formatDownloads(value: Long): String = when {
-    value >= 1_000_000 -> String.format("%.1fM", value / 1_000_000f)
-    value >= 1_000 -> String.format("%.1fK", value / 1_000f)
-    else -> value.toString()
-}
-
 

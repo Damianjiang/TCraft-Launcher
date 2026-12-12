@@ -8,7 +8,6 @@ object RendererPolicy {
     const val FOLLOW_GLOBAL = -2
 
     val GLOBAL_OPTIONS = listOf(MOBILE_GLUES, GL4ES, VGPU)
-    val INSTANCE_OPTIONS = listOf(FOLLOW_GLOBAL, AUTO, MOBILE_GLUES, GL4ES, VGPU)
     val INDEPENDENT_OPTIONS = listOf(AUTO, MOBILE_GLUES, GL4ES, VGPU)
 
     private val versionPattern = Regex("(\\d+)\\.(\\d+)")

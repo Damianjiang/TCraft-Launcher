@@ -21,31 +21,34 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import top.tcraft.launcher.BuildConfig
 import top.tcraft.launcher.NetworkSettings
+import top.tcraft.launcher.Skins
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
 
 private val skinCache = ConcurrentHashMap<String, Bitmap>()
 private val capeCache = ConcurrentHashMap<String, Bitmap>()
+
+fun clearSkin3DCache() {
+    skinCache.clear()
+    capeCache.clear()
+}
 
 private fun loadCape(uuid: String): Bitmap? {
     if (uuid.isBlank()) return null
@@ -130,13 +133,21 @@ private class ProjectedFace(
 
 @Composable
 fun Skin3DView(uuid: String, modifier: Modifier = Modifier, skinFile: String? = null) {
+    val context = LocalContext.current
     val local = !skinFile.isNullOrBlank()
     val key = if (local) "file:$skinFile" else uuid.replace("-", "")
+    val fallbackPath = remember(uuid) {
+        runCatching { Skins.materialize(context, Skins.defaultGender(uuid)) }.getOrDefault("")
+    }
     val skin by produceState<Bitmap?>(initialValue = skinCache[key], key1 = key) {
         value = skinCache[key]
         if (value != null) return@produceState
         value = withContext(Dispatchers.IO) {
-            if (local) loadLocalSkin(skinFile!!) else loadSkin(key)
+            if (local) {
+                loadLocalSkin(skinFile!!) ?: loadLocalSkin(fallbackPath)
+            } else {
+                loadSkin(key) ?: loadLocalSkin(fallbackPath)
+            }
         }
     }
     val cape by produceState<Bitmap?>(initialValue = capeCache[key], key1 = key) {

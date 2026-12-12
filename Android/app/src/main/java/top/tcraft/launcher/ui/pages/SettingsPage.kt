@@ -35,9 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -64,6 +62,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import top.tcraft.launcher.AppLog
+import top.tcraft.launcher.DownloadMonitor
 import top.tcraft.launcher.BuildConfig
 import top.tcraft.launcher.GameLauncher
 import top.tcraft.launcher.GamePaths
@@ -79,7 +78,8 @@ import top.tcraft.launcher.findActivityOrNull
 import top.tcraft.launcher.ui.TclDialog
 import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.components.AutoCascadeContent
-import top.tcraft.launcher.ui.components.ComboBox
+import top.tcraft.launcher.ui.components.AnimatedSectionHost
+import top.tcraft.launcher.ui.components.DirectoryPickerDialog
 import top.tcraft.launcher.ui.components.TclDropdown
 import top.tcraft.launcher.ui.components.DividerLine
 import top.tcraft.launcher.ui.components.GlassCard
@@ -100,9 +100,7 @@ import top.tcraft.launcher.ui.components.TclSwitch
 import top.tcraft.launcher.ui.components.TclText
 import top.tcraft.launcher.ui.theme.TclColors
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.URL
-import java.util.Locale
 import kotlin.math.roundToInt
 
 private data class SettingsNav(val key: String, val label: String, val icon: Int)
@@ -136,18 +134,20 @@ fun SettingsPage(
     var search by remember { mutableStateOf("") }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val narrow = maxWidth < 760.dp
-        val sideWidth = if (narrow) 138.dp else 160.dp
-        val edge = if (narrow) 16.dp else 28.dp
-        SidebarScaffold(sideWidth, sidebar = {
-                Column(Modifier.padding(start = if (narrow) 10.dp else 14.dp, end = if (narrow) 8.dp else 12.dp, top = 8.dp, bottom = 10.dp)) {
+        val sideWidth = if (maxWidth < 640.dp) 240.dp else if (narrow) 138.dp else 160.dp
+        val edge = if (narrow) 14.dp else 28.dp
+        SidebarScaffold(sideWidth, compactLabel = "设置分类", sidebar = {
+                Column(Modifier.padding(start = 12.dp, end = 10.dp, top = 14.dp, bottom = 8.dp)) {
                     TclText("设置", 21f, TclColors.Text, FontWeight.Bold, lineHeight = 26f)
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     SearchField(search, "搜索设置", Modifier.fillMaxWidth(), height = 30.dp) { search = it }
+                    Spacer(Modifier.height(8.dp))
                 }
                 Column(
                     Modifier
                         .weight(1f)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     settingsNavs.filter { search.isEmpty() || it.label.contains(search) }.forEach { nav ->
                         SideNavItem(
@@ -178,18 +178,20 @@ fun SettingsPage(
                     .verticalScroll(rememberScrollState())
                     .padding(start = edge, end = edge, top = if (narrow) 16.dp else 22.dp, bottom = 30.dp)
             ) {
-                when (section) {
-                    "launch" -> AutoCascadeContent(section) { LaunchSettings(showDialog, onToast) }
-                    "link" -> AutoCascadeContent(section) { LinkSettings(showDialog, onToast) }
-                    "system" -> AutoCascadeContent(section) { SystemSettings(showDialog, onToast) }
-                    "mobile" -> AutoCascadeContent(section) { MobileSettings(showDialog, onToast, activity) }
-                    "runtime" -> AutoCascadeContent(section) { RuntimeSettings(showDialog, onToast) }
-                    "java" -> AutoCascadeContent(section) { JavaSettings(showDialog, onToast) }
-                    "log" -> AutoCascadeContent(section) { LogSettings(showDialog, onToast) }
-                    "cache" -> AutoCascadeContent(section) { CacheSettings(onToast) }
-                    "network" -> AutoCascadeContent(section) { NetworkSettings(showDialog, onToast) }
-                    "more" -> AutoCascadeContent(section) { MoreSettings(showDialog, onToast, activity) }
-                    else -> AutoCascadeContent(section) { UiSettings(showDialog, onToast) }
+                AnimatedSectionHost(section, Modifier.fillMaxWidth()) { current ->
+                    when (current) {
+                        "launch" -> AutoCascadeContent(current) { LaunchSettings(showDialog, onToast) }
+                        "link" -> AutoCascadeContent(current) { LinkSettings(showDialog, onToast) }
+                        "system" -> AutoCascadeContent(current) { SystemSettings(showDialog, onToast) }
+                        "mobile" -> AutoCascadeContent(current) { MobileSettings(showDialog, onToast, activity) }
+                        "runtime" -> AutoCascadeContent(current) { RuntimeSettings(showDialog, onToast) }
+                        "java" -> AutoCascadeContent(current) { JavaSettings(showDialog, onToast) }
+                        "log" -> AutoCascadeContent(current) { LogSettings(showDialog, onToast) }
+                        "cache" -> AutoCascadeContent(current) { CacheSettings(onToast) }
+                        "network" -> AutoCascadeContent(current) { NetworkSettings(showDialog, onToast) }
+                        "more" -> AutoCascadeContent(current) { MoreSettings(showDialog, onToast, activity) }
+                        else -> AutoCascadeContent(current) { UiSettings(showDialog, onToast) }
+                    }
                 }
             }
         }
@@ -560,7 +562,7 @@ private fun UiSettings(showDialog: (TclDialog) -> Unit, onToast: (String, String
         SettingRow(
             "自定义 Logo 图片",
             if (customLogo == null) "选择一张 PNG，会显示在标题栏左侧。"
-            else "TCL/Logo.png · ${formatBytes(customLogo.length())}"
+            else "TCL/Logo.png · ${DownloadMonitor.formatBytes(customLogo.length())}"
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 top.tcraft.launcher.ui.components.TclButton("选择", TclButtonType.Theme, Modifier.height(27.dp)) {
@@ -1119,8 +1121,8 @@ private fun SystemSettings(
     GlassCard(title = "下载") {
         ChoiceSetting(
             "文件下载源",
-            "自动模式会测速官方源与镜像源并选择更快的一条。",
-            listOf("自动选择（官方 / 镜像测速择优）", "仅使用官方源", "镜像源优先"),
+            "自动模式优先内置镜像，失败时回退官方源。",
+            listOf("自动（镜像优先，失败回退）", "仅使用官方源", "镜像源优先"),
             downloadSource,
             showDialog = showDialog,
             width = 220.dp
@@ -1128,10 +1130,10 @@ private fun SystemSettings(
         ChoiceSetting(
             "版本列表源",
             "镜像源可能缺少刚更新的版本。",
-            listOf("尽量使用镜像源", "优先官方，缓慢时换镜像", "尽量使用官方源"),
+            listOf("镜像优先，失败回退官方", "官方优先，失败回退镜像", "仅使用官方源"),
             versionSource,
             showDialog = showDialog,
-            width = 190.dp
+            width = 220.dp
         ) { i -> LauncherPrefs.setSetting("SystemVersionSource", i) }
         TextSetting(
             "自定义镜像根",
@@ -1149,46 +1151,18 @@ private fun SystemSettings(
         ) { i -> LauncherPrefs.setSetting("SystemDownloadMode", i) }
         TextSetting(
             "最大线程数",
-            null,
-            LauncherPrefs.settingString("SystemMaxThreads", "64"),
+            "1–32，默认 16",
+            LauncherPrefs.settingString("SystemMaxThreads", "16"),
             80.dp
-        ) { value -> LauncherPrefs.setSetting("SystemMaxThreads", value.filter { it.isDigit() }.take(3)) }
+        ) { value -> LauncherPrefs.setSetting("SystemMaxThreads", value.filter { it.isDigit() }.take(2)) }
         TextSetting(
             "速度限制",
             "留空表示不限速",
             LauncherPrefs.settingString("SystemSpeedLimit"),
             120.dp
         ) { LauncherPrefs.setSetting("SystemSpeedLimit", it) }
-        val gameRoot = top.tcraft.launcher.GamePaths.root(context)
-        val storageExternal = top.tcraft.launcher.GamePaths.isExternal(context)
-        SettingRow(
-            "游戏存储位置",
-            gameRoot.absolutePath
-        ) {
-            TclDropdown(
-                listOf("应用内部存储", "应用外部存储"),
-                if (storageExternal) 1 else 0,
-                width = 150.dp
-            ) { index ->
-                if (index == 1) {
-                    if (!top.tcraft.launcher.GamePaths.externalAvailable(context)) {
-                        onToast("无法使用外部存储", "当前设备没有可用的应用外部目录")
-                    } else {
-                        val target = top.tcraft.launcher.GamePaths.externalRoot(context)
-                        if (target.mkdirs() || target.isDirectory) {
-                            LauncherPrefs.setSetting("GameRoot", target.absolutePath)
-                            onToast("存储位置已切换", "新建实例将使用外部目录")
-                        } else {
-                            onToast("无法创建目录", target.absolutePath)
-                        }
-                    }
-                } else {
-                    LauncherPrefs.setSetting("GameRoot", "")
-                    onToast("存储位置已切换", "新建实例将使用内部目录")
-                }
-            }
-        }
-        KVRow("下载缓存", File(context.filesDir, "downloadCache").absolutePath, 72.dp)
+        StorageLocationRow(context, showDialog, onToast)
+        KVRow("临时下载", context.cacheDir.absolutePath, 72.dp)
     }
     Spacer(Modifier.height(12.dp))
     GlassCard(title = "社区资源") {
@@ -1814,7 +1788,7 @@ private fun LogSettings(
         }
         Spacer(Modifier.height(6.dp))
         TclText(
-            "实时监听 ${AppLog.file().name} · ${filtered.lineSequence().count()} 行 · ${formatBytes(AppLog.sizeBytes())}",
+            "实时监听 ${AppLog.file().name} · ${filtered.lineSequence().count()} 行 · ${DownloadMonitor.formatBytes(AppLog.sizeBytes())}",
             11f,
             TclColors.TextTertiary
         )
@@ -1829,53 +1803,47 @@ private fun LogSettings(
 private fun CacheSettings(onToast: (String, String) -> Unit) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
-    val cacheSize = remember(refresh) { directorySize(context.cacheDir) }
-    val codeSize = remember(refresh) { directorySize(context.codeCacheDir) }
+    val cacheSize = remember(refresh) { MiscService.cacheSize(context) }
+    val codeSize = remember(refresh) { MiscService.codeCacheSize(context) }
     val logSize = remember(refresh) { AppLog.sizeBytes() }
-    val downloadDir = File(context.filesDir, "downloadCache")
-    val downloadSize = remember(refresh) { directorySize(downloadDir) }
-    val total = cacheSize + codeSize + logSize + downloadSize
-    val maxSize = maxOf(cacheSize, codeSize, logSize, downloadSize, 1L)
+    val total = cacheSize + codeSize + logSize
+    val maxSize = maxOf(cacheSize, codeSize, logSize, 1L)
 
     PageHeader("存储与清理", "查看实际缓存占用，清理不会删除账户、实例与存档。")
     GlassCard(title = "存储总览") {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TclText(formatBytes(total), 21f, TclColors.Accent, FontWeight.Bold)
+            TclText(DownloadMonitor.formatBytes(total), 21f, TclColors.Accent, FontWeight.Bold)
             Spacer(Modifier.width(8.dp))
             TclText("可清理缓存", 11.5f, TclColors.TextSecondary)
             Spacer(Modifier.weight(1f))
             TclButton("刷新", TclButtonType.Normal, Modifier.height(26.dp)) { refresh += 1 }
         }
         Spacer(Modifier.height(4.dp))
-        SizeBar("应用缓存", formatBytes(cacheSize), cacheSize.toFloat() / maxSize)
-        SizeBar("代码缓存", formatBytes(codeSize), codeSize.toFloat() / maxSize)
-        SizeBar("下载缓存", formatBytes(downloadSize), downloadSize.toFloat() / maxSize)
-        SizeBar("日志文件", formatBytes(logSize), logSize.toFloat() / maxSize)
+        SizeBar("应用缓存", DownloadMonitor.formatBytes(cacheSize), cacheSize.toFloat() / maxSize)
+        SizeBar("代码缓存", DownloadMonitor.formatBytes(codeSize), codeSize.toFloat() / maxSize)
+        SizeBar("日志文件", DownloadMonitor.formatBytes(logSize), logSize.toFloat() / maxSize)
+        Spacer(Modifier.height(4.dp))
+        TclText(
+            "应用缓存包含远程图标、版本清单、皮肤图片、下载临时包与解压临时目录。",
+            11f,
+            TclColors.TextTertiary,
+            lineHeight = 15f
+        )
     }
     Spacer(Modifier.height(12.dp))
     GlassCard(title = "清理") {
-        SettingRow("应用缓存", "临时图片、缩略图与 Compose 缓存") {
+        SettingRow("应用缓存", "远程图标、版本清单、皮肤图片与下载临时文件") {
             TclButton("清理", TclButtonType.Normal, Modifier.height(25.dp)) {
-                val freed = cacheSize
-                clearDirectory(context.cacheDir)
+                val freed = MiscService.clearCache(context)
                 refresh += 1
-                onToast("已清理应用缓存", formatBytes(freed))
+                onToast("已清理应用缓存", DownloadMonitor.formatBytes(freed))
             }
         }
         SettingRow("代码缓存", "系统生成的编译缓存，会自动恢复") {
             TclButton("清理", TclButtonType.Normal, Modifier.height(25.dp)) {
-                val freed = codeSize
-                clearDirectory(context.codeCacheDir)
+                val freed = MiscService.clearCodeCache(context)
                 refresh += 1
-                onToast("已清理代码缓存", formatBytes(freed))
-            }
-        }
-        SettingRow("下载缓存", "未完成的下载与临时安装包") {
-            TclButton("清理", TclButtonType.Normal, Modifier.height(25.dp)) {
-                val freed = downloadSize
-                clearDirectory(downloadDir)
-                refresh += 1
-                onToast("已清理下载缓存", formatBytes(freed))
+                onToast("已清理代码缓存", DownloadMonitor.formatBytes(freed))
             }
         }
         SettingRow("日志文件", "清空当前启动器日志") {
@@ -1883,23 +1851,20 @@ private fun CacheSettings(onToast: (String, String) -> Unit) {
                 val freed = AppLog.sizeBytes()
                 AppLog.clear()
                 refresh += 1
-                onToast("已清理日志", formatBytes(freed))
+                onToast("已清理日志", DownloadMonitor.formatBytes(freed))
             }
         }
         Spacer(Modifier.height(5.dp))
         TclButton("清理全部缓存", TclButtonType.Red) {
-            val freed = cacheSize + codeSize + downloadSize
-            clearDirectory(context.cacheDir)
-            clearDirectory(context.codeCacheDir)
-            clearDirectory(downloadDir)
+            val freed = MiscService.clearCache(context) + MiscService.clearCodeCache(context)
             refresh += 1
-            onToast("已清理全部缓存", formatBytes(freed))
+            onToast("已清理全部缓存", DownloadMonitor.formatBytes(freed))
         }
     }
     Spacer(Modifier.height(12.dp))
     GlassCard(title = "缓存路径") {
         KVRow("应用缓存", context.cacheDir.absolutePath, 72.dp)
-        KVRow("文件目录", context.filesDir.absolutePath, 72.dp)
+        KVRow("外部缓存", context.externalCacheDir?.absolutePath ?: "未挂载", 72.dp)
         TclText("账户、偏好与实例数据不在清理范围内。", 11.5f, TclColors.TextTertiary)
     }
 }
@@ -2046,7 +2011,7 @@ private fun MoreSettings(
         scope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { top.tcraft.launcher.DataBackup.export(context, uri) } }
             result.onSuccess {
-                onToast("整机备份已导出", "${it.files} 个文件 · ${formatBytes(it.bytes)}")
+                onToast("整机备份已导出", "${it.files} 个文件 · ${DownloadMonitor.formatBytes(it.bytes)}")
             }.onFailure { onToast("备份失败", it.message ?: "无法写入文件") }
         }
     }
@@ -2334,29 +2299,93 @@ private fun ping(url: String): Long? {
     }.getOrNull()
 }
 
-private fun directorySize(dir: File?): Long {
-    if (dir == null || !dir.exists()) return 0L
-    return runCatching {
-        dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-    }.getOrDefault(0L)
-}
-
-private fun clearDirectory(dir: File?) {
-    if (dir == null || !dir.exists()) return
-    runCatching {
-        dir.listFiles()?.forEach { child ->
-            if (child.isDirectory) child.deleteRecursively() else child.delete()
+@Composable
+private fun StorageLocationRow(
+    context: Context,
+    showDialog: (TclDialog) -> Unit,
+    onToast: (String, String) -> Unit
+) {
+    var tick by remember { mutableIntStateOf(0) }
+    var picking by remember { mutableStateOf(false) }
+    val root = remember(tick) { GamePaths.root(context) }
+    SettingRow(
+        "游戏存储位置",
+        "${GamePaths.kindLabel(context)} · ${root.absolutePath}"
+    ) {
+        TclButton("更改", TclButtonType.Normal, Modifier.height(28.dp)) {
+            val current = when {
+                GamePaths.isDefault(context) -> 0
+                GamePaths.isAppExternal(context) -> 1
+                GamePaths.isCustom(context) -> 3
+                else -> 2
+            }
+            showDialog(
+                TclDialog.Choice(
+                    "游戏存储位置",
+                    listOf(
+                        "默认目录（FCL/.minecraft）",
+                        "应用外部存储",
+                        "应用内部存储",
+                        "自定义目录"
+                    ),
+                    current
+                ) { index ->
+                    when (index) {
+                        0 -> {
+                            LauncherPrefs.setSetting("GameRoot", "")
+                            top.tcraft.launcher.GameFolders.refresh(context)
+                            tick++
+                            onToast("存储位置已切换", GamePaths.root(context).absolutePath)
+                        }
+                        1 -> {
+                            if (!GamePaths.externalAvailable(context)) {
+                                onToast("无法使用外部存储", "当前设备没有可用的应用外部目录")
+                            } else {
+                                val target = GamePaths.externalRoot(context)
+                                if (target.mkdirs() || target.isDirectory) {
+                                    LauncherPrefs.setSetting("GameRoot", target.absolutePath)
+                                    top.tcraft.launcher.GameFolders.refresh(context)
+                                    tick++
+                                    onToast("存储位置已切换", target.absolutePath)
+                                } else {
+                                    onToast("无法创建目录", target.absolutePath)
+                                }
+                            }
+                        }
+                        2 -> {
+                            val target = GamePaths.internalRoot(context)
+                            if (target.mkdirs() || target.isDirectory) {
+                                LauncherPrefs.setSetting("GameRoot", target.absolutePath)
+                                top.tcraft.launcher.GameFolders.refresh(context)
+                                tick++
+                                onToast("存储位置已切换", target.absolutePath)
+                            } else {
+                                onToast("无法创建目录", target.absolutePath)
+                            }
+                        }
+                        else -> picking = true
+                    }
+                }
+            )
         }
     }
-}
-
-private fun formatBytes(bytes: Long): String {
-    if (bytes < 1024L) return "$bytes B"
-    val kb = bytes / 1024.0
-    if (kb < 1024.0) return String.format(Locale.US, "%.1f KB", kb)
-    val mb = kb / 1024.0
-    if (mb < 1024.0) return String.format(Locale.US, "%.1f MB", mb)
-    return String.format(Locale.US, "%.2f GB", mb / 1024.0)
+    if (picking) {
+        DirectoryPickerDialog(
+            startPath = GamePaths.root(context).absolutePath,
+            onDismiss = { picking = false },
+            onPick = { dir ->
+                if (dir.mkdirs() || dir.isDirectory) {
+                    LauncherPrefs.setSetting("GameRoot", dir.absolutePath)
+                    top.tcraft.launcher.GameFolders.refresh(context)
+                    tick++
+                    onToast("存储位置已切换", dir.absolutePath)
+                } else {
+                    onToast("无法写入目录", dir.absolutePath)
+                }
+                picking = false
+            }
+        )
+    }
 }
 
 private fun openUrl(context: Context, url: String, onToast: (String, String) -> Unit) {

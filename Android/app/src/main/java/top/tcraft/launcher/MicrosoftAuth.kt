@@ -5,7 +5,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import top.tcraft.launcher.model.AccountItem
-import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.UUID
@@ -158,40 +157,6 @@ object MicrosoftAuth {
     }
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
-
-    suspend fun uploadSkin(token: String, png: ByteArray, slim: Boolean): String = withContext(Dispatchers.IO) {
-        val boundary = "----TCraftSkin${System.currentTimeMillis()}"
-        val variant = if (slim) "slim" else "classic"
-        val connection = NetworkSettings.connection(URL("https://api.minecraftservices.com/minecraft/profile/skins")).apply {
-            requestMethod = "POST"
-            connectTimeout = NetworkSettings.timeoutMs()
-            readTimeout = NetworkSettings.timeoutMs()
-            doOutput = true
-            setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
-        }
-        try {
-            connection.outputStream.use { output ->
-                fun text(value: String) = output.write(value.toByteArray(Charsets.UTF_8))
-                text("--$boundary\r\n")
-                text("Content-Disposition: form-data; name=\"variant\"\r\n\r\n$variant\r\n")
-                text("--$boundary\r\n")
-                text("Content-Disposition: form-data; name=\"file\"; filename=\"skin.png\"\r\n")
-                text("Content-Type: image/png\r\n\r\n")
-                output.write(png)
-                text("\r\n--$boundary--\r\n")
-            }
-            val code = connection.responseCode
-            val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
-                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) throw IllegalStateException("HTTP $code ${body.take(120)}")
-            body
-        } finally {
-            connection.disconnect()
-        }
-    }
 
     private fun post(url: String, body: String): String = request(url, body, "application/x-www-form-urlencoded")
     private fun postJson(url: String, body: String): String = request(url, body, "application/json")

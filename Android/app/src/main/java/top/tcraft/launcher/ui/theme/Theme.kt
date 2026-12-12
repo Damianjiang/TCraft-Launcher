@@ -88,7 +88,6 @@ class TclPalette(
     val Red = if (dark) Color(0xFFFF6B6B) else Color(0xFFFF4C4C)
     val RedDark = if (dark) Color(0xFFFF7A6E) else Color(0xFFCE2111)
     val Orange = if (dark) Color(0xFFF2A34C) else Color(0xFFE8871E)
-    val BlueHint = if (dark) Color(0xFF263547) else Color(0xFFDCEAFD)
 }
 
 private data class Hsl(val hue: Float, val sat: Float, val light: Float)
@@ -309,13 +308,6 @@ fun applyThemePreset(index: Int) {
         color = hsl((Math.random() * 360).toFloat(), 75f, 58f)
     }
     applyThemeColor(color, titleHueOffset = 0f)
-}
-
-object TclDimens {
-    val pagePadding = 22.dp
-    val cardRadius = 14.dp
-    val cardPadding = 12.dp
-    val titleHeight = 48.dp
 }
 
 fun tclText(

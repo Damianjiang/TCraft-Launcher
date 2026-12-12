@@ -47,6 +47,14 @@ private class VideoLoop(context: Context, file: File) {
         surface = null
     }
 
+    fun pause() {
+        runCatching { if (player.isPlaying) player.pause() }
+    }
+
+    fun resume() {
+        runCatching { if (prepared && surface != null && !player.isPlaying) player.start() }
+    }
+
     fun release() {
         runCatching { player.stop() }
         runCatching { player.release() }
@@ -55,12 +63,25 @@ private class VideoLoop(context: Context, file: File) {
     }
 }
 
+@Suppress("DEPRECATION")
 @Composable
 fun VideoWallpaperView(file: File, alpha: Float, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val loop = remember(file.absolutePath) { VideoLoop(context, file) }
-    DisposableEffect(loop) {
-        onDispose { loop.release() }
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, loop) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> loop.resume()
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> loop.pause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            loop.release()
+        }
     }
     AndroidView(
         factory = { ctx ->

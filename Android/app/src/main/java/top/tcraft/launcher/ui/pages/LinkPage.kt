@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,13 +35,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import top.tcraft.launcher.AccountStore
-import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.LinkStore
 import top.tcraft.launcher.terracotta.TerracottaController
 import top.tcraft.launcher.ui.TclDialog
@@ -57,7 +54,7 @@ import top.tcraft.launcher.ui.theme.TclColors
 @Composable
 fun LinkPage(showDialog: (TclDialog) -> Unit) {
     if (LinkStore.connected) {
-        LinkRoom()
+        LinkRoom(showDialog)
         return
     }
     val context = LocalContext.current
@@ -75,7 +72,7 @@ fun LinkPage(showDialog: (TclDialog) -> Unit) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             PageEnterBlock(0) {
                 Column(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().padding(horizontal = if (narrow) 14.dp else 0.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -159,120 +156,176 @@ fun LinkPage(showDialog: (TclDialog) -> Unit) {
 }
 
 @Composable
-private fun LinkRoom() {
+private fun LinkRoom(showDialog: (TclDialog) -> Unit) {
     val context = LocalContext.current
+    val snapshot = TerracottaController.snapshot
+    val address = snapshot.url
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val narrow = maxWidth < 640.dp
+        val compact = maxWidth < 600.dp
+        val tiny = maxWidth < 380.dp
         Box(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = if (narrow) 16.dp else 32.dp, vertical = 20.dp),
+                .padding(horizontal = if (compact) 16.dp else 32.dp, vertical = 20.dp),
             contentAlignment = Alignment.Center
         ) {
             PageEnterBlock(0) {
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 560.dp),
+                        .widthIn(max = 640.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    GlassCard(title = if (LinkStore.host) "房间已创建" else "已加入房间") {
+                    GlassCard(
+                        contentPadding = PaddingValues(
+                            horizontal = if (compact) 16.dp else 25.dp,
+                            vertical = if (compact) 16.dp else 21.dp
+                        )
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                Modifier
-                                    .size(8.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(
-                                        if (TerracottaController.snapshot.isError) TclColors.RedDark
-                                        else if (LinkStore.roomCode.isNotBlank()) TclColors.Green
-                                        else TclColors.Accent
-                                    )
-                            )
-                            Spacer(Modifier.width(8.dp))
+                            TclIcon(TclIcons.network, 28.dp, TclColors.Accent)
+                            Spacer(Modifier.width(10.dp))
                             TclText(
-                                LinkStore.status.ifBlank { "正在建立联机隧道" },
-                                13f,
-                                TclColors.Text,
-                                FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TclText("${LinkStore.memberCount.coerceAtLeast(1)}/8 人", 11.5f, TclColors.TextSecondary)
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(TclColors.AccentPale2.copy(alpha = 0.55f))
-                                .padding(vertical = 18.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            TclText(
-                                LinkStore.roomCode.ifBlank { "正在获取联机码…" },
-                                if (LinkStore.roomCode.length > 20) 20f else 24f,
-                                if (LinkStore.roomCode.isBlank()) TclColors.TextSecondary else TclColors.AccentDark,
-                                FontWeight.Bold
-                            )
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TclText(
-                                if (LinkStore.host) "把联机码发给朋友，对方在「加入房间」中输入即可。" else "等待房主在单人游戏中「对局域网开放」，隧道会自动发现房间。",
-                                11.5f,
-                                TclColors.TextSecondary,
+                                if (LinkStore.host) "已创建房间" else "已加入房间",
+                                20f,
+                                TclColors.Accent,
+                                FontWeight.Bold,
                                 modifier = Modifier.weight(1f),
-                                lineHeight = 17f
+                                maxLines = 1
+                            )
+                            if (!compact) {
+                                if (LinkStore.host) {
+                                    TclButton("复制联机码", TclButtonType.Highlight, Modifier.height(32.dp)) {
+                                        copyText(context, LinkStore.roomCode, "联机码")
+                                    }
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                TclButton(if (LinkStore.host) "关闭" else "离开", TclButtonType.Normal, Modifier.height(32.dp)) {
+                                    leaveRoom(showDialog, context)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(9.dp))
+                        TclText(
+                            if (LinkStore.host) {
+                                "把下面的联机码整段发给朋友，让他们在「加入房间」里粘贴即可。"
+                            } else {
+                                "如果多人游戏列表里没有自动出现房间，请选择「直接连接」，地址填下方地址。使用离线登录时不要手动输入 IP。"
+                            },
+                            14f,
+                            TclColors.TextSecondary,
+                            lineHeight = 21f
+                        )
+                        if (LinkStore.roomCode.isNotBlank()) {
+                            Spacer(Modifier.height(7.dp))
+                            TclText(
+                                LinkStore.roomCode,
+                                14f,
+                                TclColors.AccentDark,
+                                FontWeight.Bold,
+                                lineHeight = 20f
                             )
                         }
                         TerracottaController.lastError?.let { error ->
                             Spacer(Modifier.height(8.dp))
                             TclText(error, 11f, TclColors.RedDark, lineHeight = 16f)
                         }
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TclButton("复制联机码", TclButtonType.Theme) {
-                                if (LinkStore.roomCode.isBlank()) {
-                                    android.widget.Toast.makeText(context, top.tcraft.launcher.Lang.translate("联机码尚未生成"), android.widget.Toast.LENGTH_SHORT).show()
-                                } else {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(
-                                        ClipData.newPlainText("联机码", LinkStore.roomCode)
-                                    )
-                                    android.widget.Toast.makeText(context, top.tcraft.launcher.Lang.translate("已复制联机码"), android.widget.Toast.LENGTH_SHORT).show()
+                        if (compact) {
+                            Spacer(Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (LinkStore.host) {
+                                    TclButton("复制联机码", TclButtonType.Highlight, Modifier.height(32.dp)) {
+                                        copyText(context, LinkStore.roomCode, "联机码")
+                                    }
                                 }
-                            }
-                            TclButton("离开房间", TclButtonType.Red) {
-                                TerracottaController.stop(context)
+                                TclButton(if (LinkStore.host) "关闭" else "离开", TclButtonType.Normal, Modifier.height(32.dp)) {
+                                    leaveRoom(showDialog, context)
+                                }
                             }
                         }
-                    }
-                    GlassCard(title = "房间成员") {
-                        LinkStore.peers.forEach { peer ->
-                            Row(
+                        Spacer(Modifier.height(13.dp))
+                        if (tiny) {
+                            Column(
                                 Modifier
                                     .fillMaxWidth()
-                                    .height(34.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(TclColors.cardBg)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
-                                Box(
-                                    Modifier
-                                        .size(24.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(TclColors.AccentPale2),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    TclIcon(TclIcons.user, 13.dp, TclColors.AccentDark)
-                                }
-                                Spacer(Modifier.width(9.dp))
-                                TclText(peer, 12.5f, TclColors.Text)
-                                Spacer(Modifier.weight(1f))
-                                TclText(
-                                    if (peer == "房主" || (LinkStore.host && peer == "你")) "房主" else "成员",
-                                    10.5f,
-                                    TclColors.TextTertiary
+                                LinkInfoItem(
+                                    TclIcons.activity,
+                                    if (LinkStore.host) "网络延迟" else "与房主的延迟",
+                                    "连接优化中",
+                                    Modifier.fillMaxWidth()
                                 )
+                                LinkInfoHSeparator()
+                                LinkInfoItem(
+                                    TclIcons.user,
+                                    "房间内人数",
+                                    "${maxOf(LinkStore.memberCount, snapshot.profiles, 1)} 人",
+                                    Modifier.fillMaxWidth()
+                                )
+                                LinkInfoHSeparator()
+                                if (LinkStore.host) {
+                                    LinkInfoItem(
+                                        TclIcons.globe,
+                                        "端口",
+                                        address.substringAfterLast(':').ifBlank { "等待分配" },
+                                        Modifier.fillMaxWidth()
+                                    )
+                                } else {
+                                    LinkInfoItem(
+                                        TclIcons.globe,
+                                        "服务器 IP（点击复制）",
+                                        address.ifBlank { "等待分配" },
+                                        Modifier.fillMaxWidth()
+                                    ) {
+                                        copyText(context, address, "服务器地址")
+                                    }
+                                }
                             }
+                        } else {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(TclColors.cardBg)
+                                .padding(horizontal = 3.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            LinkInfoItem(
+                                TclIcons.activity,
+                                if (LinkStore.host) "网络延迟" else "与房主的延迟",
+                                "连接优化中",
+                                Modifier.weight(1f)
+                            )
+                            LinkInfoDivider()
+                            LinkInfoItem(
+                                TclIcons.user,
+                                "房间内人数",
+                                "${maxOf(LinkStore.memberCount, snapshot.profiles, 1)} 人",
+                                Modifier.weight(1f)
+                            )
+                            LinkInfoDivider()
+                            if (LinkStore.host) {
+                                LinkInfoItem(
+                                    TclIcons.globe,
+                                    "端口",
+                                    address.substringAfterLast(':').ifBlank { "等待分配" },
+                                    Modifier.weight(1f)
+                                )
+                            } else {
+                                LinkInfoItem(
+                                    TclIcons.globe,
+                                    "服务器 IP（点击复制）",
+                                    address.ifBlank { "等待分配" },
+                                    Modifier.weight(1f)
+                                ) {
+                                    copyText(context, address, "服务器地址")
+                                }
+                            }
+                        }
                         }
                     }
                     Row(
@@ -296,6 +349,73 @@ private fun LinkRoom() {
             }
         }
     }
+}
+
+private fun copyText(context: Context, text: String, label: String) {
+    if (text.isBlank()) {
+        android.widget.Toast.makeText(context, top.tcraft.launcher.Lang.translate("内容尚未生成"), android.widget.Toast.LENGTH_SHORT).show()
+        return
+    }
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+    android.widget.Toast.makeText(context, top.tcraft.launcher.Lang.translate("已复制$label"), android.widget.Toast.LENGTH_SHORT).show()
+}
+
+private fun leaveRoom(showDialog: (TclDialog) -> Unit, context: Context) {
+    showDialog(
+        TclDialog.Confirm(
+            "离开房间",
+            "关闭房间后，所有成员都需要重新粘贴联机码才能加入。",
+            "离开",
+            true
+        ) {
+            TerracottaController.stop(context)
+        }
+    )
+}
+
+@Composable
+private fun LinkInfoItem(
+    icon: Int,
+    title: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
+    Row(
+        modifier
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TclIcon(icon, 16.dp, TclColors.TextSecondary)
+        Spacer(Modifier.width(7.dp))
+        Column(Modifier.weight(1f)) {
+            TclText(title, 11f, TclColors.TextTertiary, maxLines = 1)
+            Spacer(Modifier.height(2.dp))
+            TclText(value, 12f, TclColors.Text, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun LinkInfoDivider() {
+    Box(
+        Modifier
+            .width(1.dp)
+            .height(32.dp)
+            .background(TclColors.AccentPale.copy(alpha = 0.45f))
+    )
+}
+
+@Composable
+private fun LinkInfoHSeparator() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(TclColors.AccentPale.copy(alpha = 0.45f))
+    )
 }
 
 @Composable

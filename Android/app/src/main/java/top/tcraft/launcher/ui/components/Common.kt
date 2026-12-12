@@ -1,11 +1,18 @@
 package top.tcraft.launcher.ui.components
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,6 +21,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -65,12 +73,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -91,6 +97,7 @@ import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.theme.CardShape
 import top.tcraft.launcher.ui.theme.FluentOut3
 import top.tcraft.launcher.ui.theme.FluentOut4
+import top.tcraft.launcher.ui.theme.FluentIn2
 import top.tcraft.launcher.ui.theme.BackOut15
 import top.tcraft.launcher.ui.theme.BackOut2
 import top.tcraft.launcher.ui.theme.TclColors
@@ -128,6 +135,7 @@ class CascadeCounter(private val start: Int = 0) {
 val LocalCascadeCounter = compositionLocalOf<CascadeCounter?> { null }
 val LocalPageEnterDelay = compositionLocalOf { 0 }
 val LocalSidebarOnRight = compositionLocalOf { false }
+private val LocalCompactSidebarClose = compositionLocalOf<(() -> Unit)?> { null }
 
 @Composable
 fun AutoCascadeContent(resetKey: Any? = Unit, start: Int = 0, content: @Composable () -> Unit) {
@@ -135,6 +143,36 @@ fun AutoCascadeContent(resetKey: Any? = Unit, start: Int = 0, content: @Composab
     CompositionLocalProvider(LocalCascadeCounter provides counter) {
         content()
     }
+}
+
+@Composable
+fun AnimatedSectionHost(
+    section: String,
+    modifier: Modifier = Modifier,
+    content: @Composable (String) -> Unit
+) {
+    val exitMs = animDuration(90, LauncherPrefs.animSpeed)
+    val enterMs = animDuration(260, LauncherPrefs.animSpeed)
+    AnimatedContent(
+        targetState = section,
+        modifier = modifier,
+        transitionSpec = {
+            (
+                fadeIn(tween(enterMs, delayMillis = exitMs, easing = FluentOut3)) +
+                    scaleIn(
+                        initialScale = 0.97f,
+                        animationSpec = tween(enterMs, delayMillis = exitMs, easing = FluentOut3)
+                    )
+                ) togetherWith (
+                fadeOut(tween(exitMs, easing = FluentIn2)) +
+                    scaleOut(
+                        targetScale = 0.98f,
+                        animationSpec = tween(exitMs, easing = FluentIn2)
+                    )
+                )
+        },
+        label = "section"
+    ) { target -> content(target) }
 }
 
 @Composable
@@ -192,7 +230,6 @@ fun TclText(
     lineHeight: Float = size * 1.45f,
     decoration: TextDecoration? = null
 ) {
-    val languageVersion = top.tcraft.launcher.Lang.version
     Text(
         text = top.tcraft.launcher.Lang.translate(text),
         modifier = modifier,
@@ -209,7 +246,7 @@ fun DialogTitle(text: String) {
         23f,
         TclColors.AccentDark,
         FontWeight.SemiBold,
-        modifier = Modifier.padding(end = 70.dp),
+        modifier = Modifier.padding(start = 7.dp, end = 70.dp),
         lineHeight = 29f
     )
     Spacer(Modifier.height(9.dp))
@@ -250,12 +287,6 @@ fun Modifier.clickNoRipple(onClick: () -> Unit): Modifier {
     )
 }
 
-fun Modifier.clickNoRippleRaw(onClick: () -> Unit): Modifier = this.clickable(
-    interactionSource = MutableInteractionSource(),
-    indication = null,
-    onClick = onClick
-)
-
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
@@ -267,6 +298,13 @@ fun GlassCard(
 ) {
     val counter = LocalCascadeCounter.current
     val slot = remember(counter) { counter?.next() ?: -1 }
+    val headerInteraction = remember { MutableInteractionSource() }
+    val headerPressed by headerInteraction.collectIsPressedAsState()
+    val headerBg by animateColorAsState(
+        targetValue = if (headerPressed && onHeaderClick != null) TclColors.AccentPale2 else Color.Transparent,
+        animationSpec = tween(if (headerPressed) 120 else 180, easing = LinearEasing),
+        label = "cardHeaderPress"
+    )
     val body: @Composable () -> Unit = {
         Box(
             modifier = (if (slot >= 0) Modifier else modifier)
@@ -280,7 +318,21 @@ fun GlassCard(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .then(if (onHeaderClick != null) Modifier.clickNoRipple(onHeaderClick) else Modifier)
+                            .then(
+                                if (onHeaderClick != null) {
+                                    Modifier
+                                        .tclPress(headerPressed, 0.99f)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(headerBg)
+                                        .clickable(
+                                            interactionSource = headerInteraction,
+                                            indication = null,
+                                            onClick = onHeaderClick
+                                        )
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .padding(start = 15.dp, end = 15.dp, top = 12.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -301,20 +353,6 @@ fun GlassCard(
                     content = content
                 )
             }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(40.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.White.copy(alpha = if (TclColors.dark) 0.05f else 0.26f),
-                                Color.White.copy(alpha = if (TclColors.dark) 0.01f else 0.04f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-            )
         }
     }
     if (slot >= 0) {
@@ -626,14 +664,59 @@ fun Sidebar(
 fun SidebarScaffold(
     width: Dp,
     contentPadding: PaddingValues = PaddingValues(vertical = 6.dp),
+    compactLabel: String = "菜单",
     sidebar: @Composable ColumnScope.() -> Unit,
     content: @Composable RowScope.() -> Unit
 ) {
     val onRight = LocalSidebarOnRight.current
-    Row(Modifier.fillMaxSize()) {
-        if (!onRight) Sidebar(width, contentPadding, sidebar)
-        Row(Modifier.weight(1f).fillMaxHeight()) { content() }
-        if (onRight) Sidebar(width, contentPadding, sidebar)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxWidth < 640.dp
+        if (!compact) {
+            Row(Modifier.fillMaxSize()) {
+                if (!onRight) Sidebar(width, contentPadding, sidebar)
+                Row(Modifier.weight(1f).fillMaxHeight()) { content() }
+                if (onRight) Sidebar(width, contentPadding, sidebar)
+            }
+        } else {
+            var open by remember { mutableStateOf(false) }
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(30.dp)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TclIconButton(TclIcons.list, 26.dp, 14.dp) { open = true }
+                    Spacer(Modifier.width(4.dp))
+                    TclText(compactLabel, 11.5f, TclColors.TextSecondary, maxLines = 1)
+                }
+                Row(Modifier.weight(1f).fillMaxWidth()) { content() }
+            }
+            if (open) {
+                BackHandler { open = false }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.30f))
+                        .clickNoRipple { open = false }
+                )
+                val drawerWidth = minOf(width, maxWidth * 0.86f)
+                Box(
+                    Modifier
+                        .width(drawerWidth)
+                        .fillMaxHeight()
+                        .align(Alignment.CenterStart)
+                        .shadow(10.dp)
+                ) {
+                    CompositionLocalProvider(
+                        LocalCompactSidebarClose provides { open = false }
+                    ) {
+                        Sidebar(drawerWidth, contentPadding, sidebar)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -651,6 +734,7 @@ fun SideNavItem(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val context = LocalContext.current
+    val closeCompactSidebar = LocalCompactSidebarClose.current
     val listScale = remember { Animatable(1f) }
     LaunchedEffect(pressed) {
         if (LauncherPrefs.animSpeed <= 0) {
@@ -683,6 +767,7 @@ fun SideNavItem(
             .background(listBg)
             .clickable(interactionSource = interaction, indication = null) {
                 Haptics.click(context)
+                closeCompactSidebar?.invoke()
                 onClick()
             }
             .padding(end = 4.dp),
@@ -1198,35 +1283,64 @@ fun SettingRow(
     onClick: (() -> Unit)? = null,
     control: @Composable () -> Unit
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickNoRipple(onClick) else Modifier)
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            TclText(label, 12.5f, TclColors.Text)
-            if (description != null) {
-                TclText(description, 11.5f, TclColors.TextTertiary, lineHeight = 15f)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < 430.dp
+        if (compact) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (onClick != null) Modifier.clickNoRipple(onClick) else Modifier)
+                    .padding(vertical = 5.dp)
+            ) {
+                TclText(label, 12.5f, TclColors.Text, lineHeight = 17f)
+                if (description != null) {
+                    TclText(description, 11.5f, TclColors.TextTertiary, lineHeight = 15f)
+                }
+                Spacer(Modifier.height(5.dp))
+                control()
+            }
+        } else {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (onClick != null) Modifier.clickNoRipple(onClick) else Modifier)
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    TclText(label, 12.5f, TclColors.Text)
+                    if (description != null) {
+                        TclText(description, 11.5f, TclColors.TextTertiary, lineHeight = 15f)
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                control()
             }
         }
-        Spacer(Modifier.width(8.dp))
-        control()
     }
 }
 
 @Composable
 fun KVRow(key: String, value: String, keyWidth: Dp = 90.dp) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 34.dp)
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        TclText(key, 12.5f, TclColors.TextSecondary, modifier = Modifier.width(keyWidth))
-        TclText(value, 12.5f, TclColors.Text, modifier = Modifier.weight(1f), lineHeight = 18f)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < 360.dp
+        if (compact) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                TclText(key, 12.5f, TclColors.TextSecondary, lineHeight = 16f)
+                TclText(value, 12.5f, TclColors.Text, lineHeight = 18f)
+            }
+        } else {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 34.dp)
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                TclText(key, 12.5f, TclColors.TextSecondary, modifier = Modifier.width(keyWidth))
+                TclText(value, 12.5f, TclColors.Text, modifier = Modifier.weight(1f), lineHeight = 18f)
+            }
+        }
     }
 }
 
@@ -1257,17 +1371,31 @@ fun PageHeader(title: String, subtitle: String, action: (@Composable () -> Unit)
     val counter = LocalCascadeCounter.current
     val slot = remember(counter) { counter?.next() ?: -1 }
     val body: @Composable () -> Unit = {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(bottom = 20.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                TclText(title, 30f, TclColors.Text, FontWeight.Bold, lineHeight = 38f)
-                TclText(subtitle, 13f, TclColors.Text.copy(alpha = 0.55f), lineHeight = 18f)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val compact = maxWidth < 500.dp
+            if (compact) {
+                Column(Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
+                    TclText(title, 22f, TclColors.Text, FontWeight.Bold, lineHeight = 28f)
+                    TclText(subtitle, 12f, TclColors.Text.copy(alpha = 0.55f), lineHeight = 17f)
+                    if (action != null) {
+                        Spacer(Modifier.height(8.dp))
+                        action()
+                    }
+                }
+            } else {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        TclText(title, 30f, TclColors.Text, FontWeight.Bold, lineHeight = 38f)
+                        TclText(subtitle, 13f, TclColors.Text.copy(alpha = 0.55f), lineHeight = 18f)
+                    }
+                    if (action != null) action()
+                }
             }
-            if (action != null) action()
         }
     }
     if (slot >= 0) {
@@ -1287,4 +1415,10 @@ fun EmptyHint(text: String) {
     ) {
         TclText(text, 11f, TclColors.TextTertiary)
     }
+}
+
+internal fun formatDownloads(value: Long): String = when {
+    value >= 1_000_000 -> String.format("%.1fM", value / 1_000_000f)
+    value >= 1_000 -> String.format("%.1fK", value / 1_000f)
+    else -> value.toString()
 }

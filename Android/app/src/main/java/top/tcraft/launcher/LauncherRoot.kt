@@ -4,16 +4,13 @@ import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,154 +21,210 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import top.tcraft.launcher.ui.LauncherApp
-import top.tcraft.launcher.ui.theme.TclColors
-import top.tcraft.launcher.WindowMode
 
 @Composable
 fun LauncherRoot(activity: ComponentActivity) {
     var ready by remember { mutableStateOf(false) }
-    var showBoot by remember { mutableStateOf(true) }
+    var mainReady by remember { mutableStateOf(false) }
+    var bootVisible by remember { mutableStateOf(true) }
+    var progress by remember { mutableFloatStateOf(0.04f) }
+    var status by remember { mutableStateOf("准备 TCL 启动器中…") }
+    var detail by remember { mutableStateOf("读取本地配置") }
 
     LaunchedEffect(Unit) {
-        val startedAt = SystemClock.elapsedRealtime()
-        LauncherPrefs.init(activity)
-        AccountStore.init(activity)
-        InstanceStore.init(activity)
-        InstanceConfig.init(activity)
-        FavoriteStore.init(activity)
-        HistoryStore.init(activity)
-        LinkStore.init(activity)
-        AppLog.init(activity)
-        WindowMode.apply(activity)
-        val elapsed = SystemClock.elapsedRealtime() - startedAt
-        if (elapsed < 200L) delay(200L - elapsed)
+        progress = 0.10f
+        status = "载入账户与实例…"
+        detail = "账户列表 / 实例列表"
+        val started = SystemClock.elapsedRealtime()
+        withContext(Dispatchers.IO) {
+            coroutineScope {
+                val accounts = async { AccountStore.init(activity) }
+                val instances = async { InstanceStore.init(activity) }
+                val config = async { InstanceConfig.init(activity) }
+                val logs = async { AppLog.init(activity) }
+
+                accounts.await()
+                withContext(Dispatchers.Main) {
+                    progress = 0.34f
+                    status = "正在载入账户…"
+                    detail = AccountStore.accounts.size.toString() + " 个账户"
+                }
+                instances.await()
+                withContext(Dispatchers.Main) {
+                    progress = 0.52f
+                    status = "正在载入实例…"
+                    detail = InstanceStore.instances.size.toString() + " 个实例"
+                }
+                config.await()
+                logs.await()
+                withContext(Dispatchers.Main) {
+                    progress = 0.68f
+                    status = "正在检查游戏目录…"
+                    detail = "文件夹列表 / 本地版本"
+                }
+                GameFolders.init(activity)
+            }
+        }
+        progress = 0.82f
+        status = "正在打开主界面…"
+        detail = GameFolders.current.ifBlank {
+            GamePaths.root(activity).absolutePath
+        }
         ready = true
+        AppLog.log("Startup", "Data ready in ${SystemClock.elapsedRealtime() - started}ms")
+        withContext(Dispatchers.IO) {
+            // Large custom fonts must not block the first frame; Compose refreshes when done.
+            TclFonts.refresh(activity)
+            FavoriteStore.init(activity)
+            HistoryStore.init(activity)
+            LinkStore.init(activity)
+        }
+        delay(1800L)
+        withContext(Dispatchers.IO) { MusicPlayer.init(activity) }
     }
 
-    LaunchedEffect(ready) {
-        if (ready) {
-            delay(16L)
-            showBoot = false
-        }
+    LaunchedEffect(mainReady) {
+        if (!mainReady) return@LaunchedEffect
+        progress = 0.99f
+        status = "启动完成"
+        detail = ""
+        delay(120L)
+        bootVisible = false
+        activity.reportFullyDrawn()
+        AppLog.log(
+            "Startup",
+            "UI ready in ${SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()}ms"
+        )
     }
 
     Box(Modifier.fillMaxSize()) {
         if (ready) {
-            LauncherApp(startWithIntro = false)
+            LauncherApp(startWithIntro = false, onFirstFrame = { mainReady = true })
         }
         AnimatedVisibility(
-            visible = showBoot,
-            enter = fadeIn(tween(0)),
-            exit = fadeOut(tween(190, easing = LinearEasing))
+            visible = bootVisible,
+            exit = fadeOut(tween(140, easing = LinearEasing))
         ) {
-            BootScreen()
+            BootScreen(progress, status, detail)
         }
     }
 }
 
 @Composable
-private fun BootScreen() {
-    val pulse = rememberInfiniteTransition(label = "bootPulse")
-    val progress by pulse.animateFloat(
-        initialValue = 0.08f,
-        targetValue = 0.92f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(980, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
+private fun BootScreen(progress: Float, status: String, detail: String) {
+    val shown by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(320, easing = LinearEasing),
         label = "bootProgress"
     )
-
     Box(
         Modifier
             .fillMaxSize()
-            .background(
-                Brush.linearGradient(
-                    listOf(Color(0xFF151A21), Color(0xFF1D232B), Color(0xFF141920))
-                )
-            ),
+            .background(Color(0xFF141920))
+            .pointerInput(Unit) { detectTapGestures(onTap = {}) },
         contentAlignment = Alignment.Center
     ) {
-        Column(
-            Modifier.padding(horizontal = 42.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+        Row(
+            Modifier
+                .padding(horizontal = 18.dp)
+                .widthIn(max = 440.dp)
+                .fillMaxWidth()
+                .height(168.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(Color(0xFFFBFBFB))
+                .border(1.dp, Color(0xFFE3E6EA), RoundedCornerShape(13.dp))
+                .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 18.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Image(
                 painter = painterResource(R.drawable.logo),
                 contentDescription = "TCraft Launcher",
-                modifier = Modifier.size(92.dp)
+                modifier = Modifier.size(64.dp)
             )
-            Spacer(Modifier.height(18.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
                 Text(
-                    "TCraftLauncher",
-                    color = Color(0xFFF4F6F8),
-                    fontSize = 25.sp,
+                    "TCraft Launcher",
+                    color = Color(0xFF343D4A),
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.2.sp
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.width(9.dp))
+                Spacer(Modifier.height(7.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        status,
+                        color = Color(0xFF737373),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "${(shown * 100f).toInt()}%",
+                        color = Color(0xFF737373),
+                        fontSize = 11.sp
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    "启动中",
-                    color = Color(0xFFB8C1CB),
-                    fontSize = 13.sp,
-                    letterSpacing = 1.5.sp
+                    detail,
+                    color = Color(0xFF8C8C8C),
+                    fontSize = 10.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-            }
-            Spacer(Modifier.height(26.dp))
-            Box(
-                Modifier
-                    .width(184.dp)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White.copy(alpha = 0.10f))
-            ) {
+                Spacer(Modifier.height(11.dp))
                 Box(
                     Modifier
-                        .fillMaxWidth(progress)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(TclColors.Accent.copy(alpha = 0.35f), TclColors.Accent)
-                            )
-                        )
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xFFE6E8EB))
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(shown)
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0xFF1370F3))
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "v${BuildConfig.VERSION_NAME}",
+                    color = Color(0xFF8C8C8C),
+                    fontSize = 9.5.sp
                 )
             }
-            Spacer(Modifier.height(14.dp))
-            Text(
-                "正在载入配置与账户",
-                color = Color(0xFF85909C),
-                fontSize = 11.sp
-            )
         }
-        Text(
-            "v${BuildConfig.VERSION_NAME}",
-            color = Color(0xFF6E7883),
-            fontSize = 10.sp,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 22.dp)
-        )
     }
 }

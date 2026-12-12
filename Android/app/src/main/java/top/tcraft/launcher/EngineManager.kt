@@ -5,9 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
 import java.util.Properties
 
 object EngineManager {
@@ -106,7 +104,7 @@ object EngineManager {
         val temp = File(folder, "$DATA_FILE.part")
         temp.delete()
         download(manifest.base + manifest.file, temp, manifest.size)
-        val digest = sha256(temp)
+        val digest = MiscService.sha256(temp)
         if (!digest.equals(manifest.sha256, ignoreCase = true)) {
             temp.delete()
             throw IllegalStateException("引擎校验失败，请重试")
@@ -203,17 +201,5 @@ object EngineManager {
         }
     }
 
-    private fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                digest.update(buffer, 0, count)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
 }
 

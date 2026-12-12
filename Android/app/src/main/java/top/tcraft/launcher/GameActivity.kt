@@ -165,12 +165,6 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        val custom = LauncherPrefs.settingString("LaunchCustomInfo", "TCL").trim()
-        val gameTitle = LauncherPrefs.settingString("LaunchWindowTitle").trim()
-        val taskTitle = listOf(gameTitle, custom).filter { it.isNotBlank() }.joinToString(" · ")
-            .ifBlank { "Minecraft" }
-        setTitle(taskTitle)
-        setTaskDescription(ActivityManager.TaskDescription(taskTitle))
 
         val payload = intent.getStringExtra(EXTRA_LAUNCH_FILE)
             ?.let { LaunchPayload.read(this, it) }
@@ -209,6 +203,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
                 javaMajor = intent.getIntExtra(EXTRA_JAVA_MAJOR, 21)
             )
         }
+        val custom = InstanceConfig.customInfo(instance.name)
+            .ifBlank { LauncherPrefs.settingString("LaunchCustomInfo", "TCL").trim() }
+        val gameTitle = InstanceConfig.windowTitle(instance.name)
+            .ifBlank { LauncherPrefs.settingString("LaunchWindowTitle").trim() }
+        val taskTitle = listOf(gameTitle, custom).filter { it.isNotBlank() }.joinToString(" · ")
+            .ifBlank { "Minecraft" }
+        setTitle(taskTitle)
+        setTaskDescription(ActivityManager.TaskDescription(taskTitle))
         if (instance.name.isBlank() || spec.javaPath.isBlank()) {
             setContentView(TextView(this).apply {
                 text = Lang.translate("启动参数丢失，请返回启动器重试")

@@ -37,7 +37,11 @@ object RemoteIcons {
     private const val MAX_MEMORY = 240
 
     fun cached(url: String) = memory[url]
-    fun isFailed(url: String) = failed.containsKey(url)
+
+    fun clearMemory() {
+        memory.clear()
+        failed.clear()
+    }
 
     suspend fun load(context: android.content.Context, url: String): ImageBitmap? {
         if (url.isBlank()) return null
@@ -45,7 +49,7 @@ object RemoteIcons {
         if (failed.containsKey(url)) return null
         val bitmap = withContext(Dispatchers.IO) {
             runCatching {
-                readDisk(context, url) ?: download(context, url)?.also { saveDisk(context, url, it) }
+                readDisk(context, url) ?: download(url)?.also { saveDisk(context, url, it) }
             }.getOrNull()
         } ?: run {
             failed[url] = true
@@ -79,7 +83,7 @@ object RemoteIcons {
         }
     }
 
-    private fun download(context: android.content.Context, url: String): Bitmap? {
+    private fun download(url: String): Bitmap? {
         val connection = NetworkSettings.connection(URL(url)).apply {
             connectTimeout = NetworkSettings.timeoutMs()
             readTimeout = NetworkSettings.timeoutMs()

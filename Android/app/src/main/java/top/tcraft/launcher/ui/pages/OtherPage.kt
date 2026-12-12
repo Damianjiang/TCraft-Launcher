@@ -41,16 +41,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import android.os.Build
-import android.provider.OpenableColumns
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -70,6 +66,7 @@ import top.tcraft.launcher.ui.TclDialog
 import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.components.DividerLine
 import top.tcraft.launcher.ui.components.AutoCascadeContent
+import top.tcraft.launcher.ui.components.AnimatedSectionHost
 import top.tcraft.launcher.ui.components.EmptyHint
 import top.tcraft.launcher.ui.components.Tag
 import kotlinx.coroutines.Dispatchers
@@ -104,7 +101,7 @@ fun OtherPage(
     if (standalone) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val narrow = maxWidth < 760.dp
-            val edge = if (narrow) 16.dp else 28.dp
+            val edge = if (narrow) 14.dp else 28.dp
             Column(
                 Modifier
                     .fillMaxSize()
@@ -118,9 +115,9 @@ fun OtherPage(
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val narrow = maxWidth < 760.dp
-        val sideWidth = if (maxWidth < 560.dp) 138.dp else 160.dp
-        val edge = if (narrow) 16.dp else 28.dp
-        SidebarScaffold(sideWidth, sidebar = {
+        val sideWidth = if (maxWidth < 640.dp) 240.dp else 160.dp
+        val edge = if (narrow) 14.dp else 28.dp
+        SidebarScaffold(sideWidth, compactLabel = "功能菜单", sidebar = {
                 Spacer(Modifier.height(12.dp))
                 SideNavItem("关于", TclIcons.info, selected = section == "about", height = 36.dp) {
                     onSection("about")
@@ -144,12 +141,16 @@ fun OtherPage(
                     .verticalScroll(rememberScrollState())
                     .padding(start = edge, end = edge, top = if (narrow) 16.dp else 25.dp, bottom = 28.dp)
             ) {
-                when (section) {
-                    "tasks" -> AutoCascadeContent(section) { TasksContent(onToast) }
-                    "tools" -> AutoCascadeContent(section) { ToolsContent(showDialog, onToast, onSection, onOpenAccount) }
-                    "engine" -> AutoCascadeContent(section) { EngineContent(onToast) }
-                    "news" -> AutoCascadeContent(section) { NewsContent(onToast) }
-                    else -> AutoCascadeContent(section) { AboutContent(showDialog, onToast) }
+                AnimatedSectionHost(section, Modifier.fillMaxWidth()) { current ->
+                    when (current) {
+                        "tasks" -> AutoCascadeContent(current) { TasksContent(onToast) }
+                        "tools" -> AutoCascadeContent(current) {
+                            ToolsContent(showDialog, onToast, onSection, onOpenAccount)
+                        }
+                        "engine" -> AutoCascadeContent(current) { EngineContent(onToast) }
+                        "news" -> AutoCascadeContent(current) { NewsContent(onToast) }
+                        else -> AutoCascadeContent(current) { AboutContent(showDialog, onToast) }
+                    }
                 }
             }
         }

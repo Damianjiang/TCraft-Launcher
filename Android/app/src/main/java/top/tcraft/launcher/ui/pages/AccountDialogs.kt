@@ -15,16 +15,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -33,7 +35,10 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.tcraft.launcher.AccountStore
+import top.tcraft.launcher.AuthCharacter
 import top.tcraft.launcher.AuthService
+import top.tcraft.launcher.AuthSession
+import top.tcraft.launcher.Skins
 import top.tcraft.launcher.ui.TclDialog
 import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.UiController
@@ -70,7 +75,7 @@ fun AddAccountDialog(ui: UiController) {
             TclIcons.globe,
             "LittleSkin / 第三方 Yggdrasil",
             "使用 LittleSkin 账号登录并加载其皮肤，第三方 Yggdrasil 外置登录"
-        ) { ui.show(TclDialog.YggdrasilLogin) }
+        ) { ui.show(TclDialog.YggdrasilLogin()) }
         AccountMethodRow(
             TclIcons.key_round,
             "统一通行证",
@@ -98,7 +103,7 @@ private fun AccountMethodRow(icon: Int, title: String, desc: String, onClick: ()
         }
         Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
-            TclText(title, 13.5f, TclColors.Text, FontWeight.SemiBold, maxLines = 1)
+            TclText(title, 14f, TclColors.Text, FontWeight.Normal, maxLines = 1)
             TclText(
                 desc,
                 11.5f,
@@ -118,10 +123,49 @@ fun MsLoginInfoDialog(ui: UiController) {
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    fun begin() {
+        if (loading) return
+        loading = true
+        error = null
+        info = null
+        status = "正在获取设备码…"
+        scope.launch {
+            runCatching { top.tcraft.launcher.MicrosoftAuth.start(clientId) }
+                .onSuccess { started ->
+                    info = started
+                    status = "请在 ${started.verificationUri} 输入代码"
+                    runCatching {
+                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                            as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(
+                            android.content.ClipData.newPlainText("device code", started.userCode)
+                        )
+                    }
+                    runCatching {
+                        top.tcraft.launcher.MicrosoftAuth.poll(clientId, started) { status = it }
+                    }.onSuccess { account ->
+                        AccountStore.addMicrosoft(account)
+                        ui.close()
+                        ui.toast("已添加微软账户", account.name)
+                    }.onFailure {
+                        loading = false
+                        error = it.message ?: "授权失败"
+                    }
+                }
+                .onFailure {
+                    loading = false
+                    error = it.message ?: "无法获取设备码"
+                }
+        }
+    }
+
+    LaunchedEffect(Unit) { begin() }
+
     DialogTitle("登录微软账号")
     Column(Modifier.fillMaxWidth().padding(start = 7.dp, end = 7.dp, top = 12.dp)) {
         TclText(
-            "点击获取设备码，然后在浏览器打开授权页输入代码完成登录。",
+            "正在获取设备码，拿到代码后到浏览器打开授权页输入即可。",
             11.5f,
             TclColors.TextSecondary,
             lineHeight = 16f
@@ -148,6 +192,10 @@ fun MsLoginInfoDialog(ui: UiController) {
                 TclText(status, 11f, TclColors.TextSecondary)
             }
         }
+        if (info == null && status.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            TclText(status, 11f, TclColors.TextSecondary)
+        }
         error?.let {
             Spacer(Modifier.height(6.dp))
             TclText(it, 11f, TclColors.Red, lineHeight = 16f)
@@ -155,32 +203,11 @@ fun MsLoginInfoDialog(ui: UiController) {
         Spacer(Modifier.height(10.dp))
         DialogButtons(topPadding = 0.dp, endPadding = 0.dp, spacing = 8.dp) {
             TclButton("取消", TclButtonType.Normal) { ui.close() }
-            TclButton(if (loading) "等待授权…" else "获取设备码", TclButtonType.Highlight, enabled = !loading) {
-                loading = true
-                error = null
-                status = "正在获取设备码…"
-                scope.launch {
-                    runCatching { top.tcraft.launcher.MicrosoftAuth.start(clientId) }
-                        .onSuccess { started ->
-                            info = started
-                            status = "请在 ${started.verificationUri} 输入代码"
-                            runCatching {
-                                top.tcraft.launcher.MicrosoftAuth.poll(clientId, started) { status = it }
-                            }.onSuccess { account ->
-                                AccountStore.addMicrosoft(account)
-                                ui.close()
-                                ui.toast("已添加微软账户", account.name)
-                            }.onFailure {
-                                loading = false
-                                error = it.message ?: "授权失败"
-                            }
-                        }
-                        .onFailure {
-                            loading = false
-                            error = it.message ?: "无法获取设备码"
-                        }
-                }
-            }
+            TclButton(
+                if (loading) "等待授权…" else "重新获取",
+                TclButtonType.Highlight,
+                enabled = !loading
+            ) { begin() }
         }
     }
 }
@@ -202,6 +229,7 @@ private fun GlassCode(code: String) {
 
 @Composable
 fun OfflineLoginDialog(ui: UiController) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var name by remember { mutableStateOf("") }
     val clean = name.trim()
     val valid = clean.isNotEmpty()
@@ -224,7 +252,18 @@ fun OfflineLoginDialog(ui: UiController) {
             14f,
             TclColors.AccentDark,
             modifier = Modifier
-                .clickNoRipple { ui.toast("购买 Minecraft", "请在浏览器中打开 Minecraft 官网商店") }
+                .clickNoRipple {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(
+                                    "https://www.minecraft.net/zh-hans/store/minecraft-java-bedrock-edition-pc"
+                                )
+                            )
+                        )
+                    }.onFailure { ui.toast("打开链接失败", it.message ?: "未知错误") }
+                }
                 .padding(start = 2.dp, bottom = 12.dp)
         )
         DialogButtons(topPadding = 0.dp) {
@@ -262,15 +301,68 @@ fun OfflineLoginDialog(ui: UiController) {
 }
 
 @Composable
-fun YggdrasilLoginDialog(ui: UiController) {
+fun YggdrasilLoginDialog(ui: UiController, initialServer: String = "https://littleskin.cn/api/yggdrasil") {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var server by remember { mutableStateOf("https://littleskin.cn/api/yggdrasil") }
+    var server by remember { mutableStateOf(initialServer) }
     var user by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var session by remember { mutableStateOf<AuthSession?>(null) }
     val scope = rememberCoroutineScope()
     val valid = server.isNotBlank() && user.isNotBlank() && password.isNotEmpty() && !loading
+
+    fun add(pickedSession: AuthSession, character: AuthCharacter) {
+        loading = true
+        error = null
+        scope.launch {
+            try {
+                val finalSession = if (pickedSession.selected?.uuid == character.uuid) {
+                    pickedSession
+                } else {
+                    AuthService.select(pickedSession, character)
+                }
+                val chosen = finalSession.selected ?: character
+                val skin = withContext(Dispatchers.IO) {
+                    runCatching {
+                        Skins.fetchYggdrasilSkin(
+                            context,
+                            finalSession.server,
+                            chosen.uuid,
+                            chosen.name
+                        )
+                    }.getOrDefault(Skins.defaultGender(chosen.uuid))
+                }
+                AccountStore.addYggdrasil(
+                    chosen.name,
+                    finalSession.server,
+                    chosen.uuid,
+                    finalSession.accessToken,
+                    finalSession.clientToken,
+                    skin
+                )
+                ui.close()
+                ui.toast("已添加账户", chosen.name)
+            } catch (e: Exception) {
+                loading = false
+                session = null
+                error = e.message ?: "登录失败"
+            }
+        }
+    }
+
+    val pending = session
+    if (pending != null && pending.selected == null) {
+        RolePickerDialog(
+            session = pending,
+            loading = loading,
+            error = error,
+            onPick = { add(pending, it) },
+            onCancel = { ui.close() }
+        )
+        return
+    }
+
     DialogTitle("登录第三方账户")
     Column(Modifier.fillMaxWidth().padding(start = 7.dp, end = 7.dp, top = 15.dp)) {
         TclText(
@@ -314,22 +406,19 @@ fun YggdrasilLoginDialog(ui: UiController) {
                 loading = true
                 error = null
                 scope.launch {
-                    runCatching { AuthService.yggdrasil(server, user, password) }
-                        .onSuccess { profile ->
-                            AccountStore.addYggdrasil(
-                                profile.name,
-                                server,
-                                profile.uuid,
-                                profile.accessToken,
-                                profile.clientToken
-                            )
-                            ui.close()
-                            ui.toast("已添加账户", profile.name)
-                        }
-                        .onFailure {
+                    try {
+                        val result = AuthService.yggdrasil(server, user, password)
+                        val selected = result.selected
+                        if (selected == null) {
+                            session = result
                             loading = false
-                            error = it.message ?: "登录失败"
+                        } else {
+                            add(result, selected)
                         }
+                    } catch (e: Exception) {
+                        loading = false
+                        error = e.message ?: "登录失败"
+                    }
                 }
             }
         }
@@ -337,14 +426,102 @@ fun YggdrasilLoginDialog(ui: UiController) {
 }
 
 @Composable
+private fun RolePickerDialog(
+    session: AuthSession,
+    loading: Boolean,
+    error: String?,
+    onPick: (AuthCharacter) -> Unit,
+    onCancel: () -> Unit
+) {
+    DialogTitle("选择角色")
+    Column(Modifier.fillMaxWidth().padding(start = 7.dp, end = 7.dp, top = 12.dp)) {
+        TclText(
+            "这个账号有多个角色，选一个用来启动游戏。",
+            11.5f,
+            TclColors.TextSecondary,
+            lineHeight = 16f
+        )
+        Spacer(Modifier.height(8.dp))
+        session.available.forEach { character ->
+            TclButton(character.name, TclButtonType.Normal, Modifier.fillMaxWidth().height(34.dp), enabled = !loading) {
+                onPick(character)
+            }
+            Spacer(Modifier.height(6.dp))
+        }
+        error?.let {
+            TclText(it, 11f, TclColors.Red, lineHeight = 16f)
+            Spacer(Modifier.height(6.dp))
+        }
+        DialogButtons(topPadding = 0.dp, endPadding = 0.dp, spacing = 8.dp) {
+            TclButton("取消", TclButtonType.Normal) { onCancel() }
+        }
+    }
+}
+
+@Composable
 fun NideLoginDialog(ui: UiController) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var code by remember { mutableStateOf("") }
     var user by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var session by remember { mutableStateOf<AuthSession?>(null) }
     val scope = rememberCoroutineScope()
     val valid = code.isNotBlank() && user.isNotBlank() && password.isNotEmpty() && !loading
+
+    fun add(pickedSession: AuthSession, character: AuthCharacter) {
+        loading = true
+        error = null
+        scope.launch {
+            try {
+                val finalSession = if (pickedSession.selected?.uuid == character.uuid) {
+                    pickedSession
+                } else {
+                    AuthService.select(pickedSession, character)
+                }
+                val chosen = finalSession.selected ?: character
+                val skin = withContext(Dispatchers.IO) {
+                    runCatching {
+                        Skins.fetchYggdrasilSkin(
+                            context,
+                            finalSession.server,
+                            chosen.uuid,
+                            chosen.name
+                        )
+                    }.getOrDefault(Skins.defaultGender(chosen.uuid))
+                }
+                val serverCode = runCatching { AuthService.nideCode(code) }.getOrDefault("")
+                AccountStore.addNide(
+                    chosen.name,
+                    serverCode,
+                    chosen.uuid,
+                    finalSession.accessToken,
+                    finalSession.clientToken,
+                    skin
+                )
+                ui.close()
+                ui.toast("已添加账户", chosen.name)
+            } catch (e: Exception) {
+                loading = false
+                session = null
+                error = e.message ?: "登录失败"
+            }
+        }
+    }
+
+    val pending = session
+    if (pending != null && pending.selected == null) {
+        RolePickerDialog(
+            session = pending,
+            loading = loading,
+            error = error,
+            onPick = { add(pending, it) },
+            onCancel = { ui.close() }
+        )
+        return
+    }
+
     DialogTitle("登录统一通行证")
     Column(Modifier.fillMaxWidth().padding(start = 7.dp, end = 7.dp, top = 15.dp)) {
         DialogField(code, { code = it }, "服务器码（联系服务器管理员获取）")
@@ -360,7 +537,17 @@ fun NideLoginDialog(ui: UiController) {
                 12f,
                 TclColors.AccentDark,
                 modifier = Modifier
-                    .clickNoRipple { ui.toast("注册账号", "请先填写服务器码，注册页地址由服务器码决定。") }
+                    .clickNoRipple {
+                        val serverCode = runCatching { AuthService.nideCode(code) }.getOrDefault("")
+                        if (serverCode.isBlank()) {
+                            ui.toast("需要服务器码", "注册页地址由服务器码决定，请先填写服务器码。")
+                        } else {
+                            val url = "https://login.mc-user.com:233/$serverCode/register"
+                            runCatching {
+                                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                            }.onFailure { ui.toast("无法打开浏览器", url) }
+                        }
+                    }
                     .padding(start = 2.dp)
             )
         }
@@ -375,22 +562,19 @@ fun NideLoginDialog(ui: UiController) {
                 loading = true
                 error = null
                 scope.launch {
-                    runCatching { AuthService.nide(code, user, password) }
-                        .onSuccess { profile ->
-                            AccountStore.addNide(
-                                profile.name,
-                                code.trim(),
-                                profile.uuid,
-                                profile.accessToken,
-                                profile.clientToken
-                            )
-                            ui.close()
-                            ui.toast("已添加账户", profile.name)
-                        }
-                        .onFailure {
+                    try {
+                        val result = AuthService.nide(code, user, password)
+                        val selected = result.selected
+                        if (selected == null) {
+                            session = result
                             loading = false
-                            error = it.message ?: "登录失败"
+                        } else {
+                            add(result, selected)
                         }
+                    } catch (e: Exception) {
+                        loading = false
+                        error = e.message ?: "登录失败"
+                    }
                 }
             }
         }

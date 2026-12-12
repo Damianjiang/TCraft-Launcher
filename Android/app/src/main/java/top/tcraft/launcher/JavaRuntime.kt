@@ -10,7 +10,6 @@ data class JavaRuntimeLayout(
     val jvmDir: File,
     val arch: String
 ) {
-    val javaExecutable: File get() = File(home, "bin/java")
 }
 
 object JavaRuntime {
@@ -84,9 +83,16 @@ object JavaRuntime {
         return entries.joinToString(":")
     }
 
-    fun executableExists(javaPath: String): Boolean = runCatching {
-        File(javaPath).isFile
-    }.getOrDefault(false)
+    fun majorVersion(home: File): Int {
+        val raw = releaseValue(home, "JAVA_VERSION")
+            .ifBlank { releaseValue(home, "JAVA_RUNTIME_VERSION") }
+            .trim()
+        if (raw.isBlank()) return 0
+        val first = raw.takeWhile { it.isDigit() }.toIntOrNull() ?: return 0
+        if (first != 1) return first
+        val rest = raw.substringAfter('.', "")
+        return rest.takeWhile { it.isDigit() }.toIntOrNull() ?: 0
+    }
 
     fun releaseValue(home: File, key: String): String {
         val release = File(home, "release")

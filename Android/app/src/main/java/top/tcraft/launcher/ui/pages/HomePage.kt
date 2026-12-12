@@ -13,11 +13,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -74,11 +72,10 @@ fun HomePage(
     accountName: String?,
     onLaunch: () -> Unit,
     onOpenVersionSelect: () -> Unit,
-    onOpenInstanceSettings: () -> Unit,
-    onOpenFolder: () -> Unit = {},
-    onCreateShortcut: () -> Unit = {},
-    onExportPack: () -> Unit = {}
+    onOpenInstanceSettings: () -> Unit
 ) {
+    val hideSelect = LauncherPrefs.settingBool("UiHiddenFunctionSelect", false)
+    val hideModify = LauncherPrefs.settingBool("UiHiddenFunctionInstanceModify", false)
     var menuOpen by remember { mutableStateOf(false) }
     var menuClosedAt by remember { mutableStateOf(0L) }
     fun closeMenu() {
@@ -138,7 +135,9 @@ fun HomePage(
                 .padding(end = 30.dp, bottom = 25.dp)
         ) {
             Column(
-                Modifier.width(330.dp),
+                Modifier
+                    .widthIn(max = 330.dp)
+                    .fillMaxWidth(),
                 horizontalAlignment = Alignment.End
             ) {
                 Column(horizontalAlignment = Alignment.End) {
@@ -242,33 +241,22 @@ fun HomePage(
                         .padding(8.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    MenuRow(TclIcons.layers, "版本选择") {
-                        closeMenu()
-                        onOpenVersionSelect()
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    MenuRow(
-                        TclIcons.settings,
-                        "版本设置",
-                        enabled = instance != null
-                    ) {
-                        closeMenu()
-                        onOpenInstanceSettings()
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    MenuRow(TclIcons.folder_open, "打开游戏目录", enabled = instance != null) {
-                        closeMenu()
-                        onOpenFolder()
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    MenuRow(TclIcons.external_link, "创建桌面快捷方式", enabled = instance != null) {
-                        closeMenu()
-                        onCreateShortcut()
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    MenuRow(TclIcons.packageIcon, "导出整合包", enabled = instance != null) {
-                        closeMenu()
-                        onExportPack()
+                    if (!hideSelect) {
+                        MenuRow(TclIcons.layers, "版本选择") {
+                            closeMenu()
+                            onOpenVersionSelect()
+                        }
+                        if (!hideModify) {
+                            Spacer(Modifier.height(2.dp))
+                            MenuRow(
+                                TclIcons.settings,
+                                "版本设置",
+                                enabled = instance != null
+                            ) {
+                                closeMenu()
+                                onOpenInstanceSettings()
+                            }
+                        }
                     }
                 }
             }

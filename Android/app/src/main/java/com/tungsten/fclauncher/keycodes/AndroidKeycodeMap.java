@@ -72,7 +72,7 @@ public class AndroidKeycodeMap {
         add(KeyEvent.KEYCODE_X,                              FCLKeycodes.KEY_X);
         add(KeyEvent.KEYCODE_Y,                              FCLKeycodes.KEY_Y);
         add(KeyEvent.KEYCODE_Z,                              FCLKeycodes.KEY_Z);
-        
+
         add(KeyEvent.KEYCODE_COMMA,                          FCLKeycodes.KEY_COMMA);
         add(KeyEvent.KEYCODE_PERIOD,                         FCLKeycodes.KEY_DOT);
 

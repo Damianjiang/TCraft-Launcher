@@ -1,9 +1,7 @@
 package top.tcraft.launcher
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.BitmapFactory
-import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import top.tcraft.launcher.model.Instance
@@ -209,6 +207,58 @@ object InstanceTools {
         count
     }
 
+    fun installWorldArchive(zipFile: File, savesDir: File, preferredName: String): File {
+        savesDir.mkdirs()
+        val temp = File(savesDir, ".tcl-world-${System.currentTimeMillis()}-${System.nanoTime() and 0xFFFF}")
+        var target: File? = null
+        try {
+            val count = unzipInto(zipFile, temp).getOrThrow()
+            if (count <= 0) throw IllegalStateException("压缩包内没有文件")
+            val candidates = temp.walkTopDown()
+                .maxDepth(12)
+                .filter { it.isDirectory && hasWorldLevel(it) }
+                .toList()
+            if (candidates.isEmpty()) throw IllegalStateException("压缩包内没有找到有效的世界存档")
+            val minDepth = candidates.minOf { it.absolutePath.count { c -> c == File.separatorChar } }
+            val roots = candidates.filter { it.absolutePath.count { c -> c == File.separatorChar } == minDepth }
+            if (roots.size > 1) throw IllegalStateException("压缩包内找到多个世界存档，无法确定安装哪一个")
+            val root = roots.first()
+            val folderName = sanitizeWorldName(preferredName.ifBlank { zipFile.nameWithoutExtension })
+            target = uniqueWorldDir(savesDir, folderName)
+            if (!root.renameTo(target)) {
+                root.copyRecursively(target, overwrite = false)
+            }
+            if (!hasWorldLevel(target)) throw IllegalStateException("世界存档缺少 level.dat")
+            return target
+        } catch (e: Throwable) {
+            target?.deleteRecursively()
+            throw e
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
+    private fun hasWorldLevel(dir: File): Boolean =
+        File(dir, "level.dat").isFile || File(dir, "special_level.dat").isFile
+
+    private fun sanitizeWorldName(raw: String): String {
+        var name = raw.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ").trim()
+        name = name.replace(Regex("[. ]+$"), "")
+        if (name.isBlank()) name = "World"
+        if (name.length > 80) name = name.substring(0, 80).trim()
+        return name
+    }
+
+    private fun uniqueWorldDir(base: File, name: String): File {
+        var target = File(base, name)
+        var index = 2
+        while (target.exists()) {
+            target = File(base, "$name ($index)")
+            index++
+        }
+        return target
+    }
+
     fun zipFolder(dir: File, target: File): Boolean {
         return runCatching {
             target.parentFile?.mkdirs()
@@ -243,21 +293,6 @@ object InstanceTools {
             index++
         }
         return target
-    }
-
-    fun openFile(context: Context, file: File, mime: String): Boolean {
-        if (!file.isFile) return false
-        return runCatching {
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, mime)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            )
-            true
-        }.getOrDefault(false)
     }
 
     fun shareFile(context: Context, file: File, mime: String = "*/*"): Boolean =
@@ -900,9 +935,6 @@ object InstanceTools {
         readLog(File(dirOf(instance, "logs"), "latest.log"), 1024 * 1024).let { lines.addAll(it) }
         return analyzeLines(lines)
     }
-
-    fun analyzeText(text: String): CrashResult =
-        analyzeLines(text.split(Regex("\\r?\\n")))
 
     private val CRASH_RULES = listOf(
         Triple("OutOfMemoryError", "内存不足", "在实例设置里调高最大内存，并检查是否安装了过多大型 Mod。"),

@@ -90,6 +90,8 @@ object LauncherPrefs {
     var hiddenThemesUnlocked by mutableStateOf("")
         private set
 
+    fun isReady(): Boolean = ::sp.isInitialized
+
     fun init(context: Context) {
         appContext = context.applicationContext
         sp = context.applicationContext.getSharedPreferences("tcl_launcher", Context.MODE_PRIVATE)
@@ -384,11 +386,6 @@ object LauncherPrefs {
         save { putBoolean("MobileKeepScreenOn", value) }
     }
 
-    fun updateCutoutMode(value: Int) {
-        cutoutMode = value.coerceIn(0, 2)
-        save { putInt("MobileCutoutMode", cutoutMode) }
-    }
-
     fun updateHaptics(value: Boolean) {
         haptics = value
         save { putBoolean("MobileHaptics", value) }
@@ -538,7 +535,7 @@ object LauncherPrefs {
         "SystemBmclRoot" to "",
         "GameRoot" to "",
         "SystemDownloadMode" to 0,
-        "SystemMaxThreads" to "64",
+        "SystemMaxThreads" to "16",
         "SystemSpeedLimit" to "",
         "SystemToolDownloadMod" to 0,
         "SystemToolModLocalNameStyle" to 0,

@@ -21,11 +21,12 @@ object SafImporter {
         context: Context,
         treeUri: Uri,
         dest: File,
-        onProgress: (String) -> Unit
+        onProgress: (String, Int, Int) -> Unit
     ): Int = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         val rootId = DocumentsContract.getTreeDocumentId(treeUri)
         var count = 0
+        onProgress("扫描游戏目录", 0, 0)
         fun copyDirectory(documentId: String, target: File) {
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
             resolver.query(
@@ -55,7 +56,7 @@ object SafImporter {
                                 FileOutputStream(out).use { output -> input.copyTo(output) }
                             } ?: return@runCatching
                             count++
-                            if (count % 50 == 0) onProgress("已复制 $count 个文件")
+                            if (count % 20 == 0) onProgress("已复制 $count 个文件", count, 0)
                         }
                     }
                 }
@@ -63,7 +64,7 @@ object SafImporter {
         }
         dest.mkdirs()
         copyDirectory(rootId, dest)
-        onProgress("已复制 $count 个文件")
+        onProgress("已复制 $count 个文件", count, 0)
         count
     }
 

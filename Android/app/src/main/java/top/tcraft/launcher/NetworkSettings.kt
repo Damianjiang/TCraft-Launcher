@@ -33,6 +33,8 @@ object NetworkSettings {
         connection.connectTimeout = timeoutMs()
         connection.readTimeout = timeoutMs()
         connection.instanceFollowRedirects = true
+        connection.setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
+        connection.setRequestProperty("Accept-Encoding", "identity")
         val type = LauncherPrefs.settingInt("SystemHttpProxyType", 1)
         val user = LauncherPrefs.settingString("SystemHttpProxyUser")
         val pass = LauncherPrefs.settingString("SystemHttpProxyPass")

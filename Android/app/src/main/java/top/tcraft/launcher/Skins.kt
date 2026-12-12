@@ -26,9 +26,27 @@ object Skins {
     // Desktop sourceOf ids: 0 default, 1 Steve, 2 Alex, 4 local file
     fun sourceOf(skin: String): Int = when {
         skin.isBlank() -> 0
-        skin == "Steve" -> 1
-        skin == "Alex" -> 2
+        builtinName(skin) == "Steve" -> 1
+        builtinName(skin) == "Alex" -> 2
         else -> 4
+    }
+
+    private fun builtinName(skin: String): String? {
+        val name = skin.substringAfterLast('/').substringAfterLast('\\').lowercase(Locale.ROOT)
+        return when (name) {
+            "steve", "steve.png" -> "Steve"
+            "alex", "alex.png" -> "Alex"
+            else -> null
+        }
+    }
+
+    fun resolve(context: Context, skin: String): String {
+        if (skin.isBlank()) return skin
+        builtinName(skin)?.let { return it }
+        val file = File(skin)
+        if (file.isAbsolute) return skin
+        val relative = skin.replace('\\', '/').removePrefix("Skins/")
+        return File(dir(context), relative).absolutePath
     }
 
     // same rule as desktop defaultGender: xor of four uuid nibbles
@@ -45,13 +63,15 @@ object Skins {
     }
 
     fun fullSkin(context: Context, account: AccountItem): Bitmap? {
-        val skin = account.skin.ifBlank { defaultGender(account.uuid) }
-        val key = "$skin|${account.uuid}"
+        val raw = account.skin.ifBlank { defaultGender(account.uuid) }
+        val skin = builtinName(raw) ?: raw
+        val resolved = if (skin == "Steve" || skin == "Alex") skin else resolve(context, skin)
+        val key = "$resolved|${account.uuid}"
         fullCache[key]?.let { return it }
         val bitmap = when (skin) {
             "Steve" -> decodeResource(context, R.drawable.steve)
             "Alex" -> decodeResource(context, R.drawable.alex)
-            else -> decodeFile(skin)
+            else -> decodeFile(resolved)
         } ?: decodeResource(context, R.drawable.steve)
         if (bitmap != null) fullCache[key] = bitmap
         return bitmap
@@ -64,13 +84,6 @@ object Skins {
         val head = headOf(skin, sizePx)
         headCache[key] = head
         return head
-    }
-
-    fun headOfFile(path: String, sizePx: Int): Bitmap? {
-        val key = "$path|$sizePx"
-        headCache[key]?.let { return it }
-        val skin = decodeFile(path) ?: return null
-        return headOf(skin, sizePx).also { headCache[key] = it }
     }
 
     // crop face 8,8 plus hat layer 40,8 the way Theme.headImage does
@@ -96,7 +109,8 @@ object Skins {
         return out
     }
 
-    fun decodeFile(path: String): Bitmap? = runCatching {        val file = File(path)
+    fun decodeFile(path: String): Bitmap? = runCatching {
+        val file = File(path)
         if (!file.isFile) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
@@ -111,10 +125,10 @@ object Skins {
     }
 
     // bundled skins live in res; the 3D preview needs a file path
-    fun materialize(context: Context, skin: String): String = when (skin) {
+    fun materialize(context: Context, skin: String): String = when (builtinName(skin)) {
         "Steve" -> copyBundled(context, R.drawable.steve, "steve")
         "Alex" -> copyBundled(context, R.drawable.alex, "alex")
-        else -> skin
+        else -> resolve(context, skin)
     }
 
     private fun copyBundled(context: Context, id: Int, name: String): String {
@@ -163,6 +177,18 @@ object Skins {
         val profile = httpGet("https://sessionserver.mojang.com/session/minecraft/profile/$uuid")
         var url = parseSkinUrl(profile)
         if (url.isEmpty()) throw IllegalStateException("没取到皮肤地址，该玩家可能用的是默认皮肤")
+        if (url.contains("http://")) url = url.replace("http://", "https://")
+        return download(context, url, accountName)
+    }
+
+    fun fetchYggdrasilSkin(context: Context, apiRoot: String, uuid: String, accountName: String): String {
+        var root = apiRoot.trim().trimEnd('/')
+        if (!root.startsWith("http://") && !root.startsWith("https://")) root = "https://$root"
+        val id = uuid.replace("-", "").lowercase(Locale.ROOT)
+        if (id.isBlank()) throw IllegalStateException("缺少角色 UUID")
+        val body = httpGet("$root/sessionserver/session/minecraft/profile/$id")
+        var url = parseSkinUrl(body)
+        if (url.isEmpty()) throw IllegalStateException("这个角色还没有设置皮肤")
         if (url.contains("http://")) url = url.replace("http://", "https://")
         return download(context, url, accountName)
     }

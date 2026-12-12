@@ -8,13 +8,14 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -30,9 +31,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -61,8 +60,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -74,6 +71,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -82,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import top.tcraft.launcher.AccountStore
 import top.tcraft.launcher.GameLauncher
 import top.tcraft.launcher.InstanceStore
@@ -95,12 +94,12 @@ import top.tcraft.launcher.ui.components.AccountBadge
 import top.tcraft.launcher.ui.components.DialogButtons
 import top.tcraft.launcher.ui.components.DialogTitle
 import top.tcraft.launcher.ui.components.DividerLine
+import top.tcraft.launcher.ui.components.ImportPanelHost
 import top.tcraft.launcher.ui.components.LocalPageEnterDelay
 import top.tcraft.launcher.ui.components.LocalSidebarOnRight
 import top.tcraft.launcher.ui.components.SearchField
 import top.tcraft.launcher.ui.components.TclButton
 import top.tcraft.launcher.ui.components.TclButtonType
-import top.tcraft.launcher.ui.components.TclCheckbox
 import top.tcraft.launcher.ui.components.TclIcon
 import top.tcraft.launcher.ui.components.TclIconButton
 import top.tcraft.launcher.ui.components.TclPic
@@ -115,9 +114,6 @@ import top.tcraft.launcher.ui.pages.AccountPage
 import top.tcraft.launcher.ui.pages.AddAccountDialog
 import top.tcraft.launcher.ui.pages.ConfirmDialog
 import top.tcraft.launcher.ui.pages.DownloadPage
-import top.tcraft.launcher.InstanceFiles
-import top.tcraft.launcher.InstancePaths
-import top.tcraft.launcher.InstanceShortcut
 import top.tcraft.launcher.ui.pages.HomePage
 import top.tcraft.launcher.ui.pages.InputDialog
 import top.tcraft.launcher.ui.pages.InstanceDetailPage
@@ -129,9 +125,9 @@ import top.tcraft.launcher.ui.pages.OfflineLoginDialog
 import top.tcraft.launcher.ui.pages.OtherPage
 import top.tcraft.launcher.ui.pages.SettingsPage
 import top.tcraft.launcher.ui.pages.YggdrasilLoginDialog
+import androidx.compose.ui.layout.onGloballyPositioned
 import top.tcraft.launcher.ui.theme.TclColors
 import top.tcraft.launcher.ui.theme.animDuration
-import java.time.LocalTime
 
 private val mainTabs = listOf(
     Triple("launch", "启动", TclIcons.play),
@@ -142,13 +138,13 @@ private val mainTabs = listOf(
 )
 
 private val EaseOutCss = CubicBezierEasing(0f, 0f, 0.58f, 1f)
-private val EaseOutFluent = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 @Composable
-fun LauncherApp(startWithIntro: Boolean = true) {
+fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
     val ui = remember { UiController() }
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
+    val firstFrameReported = remember { AtomicBoolean(false) }
     var route by remember { mutableStateOf("launch") }
     var lastMain by remember { mutableStateOf("launch") }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -257,13 +253,17 @@ fun LauncherApp(startWithIntro: Boolean = true) {
     }
 
     LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(2000L)
         while (true) {
-            if (top.tcraft.launcher.GameRunState.isRunning(context)) {
+            val running = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                top.tcraft.launcher.GameRunState.isRunning(context)
+            }
+            if (running) {
                 top.tcraft.launcher.MusicPlayer.onGameStarted()
             } else {
                 top.tcraft.launcher.MusicPlayer.onGameEnded()
             }
-            kotlinx.coroutines.delay(1600L)
+            kotlinx.coroutines.delay(4000L)
         }
     }
 
@@ -271,9 +271,13 @@ fun LauncherApp(startWithIntro: Boolean = true) {
     val wallpaperFile = remember(wallpaperVersion) {
         top.tcraft.launcher.WallpaperStore.current(context)
     }
-    val wallpaperBitmap = remember(wallpaperFile?.absolutePath) {
-        wallpaperFile?.let { file ->
-            runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
+    var wallpaperBitmap by remember(wallpaperFile?.absolutePath) {
+        androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+    }
+    LaunchedEffect(wallpaperFile?.absolutePath) {
+        val file = wallpaperFile
+        wallpaperBitmap = if (file == null) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { decodeWallpaperBitmap(context, file) }.getOrNull()
         }
     }
     val wallpaperSuit = top.tcraft.launcher.WallpaperStore.suit()
@@ -354,7 +358,14 @@ fun LauncherApp(startWithIntro: Boolean = true) {
         LocalDensity provides designDensity,
         LocalSidebarOnRight provides sidebarOnRight
     ) {
-        Box(Modifier.fillMaxSize().background(TclColors.bodyBrush)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(TclColors.bodyBrush)
+                .onGloballyPositioned {
+                    if (firstFrameReported.compareAndSet(false, true)) onFirstFrame()
+                }
+        ) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -387,9 +398,10 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                     )
                 }
             }
-            if (wallpaperBitmap != null) {
+            val shownWallpaper = wallpaperBitmap
+            if (shownWallpaper != null) {
                 Image(
-                    bitmap = wallpaperBitmap,
+                    bitmap = shownWallpaper,
                     contentDescription = "自定义背景",
                     modifier = Modifier
                         .fillMaxSize()
@@ -454,21 +466,41 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                         .padding(start = safeLeft, end = safeRight, bottom = bottomInset)
                 ) {
                     CompositionLocalProvider(LocalPageEnterDelay provides 0) {
-                    val pageEnterOffset = with(density) { 8.dp.roundToPx() }
+                    val pageEnterOffset = with(density) { 10.dp.roundToPx() }
                     val pageExitOffset = with(density) { 7.dp.roundToPx() }
+                    val exitMs = animDuration(90, LauncherPrefs.animSpeed)
+                    val enterMs = animDuration(260, LauncherPrefs.animSpeed)
                     AnimatedContent(
                         targetState = route,
                         transitionSpec = {
-                            val pageMs = animDuration(210, LauncherPrefs.animSpeed)
                             (
-                                fadeIn(tween(pageMs, easing = top.tcraft.launcher.ui.theme.FluentOut3)) +
-                                    slideInVertically(
-                                        animationSpec = tween(pageMs, easing = top.tcraft.launcher.ui.theme.FluentOut3)
-                                    ) { pageEnterOffset }
+                                fadeIn(
+                                    tween(
+                                        enterMs,
+                                        delayMillis = exitMs,
+                                        easing = top.tcraft.launcher.ui.theme.FluentOut3
+                                    )
+                                ) + scaleIn(
+                                    initialScale = 0.96f,
+                                    animationSpec = tween(
+                                        enterMs,
+                                        delayMillis = exitMs,
+                                        easing = top.tcraft.launcher.ui.theme.FluentOut3
+                                    )
+                                ) + slideInVertically(
+                                    animationSpec = tween(
+                                        enterMs,
+                                        delayMillis = exitMs,
+                                        easing = top.tcraft.launcher.ui.theme.FluentOut3
+                                    )
+                                ) { pageEnterOffset }
                                 ) togetherWith (
-                                fadeOut(tween(pageMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)) +
-                                    slideOutVertically(
-                                        animationSpec = tween(pageMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)
+                                fadeOut(tween(exitMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)) +
+                                    scaleOut(
+                                        targetScale = 0.97f,
+                                        animationSpec = tween(exitMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)
+                                    ) + slideOutVertically(
+                                        animationSpec = tween(exitMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)
                                     ) { -pageExitOffset }
                                 )
                         },
@@ -483,6 +515,16 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                                     instanceSection = "overview"
                                     route = "instanceDetail"
                                 },
+                                onOpenSettings = {
+                                    InstanceStore.select(it)
+                                    instanceSection = "settings"
+                                    route = "instanceDetail"
+                                },
+                                onOpenExport = {
+                                    InstanceStore.select(it)
+                                    instanceSection = "export"
+                                    route = "instanceDetail"
+                                },
                                 onOpenDownload = { openMain("download") },
                                 showDialog = ui::show,
                                 onToast = ui::toast
@@ -495,6 +537,16 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                                 onOpenDetail = {
                                     InstanceStore.select(it)
                                     instanceSection = "overview"
+                                    route = "instanceDetail"
+                                },
+                                onOpenSettings = {
+                                    InstanceStore.select(it)
+                                    instanceSection = "settings"
+                                    route = "instanceDetail"
+                                },
+                                onOpenExport = {
+                                    InstanceStore.select(it)
+                                    instanceSection = "export"
                                     route = "instanceDetail"
                                 },
                                 onOpenDownload = { openMain("download") },
@@ -591,42 +643,6 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                                         route = "instanceDetail"
                                     } else {
                                         ui.toast("没有可用的实例", "请先下载游戏")
-                                    }
-                                },
-                                onOpenFolder = {
-                                    val dir = selected?.let { runCatching { InstancePaths.dataDir(it) }.getOrNull() }
-                                    if (dir != null) ui.show(TclDialog.FileBrowser("游戏目录", dir.absolutePath))
-                                    else ui.toast("目录不存在", "请先安装游戏")
-                                },
-                                onCreateShortcut = {
-                                    if (selected != null) {
-                                        if (InstanceShortcut.request(context, selected!!)) {
-                                            ui.toast("已创建桌面快捷方式", selected!!.name)
-                                        } else {
-                                            ui.toast("无法创建快捷方式", "桌面可能不支持固定快捷方式")
-                                        }
-                                    } else ui.toast("没有可用的实例", "请先下载游戏")
-                                },
-                                onExportPack = {
-                                    val target = selected
-                                    if (target == null) {
-                                        ui.toast("没有可用的实例", "请先下载游戏")
-                                    } else {
-                                        ui.toast("正在导出整合包", target.name)
-                                        scope.launch {
-                                            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                                runCatching { InstanceFiles.exportZip(context, target, true) }
-                                            }
-                                            result.onSuccess { file ->
-                                                if (InstanceFiles.share(context, file, "application/zip")) {
-                                                    ui.toast("已导出整合包", file.name)
-                                                } else {
-                                                    ui.toast("导出完成", file.absolutePath)
-                                                }
-                                            }.onFailure {
-                                                ui.toast("导出失败", it.message ?: "未知错误")
-                                            }
-                                        }
                                     }
                                 }
                             )
@@ -731,18 +747,12 @@ fun LauncherApp(startWithIntro: Boolean = true) {
                     onFinished = {
                         LauncherPrefs.completeSetup()
                         setupVisible = false
-                    },
-                    onManualSettings = {
-                        LauncherPrefs.completeSetup()
-                        setupVisible = false
-                        lastMain = "launch"
-                        settingsSection = "runtime"
-                        route = "settings"
                     }
                 )
                 BackHandler(enabled = true) { }
             }
 
+            ImportPanelHost()
             ToastHost(ui)
         }
 
@@ -792,16 +802,39 @@ private fun TitleBar(
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
-            .height(baseHeight + topInset)
             .background(TclColors.titleBrush)
     ) {
         val compact = maxWidth < 700.dp
-        val tiny = maxWidth < 560.dp
+        val tiny = maxWidth < 430.dp
+        Column(Modifier.fillMaxWidth()) {
+            Spacer(Modifier.height(topInset))
+            if (tiny) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(baseHeight + 32.dp)
+            ) {
+                TinyTitleBar(
+                    inSub = inSub,
+                    subTitle = subTitle,
+                    route = route,
+                    baseHeight = baseHeight,
+                    safeStart = safeStart,
+                    safeEnd = safeEnd,
+                    logoAlpha = logoAlpha,
+                    onBack = onBack,
+                    onTab = onTab,
+                    onAccount = onAccount,
+                    onSearch = onSearch,
+                    onMinimize = onMinimize,
+                    onClose = onClose
+                )
+            }
+        } else {
         Row(
             Modifier
                 .fillMaxWidth()
                 .height(baseHeight)
-                .align(Alignment.BottomCenter)
                 .padding(start = safeStart, end = safeEnd),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -934,6 +967,108 @@ private fun TitleBar(
                     TclIconButton(TclIcons.minus, 28.dp, 16.dp, Color.White, onClick = onMinimize)
                     TclIconButton(TclIcons.x, 28.dp, 16.dp, Color.White, onClick = onClose)
                 }
+            }
+        }
+        }
+        }
+    }
+}
+
+@Composable
+private fun TinyTitleBar(
+    inSub: Boolean,
+    subTitle: String,
+    route: String,
+    baseHeight: Dp,
+    safeStart: Dp,
+    safeEnd: Dp,
+    logoAlpha: Float,
+    onBack: () -> Unit,
+    onTab: (String) -> Unit,
+    onAccount: () -> Unit,
+    onSearch: () -> Unit,
+    onMinimize: () -> Unit,
+    onClose: () -> Unit
+) {
+    var languageOpen by remember { mutableStateOf(false) }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(start = safeStart, end = safeEnd)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().height(baseHeight).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (inSub) {
+                TclIconButton(TclIcons.arrow_left, 26.dp, 16.dp, Color.White, onClick = onBack)
+                Spacer(Modifier.width(4.dp))
+                TclText(
+                    subTitle,
+                    13.5f,
+                    TclColors.AccentPale3,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            } else {
+                if (LauncherPrefs.logoType != 0) {
+                    Box(Modifier.alpha(logoAlpha)) {
+                        if (LauncherPrefs.logoType == 3) {
+                            TclPic(R.drawable.logo, 22.dp)
+                        } else {
+                            TclText(
+                                if (LauncherPrefs.logoType == 2) LauncherPrefs.logoText else "TCL",
+                                15f,
+                                Color.White,
+                                FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
+                if (LauncherPrefs.accountBadge) {
+                    AccountBadge(AccountStore.current, onAccount, showName = false)
+                }
+                Spacer(Modifier.weight(1f))
+            }
+            TclIconButton(TclIcons.search, 26.dp, 15.dp, Color.White, onClick = onSearch)
+            Box {
+                TclIconButton(TclIcons.languages, 26.dp, 16.dp, Color.White) { languageOpen = true }
+                TclPopupMenu(
+                    expanded = languageOpen,
+                    onDismissRequest = { languageOpen = false },
+                    width = 210.dp,
+                    alignment = Alignment.TopEnd
+                ) {
+                    listOf("简体中文", "English", "繁體中文").forEachIndexed { index, name ->
+                        TclPopupMenuRow(
+                            text = (if (index == Lang.activeMode()) "✓  " else "") + name,
+                            selected = index == Lang.activeMode()
+                        ) {
+                            languageOpen = false
+                            Lang.switchTo(index)
+                        }
+                    }
+                }
+            }
+            TclIconButton(TclIcons.minus, 26.dp, 15.dp, Color.White, onClick = onMinimize)
+            TclIconButton(TclIcons.x, 26.dp, 15.dp, Color.White, onClick = onClose)
+        }
+        Row(
+            Modifier.fillMaxWidth().weight(1f),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            mainTabs.forEach { (key, label, icon) ->
+                TitleTab(
+                    label,
+                    icon,
+                    route == key,
+                    compact = true,
+                    iconOnly = true
+                ) { onTab(key) }
             }
         }
     }
@@ -1255,11 +1390,12 @@ private fun DialogHost(
             .clickNoRipple { if (ui.dialog != null) ui.close() },
         contentAlignment = Alignment.Center
     ) {
-        val cardMaxHeight = minOf(maxHeight - 24.dp, 620.dp)
+        val compact = maxWidth < 400.dp
+        val cardMaxHeight = minOf(maxHeight - if (compact) 16.dp else 24.dp, 620.dp)
         Column(
             Modifier
                 .widthIn(max = 410.dp)
-                .fillMaxWidth(0.92f)
+                .fillMaxWidth(if (compact) 0.96f else 0.92f)
                 .heightIn(max = cardMaxHeight)
                 .graphicsLayer {
                     alpha = cardAlpha.value
@@ -1279,13 +1415,18 @@ private fun DialogHost(
                     indication = null
                 ) {}
                 .verticalScroll(rememberScrollState())
-                .padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 18.dp)
+                .padding(
+                    start = if (compact) 14.dp else 22.dp,
+                    end = if (compact) 14.dp else 22.dp,
+                    top = if (compact) 16.dp else 22.dp,
+                    bottom = if (compact) 14.dp else 18.dp
+                )
         ) {
             when (dialog) {
                 is TclDialog.AddAccount -> AddAccountDialog(ui)
                 is TclDialog.MsLoginInfo -> MsLoginInfoDialog(ui)
                 is TclDialog.OfflineLogin -> OfflineLoginDialog(ui)
-                is TclDialog.YggdrasilLogin -> YggdrasilLoginDialog(ui)
+                is TclDialog.YggdrasilLogin -> YggdrasilLoginDialog(ui, dialog.server)
                 is TclDialog.NideLogin -> NideLoginDialog(ui)
                 is TclDialog.CreateRoom -> CreateRoomDialog(ui)
                 is TclDialog.JoinRoom -> JoinRoomDialog(ui)
@@ -1656,4 +1797,19 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+private fun decodeWallpaperBitmap(context: Context, file: java.io.File): androidx.compose.ui.graphics.ImageBitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val metrics = context.resources.displayMetrics
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= metrics.widthPixels && bounds.outHeight / (sample * 2) >= metrics.heightPixels) {
+        sample *= 2
+    }
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sample
+    }
+    return BitmapFactory.decodeFile(file.absolutePath, options)?.asImageBitmap()
 }

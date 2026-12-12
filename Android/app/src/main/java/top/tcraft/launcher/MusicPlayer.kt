@@ -92,10 +92,10 @@ object MusicPlayer {
         }
         val random = LauncherPrefs.settingBool("MusicRandom", false)
         val next = if (random) Random.nextInt(list.size) else (index + 1) % list.size
-        return start(ctx, list, next)
+        return start(list, next)
     }
 
-    private fun start(ctx: Context, list: List<File>, target: Int): Boolean {
+    private fun start(list: List<File>, target: Int): Boolean {
         releasePlayer()
         index = target.coerceIn(list.indices)
         val file = list[index]
@@ -137,7 +137,7 @@ object MusicPlayer {
         }
         val random = LauncherPrefs.settingBool("MusicRandom", false)
         val next = if (random) Random.nextInt(list.size) else (index + 1) % list.size
-        if (!start(ctx, list, next)) stop()
+        if (!start(list, next)) stop()
     }
 
     fun next(context: Context): Boolean {
@@ -145,14 +145,14 @@ object MusicPlayer {
         if (list.isEmpty()) return false
         val next = if (LauncherPrefs.settingBool("MusicRandom", false)) Random.nextInt(list.size)
         else (index + 1) % list.size
-        return start(context, list, next)
+        return start(list, next)
     }
 
     fun previous(context: Context): Boolean {
         val list = tracks(context)
         if (list.isEmpty()) return false
         val previous = if (index <= 0) list.lastIndex else index - 1
-        return start(context, list, previous)
+        return start(list, previous)
     }
 
     fun pause() {

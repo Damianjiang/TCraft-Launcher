@@ -47,9 +47,8 @@ object DownloadMonitor {
     fun begin(): Long {
         val id = nextId.getAndIncrement()
         entries[id] = Entry()
-        sampleTime = 0L
-        sampleBytes = 0L
-        currentSpeed = 0L
+        // reset() owns the sampling window; starting another file must not
+        // restart it or the aggregate speed drops on every new connection.
         return id
     }
 
@@ -118,13 +117,5 @@ object DownloadMonitor {
         val mb = kb / 1024.0
         if (mb < 1024.0) return String.format(java.util.Locale.US, "%.1f MB", mb)
         return String.format(java.util.Locale.US, "%.2f GB", mb / 1024.0)
-    }
-
-    fun formatEta(seconds: Long): String {
-        if (seconds < 0L) return "计算中"
-        if (seconds < 60L) return "${seconds} 秒"
-        val minutes = seconds / 60L
-        val rest = seconds % 60L
-        return "${minutes} 分 ${rest} 秒"
     }
 }

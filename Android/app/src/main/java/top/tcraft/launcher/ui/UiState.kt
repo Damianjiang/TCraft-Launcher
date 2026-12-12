@@ -18,7 +18,7 @@ sealed class TclDialog {
     data object AddAccount : TclDialog()
     data object MsLoginInfo : TclDialog()
     data object OfflineLogin : TclDialog()
-    data object YggdrasilLogin : TclDialog()
+    data class YggdrasilLogin(val server: String = "https://littleskin.cn/api/yggdrasil") : TclDialog()
     data object NideLogin : TclDialog()
     data object CreateRoom : TclDialog()
     data object JoinRoom : TclDialog()

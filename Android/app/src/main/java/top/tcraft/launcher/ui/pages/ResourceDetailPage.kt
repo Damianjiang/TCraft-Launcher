@@ -21,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -42,9 +41,9 @@ import top.tcraft.launcher.ui.components.TclButton
 import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclIcon
 import top.tcraft.launcher.ui.components.RemoteIcon
-import top.tcraft.launcher.ui.components.TclPic
 import top.tcraft.launcher.ui.components.TclProgress
 import top.tcraft.launcher.ui.components.TclText
+import top.tcraft.launcher.ui.components.formatDownloads
 import top.tcraft.launcher.ui.components.clickNoRipple
 import top.tcraft.launcher.ui.theme.TclColors
 
@@ -322,11 +321,5 @@ private fun resourceIcon(category: String): Int = when (category) {
     "光影包" -> R.drawable.goldblock
     "世界" -> R.drawable.grass
     else -> R.drawable.commandblock
-}
-
-private fun formatDownloads(value: Long): String = when {
-    value >= 1_000_000 -> String.format("%.1fM", value / 1_000_000f)
-    value >= 1_000 -> String.format("%.1fK", value / 1_000f)
-    else -> value.toString()
 }
 

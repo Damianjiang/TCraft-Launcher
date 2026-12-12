@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -34,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -48,14 +46,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.tcraft.launcher.HistoryStore
 import top.tcraft.launcher.InstanceFiles
-import top.tcraft.launcher.InstancePaths
-import top.tcraft.launcher.InstanceStore
 import top.tcraft.launcher.InstanceTools
+import top.tcraft.launcher.Lang
 import top.tcraft.launcher.LogUploader
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.ModrinthService
-import top.tcraft.launcher.PackEntry
-import top.tcraft.launcher.PackManifest
 import top.tcraft.launcher.R
 import top.tcraft.launcher.SaveEntry
 import top.tcraft.launcher.ServerEntry
@@ -68,6 +63,7 @@ import top.tcraft.launcher.ui.components.DialogTitle
 import top.tcraft.launcher.ui.components.DividerLine
 import top.tcraft.launcher.ui.components.EmptyHint
 import top.tcraft.launcher.ui.components.GlassCard
+import top.tcraft.launcher.ui.components.ImportUI
 import top.tcraft.launcher.ui.components.KVRow
 import top.tcraft.launcher.ui.components.PageHeader
 import top.tcraft.launcher.ui.components.SearchField
@@ -134,6 +130,81 @@ private fun TinyButton(text: String, type: TclButtonType = TclButtonType.Normal,
     TclButton(text, type, Modifier.height(29.dp)) { onClick() }
 }
 
+private data class LocalImportResult(
+    val total: Int,
+    val imported: Int,
+    val failed: Int,
+    val skipped: Int,
+    val failures: List<String> = emptyList(),
+    val rejected: List<String> = emptyList()
+) {
+    fun summary(target: String): String = buildString {
+        append(Lang.translate("目标：")).append(target).append('\n')
+        append(String.format(Lang.translate("读取到 %d 个文件\n"), total))
+        append(String.format(Lang.translate("已导入 %d 个"), imported))
+        if (skipped > 0) {
+            append('\n').append(String.format(Lang.translate("已跳过 %d 个（后缀不支持）"), skipped))
+        }
+        if (failed > 0) {
+            append('\n').append(String.format(Lang.translate("导入失败 %d 个"), failed))
+        }
+        if (rejected.isNotEmpty()) {
+            append(Lang.translate("\n\n跳过："))
+            rejected.take(5).forEach { append("\n· ").append(it) }
+            if (rejected.size > 5) {
+                append('\n').append(String.format(Lang.translate("… 还有 %d 个"), rejected.size - 5))
+            }
+        }
+        if (failures.isNotEmpty()) {
+            append(Lang.translate("\n\n失败："))
+            failures.take(5).forEach { append("\n· ").append(it) }
+            if (failures.size > 5) {
+                append('\n').append(String.format(Lang.translate("… 还有 %d 个"), failures.size - 5))
+            }
+        }
+    }
+}
+
+private suspend fun importLocalFiles(
+    context: android.content.Context,
+    uris: List<android.net.Uri>,
+    dir: File,
+    allow: (String) -> Boolean,
+    onProgress: (String, Int, Int) -> Unit
+): LocalImportResult = withContext(Dispatchers.IO) {
+    val total = uris.size
+    val failures = ArrayList<String>()
+    val rejected = ArrayList<String>()
+    var imported = 0
+    var failed = 0
+    var skipped = 0
+    var lastUpdate = 0L
+    dir.mkdirs()
+    onProgress("待导入 $total 个文件", 0, total)
+    uris.forEachIndexed { index, uri ->
+        val name = runCatching { top.tcraft.launcher.SafImporter.displayName(context, uri) }
+            .getOrDefault("文件 ${index + 1}")
+        if (!allow(name)) {
+            skipped++
+            rejected.add(name)
+        } else {
+            InstanceTools.copyInto(context, uri, dir)
+                .onSuccess { imported++ }
+                .onFailure {
+                    failed++
+                    failures.add(name)
+                }
+        }
+        val done = index + 1
+        val now = System.currentTimeMillis()
+        if (done == total || now - lastUpdate > 60) {
+            lastUpdate = now
+            onProgress("正在复制 $name", done, total)
+        }
+    }
+    LocalImportResult(total, imported, failed, skipped, failures, rejected)
+}
+
 @Composable
 private fun IconMenu(
     items: List<Pair<String, () -> Unit>>,
@@ -161,6 +232,7 @@ private fun ModsSection(
     onOpenDownload: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var refresh by remember(instance.name) { mutableIntStateOf(0) }
     val mods = remember(instance.name, refresh) { InstanceTools.listFiles(InstanceTools.dirOf(instance, "mods")) }
     var query by remember(instance.name) { mutableStateOf("") }
@@ -172,20 +244,20 @@ private fun ModsSection(
     }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        var imported = 0
-        var failed = 0
-        uris.forEach { uri ->
-            val name = top.tcraft.launcher.SafImporter.displayName(context, uri)
-            if (!name.endsWith(".jar", true) && !name.endsWith(".zip", true)) {
-                failed++
-                return@forEach
+        val dir = InstanceTools.dirOf(instance, "mods")
+        ImportUI.begin("正在导入 Mod", "mods", uris.size)
+        scope.launch {
+            val result = importLocalFiles(context, uris, dir, { name ->
+                name.endsWith(".jar", true) || name.endsWith(".zip", true)
+            }) { step, done, total -> ImportUI.progress(step, done, total) }
+            refresh++
+            ImportUI.finish(
+                if (result.imported > 0) "导入完成" else "没有导入文件",
+                "成功 ${result.imported} 个"
+            ) {
+                showDialog(TclDialog.Info("导入结果", result.summary("mods")))
             }
-            InstanceTools.copyInto(context, uri, InstanceTools.dirOf(instance, "mods"))
-                .onSuccess { imported++ }
-                .onFailure { failed++ }
         }
-        refresh++
-        onToast("导入 Mod", "成功 $imported 个${if (failed > 0) "，失败 $failed 个" else ""}")
     }
     val visible = mods.filter { file ->
         val enabled = !file.name.endsWith(".disabled")
@@ -358,6 +430,7 @@ private fun PacksSection(
     onOpenDownload: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val folder = if (shader) "shaderpacks" else "resourcepacks"
     val dir = InstanceTools.dirOf(instance, folder)
     var refresh by remember(instance.name, folder) { mutableIntStateOf(0) }
@@ -374,15 +447,20 @@ private fun PacksSection(
     var picked by remember(instance.name, folder) { mutableStateOf<Set<String>>(emptySet()) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        var imported = 0
-        var failed = 0
-        uris.forEach { uri ->
-            InstanceTools.copyInto(context, uri, dir)
-                .onSuccess { imported++ }
-                .onFailure { failed++ }
+        val label = if (shader) "光影" else "资源包"
+        ImportUI.begin("正在导入$label", folder, uris.size)
+        scope.launch {
+            val result = importLocalFiles(context, uris, dir, { name ->
+                name.endsWith(".zip", true) || name.endsWith(".zip.disabled", true)
+            }) { step, done, total -> ImportUI.progress(step, done, total) }
+            refresh++
+            ImportUI.finish(
+                if (result.imported > 0) "导入完成" else "没有导入文件",
+                "成功 ${result.imported} 个"
+            ) {
+                showDialog(TclDialog.Info("导入结果", result.summary(label)))
+            }
         }
-        refresh++
-        onToast("导入${if (shader) "光影" else "资源包"}", "成功 $imported 个${if (failed > 0) "，失败 $failed 个" else ""}")
     }
     val title = if (shader) "光影" else "资源包"
     SectionHeader(
@@ -615,9 +693,11 @@ private fun SavesSection(
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        ImportUI.begin("正在导入存档", top.tcraft.launcher.SafImporter.displayName(context, uri))
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
+                    ImportUI.progress("读取存档", 0, 0)
                     val savesDir = InstanceTools.dirOf(instance, "saves").apply { mkdirs() }
                     val temp = File(context.cacheDir, "save-import-${System.currentTimeMillis()}.zip")
                     context.contentResolver.openInputStream(uri)?.use { input ->
@@ -627,6 +707,7 @@ private fun SavesSection(
                         .substringBeforeLast('.').ifBlank { "导入存档" }
                     val target = InstanceTools.uniqueFile(savesDir, name)
                     target.mkdirs()
+                    ImportUI.progress("解压 $name", 0, 0)
                     val nestedRoot = runCatching {
                         java.util.zip.ZipFile(temp).use { zip ->
                             val roots = zip.entries().asSequence()
@@ -658,8 +739,10 @@ private fun SavesSection(
             }
             result.onSuccess {
                 refresh++
-                onToast("存档已导入", "可以在游戏中选择该世界")
-            }.onFailure { onToast("导入失败", it.message ?: "请检查压缩包") }
+                ImportUI.finish("导入完成", "可以在游戏中选择该世界")
+            }.onFailure {
+                ImportUI.fail(it.message ?: "请检查压缩包")
+            }
         }
     }
     SectionHeader("存档", if (saves.isEmpty()) "还没有世界存档。" else "${saves.size} 个世界，可备份、重命名或导出。")
@@ -892,20 +975,27 @@ private fun SchematicsSection(
     onToast: (String, String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var refresh by remember(instance.name) { mutableIntStateOf(0) }
     val files = remember(instance.name, refresh) { InstanceTools.schematics(instance) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         val dir = InstanceTools.dirOf(instance, "schematics").apply { mkdirs() }
-        var imported = 0
-        var failed = 0
-        uris.forEach { uri ->
-            InstanceTools.copyInto(context, uri, dir)
-                .onSuccess { imported++ }
-                .onFailure { failed++ }
+        ImportUI.begin("正在导入原理图", "schematics", uris.size)
+        scope.launch {
+            val result = importLocalFiles(context, uris, dir, { name ->
+                val lower = name.lowercase(Locale.ROOT)
+                lower.endsWith(".schematic") || lower.endsWith(".schem") ||
+                    lower.endsWith(".nbt") || lower.endsWith(".litematic")
+            }) { step, done, total -> ImportUI.progress(step, done, total) }
+            refresh++
+            ImportUI.finish(
+                if (result.imported > 0) "导入完成" else "没有导入文件",
+                "成功 ${result.imported} 个"
+            ) {
+                showDialog(TclDialog.Info("导入结果", result.summary("schematics")))
+            }
         }
-        refresh++
-        onToast("导入原理图", "成功 $imported 个${if (failed > 0) "，失败 $failed 个" else ""}")
     }
     SectionHeader(
         "原理图",

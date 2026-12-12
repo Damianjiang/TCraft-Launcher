@@ -7,7 +7,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -82,6 +81,23 @@ object VersionRepository {
 
     private const val OFFICIAL_MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
     private const val BMCL = "https://bmclapi2.bangbang93.com"
+    private const val VERSION_CACHE_TTL = 10L * 60L * 1000L
+
+    private var versionMemory: List<RemoteVersion>? = null
+    private var versionMemoryAt = 0L
+
+    fun cachedVersions(): List<RemoteVersion>? = versionMemory
+
+    fun clearMemoryCache() {
+        versionMemory = null
+        versionMemoryAt = 0L
+    }
+
+    private fun rememberVersions(list: List<RemoteVersion>): List<RemoteVersion> {
+        versionMemory = list
+        versionMemoryAt = System.currentTimeMillis()
+        return list
+    }
 
     private val timeFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
@@ -94,11 +110,13 @@ object VersionRepository {
 
     private fun manifestCandidates(): List<String> {
         val mirror = mirrorRoot()
-        return when (LauncherPrefs.settingInt("SystemVersionSource", 0)) {
-            1 -> listOf(mirror, OFFICIAL_MANIFEST)
+        val source = LauncherPrefs.settingInt("SystemVersionSource", 0)
+        val sources = when (source) {
             2 -> listOf(OFFICIAL_MANIFEST)
+            1 -> listOf(OFFICIAL_MANIFEST, mirror)
             else -> listOf(mirror, OFFICIAL_MANIFEST)
         }
+        return sources.filter { it.isNotBlank() }.distinct()
     }
 
     fun rewrite(url: String): String {
@@ -153,8 +171,7 @@ object VersionRepository {
         var lastError: Exception? = null
         for (url in urls.distinct()) {
             try {
-                val array = JSONArray(fetchText(url))
-                if (array.length() > 0) return array
+                return JSONArray(fetchText(url))
             } catch (e: Exception) {
                 lastError = e
             }
@@ -174,34 +191,56 @@ object VersionRepository {
         throw lastError ?: IllegalStateException("接口返回为空")
     }
 
-    suspend fun loadVersions(): List<RemoteVersion> = withContext(Dispatchers.IO) {
+    suspend fun loadVersions(force: Boolean = false): List<RemoteVersion> = withContext(Dispatchers.IO) {
+        val remembered = versionMemory
+        if (!force && remembered != null && System.currentTimeMillis() - versionMemoryAt < VERSION_CACHE_TTL) {
+            return@withContext remembered
+        }
         var lastError: Exception? = null
+        val cache = LauncherPrefs.appContext?.let { File(it.cacheDir, "version_manifest_v2.json") }
+        fun parse(text: String): List<RemoteVersion> {
+            val root = JSONObject(text)
+            val array = root.optJSONArray("versions") ?: JSONArray()
+            val list = ArrayList<RemoteVersion>(array.length())
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val id = item.optString("id")
+                val type = item.optString("type", "release")
+                val url = item.optString("url")
+                if (id.isBlank() || url.isBlank()) continue
+                list.add(
+                    RemoteVersion(
+                        id = id,
+                        type = type,
+                        url = url,
+                        releaseTime = parseTime(item.optString("releaseTime"))
+                    )
+                )
+            }
+            return list
+        }
         for (candidate in manifestCandidates()) {
             try {
-                val root = JSONObject(fetchText(candidate))
-                val array = root.optJSONArray("versions") ?: continue
-                val list = ArrayList<RemoteVersion>(array.length())
-                for (i in 0 until array.length()) {
-                    val item = array.optJSONObject(i) ?: continue
-                    val id = item.optString("id")
-                    val type = item.optString("type", "release")
-                    val url = item.optString("url")
-                    if (id.isBlank() || url.isBlank()) continue
-                    list.add(
-                        RemoteVersion(
-                            id = id,
-                            type = type,
-                            url = url,
-                            releaseTime = parseTime(item.optString("releaseTime"))
-                        )
-                    )
+                val text = fetchText(candidate)
+                val list = parse(text)
+                if (list.isNotEmpty()) {
+                    runCatching { cache?.writeText(text, Charsets.UTF_8) }
+                    return@withContext rememberVersions(list)
                 }
-                if (list.isNotEmpty()) return@withContext list
             } catch (e: Exception) {
                 lastError = e
             }
         }
-        throw lastError ?: IllegalStateException("无法获取版本列表")
+        if (cache != null && cache.isFile && cache.length() > 0L) {
+            runCatching { parse(cache.readText(Charsets.UTF_8)) }
+                .getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { return@withContext rememberVersions(it) }
+        }
+        throw IllegalStateException(
+            "版本清单读取失败，请检查网络或换个下载源" +
+                (lastError?.message?.let { "（$it）" } ?: "")
+        )
     }
 
     private fun parseTime(raw: String): Long {
@@ -259,16 +298,23 @@ object VersionRepository {
         for (i in 0 until libraries.length()) {
             val library = libraries.optJSONObject(i) ?: continue
             if (!rulesAllow(library.optJSONArray("rules"))) continue
-            val downloads = library.optJSONObject("downloads") ?: continue
-            val artifact = downloads.optJSONObject("artifact")
+            val downloads = library.optJSONObject("downloads")
+            val artifact = downloads?.optJSONObject("artifact")
             if (artifact != null) {
                 val path = artifact.optString("path")
                 val url = artifact.optString("url")
                 if (path.isNotBlank() && url.isNotBlank()) {
                     libraryJobs.add(DownloadJob(url, File(librariesRoot, path), artifact.optString("sha1")))
                 }
+            } else if (downloads?.optJSONObject("classifiers") == null) {
+                // 1.7 and earlier had only name/url, no downloads node.
+                val path = GamePaths.mavenPath(library.optString("name"))
+                val base = library.optString("url").trimEnd('/').ifBlank { "https://libraries.minecraft.net" }
+                if (path.isNotBlank() && base.isNotBlank()) {
+                    libraryJobs.add(DownloadJob("$base/$path", File(librariesRoot, path), ""))
+                }
             }
-            val classifiers = downloads.optJSONObject("classifiers") ?: continue
+            val classifiers = downloads?.optJSONObject("classifiers") ?: continue
             val declared = library.optJSONObject("natives")
             val classifier = if (declared != null) {
                 declared.optString(nativeKey())
@@ -450,7 +496,7 @@ object VersionRepository {
             val library = libraries.optJSONObject(i) ?: continue
             if (!rulesAllow(library.optJSONArray("rules"))) continue
             val artifact = library.optJSONObject("downloads")?.optJSONObject("artifact")
-            val path = artifact?.optString("path").orEmpty().ifBlank { mavenPath(library.optString("name")) }
+            val path = artifact?.optString("path").orEmpty().ifBlank { GamePaths.mavenPath(library.optString("name")) }
             val url = artifact?.optString("url").orEmpty().ifBlank {
                 val base = library.optString("url").trimEnd('/').ifBlank {
                     when (label) {
@@ -501,10 +547,26 @@ object VersionRepository {
         for (i in 0 until libraries.length()) {
             val library = libraries.optJSONObject(i) ?: continue
             if (!rulesAllow(library.optJSONArray("rules"))) continue
+            val name = library.optString("name")
+            if (name.startsWith("org.lwjgl") || name.startsWith("net.java.jinput")) continue
             val downloads = library.optJSONObject("downloads")
             val artifact = downloads?.optJSONObject("artifact")
-            if (artifact == null && downloads?.optJSONObject("classifiers") != null) continue
-            val path = artifact?.optString("path").orEmpty().ifBlank { mavenPath(library.optString("name")) }
+            if (artifact == null) {
+                val classifiers = downloads?.optJSONObject("classifiers")
+                val native = classifiers?.let { nativeArtifact(library, it) }
+                if (native != null) {
+                    val path = native.optString("path")
+                    val url = native.optString("url")
+                    val target = File(librariesRoot, path)
+                    if (path.isNotBlank() && url.isNotBlank() &&
+                        (!target.isFile || target.length() == 0L)
+                    ) {
+                        jobs.add(DownloadJob(url, target, native.optString("sha1").orEmpty()))
+                    }
+                }
+                continue
+            }
+            val path = artifact?.optString("path").orEmpty().ifBlank { GamePaths.mavenPath(library.optString("name")) }
             if (path.isBlank()) continue
             val base = library.optString("url").trimEnd('/')
             val url = artifact?.optString("url").orEmpty().ifBlank {
@@ -526,43 +588,6 @@ object VersionRepository {
             onProgress("补全运行库 $done/$total")
         }
         jobs.size
-    }
-
-    private fun mergeArrays(first: JSONArray?, second: JSONArray?): JSONArray {
-        val result = JSONArray()
-        fun append(array: JSONArray?) {
-            if (array == null) return
-            for (i in 0 until array.length()) result.put(array.opt(i))
-        }
-        append(first)
-        append(second)
-        return result
-    }
-
-    private fun mergeArguments(first: JSONObject?, second: JSONObject?): JSONObject {
-        val result = JSONObject()
-        val keys = LinkedHashSet<String>()
-        first?.keys()?.forEach { keys.add(it) }
-        second?.keys()?.forEach { keys.add(it) }
-        keys.forEach { key ->
-            val left = first?.optJSONArray(key)
-            val right = second?.optJSONArray(key)
-            if (left != null || right != null) result.put(key, mergeArrays(left, right)) else {
-                result.put(key, second?.opt(key) ?: first?.opt(key))
-            }
-        }
-        return result
-    }
-
-    private fun mavenPath(name: String): String {
-        val parts = name.trim().split(':')
-        if (parts.size < 3) return ""
-        val group = parts[0].replace('.', '/')
-        val artifact = parts[1]
-        val version = parts[2]
-        val classifier = parts.getOrNull(3).orEmpty()
-        val suffix = if (classifier.isBlank()) "" else "-$classifier"
-        return "$group/$artifact/$version/$artifact-$version$suffix.jar"
     }
 
     private fun buildVirtualAssets(root: File, index: JSONObject) {
@@ -593,6 +618,19 @@ object VersionRepository {
             abi.contains("armeabi") -> "natives-linux-arm32"
             else -> "natives-linux"
         }
+    }
+
+    internal fun nativeArtifact(library: JSONObject, classifiers: JSONObject): JSONObject? {
+        val declared = library.optJSONObject("natives")
+        val key = if (declared != null) {
+            declared.optString(nativeKey())
+                .ifBlank { declared.optString("linux") }
+                .ifBlank { declared.optString("natives-linux") }
+        } else {
+            listOf(nativeKey(), "natives-linux").firstOrNull { classifiers.has(it) }.orEmpty()
+        }
+        if (key.isBlank()) return null
+        return classifiers.optJSONObject(key) ?: classifiers.optJSONObject("natives-linux")
     }
 
     private fun rulesAllow(rules: org.json.JSONArray?): Boolean {
@@ -628,7 +666,11 @@ object VersionRepository {
         threads: Int,
         onTick: (Int, Int) -> Unit
     ) {
-        val pending = jobs.filter { !it.target.exists() || it.target.length() == 0L }
+        val pending = jobs.filter { job ->
+            if (!job.target.exists() || job.target.length() == 0L) true
+            else if (job.sha1.isBlank()) false
+            else !job.sha1.equals(sha1Of(job.target), ignoreCase = true)
+        }
         if (pending.isEmpty()) return
         val pool = Executors.newFixedThreadPool(threads.coerceIn(1, pending.size))
         val done = AtomicInteger(0)

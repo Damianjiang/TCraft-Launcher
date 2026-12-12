@@ -751,7 +751,7 @@ options.txt 存在，但没有包含可编辑的常用选项。可以在游戏�
 靛夜蓝	Indigo Night	靛夜藍
 薄荷绿	Mint Green	薄荷綠
 青柠绿	Lime Green	青檸綠
-版本	Version 	版本 
+版本	Version 	版本
 开发者、发布者与责任方均为个人开发者 Damian2012。本软件按「现状」提供，不对使用或无法使用本软件造成的直接、间接损失承担责任；对存档、配置等文件的操作请自行备份。\n\n侵权投诉、合规问题与功能反馈：orange38665@qq.com；GitHub Issues（https://github.com/Damianjiang/TCraft-Launcher/issues）。涉及 Minecraft 品牌的投诉，也可通过 https://help.minecraft.net/ 联系 Mojang。\n\nMinecraft EULA：https://www.minecraft.net/eula\nMinecraft 使用准则：https://www.minecraft.net/usage-guidelines\n本启动器使用了 Lucide 图标库（ISC 协议）等开源组件，相关权利归各自作者所有。	The developer, publisher and responsible party is Damian2012, an individual developer. This software is provided "as is"; no liability for direct or indirect losses arising from its use; back up saves and configs yourself.\n\nComplaints, compliance and feedback: orange38665@qq.com; GitHub Issues (https://github.com/Damianjiang/TCraft-Launcher/issues). For Minecraft-brand complaints you may also contact Mojang via https://help.minecraft.net/.\n\nMinecraft EULA: https://www.minecraft.net/eula\nMinecraft Usage Guidelines: https://www.minecraft.net/usage-guidelines\nThis launcher uses open-source components such as the Lucide icon library (ISC); their rights belong to their respective authors.	開發者、發布者與責任方均為個人開發者 Damian2012。本軟體按「現狀」提供，不對使用或無法使用本軟體造成的直接、間接損失承擔責任；對存檔、設定等檔案的操作請自行備份。\n\n侵權投訴、合規問題與功能回饋：orange38665@qq.com；GitHub Issues（https://github.com/Damianjiang/TCraft-Launcher/issues）。涉及 Minecraft 品牌的投訴，也可透過 https://help.minecraft.net/ 聯繫 Mojang。\n\nMinecraft EULA：https://www.minecraft.net/eula\nMinecraft 使用準則：https://www.minecraft.net/usage-guidelines\n本啟動器使用了 Lucide 圖示庫（ISC 授權）等開源元件，相關權利歸各自作者所有。
 无法打开	Cannot open	無法開啟
 导出失败	Export failed	匯出失敗
@@ -1078,7 +1078,7 @@ Java 已选择	Java selected	Java 已選擇
 取消任务	Cancel task	取消任務
 「自动选择最快节点」会在首次下载联机核心时并行测速各节点，记下最快的一条，	"Auto-select the fastest node" speed-tests all nodes in parallel on the first multiplayer core download and remembers the fastest one;	「自動選擇最快節點」會在首次下載多人連線核心時並行測速各節點，記下最快的一條，
 原版	Vanilla	原版
-共 	Total 	共 
+共 	Total 	共
 画面	Video	畫面
 声音	Sound	聲音
 聊天与语言	Chat & Language	聊天與語言
@@ -1088,29 +1088,29 @@ Java 已选择	Java selected	Java 已選擇
 安装失败	Install failed	安裝失敗
 安装完成	Install complete	安裝完成
  安装器	 installer	 安裝器
-客户端 	Client 	Client 
-下载 	Download 	下載 
-下载整合包内容 	Download modpack content 	下載整合包內容 
+客户端 	Client 	Client
+下载 	Download 	下載
+下载整合包内容 	Download modpack content 	下載整合包內容
 安装 OptiFine	Install OptiFine	安裝 OptiFine
 不限	Any	不限
-节点 	Node 	節點 
+节点 	Node 	節點
 无可用错误信息！	No error information available!	無可用錯誤資訊！
 发生错误	An error occurred	發生錯誤
-依赖库 	Libraries 	依賴庫 
+依赖库 	Libraries 	依賴庫
 Java 运行时	Java runtime	Java 執行環境
 未选择版本	No version selected	未選擇版本
 整合包安装失败	Modpack install failed	整合包安裝失敗
-离线兜底数据 · 	Offline fallback · 	離線備援資料 · 
+离线兜底数据 · 	Offline fallback · 	離線備援資料 ·
  未安装：	 not installed:	 未安裝：
-认证服务器返回 HTTP 	Auth server returned HTTP 	認證伺服器返回 HTTP 
+认证服务器返回 HTTP 	Auth server returned HTTP 	認證伺服器返回 HTTP
 构造「	Failed to build page "	構造「
 」页面失败	"	」頁面失敗
  版本列表获取失败：	 version list fetch failed: 	 版本清單取得失敗：
-在线 · 	Online · 	線上 · 
+在线 · 	Online · 	線上 ·
 整合包导出配置	Modpack export config	整合包匯出設定
 文件	Files	檔案
 留空则使用默认值	Leave empty for the default	留空則使用預設值
-下载源已切换为 	Download source switched to 	下載來源已切換為 
+下载源已切换为 	Download source switched to 	下載來源已切換為
 快捷方式启动失败	Shortcut launch failed	捷徑啟動失敗
 登录微软账号	Sign in with Microsoft	登入微軟帳號
 登录第三方账户	Sign in to a third-party account	登入第三方帳戶
@@ -1118,33 +1118,33 @@ Java 运行时	Java runtime	Java 執行環境
 皮肤图片文件	Skin image files	面板圖片檔案
 出错了	Something went wrong	出錯了
  —— 可在 设置 → 个性化 中选用。	 — pick one in Settings → Personalization.	 —— 可在 設定 → 個人化 中選用。
-返回码 	Return code 	返回碼 
-已切换为 	Switched to 	已切換為 
-该 Minecraft 版本没有可用的 	This Minecraft version has no usable 	該 Minecraft 版本沒有可用的 
-已保存到 	Saved to 	已儲存到 
-已选择 	Selected 	已選擇 
+返回码 	Return code 	返回碼
+已切换为 	Switched to 	已切換為
+该 Minecraft 版本没有可用的 	This Minecraft version has no usable 	該 Minecraft 版本沒有可用的
+已保存到 	Saved to 	已儲存到
+已选择 	Selected 	已選擇
 备份实例失败	Backup failed	備份實例失敗
 已切换文件夹	Folder switched	已切換資料夾
-Modrinth 整合包 · 版本 	Modrinth modpack · version 	Modrinth 整合包 · 版本 
-CurseForge 整合包 · 版本 	CurseForge modpack · version 	CurseForge 整合包 · 版本 
+Modrinth 整合包 · 版本 	Modrinth modpack · version 	Modrinth 整合包 · 版本
+CurseForge 整合包 · 版本 	CurseForge modpack · version 	CurseForge 整合包 · 版本
 正在获取节点列表…	Fetching the node list…	正在取得節點清單…
 正在连接到节点…	Connecting to the node…	正在連線到節點…
 正在连接到房主…	Connecting to the host…	正在連線到房主…
 连接优化中……	Optimizing the connection…	連線最佳化中……
 新闻	News	新聞
-转到 	Go to 	前往 
-已导出到 	Exported to 	已匯出到 
-将删除：\n· 	Will delete:\n· 	將刪除：\n· 
-已释放 	Freed 	已釋放 
-安装 	Installing 	安裝 
+转到 	Go to 	前往
+已导出到 	Exported to 	已匯出到
+将删除：\n· 	Will delete:\n· 	將刪除：\n·
+已释放 	Freed 	已釋放
+安装 	Installing 	安裝
 已取消	Cancelled	已取消
 尚未填写 CurseForge API Key	CurseForge API key is not set	尚未填寫 CurseForge API Key
 请求被中断	Request was interrupted	請求被中斷
 请求失败：	Request failed:	請求失敗：
 NBT 读取越界	NBT read out of bounds	NBT 讀取越界
 查不到这个正版玩家：	Premium player not found: 	查不到這個正版玩家：
-没有适用于 Minecraft 	No build for Minecraft 	沒有適用於 Minecraft 
-OptiFine 没有适用于 Minecraft 	OptiFine has no build for Minecraft 	OptiFine 沒有適用於 Minecraft 
+没有适用于 Minecraft 	No build for Minecraft 	沒有適用於 Minecraft
+OptiFine 没有适用于 Minecraft 	OptiFine has no build for Minecraft 	OptiFine 沒有適用於 Minecraft
 XSTS 授权失败	XSTS authorization failed	XSTS 授權失敗
 WScript.Shell 未能生成快捷方式：	WScript.Shell could not create the shortcut:	WScript.Shell 未能產生捷徑：
 皮肤文件不存在	Skin file not found	面板檔案不存在
@@ -1154,18 +1154,18 @@ WScript.Shell 未能生成快捷方式：	WScript.Shell could not create the sho
 （ID 不存在或网络不通）	" (no such ID, or the network is down)	（ID 不存在或網路不通）
 皮肤站上没有这个角色：	No such character on the skin site: 	面板站上沒有這個角色：
 皮肤站返回里没有皮肤地址，这个角色可能还没上传皮肤	The skin site returned no skin URL; this character may not have uploaded a skin yet	面板站回傳裡沒有面板位址，這個角色可能還沒上傳面板
-版本列表中找不到 	Not in the version list: 	版本清單中找不到 
+版本列表中找不到 	Not in the version list: 	版本清單中找不到
 文件不完整	File is incomplete	檔案不完整
-有 	There are 	有 
-找不到 	Not found: 	找不到 
+有 	There are 	有
+找不到 	Not found: 	找不到
  的下载地址	 has no download URL	 的下載位址
  的 Forge 版本	 Forge build	 的 Forge 版本
  的 NeoForge 版本	 NeoForge build	 的 NeoForge 版本
-未找到可用的 Java 运行时，无法运行 	No usable Java runtime found; can't run 	未找到可用的 Java 執行環境，無法執行 
- 安装器退出码 	 installer exit code 	 安裝器結束碼 
+未找到可用的 Java 运行时，无法运行 	No usable Java runtime found; can't run 	未找到可用的 Java 執行環境，無法執行
+ 安装器退出码 	 installer exit code 	 安裝器結束碼
 没有可用的 Fabric 加载器	No Fabric loader available	沒有可用的 Fabric 載入器
-没有可用的 	No available 	沒有可用的 
-找不到 OptiFine 	OptiFine not found: 	找不到 OptiFine 
+没有可用的 	No available 	沒有可用的
+找不到 OptiFine 	OptiFine not found: 	找不到 OptiFine
  的文件名	 file name	 的檔案名稱
 网络请求失败	Network request failed	網路請求失敗
 联机模块解压后缺少必要文件，请重试	The multiplayer module is missing files after extraction; try again	多人連線模組解壓後缺少必要檔案，請重試
@@ -1173,7 +1173,7 @@ WScript.Shell 未能生成快捷方式：	WScript.Shell could not create the sho
 找不到可用的联机端口（25000~27000 均被占用）	No free multiplayer port (25000–27000 are all in use)	找不到可用的多人連線連接埠（25000~27000 均被佔用）
 联机模块未安装	Multiplayer module not installed	多人連線模組未安裝
 联机模块 CLI 未安装	Multiplayer CLI not installed	多人連線模組 CLI 未安裝
-联机模块 CLI 在 	The multiplayer CLI did not respond within 	多人連線模組 CLI 在 
+联机模块 CLI 在 	The multiplayer CLI did not respond within 	多人連線模組 CLI 在
 ms 内没有响应	ms	ms 內沒有回應
 文件校验失败（SHA-1 不匹配）	File check failed (SHA-1 mismatch)	檔案校驗失敗（SHA-1 不符）
 文件校验失败（%s 不匹配）	File check failed (%s mismatch)	檔案校驗失敗（%s 不符）
@@ -1181,25 +1181,25 @@ ms 内没有响应	ms	ms 內沒有回應
 版本 JSON 无效或不存在：	Version JSON is invalid or missing: 	版本 JSON 無效或不存在：
 未找到版本文件：	Version file not found: 	未找到版本檔案：
 版本 JSON 无效	Invalid version JSON	版本 JSON 無效
- 需要 Java 	 requires Java 	 需要 Java 
-缺少 	Missing 	缺少 
+ 需要 Java 	 requires Java 	 需要 Java
+缺少 	Missing 	缺少
 未找到客户端 jar，请先下载该版本	Client jar not found; download this version first	未找到用戶端 jar，請先下載該版本
 版本 JSON 缺少主类	Version JSON has no main class	版本 JSON 缺少主類別
 natives 压缩包含非法路径：	Natives archive contains an illegal path: 	natives 壓縮檔含非法路徑：
 获取统一通行证下载信息失败：	Failed to get Unified Pass download info: 	取得統一通行證下載資訊失敗：
 下载统一通行证运行时失败：	Failed to download the Unified Pass runtime: 	下載統一通行證執行環境失敗：
 获取 authlib-injector 下载地址失败	Failed to get the authlib-injector download URL	取得 authlib-injector 下載位址失敗
-LiteLoader 没有适用于 Minecraft 	LiteLoader has no build for Minecraft 	LiteLoader 沒有適用於 Minecraft 
+LiteLoader 没有适用于 Minecraft 	LiteLoader has no build for Minecraft 	LiteLoader 沒有適用於 Minecraft
 OptiFabric 暂时没有可下载的版本，请检查网络后重试	OptiFabric has no downloadable version right now; check your network and retry.	OptiFabric 暫時沒有可下載的版本，請檢查網路後重試
-Fabric API 没有适用于 Minecraft 	Fabric API has no build for Minecraft 	Fabric API 沒有適用於 Minecraft 
+Fabric API 没有适用于 Minecraft 	Fabric API has no build for Minecraft 	Fabric API 沒有適用於 Minecraft
 Cleanroom 获取到的列表为空	Cleanroom returned an empty list	Cleanroom 取得的清單為空
-Forge 没有适用于 Minecraft 	Forge has no build for Minecraft 	Forge 沒有適用於 Minecraft 
+Forge 没有适用于 Minecraft 	Forge has no build for Minecraft 	Forge 沒有適用於 Minecraft
 NeoForge 只支持 1.20.2 及之后的版本	NeoForge supports 1.20.2 and later only	NeoForge 只支援 1.20.2 及之後的版本
-NeoForge 没有适用于 Minecraft 	NeoForge has no build for Minecraft 	NeoForge 沒有適用於 Minecraft 
-Fabric 没有适用于 Minecraft 	Fabric has no build for Minecraft 	Fabric 沒有適用於 Minecraft 
+NeoForge 没有适用于 Minecraft 	NeoForge has no build for Minecraft 	NeoForge 沒有適用於 Minecraft
+Fabric 没有适用于 Minecraft 	Fabric has no build for Minecraft 	Fabric 沒有適用於 Minecraft
  的加载器版本	 loader version	 的載入器版本
-未找到版本文件 	Version file not found: 	未找到版本檔案 
-，请先在「下载」页安装 	"; install it on the Download page first: 	，請先在「下載」頁安裝 
+未找到版本文件 	Version file not found: 	未找到版本檔案
+，请先在「下载」页安装 	"; install it on the Download page first: 	，請先在「下載」頁安裝
 无法识别整合包类型（缺少 modrinth.index.json / manifest.json / mcbbs.packmeta）	Unrecognized modpack (no modrinth.index.json / manifest.json / mcbbs.packmeta)	無法識別整合包類型（缺少 modrinth.index.json / manifest.json / mcbbs.packmeta）
 没有可用的下载地址：	No download URL available: 	沒有可用的下載位址：
 微软没有返回访问令牌	Microsoft returned no access token	微軟沒有回傳存取權杖
@@ -1217,7 +1217,7 @@ servers.dat 的根标签不是 Compound	servers.dat root tag is not Compound	ser
 VarInt 过长	VarInt too long	VarInt 過長
 服务器返回的字符串长度异常：	Invalid string length returned by the server: 	伺服器回傳的字串長度異常：
 意外的状态响应包 ID：	Unexpected status response packet ID: 	意外的狀態回應封包 ID：
-设置 - 	Settings - 	設定 - 
+设置 - 	Settings - 	設定 -
 游戏目录	Game directory	遊戲目錄
 连接成功	Connected	連線成功
 背景音乐（右键下一首）	Background music (right-click for next)	背景音樂（右鍵下一首）
@@ -1227,16 +1227,16 @@ VarInt 过长	VarInt too long	VarInt 過長
 EasyTier 虚拟局域网	EasyTier virtual LAN	EasyTier 虛擬區域網路
 添加或切换账户	Add or switch accounts	新增或切換帳戶
 下载与安装任务	Downloads and installs	下載與安裝任務
-实例 · 	Instance · 	實例 · 
+实例 · 	Instance · 	實例 ·
 （右键可重命名或删除）	(right-click to rename or delete)	（右鍵可重新命名或刪除）
 显示全部实例	Show all instances	顯示全部實例
 从未启动	Never launched	從未啟動
 Java 路径	Java path	Java 路徑
-Mod 更新 · 	Mod update · 	Mod 更新 · 
-导出存档 · 	Export world · 	匯出存檔 · 
+Mod 更新 · 	Mod update · 	Mod 更新 ·
+导出存档 · 	Export world · 	匯出存檔 ·
 离线（查询异常）	Offline (lookup failed)	離線（查詢異常）
-下载整合包资源 	Download modpack files 	下載整合包資源 
-复制实例 · 	Copy instance · 	複製實例 · 
+下载整合包资源 	Download modpack files 	下載整合包資源
+复制实例 · 	Copy instance · 	複製實例 ·
 测速中…（单次超时 5 秒）	Testing… (5 s timeout each)	測速中…（單次逾時 5 秒）
 全部下载源均不可用，请检查网络或代理设置。	No download source is reachable; check your network or proxy settings.	全部下載來源均不可用，請檢查網路或代理設定。
 推荐：	Recommended: 	推薦：
@@ -1256,11 +1256,11 @@ Mixin 注入失败	Mixin injection failed	Mixin 注入失敗
 已存在同名实例。	An instance with that name already exists.	已存在同名實例。
 远古版本	Legacy	遠古版本
  预览版	 Snapshot	 預覽版
-正式版 	Release 	正式版 
+正式版 	Release 	正式版
 已安装版本	Installed versions	已安裝版本
 离线兜底数据 · 官方清单不可用	Offline fallback · official list unavailable	離線備援資料 · 官方清單不可用
 墨松绿	Dark pine green	墨松綠
-备份实例 · 	Backup instance · 	備份實例 · 
+备份实例 · 	Backup instance · 	備份實例 ·
 复制完成	Copy complete	複製完成
 安装 Fabric	Install Fabric	安裝 Fabric
 安装 Fabric API	Install Fabric API	安裝 Fabric API
@@ -1268,17 +1268,17 @@ Mixin 注入失败	Mixin injection failed	Mixin 注入失敗
 安装 LiteLoader	Install LiteLoader	安裝 LiteLoader
 安装 OptiFabric	Install OptiFabric	安裝 OptiFabric
 安装厂商驱动，不要用系统自带的基础驱动。	Install the vendor driver, not the generic one Windows ships.	安裝廠商驅動，不要用系統內建的基礎驅動。
-安装游戏版本 	Install game version 	安裝遊戲版本 
+安装游戏版本 	Install game version 	安裝遊戲版本
 完整堆栈已写入：\n	Full stack trace written to:\n	完整堆疊已寫入：\n
 官方源 (piston-meta.mojang.com)	Official source (piston-meta.mojang.com)	官方來源 (piston-meta.mojang.com)
 实例名称（必填）	Instance name (required)	實例名稱（必填）
 导入现有的 .minecraft	Import an existing .minecraft	匯入現有的 .minecraft
 导出内容列表已按配置文件固定，点「取消配置覆盖」恢复勾选。	The export list is pinned by the config file; click Cancel config override to restore checkboxes.	匯出內容清單已按設定檔固定，點「取消設定覆寫」恢復勾選。
 崩溃日志写入失败	Failed to write the crash log	崩潰日誌寫入失敗
-已暂停 · 	Paused · 	已暫停 · 
-已禁用 · 	Disabled · 	已停用 · 
+已暂停 · 	Paused · 	已暫停 ·
+已禁用 · 	Disabled · 	已停用 ·
 快照版（安装器）	Snapshot (installer)	快照版（安裝器）
-愚人节版 · 	April Fools · 	愚人節版 · 
+愚人节版 · 	April Fools · 	愚人節版 ·
 把 Mod 换成对应游戏版本的版本。	Swap the Mod for one built for this game version.	把 Mod 換成對應遊戲版本的版本。
 把最大内存调高（设置 › 启动 › 内存），并检查是否安装了过多大型 Mod。	Raise max memory (Settings › Launch › Memory) and check for too many large Mods.	把最大記憶體調高（設定 › 啟動 › 記憶體），並檢查是否安裝了過多大型 Mod。
 把最大内存调高，或减少同时加载的 Mod / 光影。	Raise max memory, or load fewer Mods / shaders.	把最大記憶體調高，或減少同時載入的 Mod / 光影。
@@ -1297,14 +1297,14 @@ Mixin 注入失败	Mixin injection failed	Mixin 注入失敗
 无法连接到 Modrinth，所以目前仅显示了来自 CurseForge 的内容，搜索结果可能不全。\n	Modrinth is unreachable, so only CurseForge results are shown; the list may be incomplete.\n	無法連線到 Modrinth，所以目前僅顯示了來自 CurseForge 的內容，搜尋結果可能不全。\n
 显卡驱动不支持 OpenGL	The graphics driver doesn't support OpenGL	顯示卡驅動不支援 OpenGL
 暂无启动日志。	No launch log yet.	暫無啟動日誌。
-更新于 	Updated 	更新於 
+更新于 	Updated 	更新於
 更新失败	Update failed	更新失敗
 更新完成	Update complete	更新完成
 更新显卡驱动；笔记本切换到独显运行。	Update the graphics driver; on a laptop switch to the discrete GPU.	更新顯示卡驅動；筆電切換到獨顯執行。
-最后修改 	Last modified 	最後修改 
+最后修改 	Last modified 	最後修改
 最小化	Minimize	最小化
-最新正式版，发布于 	Latest release, published 	最新正式版，發布於 
-最新预览版，发布于 	Latest snapshot, published 	最新預覽版，發布於 
+最新正式版，发布于 	Latest release, published 	最新正式版，發布於
+最新预览版，发布于 	Latest snapshot, published 	最新預覽版，發布於
 月白蓝	Pale blue	月白藍
 服务器操作	Server actions	伺服器操作
 服务器没有按预期响应	The server didn't respond as expected	伺服器沒有按預期回應
@@ -1319,12 +1319,12 @@ Mixin 注入失败	Mixin injection failed	Mixin 注入失敗
 橄榄金	Olive gold	橄欖金
 橙色	Orange	橙色
 正使用社区节点进行中继。	Relaying through a community node.	正使用社群節點進行中繼。
-正在压缩 	Compressing 	正在壓縮 
-正在备份 	Backing up 	正在備份 
-正在复制 	Copying 	正在複製 
-正在播放 · 	Now playing · 	正在播放 · 
+正在压缩 	Compressing 	正在壓縮
+正在备份 	Backing up 	正在備份
+正在复制 	Copying 	正在複製
+正在播放 · 	Now playing · 	正在播放 ·
 正在测试代理…	Testing the proxy…	正在測試代理…
-正在运行 	Running 	正在執行 
+正在运行 	Running 	正在執行
 正式版（安装器）	Release (installer)	正式版（安裝器）
 正通过自定义节点进行中继。	Relaying through a custom node.	正透過自訂節點進行中繼。
 没有更多结果	No more results	沒有更多結果
@@ -1332,7 +1332,7 @@ Mixin 注入失败	Mixin injection failed	Mixin 注入失敗
 清单	Manifest	清單
 清除标签	Clear tags	清除標籤
 游戏崩溃	Game crash	遊戲崩潰
-游戏版本 	Game version 	遊戲版本 
+游戏版本 	Game version 	遊戲版本
 灰色	Gray	灰色
 版本目录不存在：	Version folder not found: 	版本目錄不存在：
 界面线程未捕获异常	Uncaught exception on the UI thread	介面執行緒未捕獲異常
@@ -1356,8 +1356,8 @@ Mixin 注入失败	Mixin injection failed	Mixin 注入失敗
 落霞橙	Sunset orange	落霞橙
 蓝色	Blue	藍色
 藕荷紫	Lilac	藕荷紫
-补抓失败文件 	Re-fetching failed files 	補抓失敗檔案 
-补抓失败文件 0 / 	Re-fetching failed files 0 / 	補抓失敗檔案 0 / 
+补抓失败文件 	Re-fetching failed files 	補抓失敗檔案
+补抓失败文件 0 / 	Re-fetching failed files 0 / 	補抓失敗檔案 0 /
 解压世界存档	Extract world save	解壓世界存檔
 解压整合包文件	Extract modpack files	解壓整合包檔案
 该分类暂无资源	No resources in this category	該分類暫無資源
@@ -1366,13 +1366,13 @@ Mixin 注入失败	Mixin injection failed	Mixin 注入失敗
 请稍后再试，或使用 VPN 改善网络环境。	Try again later, or use a VPN.	請稍後再試，或使用 VPN 改善網路環境。
 读取资源索引	Reading the asset index	讀取資源索引
 豆沙红	Bean red	豆沙紅
-资源收藏夹 · 	Favorites · 	資源收藏夾 · 
-资源索引 	Asset index 	資源索引 
+资源收藏夹 · 	Favorites · 	資源收藏夾 ·
+资源索引 	Asset index 	資源索引
 资源详情	Resource details	資源詳情
 超时	Timeout	逾時
 这个版本需要更高版本的 Java；到 设置 › Java 重新选择运行时。	This version needs a newer Java; pick another runtime in Settings › Java.	這個版本需要更高版本的 Java；到 設定 › Java 重新選擇執行環境。
 进行中	In progress	進行中
-连接成功，HTTP 	Connected, HTTP 	連線成功，HTTP 
+连接成功，HTTP 	Connected, HTTP 	連線成功，HTTP
 连接被拒绝	Connection refused	連線被拒絕
 连接被重置	Connection reset	連線被重置
 连接超时	Connection timed out	連線逾時
@@ -1385,8 +1385,8 @@ Mixin 注入失败	Mixin injection failed	Mixin 注入失敗
 （跳过）临时日志文件	(skipped) temporary log files	（跳過）暫存日誌檔案
 （跳过）启动器下载缓存	(skipped) launcher download cache	（跳過）啟動器下載快取
 （需手动运行安装器注入）	(requires running the installer manually)	（需手動執行安裝器注入）
-，已安装 	", installed 	，已安裝 
-，延迟 	", ping 	，延遲 
+，已安装 	", installed 	，已安裝
+，延迟 	", ping 	，延遲
 TCraft Launcher 是用 JavaFX 写的开源 Minecraft 启动器，支持微软正版登录、EasyTier 联机，以及游戏、Mod、整合包与资源包的下载管理。	TCraft Launcher is an open-source Minecraft launcher written in JavaFX, with Microsoft account login, EasyTier multiplayer, and downloads for games, mods, modpacks and resource packs.	TCraft Launcher 是用 JavaFX 寫的開源 Minecraft 啟動器，支援微軟正版登入、EasyTier 聯機，以及遊戲、Mod、整合包與資源包的下載管理。
 欢迎提交 Issue 与 Pull Request，也欢迎 Star 支持。	Issues and pull requests are welcome — stars help too.	歡迎提交 Issue 與 Pull Request，也歡迎 Star 支持。
 打开 GitHub 仓库	Open GitHub repository	開啟 GitHub 倉庫
@@ -1600,7 +1600,7 @@ Minecraft 是全球销量最高的电子游戏，没有之一。٩(ˊᗜˋ*)۶	M
 2025 | 你可以合成任何东西——包括合成你的世界！	2025 | You can craft anything — including crafting your world!	2025 | 你可以合成任何東西——包括合成你的世界！
 2026 | 为什么需要物品栏？让方块们跟着你走吧！	2026 | Who needs an inventory? Let the blocks follow you!	2026 | 為什麼需要物品欄？讓方塊們跟著你走吧！
 路径不合法	Invalid path	路徑不合法
- · 	 · 	 · 
+ · 	 · 	 ·
 联机模块已崩溃，请重试或查看日志。	The multiplayer module crashed; retry or check the log.	多人連線模組已崩潰，請重試或查看日誌。
 联机模块校验失败，请更换下载节点后重试	The multiplayer module failed verification; switch download nodes and retry.	多人連線模組校驗失敗，請更換下載節點後重試。
 共 %d 个，已启用 %d 个。	%d total, %d enabled.	共 %d 個，已啟用 %d 個。
@@ -1632,8 +1632,8 @@ CurseForge 的内容没有取到（%s），当前仅显示 Modrinth 的结果。
 正在备份	Backing up	正在備份
 补抓失败文件	Retrying failed files	重試失敗檔案
  依赖	 dependencies	 依賴
-预下载 	Pre-downloading 	預先下載 
-运行 	Running 	執行 
+预下载 	Pre-downloading 	預先下載
+运行 	Running 	執行
 运行 %s 安装器：%s	Running %s installer: %s	執行 %s 安裝器：%s
 运行 %s 安装器（%d 秒，下载依赖较慢请稍候）	Running %s installer (%d s; dependencies may take a while)	執行 %s 安裝器（%d 秒，下載依賴較慢請稍候）
 %s下载：%s	%s download: %s	%s 下載：%s
@@ -1717,7 +1717,7 @@ JVM 参数已恢复为空（使用游戏默认）	JVM arguments cleared (game de
 当前正版账户：%s。修改皮肤 / 披风后会同步刷新账户头像与标题栏徽章；皮肤文件也可另存为 PNG。	Signed-in account: %s. Changing skin or cape refreshes the avatar and title-bar badge; the skin file can also be saved as PNG.	目前正版帳戶：%s。修改外觀 / 披風後會同步重新整理帳戶頭像與標題列徽章；外觀檔案也可另存為 PNG。
 读取 options.txt 失败：%s	Failed to read options.txt: %s	讀取 options.txt 失敗：%s
 读取失败：%s	Failed to read: %s	讀取失敗：%s
- · 作者 	 · Author 	 · 作者 
+ · 作者 	 · Author 	 · 作者
 设置-启动	Settings - Launch	設定 - 啟動
 设置-联机	Settings - Multiplayer	設定 - 聯機
 设置-个性化	Settings - Appearance	設定 - 個性化
@@ -1755,13 +1755,13 @@ Vulkan（zink）	Vulkan (zink)	Vulkan（zink）
 SHA-1 不可用	SHA-1 unavailable	SHA-1 無法使用
 下载被中断	Download interrupted	下載被中斷
  安装器下载源没有提供 .sha1 校验值，出于安全考虑已中止安装：	 installer source provides no .sha1 checksum — installation aborted for security reasons: 	 安裝器下載源沒有提供 .sha1 校驗值，出於安全考慮已中止安裝：
- 依赖 	 dependency 	 依賴 
+ 依赖 	 dependency 	 依賴
 Fabric 加载器版本	Fabric loader version	Fabric 載入器版本
 安装 %s 失败	Installing %s failed	安裝 %s 失敗
 Java 8（旧版）	Java 8 (legacy)	Java 8（舊版）
 Java 25（最新）	Java 25 (latest)	Java 25（最新）
 当前平台不受 Mojang Java 运行时支持	Mojang Java runtimes are not available for this platform	當前平臺不受 Mojang Java 執行環境支援
-官方清单里没有 	Not in the Mojang manifest: 	官方清單裡沒有 
+官方清单里没有 	Not in the Mojang manifest: 	官方清單裡沒有
 Java 运行时清单缺少下载地址	The Java runtime manifest has no download URL	Java 執行環境清單缺少下載位址
 清单包含非法路径：	Manifest contains an illegal path: 	清單包含非法路徑：
 安装完成但找不到 java 可执行文件	Install finished but the java executable was not found	安裝完成但找不到 java 可執行檔
@@ -1776,7 +1776,7 @@ TCraft Launcher 需要 Java 17 或更高版本。\n\n	TCraft Launcher requires J
 请安装 64 位 Java 17 后重新运行。	Please install 64-bit Java 17 and run again.	請安裝 64 位元 Java 17 後重新執行。
 准备 TCL 启动器中…	Preparing TCraft Launcher…	準備 TCL 啟動器中…
 JavaFX 运行库准备失败：\n\n	Failed to prepare the JavaFX runtime:\n\n	JavaFX 執行庫準備失敗：\n\n
-\n\n请检查网络后重试，或删除 	\n\nCheck your network and retry, or delete 	\n\n請檢查網路後重試，或刪除 
+\n\n请检查网络后重试，或删除 	\n\nCheck your network and retry, or delete 	\n\n請檢查網路後重試，或刪除
  再运行。	 then run again.	 再執行。
 找不到 JavaFX 运行时。\n\n	JavaFX runtime not found.\n\n	找不到 JavaFX 執行環境。\n\n
 首次启动需要联网下载约 10MB 的 JavaFX 运行库。\n	The first launch downloads about 10 MB of JavaFX runtime files over the network.\n	首次啟動需要連網下載約 10MB 的 JavaFX 執行庫。\n
@@ -1818,7 +1818,7 @@ NBT 数组长度异常：	Invalid NBT array length: 	NBT 陣列長度異常：
 响应不是有效的 JSON	Response is not valid JSON	回應不是有效的 JSON
 服务器状态响应格式异常	Malformed server status response	伺服器狀態回應格式異常
 OpenJFX 17 没有 Windows ARM64 原生包。请使用 x64 版 Java 运行启动器（Windows 会自动模拟），	OpenJFX 17 has no native Windows ARM64 package. Run the launcher with x64 Java (Windows emulates it automatically), 	OpenJFX 17 沒有 Windows ARM64 原生套件。請使用 x64 版 Java 執行啟動器（Windows 會自動模擬），
-或把 JavaFX 17 放到 	or place JavaFX 17 in 	或把 JavaFX 17 放到 
+或把 JavaFX 17 放到 	or place JavaFX 17 in 	或把 JavaFX 17 放到
 OpenJFX 17 没有 32 位 Windows 原生包。请安装 64 位 Java 后重新启动启动器。	OpenJFX 17 has no native 32-bit Windows package. Install 64-bit Java and restart the launcher.	OpenJFX 17 沒有 32 位 Windows 原生套件。請安裝 64 位 Java 後重新啟動啟動器。
 OpenJFX 17 没有 32 位 Linux 原生包。请安装 64 位 Java 后重新启动启动器。	OpenJFX 17 has no native 32-bit Linux package. Install 64-bit Java and restart the launcher.	OpenJFX 17 沒有 32 位 Linux 原生套件。請安裝 64 位 Java 後重新啟動啟動器。
 暂不支持当前系统：	Unsupported system: 	暫不支援目前系統：
@@ -1858,7 +1858,7 @@ OpenJFX 17 没有 32 位 Linux 原生包。请安装 64 位 Java 后重新启动
 配置已重新加载，敏感项已忽略	Configuration reloaded; sensitive items were skipped	配置已重新載入，敏感項已忽略
 搜索目录…	Search folder…	搜尋目錄…
 正在扫描本机的 Java…	Scanning this PC for Java…	正在掃描本機的 Java…
-首选 	Preferred: 	首選 
+首选 	Preferred: 	首選
 下载 Java 运行时	Download a Java runtime	下載 Java 執行環境
 找不到语言表	Language table not found	找不到語言表
 请选择 bin 目录下的 %s	Please choose %s inside the bin folder	請選擇 bin 目錄下的 %s
@@ -1900,7 +1900,7 @@ OpenJFX 17 没有 32 位 Linux 原生包。请安装 64 位 Java 后重新启动
 ，	, 	，
 Java 17（1.18+）	Java 17 (1.18+)	Java 17（1.18+）
 Java 21（1.20.5+）	Java 21 (1.20.5+)	Java 21（1.20.5+）
-请检查网络后重试，或删除 	Please check your network and retry, or delete 	請檢查網路後重試，或刪除 
+请检查网络后重试，或删除 	Please check your network and retry, or delete 	請檢查網路後重試，或刪除
 共 %d 首	%d tracks	共 %d 首
 已清空背景音乐	Background music cleared	已清空背景音樂
 删除了 %d 个文件	Deleted %d files	刪除了 %d 個檔案
@@ -2140,18 +2140,18 @@ Mod 镜像源	Mod mirror source	Mod 鏡像來源
 请换一个名称，避免覆盖已有的版本目录。	Choose another name to avoid overwriting an existing version directory.	請換一個名稱，避免覆蓋已有的版本目錄。
 请求资源列表…	Requesting resource list…	請求資源清單…
 并发请求 Modrinth 与 CurseForge…	Querying Modrinth and CurseForge in parallel…	並行請求 Modrinth 與 CurseForge…
-请求 	Requesting 	請求 
-更新 	Update 	更新 
+请求 	Requesting 	請求
+更新 	Update 	更新
 这个实例的 mods 文件夹是空的。\n点击「安装 Mod」选择文件，或把 .jar 直接拖进来。	This instance's mods folder is empty.\nClick "Install Mod" to choose files, or drag .jar files here.	這個執行個體的 mods 資料夾是空的。\n點擊「安裝 Mod」選擇檔案，或把 .jar 直接拖進來。
 全部 (%d)	All (%d)	全部 (%d)
 启用 (%d)	Enabled (%d)	啟用 (%d)
 禁用 (%d)	Disabled (%d)	停用 (%d)
 正在导入 Mod	Importing Mods…	正在匯入 Mod
 更新 %s	Update %s	更新 %s
-导入 	Import 	匯入 
+导入 	Import 	匯入
 这个文件夹是空的。把 %s 的 .zip 直接拖进来，或点「导入 %s」。	This folder is empty. Drag %s .zip files here, or click "Import %s".	這個資料夾是空的。把 %s 的 .zip 直接拖進來，或點「匯入 %s」。
-选择要导入的 	Select what to import: 	選擇要匯入的 
-正在导入 	Importing 	正在匯入 
+选择要导入的 	Select what to import: 	選擇要匯入的
+正在导入 	Importing 	正在匯入
 备份中缺少 level.dat	level.dat is missing from the backup	備份中缺少 level.dat
 无法设为背景	Cannot set as background	無法設為背景
 截图不存在或超过 32MB。	The screenshot does not exist or exceeds 32 MB.	截圖不存在或超過 32MB。
@@ -2178,10 +2178,10 @@ Mod 镜像源	Mod mirror source	Mod 鏡像來源
 插件页面	Plugin pages	外掛頁面
 正在读取本地列表	Reading local list…	正在讀取本機清單
 关闭启动器	Close launcher	關閉啟動器
-已从 	Loaded custom background from 	已從 
+已从 	Loaded custom background from 	已從
  加载自定义背景	 custom background	 載入自訂背景
 所有背景视频都无法播放，已切回图片背景	All background videos failed to play; switched back to the image background.	所有背景影片都無法播放，已切回圖片背景。
-提示：已开启版本隔离，共享目录的 mods 不会自动复制到 	Note: version isolation is enabled; mods in the shared directory are not copied to 	提示：已開啟版本隔離，共享目錄的 mods 不會自動複製到 
+提示：已开启版本隔离，共享目录的 mods 不会自动复制到 	Note: version isolation is enabled; mods in the shared directory are not copied to 	提示：已開啟版本隔離，共享目錄的 mods 不會自動複製到
 正在下载 WebP 解码库…	Downloading WebP decoder…	正在下載 WebP 解碼器…
 正在下载 JavaFX %s（%d/%d）	Downloading JavaFX %s (%d/%d)	正在下載 JavaFX %s（%d/%d）
 %s 下载失败	%s download failed	%s 下載失敗
@@ -2218,7 +2218,7 @@ main 类未实现 tcraft.api.TcraftPlugin	The main class does not implement tcra
 插件 id 非法：	Invalid plugin ID: 	外掛 ID 非法：
 插件 id 已存在：	Plugin ID already exists: 	外掛 ID 已存在：
 插件包超过上限（512MB）	Plugin package exceeds the 512 MB limit	外掛包超過上限（512MB）
-插件包文件过多（上限 	Too many files in the plugin package (limit 	外掛包檔案過多（上限 
+插件包文件过多（上限 	Too many files in the plugin package (limit 	外掛包檔案過多（上限
 插件包包含非法路径：	Plugin package contains an invalid path: 	外掛包包含非法路徑：
 plugin.json 缺少 id	plugin.json is missing id	plugin.json 缺少 id
 插件 id 只允许字母、数字、点、下划线与短横线，长度 2-64：	Plugin IDs may only contain letters, digits, dots, underscores, and hyphens, 2-64 characters: 	外掛 ID 只允許字母、數字、點、底線與短橫線，長度 2-64：
@@ -2252,7 +2252,7 @@ OptiFine 需从官网手动下载安装器；原版文件已就绪。	OptiFine m
 无法创建 mods 文件夹：	Cannot create mods folder: 	無法建立 mods 資料夾
 预下载失败：	Pre-download failed: 	預先下載失敗：
 安装器清单过大	Installer manifest too large	安裝器清單過大
-下载整合包内容 0 / 	Downloading modpack files 0 / 	下載整合包內容 0 / 
+下载整合包内容 0 / 	Downloading modpack files 0 / 	下載整合包內容 0 /
 Forge 版本不合法：	Invalid Forge version: 	Forge 版本不合法：
 NeoForge 版本不合法：	Invalid NeoForge version: 	NeoForge 版本不合法：
 Fabric 加载器版本不合法：	Invalid Fabric loader version: 	Fabric 載入器版本不合法：
@@ -2280,8 +2280,8 @@ NBT 文本过多	Too much NBT text	NBT 文字過多
 复合标签字段过多	Too many compound tag fields	複合標籤欄位過多
 整型数组过大	Int array is too large	整型陣列過大
 长整型数组过大	Long array is too large	長整型陣列過大
-未知标签类型 	|Unknown tag type 	|未知標籤類型 
-，自动选择的 Java 为 	, but the Java selected automatically is 	，自動選擇的 Java 為 
+未知标签类型 	|Unknown tag type 	|未知標籤類型
+，自动选择的 Java 为 	, but the Java selected automatically is 	，自動選擇的 Java 為
 官方版本列表为空	The official version list is empty	官方版本清單為空
 配置文件过大，已拒绝加载	The config file is too large and was not loaded	設定檔過大，已拒絕載入
 联机模块压缩包条目过多	Too many entries in the multiplayer module archive	聯機模組壓縮包條目過多
@@ -2438,17 +2438,17 @@ Mod 更新失败	Mod update failed	Mod 更新失敗
 背景已刷新	Background refreshed	背景已重新整理
 背景图片已重置	Background image reset	背景圖片已重設
 搜索完成	Search finished	搜尋完成
-搜索 	Search 	搜尋 
+搜索 	Search 	搜尋
  失败	 failed	 失敗
-未找到 	Not found: 	未找到 
-已复制 	Copied 	已複製 
-存档 · 	World · 	存檔 · 
-无法下载 	Couldn't download the skin of 	無法下載 
+未找到 	Not found: 	未找到
+已复制 	Copied 	已複製
+存档 · 	World · 	存檔 ·
+无法下载 	Couldn't download the skin of 	無法下載
  整合包未提供 Minecraft 版本信息	 the modpack has no Minecraft version info	 整合包未提供 Minecraft 版本資訊
 当前：不使用代理	Current: no proxy	目前：不使用代理
 当前：跟随系统代理	Current: system proxy	目前：跟隨系統代理
 当前：未找到 Java	Current: Java not found	目前：未找到 Java
-版本设置 - 	Version settings - 	版本設定 - 
+版本设置 - 	Version settings - 	版本設定 -
 自定义源 (	Custom source (	自訂來源 (
 开启后每个版本用 versions/版本号 当游戏目录，mods、saves、config 各自独立；libraries 与 assets 仍然共用，不会重复占空间。	Each version then uses versions/<version> as its game directory, with its own mods, saves and config; libraries and assets stay shared, so nothing is duplicated.	開啟後每個版本用 versions/版本號 當遊戲目錄，mods、saves、config 各自獨立；libraries 與 assets 仍然共用，不會重複佔空間。
 目前同时存在启用和禁用的两个 Mod 文件：\n - %s\n - %s\n\n注意，这两个文件的内容并不相同。请手动删除或重命名其中一个后再试。	Both an enabled and a disabled copy of this mod exist:\n - %s\n - %s\n\nTheir contents differ. Delete or rename one of them, then try again.	目前同時存在啟用和停用的兩個 Mod 檔案：\n - %s\n - %s\n\n注意，這兩個檔案的內容並不相同。請手動刪除或重新命名其中一個後再試。
@@ -2551,7 +2551,7 @@ AI 请求失败：	AI request failed: 	AI 請求失敗：
 \n当前未开启版本隔离，共享游戏目录不会被删除。	\nVersion isolation is off, so the shared game folder will not be deleted.	\n目前未開啟版本隔離，共用遊戲目錄不會被刪除。
 \n该版本目录仍被其他实例使用，只删除实例配置，不删除磁盘文件。	\nThis version folder is still used by another instance; only the instance entry will be removed.	\n該版本目錄仍被其他實例使用，只刪除實例設定，不刪除磁碟檔案。
 版本目录仍被其他实例使用，未删除磁盘文件	The version folder is shared; files were not deleted	版本目錄仍被其他實例使用，未刪除磁碟檔案
- · MC 	 · MC 	 · MC 
+ · MC 	 · MC 	 · MC
  安装器超过 45 分钟没有结束，请检查 Java、网络或安装器日志：	 Installer has not finished after 45 minutes; check Java, network or the installer log: 	 安裝器超過 45 分鐘沒有結束，請檢查 Java、網路或安裝器日誌：
 %d 个文件下载失败：%s	%d files failed to download: %s	%d 個檔案下載失敗：%s
 %s 有新版本：%s\n新文件：%s\n\n新版本 Mod 可能不兼容旧存档或者其他 Mod，这可能导致游戏崩溃，甚至永久损坏存档。	%s has a new version: %s\nNew file: %s\n\nA newer Mod may be incompatible with old saves or other Mods, which can crash the game or even permanently corrupt your save.	%s 有新版本：%s\n新檔案：%s\n\n新版本 Mod 可能不相容舊存檔或其他 Mod，這可能導致遊戲崩潰，甚至永久損壞存檔。
@@ -4155,3 +4155,213 @@ MultiDraw 优先级	MultiDraw priority	MultiDraw 優先順序
 内置包可用，可立即安装	Bundled package available; install now	內建套件可用，可立即安裝
 未内置，安装时联网下载（约 38 MB）	Not bundled; downloaded during install (about 38 MB)	未內建，安裝時連線下載（約 38 MB）
 内置 MobileGlues 2.x 渲染核心。以下选项直接写入 #，无需保存按钮，重启游戏后生效。	Built-in MobileGlues 2.x render core. These options are written to #; no save button is needed, and changes take effect after restarting the game.	內建 MobileGlues 2.x 渲染核心。以下選項直接寫入 #，無需儲存按鈕，重新啟動遊戲後生效。
+仅支持 1.12.2。下载安装器后由用户手动注入。	Only supports 1.12.2. Download the installer and inject it manually.	僅支援 1.12.2。下載安裝器後由使用者手動注入。
+下载官方安装器后由用户手动注入。	Download the official installer and inject it manually.	下載官方安裝器後由使用者手動注入。
+下载 OptiFine 安装器，运行时手动注入。	Download the OptiFine installer and inject it at launch.	下載 OptiFine 安裝器，執行時手動注入。
+请检查网络后重试	Check your network and try again.	請檢查網路後重試
+下载中…	Downloading…	下載中…
+下载安装器	Download installer	下載安裝器
+任意加载器	Any loader	任意載入器
+无法连接资源站，请检查网络后重试	Cannot reach the resource site. Check your network and try again.	無法連線資源站，請檢查網路後重試
+# 暂时不可用，已显示其余来源的结果	The following sources are temporarily unavailable: #; showing results from the other sources.	# 暫時不可用，已顯示其餘來源的結果
+CurseForge 公共镜像	CurseForge public mirror	CurseForge 公共映象
+开始安装	Start installation	開始安裝
+安装器下载失败	Installer download failed	安裝器下載失敗
+Cleanroom 版本列表为空	Cleanroom version list is empty	Cleanroom 版本列表為空
+已创建实例	Instance created	已建立實例
+缺少资源信息	Missing resource information	缺少資源資訊
+缺少文件信息	Missing file information	缺少檔案資訊
+整合包已就绪	Modpack ready	整合包已就緒
+版本清单读取失败，请检查网络或换个下载源	Failed to read the version manifest. Check your network or choose another download source.	版本清單讀取失敗，請檢查網路或換個下載源
+认证服务器重定向次数过多	Too many authentication server redirects	認證伺服器重定向次數過多
+服务器码格式不正确	Invalid server code format	伺服器碼格式不正確
+缺少认证服务器地址，请重新登录	Authentication server URL missing. Sign in again.	缺少認證伺服器地址，請重新登入
+认证服务器没有返回 accessToken	The authentication server did not return an accessToken	認證伺服器沒有返回 accessToken
+该实例要求正版登录，请先在账号页切换为正版账户	This instance requires a premium account. Switch to one on the Accounts page first.	該實例要求正版登入，請先在賬號頁切換為正版賬戶
+该实例要求第三方登录，请先在账号页切换为第三方账户	This instance requires a third-party login. Switch to a third-party account on the Accounts page first.	該實例要求第三方登入，請先在賬號頁切換為第三方賬戶
+该实例不允许离线登录，请先在账号页切换为在线账户	This instance does not allow offline login. Switch to an online account on the Accounts page first.	該實例不允許離線登入，請先在賬號頁切換為線上賬戶
+运行库解压不完整，请重新安装启动器	Runtime libraries were not fully extracted. Reinstall the launcher.	執行庫解壓不完整，請重新安裝啟動器
+微软登录状态已失效	Microsoft login has expired	微軟登入狀態已失效
+外置登录已失效	External login has expired	外接登入已失效
+统一通行证登录已失效	Unified Pass login has expired	統一通行證登入已失效
+在线账户登录状态已失效	Online account login has expired	線上賬戶登入狀態已失效
+外置登录组件释放失败，请重新安装启动器后再试	Failed to extract the external login component. Reinstall the launcher and try again.	外接登入元件釋放失敗，請重新安裝啟動器後再試
+自定义目录	Custom folder	自定義目錄
+下载 Java 核心	Download Java core	下載 Java 核心
+需要 64×32 或 64×64 的皮肤图片	A 64×32 or 64×64 skin image is required	需要 64×32 或 64×64 的皮膚圖片
+返回的不是皮肤图片	The returned file is not a skin image	返回的不是皮膚圖片
+缺少角色 UUID	Missing character UUID	缺少角色 UUID
+这个角色还没有设置皮肤	This character has no skin set	這個角色還沒有設定皮膚
+Java 运行时缺少 libjava/libjvm，请在设置中重新安装 Java	The Java runtime is missing libjava/libjvm. Reinstall Java in Settings.	Java 執行時缺少 libjava/libjvm，請在設定中重新安裝 Java
+压缩包内没有文件	The archive contains no files	壓縮包內沒有檔案
+扫描游戏目录	Scan game folder	掃描遊戲目錄
+内部存储	Internal storage	內部儲存
+存储卡/	SD card/	儲存卡/
+请先在上一步授权存储权限，再选择自定义目录	Grant storage access in the previous step before choosing a custom folder.	請先在上一步授權儲存許可權，再選擇自定義目錄
+环境检查未通过	Environment check failed	環境檢查未透過
+TCraft 启动器	TCraft Launcher	TCraft 啟動器
+初始设置	Initial setup	初始設定
+环境配置	Environment setup	環境配置
+请返回上一步授权存储权限	Go back and grant storage access.	請返回上一步授權儲存許可權
+无法写入所选目录	Cannot write to the selected folder	無法寫入所選目錄
+访问权限	Storage access	訪問許可權
+TCraft 需要写入自己的游戏目录来安装版本、模组和资源包。权限只用于游戏文件，不会读取其他应用的数据。	TCraft needs to write to its own game folder to install versions, mods and resource packs. Access is limited to game files and is never used to read other apps' data.	TCraft 需要寫入自己的遊戲目錄來安裝版本、模組和資源包。許可權只用於遊戲檔案，不會讀取其他應用的資料。
+所有文件访问	All files access	所有檔案訪問
+Android 11 及以上需要此权限才能选择自定义目录	Android 11 and later require this permission to choose a custom folder	Android 11 及以上需要此許可權才能選擇自定義目錄
+读取与写入游戏目录	Read and write game folders	讀取與寫入遊戲目錄
+未授权	Not granted	未授權
+重新授权	Grant again	重新授權
+去授权	Grant	去授權
+通知权限	Notification permission	通知許可權
+后台下载、安装完成提醒	Background downloads and install-complete alerts	後臺下載、安裝完成提醒
+授权后返回本页会自动刷新；如果系统没有跳转，请到系统设置 → 应用 → TCraft → 权限中手动开启。	Returning to this page after granting will refresh it automatically. If the system does not open the settings page, enable the permission manually in Settings → Apps → TCraft → Permissions.	授權後返回本頁會自動重新整理；如果系統沒有跳轉，請到系統設定 → 應用 → TCraft → 許可權中手動開啟。
+• 下一步按钮会在存储权限授予后开放。	• The Next button becomes available after storage access is granted.	• 下一步按鈕會在儲存許可權授予後開放。
+• 应用私有目录不需要额外权限；自定义目录需要上面的所有文件访问。	• The app-private folder needs no extra permission; a custom folder requires All files access.	• 應用私有目錄不需要額外許可權；自定義目錄需要上面的所有檔案訪問。
+支持	Supported	支援
+不支持	Unsupported	不支援
+已随安装包提供	Bundled with this build	已隨安裝包提供
+当前安装包缺少对应架构	This build lacks the required ABI	當前安裝包缺少對應架構
+就绪	Ready	就緒
+当前设备无法启动游戏，请安装 arm64-v8a 版本。	This device cannot launch the game. Install the arm64-v8a build.	當前裝置無法啟動遊戲，請安裝 arm64-v8a 版本。
+重装	Repair	重灌
+MobileGlues 适用于 1.17 及以上；低版本会自动回退 GL4ES。	MobileGlues supports 1.17 and later; older versions fall back to GL4ES.	MobileGlues 適用於 1.17 及以上；低版本會自動回退 GL4ES。
+默认存储位置	Default storage location	預設儲存位置
+新建实例会放在这里，已有实例保持原目录。	New instances will be created here; existing instances keep their current folders.	新建實例會放在這裡，已有實例保持原目錄。
+尚未选择	Not selected	尚未選擇
+需要所有文件访问权限	All files access required	需要所有檔案訪問許可權
+重新选择目录	Choose another folder	重新選擇目錄
+位置只是根目录，版本、模组、存档都在其下管理，可随时在设置中更改。	This is only the root folder. Versions, mods and saves are managed inside it and can be changed later in Settings.	位置只是根目錄，版本、模組、存檔都在其下管理，可隨時在設定中更改。
+%.0f GB 可用	%.0f GB available	%.0f GB 可用
+%.1f GB 可用	%.1f GB available	%.1f GB 可用
+选择游戏目录	Choose game folder	選擇遊戲目錄
+需要“所有文件访问”权限才能浏览和写入自定义目录。	All files access is required to browse and write a custom folder.	需要“所有檔案訪問”許可權才能瀏覽和寫入自定義目錄。
+此目录下没有子文件夹	No subfolders in this folder	此目錄下沒有子資料夾
+文件夹名称无效	Invalid folder name	資料夾名稱無效
+无法创建文件夹，请检查存储权限	Cannot create the folder. Check storage access.	無法建立資料夾，請檢查儲存許可權
+当前目录不可写，请换一个目录。	This folder is not writable. Choose another one.	當前目錄不可寫，請換一個目錄。
+选择此目录	Choose this folder	選擇此目錄
+外部存储当前不可用或为只读。	External storage is unavailable or read-only.	外部儲存當前不可用或為只讀。
+正在获取设备码，拿到代码后到浏览器打开授权页输入即可。	Requesting a device code. Open the authorization page in a browser and enter the code.	正在獲取裝置碼，拿到程式碼後到瀏覽器開啟授權頁輸入即可。
+注册页地址由服务器码决定，请先填写服务器码。	The registration URL depends on the server code. Enter the server code first.	註冊頁地址由伺服器碼決定，請先填寫伺服器碼。
+还没有已添加的第三方账户。	No third-party accounts have been added yet.	還沒有已新增的第三方賬戶。
+从手机中选择一张 64×32 或 64×64 的皮肤图片	Choose a 64×32 or 64×64 skin image from your phone	從手機中選擇一張 64×32 或 64×64 的皮膚圖片
+缺少皮肤站地址	Skin site URL is missing	缺少皮膚站地址
+请填写 Blessing Skin 等站点的 CSL 地址。	Enter the CSL URL for a site such as Blessing Skin.	請填寫 Blessing Skin 等站點的 CSL 地址。
+请检查玩家名或网络	Check the player name or your network	請檢查玩家名或網路
+账户已不存在。	The account no longer exists.	賬戶已不存在。
+没有平台地址	No platform URL	沒有平臺地址
+请重新登录该账户。	Sign in to this account again.	請重新登入該賬戶。
+把下面的联机码整段发给朋友，让他们在「加入房间」里粘贴即可。	Send the multiplayer code below to your friends and have them paste it under Join Room.	把下面的聯機碼整段發給朋友，讓他們在「加入房間」裡貼上即可。
+如果多人游戏列表里没有自动出现房间，请选择「直接连接」，地址填下方地址。使用离线登录时不要手动输入 IP。	If the room does not appear in the multiplayer list, choose Direct Connect and use the address below. Do not enter the IP manually when using an offline account.	如果多人遊戲列表裡沒有自動出現房間，請選擇「直接連線」，地址填下方地址。使用離線登入時不要手動輸入 IP。
+等待分配	Pending	等待分配
+内容尚未生成	Not generated yet	內容尚未生成
+关闭房间后，所有成员都需要重新粘贴联机码才能加入。	Closing the room means every member must paste the multiplayer code again to join.	關閉房間後，所有成員都需要重新貼上聯機碼才能加入。
+已生效：当前窗口保持常亮	Applied: this window will stay awake	已生效：當前視窗保持常亮
+已开启，切回启动器或重新进入后生效	Enabled. Return to the launcher or reopen this page to apply.	已開啟，切回啟動器或重新進入後生效
+当前设备没有震动马达，这项设置不会产生效果	This device has no vibration motor; this setting will have no effect.	當前裝置沒有震動馬達，這項設定不會產生效果
+自动模式优先内置镜像，失败时回退官方源。	Auto mode prefers the built-in mirror and falls back to the official source.	自動模式優先內建映象，失敗時回退官方源。
+自动（镜像优先，失败回退）	Auto (mirror first, fallback to official)	自動（映象優先，失敗回退）
+镜像优先，失败回退官方	Mirror first, fall back to official	映象優先，失敗回退官方
+官方优先，失败回退镜像	Official first, fall back to mirror	官方優先，失敗回退映象
+1–32，默认 16	1–32, default 16	1–32，預設 16
+临时下载	Temporary downloads	臨時下載
+只看三件事：Java、原生库、渲染库。	Three checks only: Java, native libraries and renderer libraries.	只看三件事：Java、原生庫、渲染庫。
+这台设备不能启动游戏	This device cannot launch the game	這臺裝置不能啟動遊戲
+可以启动游戏	Ready to launch	可以啟動遊戲
+渲染库	Renderer libraries	渲染庫
+MobileGlues 已加载	MobileGlues loaded	MobileGlues 已載入
+GL4ES 基础渲染	GL4ES basic renderer	GL4ES 基礎渲染
+还没有实例，先去「下载」装一个版本。	No instances yet. Install a version from Downloads first.	還沒有實例，先去「下載」裝一個版本。
+修复中…	Repairing…	修復中…
+修复运行库	Repair runtime libraries	修復執行庫
+修复失败	Repair failed	修復失敗
+可以启动游戏了	The game can now start	可以啟動遊戲了
+渲染设置	Renderer settings	渲染設定
+默认值适合大多数设备，改完重启游戏生效。	Defaults work for most devices; restart the game after changing.	預設值適合大多數裝置，改完重啟遊戲生效。
+部分 Adreno 设备要靠它才正常显示	Some Adreno devices need this for correct rendering	部分 Adreno 裝置要靠它才正常顯示
+给游戏看的 OpenGL 版本号	OpenGL version reported to the game	給遊戲看的 OpenGL 版本號
+FSR 超分	FSR upscaling	FSR 超分
+降低显卡压力，画面会略软	Reduces GPU load; the image will be slightly softer	降低顯示卡壓力，畫面會略軟
+收起高级选项	Collapse advanced options	收起高階選項
+更多选项	More options	更多選項
+忽略驱动报错，兼容性优先	Ignore driver errors; prioritize compatibility	忽略驅動報錯，相容性優先
+0 表示不限制，默认 32 MB。	0 means unlimited; default 32 MB.	0 表示不限制，預設 32 MB。
+隐藏渲染器标识	Hide renderer identity	隱藏渲染器標識
+避免个别整合包或反作弊识别	Avoid detection by some modpacks or anti-cheat	避免個別整合包或反作弊識別
+MultiDraw 顺序	MultiDraw order	MultiDraw 順序
+逗号分隔，越靠前越优先；留空用默认顺序	Comma-separated; earlier entries have priority. Leave blank for the default order.	逗號分隔，越靠前越優先；留空用預設順序
+用哪个下哪个，下过的不会再重复。	Downloads only what is needed; existing files are reused.	用哪個下哪個，下過的不會再重複。
+Java 版本	Java version	Java 版本
+只有当你在别处放了自己的 Java 时才需要。	Only needed if you installed your own Java elsewhere.	只有當你在別處放了自己的 Java 時才需要。
+填 java 可执行文件的完整路径	Enter the full path to the java executable	填 java 可執行檔案的完整路徑
+没有添加	None added	沒有新增
+已经有了	Already added	已經有了
+这台设备上没有额外的 Java	No additional Java found on this device	這臺裝置上沒有額外的 Java
+没有单独指定，按版本需要自动选择。	Not set separately; chosen automatically for each version.	沒有單獨指定，按版本需要自動選擇。
+恢复自动选择	Restore automatic selection	恢復自動選擇
+已恢复自动	Automatic selection restored	已恢復自動
+已安装 · 在用	Installed · in use	已安裝 · 在用
+这台设备没有对应文件	File not present on this device	這臺裝置沒有對應檔案
+应用缓存包含远程图标、版本清单、皮肤图片、下载临时包与解压临时目录。	App cache includes remote icons, version manifests, skin images, temporary download packages and extraction folders.	應用快取包含遠端圖示、版本清單、皮膚圖片、下載臨時包與解壓臨時目錄。
+远程图标、版本清单、皮肤图片与下载临时文件	Remote icons, version manifests, skin images and temporary download files	遠端圖示、版本清單、皮膚圖片與下載臨時檔案
+外部缓存	External cache	外部快取
+未挂载	Not mounted	未掛載
+无法写入目录	Cannot write to the folder	無法寫入目錄
+已加入任务队列	Added to the task queue	已加入任務佇列
+已在任务队列	Already in the task queue	已在任務佇列
+相同任务不会重复添加	The same task will not be added twice	相同任務不會重複新增
+加入队列	Add to queue	加入佇列
+右下角任务球可查看进度	Use the task orb at the bottom right to view progress	右下角任務球可檢視進度
+运行库已修复	Runtime libraries repaired	執行庫已修復
+本地整合包	Local modpack	本地整合包
+通用 ZIP	Generic ZIP	通用 ZIP
+无法识别整合包清单。支持 Modrinth .mrpack 与带 manifest.json 的 CurseForge .zip。	Unrecognized modpack manifest. Modrinth .mrpack and CurseForge .zip with manifest.json are supported.	無法識別整合包清單。支援 Modrinth .mrpack 與帶 manifest.json 的 CurseForge .zip。
+整合包信息无效	Invalid modpack information	整合包資訊無效
+无法写入实例目录	Cannot write to the instance folder	無法寫入實例目錄
+权限	Permissions	許可權
+存储位置	Storage location	儲存位置
+已授权	Granted	已授權
+versions 目录	versions folder	versions 目錄
+合集名称	Collection name	合集名稱
+已重命名合集	Collection renamed	已重新命名合集
+只会移除合集标签，不会删除实例与存档。	Only the collection label is removed; instances and saves are kept.	只會移除合集標籤，不會刪除實例與存檔。
+已删除合集	Collection deleted	已刪除合集
+会把当前实例的内存、Java、窗口、参数与渲染器设置恢复默认；不会删除存档和 Mod。	Resets memory, Java, window, arguments and renderer settings for this instance; saves and mods are not deleted.	會把當前實例的記憶體、Java、視窗、引數與渲染器設定恢復預設；不會刪除存檔和 Mod。
+独立 mods、saves 与配置	Separate mods, saves and config	獨立 mods、saves 與配置
+与其他实例共用游戏目录	Shares the game folder with other instances	與其他實例共用遊戲目錄
+留空跟随全局设置，显示在游戏任务与窗口标题上	Leave blank to follow global settings; shown in the task and window title	留空跟隨全域性設定，顯示在遊戲任務與視窗標題上
+留空跟随全局设置，用于启动器品牌与任务信息	Leave blank to follow global settings; used for launcher branding and task info	留空跟隨全域性設定，用於啟動器品牌與任務資訊
+格式：地址 或 地址:端口，留空关闭	Format: address or address:port. Leave blank to disable.	格式：地址 或 地址:埠，留空關閉
+启动后直接连接该服务器	Connect to this server directly after launch	啟動後直接連線該伺服器
+启动前回收一次内存	Reclaim memory once before launch	啟動前回收一次記憶體
+不执行	Do not run	不執行
+读取到 	Read 	讀取到
+ 个文件\n	 files\n	 個檔案\n
+已导入 	Imported 	已匯入
+\n已跳过 	\nSkipped 	\n已跳過
+ 个（后缀不支持）	 (unsupported extension)	 個（字尾不支援）
+\n导入失败 	\nImport failed: 	\n匯入失敗
+\n\n跳过：	\n\nSkipped: 	\n\n跳過：
+\n\n失败：	\n\nFailed: 	\n\n失敗：
+\n… 还有 	\n… and 	\n… 還有
+正在导入存档	Importing save	正在匯入存檔
+读取存档	Read save	讀取存檔
+正在导入原理图	Importing schematic	正在匯入原理圖
+原生库	Native libraries	原生庫
+记录启动次数	Record launch count	記錄啟動次數
+扩展计时查询	Extended timer queries	擴充套件計時查詢
+计算着色器扩展	Compute shader extensions	計算著色器擴充套件
+直接状态访问扩展	Direct state access extensions	直接狀態訪問擴充套件
+当前使用	In use	當前使用
+已切换	Switched	已切換
+已移除	Removed	已移除
+已添加	Added	已新增
+没有找到	Not found	沒有找到
+默认 Java	Default Java	預設 Java
+更改	Change	更改
+TCL 的功能规划与交互设计参考了社区启动器的通用做法，界面与代码均为独立编写，与其他启动器无隶属、赞助或背书关系。\n	TCL's feature plan and interaction design follow common community launcher practices. Its UI and code are independently written; it is not affiliated with, sponsored by or endorsed by any other launcher.\n	TCL 的功能規劃與互動設計參考了社群啟動器的通用做法，介面與程式碼均為獨立編寫，與其他啟動器無隸屬、贊助或背書關係。\n
+任务队列 · 进行中	Task queue · running	任務佇列 · 進行中
+正在准备运行环境	Preparing the runtime	正在準備執行環境
+支持 .zip / .mrpack	Supports .zip / .mrpack	支援 .zip / .mrpack
+安装完成前请勿退出应用。	Do not exit the app until installation finishes.	安裝完成前請勿退出應用程式。
+任务队列	Task queue	任務佇列

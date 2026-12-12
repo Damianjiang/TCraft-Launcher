@@ -7,9 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 
 object ForgeInstaller {
@@ -72,53 +70,46 @@ object ForgeInstaller {
         val mirror = LauncherPrefs.settingString("SystemBmclRoot").trim().trimEnd('/')
             .ifBlank { "https://bmclapi2.bangbang93.com" } + "/maven"
         onProgress(0.14f, "启动 $label 安装器")
-        val command = listOf(
-            java,
-            "-Djava.awt.headless=true",
-            "-Djava.home=${jreHome.absolutePath}",
-            "-Djava.io.tmpdir=${context.cacheDir.absolutePath}",
-            "-Duser.home=${root.absolutePath}",
-            "-Dfile.encoding=UTF-8",
-            "-cp",
-            "${installer.absolutePath}${File.pathSeparator}${bridge.absolutePath}",
-            "tcraft.ForgeInstallerBridge",
-            root.absolutePath,
-            installer.absolutePath,
-            mirror,
-            "1"
-        )
-        val process = ProcessBuilder(command)
-            .directory(root)
-            .redirectErrorStream(true)
-            .apply {
-                environment()["JAVA_HOME"] = jreHome.absolutePath
-                environment()["LD_LIBRARY_PATH"] = JavaRuntime.libraryPath(
+        val log = File(context.cacheDir, "forge-install.log").apply { delete() }
+        val resultFile = File(context.cacheDir, "forge-install-result.txt").apply { delete() }
+        withContext(Dispatchers.Main) {
+            context.startActivity(
+                InstallerActivity.intent(
                     context,
                     java,
-                    File(context.filesDir, "runtime/lwjgl/natives")
+                    root.absolutePath,
+                    installer.absolutePath,
+                    bridge.absolutePath,
+                    mirror,
+                    log.absolutePath,
+                    resultFile.absolutePath
                 )
-            }
-            .start()
-        val output = StringBuilder()
-        val progress = 0.15f
-        process.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
-            while (true) {
-                val line = reader.readLine() ?: break
-                output.appendLine(line)
-                if (output.length > 24000) output.delete(0, output.length - 20000)
-                val lower = line.lowercase()
-                if (lower.contains("download") || lower.contains("extract") || lower.contains("patch")) {
-                    onProgress(progress.coerceAtMost(0.94f), line.take(90))
+            )
+        }
+        var progress = 0.15f
+        val deadline = System.currentTimeMillis() + 15L * 60L * 1000L
+        while (!resultFile.isFile && System.currentTimeMillis() < deadline) {
+            if (log.isFile) {
+                val tail = runCatching { log.readText().takeLast(4000) }.getOrDefault("")
+                val line = tail.lineSequence().lastOrNull { it.isNotBlank() }
+                if (line != null && (line.contains("download", true) || line.contains("extract", true) || line.contains("patch", true))) {
+                    progress = (progress + 0.005f).coerceAtMost(0.94f)
+                    onProgress(progress, line.take(90))
                 }
             }
+            kotlinx.coroutines.delay(600)
         }
-        val finished = process.waitFor(15, TimeUnit.MINUTES)
-        if (!finished) {
-            process.destroyForcibly()
+        if (!resultFile.isFile) {
             throw IllegalStateException("$label 安装器超时")
         }
-        if (process.exitValue() != 0) {
-            throw IllegalStateException("$label 安装失败：${output.takeLast(1200)}")
+        val resultText = runCatching { resultFile.readText().trim() }.getOrDefault("")
+        if (resultText.startsWith("ERR:")) {
+            throw IllegalStateException("$label 安装失败：${resultText.removePrefix("ERR:").take(1200)}")
+        }
+        val code = resultText.removePrefix("OK:").toIntOrNull() ?: -1
+        if (code != 0) {
+            val tail = runCatching { log.readText().takeLast(1200) }.getOrDefault("")
+            throw IllegalStateException("$label 安装失败：$tail")
         }
         val profileDir = File(root, "versions/$profileId")
         if (!File(profileDir, "$profileId.json").isFile) {

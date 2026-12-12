@@ -5,9 +5,12 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
 import org.json.JSONObject
+import top.tcraft.launcher.ui.components.RemoteIcons
+import top.tcraft.launcher.ui.components.clearSkin3DCache
+import top.tcraft.launcher.ui.components.invalidateAvatars
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
+import java.security.MessageDigest
 import java.net.URL
 
 object MiscService {
@@ -48,17 +51,43 @@ object MiscService {
         return release.takeIf { isNewer(it.version, BuildConfig.VERSION_NAME) }
     }
 
-    fun cacheSize(context: Context): Long {
-        val dir = context.cacheDir
-        return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    private fun directorySize(dir: File?): Long {
+        if (dir == null || !dir.exists()) return 0L
+        return runCatching {
+            dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }.getOrDefault(0L)
     }
+
+    private fun cacheDirs(context: Context): List<File> = listOfNotNull(
+        context.cacheDir,
+        context.externalCacheDir
+    )
+
+    fun cacheSize(context: Context): Long = cacheDirs(context).sumOf { directorySize(it) }
+
+    fun codeCacheSize(context: Context): Long = directorySize(context.codeCacheDir)
 
     fun clearCache(context: Context): Long {
         val before = cacheSize(context)
-        context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
-        val external = context.externalCacheDir
-        external?.listFiles()?.forEach { it.deleteRecursively() }
-        return before - cacheSize(context)
+        cacheDirs(context).forEach { dir ->
+            dir.listFiles()?.forEach { child ->
+                runCatching { child.deleteRecursively() }
+            }
+        }
+        runCatching { File(context.filesDir, "downloadCache").deleteRecursively() }
+        VersionRepository.clearMemoryCache()
+        RemoteIcons.clearMemory()
+        invalidateAvatars()
+        clearSkin3DCache()
+        return (before - cacheSize(context)).coerceAtLeast(0L)
+    }
+
+    fun clearCodeCache(context: Context): Long {
+        val before = codeCacheSize(context)
+        context.codeCacheDir.listFiles()?.forEach { child ->
+            runCatching { child.deleteRecursively() }
+        }
+        return (before - codeCacheSize(context)).coerceAtLeast(0L)
     }
 
     suspend fun latestApk(): ApkRelease? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -197,6 +226,18 @@ object MiscService {
         } finally {
             connection.disconnect()
         }
+    }
+    fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 }
 

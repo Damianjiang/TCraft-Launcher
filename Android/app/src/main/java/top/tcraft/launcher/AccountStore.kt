@@ -43,7 +43,8 @@ object AccountStore {
             loginType = "离线登录",
             online = false,
             userType = "offline",
-            uuid = offlineUuid(clean)
+            uuid = offlineUuid(clean),
+            skin = "Steve"
         )
         selected = accounts.lastIndex
         persist()
@@ -68,21 +69,38 @@ object AccountStore {
         server: String,
         uuid: String = offlineUuid(name),
         accessToken: String = "",
-        clientToken: String = ""
+        clientToken: String = "",
+        skin: String = ""
     ) {
         val clean = name.trim()
         if (clean.isEmpty()) return
-        accounts = accounts + AccountItem(
+        val id = uuid.ifBlank { offlineUuid(clean) }
+        val target = server.trim().trimEnd('/')
+        val existing = accounts.indexOfFirst {
+            it.userType == "legacy" && it.server.trimEnd('/') == target &&
+                it.uuid.replace("-", "").equals(id.replace("-", ""), true)
+        }
+        val account = AccountItem(
             name = clean,
             loginType = "第三方登录",
             online = true,
             userType = "legacy",
-            uuid = uuid.ifBlank { offlineUuid(clean) },
-            server = server.trim(),
+            uuid = id,
+            server = target,
             accessToken = accessToken,
-            clientToken = clientToken
+            clientToken = clientToken,
+            skin = skin.ifBlank { Skins.defaultGender(id) }
         )
-        selected = accounts.lastIndex
+        if (existing >= 0) {
+            val next = accounts.toMutableList()
+            next[existing] = account
+            accounts = next
+            selected = existing
+        } else {
+            accounts = accounts + account
+            selected = accounts.lastIndex
+        }
+        Skins.clear()
         persist()
     }
 
@@ -91,21 +109,38 @@ object AccountStore {
         server: String,
         uuid: String = offlineUuid(name),
         accessToken: String = "",
-        clientToken: String = ""
+        clientToken: String = "",
+        skin: String = ""
     ) {
         val clean = name.trim()
         if (clean.isEmpty()) return
-        accounts = accounts + AccountItem(
+        val id = uuid.ifBlank { offlineUuid(clean) }
+        val code = server.trim().trim('/').substringBefore('/')
+        val existing = accounts.indexOfFirst {
+            it.userType == "nide" && it.server.trim('/') == code &&
+                it.uuid.replace("-", "").equals(id.replace("-", ""), true)
+        }
+        val account = AccountItem(
             name = clean,
             loginType = "统一通行证",
             online = true,
             userType = "nide",
-            uuid = uuid.ifBlank { offlineUuid(clean) },
-            server = server.trim(),
+            uuid = id,
+            server = code,
             accessToken = accessToken,
-            clientToken = clientToken
+            clientToken = clientToken,
+            skin = skin.ifBlank { Skins.defaultGender(id) }
         )
-        selected = accounts.lastIndex
+        if (existing >= 0) {
+            val next = accounts.toMutableList()
+            next[existing] = account
+            accounts = next
+            selected = existing
+        } else {
+            accounts = accounts + account
+            selected = accounts.lastIndex
+        }
+        Skins.clear()
         persist()
     }
 
@@ -128,10 +163,6 @@ object AccountStore {
             else -> selected
         }
         persist()
-    }
-
-    fun avatarOf(account: AccountItem?): Int {
-        return if (account?.userType == "legacy") R.drawable.alex_head else R.drawable.steve_head
     }
 
     fun setSkin(index: Int, skin: String) {

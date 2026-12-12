@@ -7,7 +7,6 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
-import java.util.zip.ZipInputStream
 
 object GameLauncher {
     const val EXTRA_GAME_EXIT = "game_exit"
@@ -24,6 +23,22 @@ object GameLauncher {
 
     fun preflight(context: Context, instance: top.tcraft.launcher.model.Instance): String? {
         if (!NativeGameLauncher.isSupported(context)) return "当前设备缺少 arm64 原生运行库，无法启动游戏"
+        val loginRequirement = InstanceConfig.loginRequire(instance.name)
+        if (loginRequirement > 0) {
+            val account = AccountStore.current
+            val allowed = when (loginRequirement) {
+                1 -> account != null && account.online && account.userType == "microsoft"
+                2 -> account != null && (account.userType == "nide" || (account.userType == "legacy" && account.online))
+                else -> account != null && account.online
+            }
+            if (!allowed) {
+                return when (loginRequirement) {
+                    1 -> "该实例要求正版登录，请先在账号页切换为正版账户"
+                    2 -> "该实例要求第三方登录，请先在账号页切换为第三方账户"
+                    else -> "该实例不允许离线登录，请先在账号页切换为在线账户"
+                }
+            }
+        }
         if (instance.gameDir.isBlank()) return "当前实例还没有本地游戏目录，请先在下载页安装一个版本"
         val gameRoot = File(instance.gameDir)
         if (!gameRoot.isDirectory) return "实例目录不存在：${instance.gameDir}"
@@ -49,21 +64,25 @@ object GameLauncher {
         if (indexId.isNotBlank() && !File(gameRoot, "assets/indexes/$indexId.json").isFile) {
             return "缺少资源索引 $indexId.json，请重新下载该版本"
         }
+        val runtimeError = runCatching { NativeGameLauncher.ensureRuntimeAssets(context) }.exceptionOrNull()
+        if (runtimeError != null) {
+            return "运行库解压失败：${runtimeError.message ?: runtimeError.javaClass.simpleName}"
+        }
         if (!File(context.filesDir, "runtime/game/MioLaunchWrapper.jar").isFile ||
             !File(context.filesDir, "runtime/lwjgl/lwjgl.jar").isFile
         ) {
-            return "运行库尚未解压完成，请重新启动应用"
+            return "运行库解压不完整，请重新安装启动器"
         }
         val configuredJava = InstanceConfig.javaPath(instance.name).ifBlank {
             LauncherPrefs.settingString("LaunchJavaPath")
         }
-        if (configuredJava.isNotBlank() && !File(configuredJava).isFile) {
-            return "指定的 Java 路径不存在：$configuredJava"
+        if (configuredJava.isNotBlank() && !JreManager.isComplete(File(configuredJava))) {
+            return "指定的 Java 路径不可用或文件不完整：$configuredJava"
         }
         if (configuredJava.isBlank()) {
             val major = requiredJavaMajor(context, instance)
             val auto = JreManager.javaPath(context, major)
-            if (!auto.isFile) return "Java $major 运行时尚未就绪，启动时会自动下载并解压"
+            if (!JreManager.isComplete(auto)) return "Java $major 运行时尚未就绪，启动时会自动下载并解压"
         }
         return null
     }
@@ -88,13 +107,19 @@ object GameLauncher {
             val root = File(instance.gameDir)
             val major = requiredJavaMajor(context, instance)
             val account = AccountStore.current
-            if (account?.userType == "microsoft" && account.refreshToken.isNotBlank()) {
+            if (account != null && account.online) {
                 val index = AccountStore.selected
                 val refreshed = runCatching { runBlocking { AuthService.refreshAccount(account) } }
                 if (refreshed.isFailure) {
+                    val reason = when (account.userType) {
+                        "microsoft" -> "微软登录状态已失效"
+                        "legacy" -> "外置登录已失效"
+                        "nide" -> "统一通行证登录已失效"
+                        else -> "在线账户登录状态已失效"
+                    }
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
                         onResult(
-                            "微软登录状态已失效：${refreshed.exceptionOrNull()?.message ?: "请重新登录"}",
+                            "$reason：${refreshed.exceptionOrNull()?.message ?: "请重新登录"}",
                             ""
                         )
                     }
@@ -102,7 +127,7 @@ object GameLauncher {
                 }
                 AccountStore.replace(index, refreshed.getOrThrow())
             }
-            if (LauncherPrefs.settingBool("LaunchOptimizeRam", true)) {
+            if (InstanceConfig.optimizeRam(instance.name)) {
                 runCatching { System.gc() }
             }
             runPreCommand(instance)
@@ -110,15 +135,22 @@ object GameLauncher {
                 LauncherPrefs.settingString("LaunchJavaPath")
             }.trim()
             val manual = File(manualPath)
-            if (manualPath.isNotBlank() && !manual.isFile) {
+            if (manualPath.isNotBlank() && !JreManager.isComplete(manual)) {
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    onResult("指定的 Java 路径不存在：$manualPath", "")
+                    onResult("指定的 Java 路径不可用或文件不完整：$manualPath", "")
                 }
             } else {
-                val ready = manual.isFile || ensureJavaForLaunch(context, major)
-                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    if (!ready) onResult("Java $major 还没下载好，请到设置 → Java 重新下载", "")
-                    else launchInternal(context, instance, major, extraArgs, onResult)
+                val ready = (manualPath.isNotBlank() && manual.isFile) || ensureJavaForLaunch(context, major)
+                if (!ready) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        onResult("Java $major 还没下载好，请到设置 → Java 重新下载", "")
+                    }
+                } else {
+                    launchInternal(context, instance, major, extraArgs) { error, log ->
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            onResult(error, log)
+                        }
+                    }
                 }
             }
         }.apply { isDaemon = true; name = "tcl-runtime" }.start()
@@ -195,6 +227,18 @@ object GameLauncher {
         } else {
             JreManager.javaPath(context, javaMajor).absolutePath
         }
+        val actualJava = JavaRuntime.layout(java)?.home?.let { JavaRuntime.majorVersion(it) } ?: 0
+        if (actualJava > 8 && actualJava < javaMajor) {
+            onResult(
+                "当前实例需要 Java $javaMajor，但选中的是 Java $actualJava，请在实例设置里更换 Java 运行时",
+                ""
+            )
+            return
+        }
+        if (actualJava in 1..8 && javaMajor > 8) {
+            onResult("当前实例需要 Java $javaMajor，但选中的是 Java $actualJava，请在实例设置里更换 Java 运行时", "")
+            return
+        }
         val mainClass = json.optString("mainClass")
         if (mainClass.isBlank()) {
             onResult("版本 JSON 缺少 mainClass", "")
@@ -206,14 +250,18 @@ object GameLauncher {
                 val library = array.optJSONObject(i) ?: continue
                 if (!rulesAllow(library.optJSONArray("rules"))) continue
                 val artifact = library.optJSONObject("downloads")?.optJSONObject("artifact")
-                val path = artifact?.optString("path").orEmpty().ifBlank { mavenPath(library.optString("name")) }
+                val path = artifact?.optString("path").orEmpty().ifBlank { GamePaths.mavenPath(library.optString("name")) }
                 if (path.isNotBlank()) {
                     val file = File(gameRoot, "libraries/$path")
                     if (file.isFile) libraries.add(file.absolutePath)
                 }
             }
         }
-        val clientJar = File(versionDir, "${instance.version}.jar").absolutePath
+        val clientJarFile = File(versionDir, "${instance.version}.jar").takeIf { it.isFile }
+            ?: parentVersion.takeIf { it.isNotBlank() }
+                ?.let { File(gameRoot, "versions/$it/$it.jar") }?.takeIf { it.isFile }
+            ?: File(versionDir, "${instance.version}.jar")
+        val clientJar = clientJarFile.absolutePath
         libraries.add(clientJar)
         val classpath = libraries.joinToString(File.pathSeparator)
         runCatching { extractNatives(instance) }
@@ -317,6 +365,13 @@ object GameLauncher {
             .let { splitArgs(it) }
             .filter { it.startsWith("-") }
             .forEach { jvmArgs.add(it) }
+        val brand = InstanceConfig.customInfo(instance.name)
+            .ifBlank { LauncherPrefs.settingString("LaunchCustomInfo", "TCL") }
+            .ifBlank { "TCraftLauncher" }
+        jvmArgs.add("-Dminecraft.launcher.brand=$brand")
+        val windowTitle = InstanceConfig.windowTitle(instance.name)
+            .ifBlank { LauncherPrefs.settingString("LaunchWindowTitle") }
+        if (windowTitle.isNotBlank()) jvmArgs.add("-Dminecraft.window.title=$windowTitle")
         json.optJSONObject("arguments")?.optJSONArray("jvm")?.let { array ->
             var i = 0
             while (i < array.length()) {
@@ -342,9 +397,12 @@ object GameLauncher {
         }
         val injectorServer = authlibServer(account)
         if (injectorServer.isNotBlank()) {
-            ensureAuthlibInjector(context)?.let {
-                jvmArgs.add("-javaagent:${it.absolutePath}=$injectorServer")
+            val injector = ensureAuthlibInjector(context)
+            if (injector == null) {
+                onResult("外置登录组件释放失败，请重新安装启动器后再试", "")
+                return
             }
+            jvmArgs.add("-javaagent:${injector.absolutePath}=$injectorServer")
         }
         jvmArgs.add("-cp")
         jvmArgs.add(classpathValue)
@@ -354,19 +412,20 @@ object GameLauncher {
         val legacyArgs = json.optString("minecraftArguments")
         if (legacyArgs.isNotBlank()) {
             legacyArgs.split(" ").filter { it.isNotBlank() }.forEach { gameArgs.add(substitute(it, placeholders)) }
-        }
-        json.optJSONObject("arguments")?.optJSONArray("game")?.let { array ->
-            for (i in 0 until array.length()) {
-                val item = array.opt(i)
-                if (item is String && item.isNotBlank()) {
-                    gameArgs.add(substitute(item, placeholders))
-                } else if (item is JSONObject) {
-                    if (!rulesAllow(item.optJSONArray("rules"))) continue
-                    val value = item.opt("value")
-                    when (value) {
-                        is String -> gameArgs.add(substitute(value, placeholders))
-                        is JSONArray -> for (j in 0 until value.length()) {
-                            gameArgs.add(substitute(value.optString(j), placeholders))
+        } else {
+            json.optJSONObject("arguments")?.optJSONArray("game")?.let { array ->
+                for (i in 0 until array.length()) {
+                    val item = array.opt(i)
+                    if (item is String && item.isNotBlank()) {
+                        gameArgs.add(substitute(item, placeholders))
+                    } else if (item is JSONObject) {
+                        if (!rulesAllow(item.optJSONArray("rules"))) continue
+                        val value = item.opt("value")
+                        when (value) {
+                            is String -> gameArgs.add(substitute(value, placeholders))
+                            is JSONArray -> for (j in 0 until value.length()) {
+                                gameArgs.add(substitute(value.optString(j), placeholders))
+                            }
                         }
                     }
                 }
@@ -379,6 +438,32 @@ object GameLauncher {
             .let { splitArgs(it) }
             .forEach { gameArgs.add(substitute(it, placeholders)) }
         extraArgs.filter { it.isNotBlank() }.forEach { gameArgs.add(it) }
+        val autoServer = InstanceConfig.serverEnter(instance.name).trim()
+        if (autoServer.isNotBlank() && !gameArgs.contains("--server")) {
+            val host: String
+            val port: String
+            if (autoServer.startsWith("[")) {
+                val close = autoServer.indexOf(']')
+                host = if (close > 0) autoServer.substring(1, close) else autoServer
+                port = if (close > 0 && autoServer.length > close + 1 && autoServer[close + 1] == ':') {
+                    autoServer.substring(close + 2)
+                } else ""
+            } else if (autoServer.count { it == ':' } == 1) {
+                host = autoServer.substringBefore(':')
+                port = autoServer.substringAfter(':')
+            } else {
+                host = autoServer
+                port = ""
+            }
+            if (host.isNotBlank()) {
+                gameArgs.add("--server")
+                gameArgs.add(host)
+                if ((port.toIntOrNull() ?: 0) in 1..65535) {
+                    gameArgs.add("--port")
+                    gameArgs.add(port)
+                }
+            }
+        }
 
         if (InstanceConfig.fullscreen(instance.name) && !gameArgs.contains("--fullscreen")) {
             gameArgs.add("--fullscreen")
@@ -537,18 +622,8 @@ object GameLauncher {
 
     private fun authlibServer(account: top.tcraft.launcher.model.AccountItem?): String {
         if (account == null || !account.online) return ""
-        return when (account.userType) {
-            "legacy" -> account.server.trim().removeSuffix("/").removeSuffix("/authserver")
-            "nide" -> {
-                val code = account.server.trim()
-                if (code.startsWith("http://") || code.startsWith("https://")) {
-                    code.removeSuffix("/").removeSuffix("/authserver")
-                } else if (code.isNotBlank()) {
-                    "https://auth.mc-user.com:233/$code"
-                } else ""
-            }
-            else -> ""
-        }
+        if (account.userType != "legacy" && account.userType != "nide") return ""
+        return runCatching { AuthService.apiRoot(account).trimEnd('/') }.getOrDefault("")
     }
 
     private fun ensureAuthlibInjector(context: Context): File? {
@@ -690,10 +765,21 @@ object GameLauncher {
             for (i in 0 until array.length()) {
                 val library = array.optJSONObject(i) ?: continue
                 if (!rulesAllow(library.optJSONArray("rules"))) continue
+                if (library.has("clientreq") && !library.optBoolean("clientreq", true)) continue
+                val libraryName = library.optString("name")
+                if (libraryName.startsWith("org.lwjgl") || libraryName.startsWith("net.java.jinput")) continue
                 val downloads = library.optJSONObject("downloads")
                 val artifact = downloads?.optJSONObject("artifact")
-                if (artifact == null && downloads?.optJSONObject("classifiers") != null) continue
-                val path = artifact?.optString("path").orEmpty().ifBlank { mavenPath(library.optString("name")) }
+                if (artifact == null) {
+                    val classifiers = downloads?.optJSONObject("classifiers")
+                    val native = classifiers?.let { VersionRepository.nativeArtifact(library, it) }
+                    val path = native?.optString("path").orEmpty()
+                    if (path.isNotBlank() && !File(gameRoot, "libraries/$path").isFile) {
+                        missing.add(File(path).name)
+                    }
+                    continue
+                }
+                val path = artifact?.optString("path").orEmpty().ifBlank { GamePaths.mavenPath(library.optString("name")) }
                 if (path.isBlank()) continue
                 val file = File(gameRoot, "libraries/$path")
                 if (!file.isFile || file.length() == 0L) missing.add(file.name)
@@ -702,45 +788,10 @@ object GameLauncher {
         return missing
     }
 
-    private fun jsonLibraries(instance: top.tcraft.launcher.model.Instance): List<File> {
-        val gameRoot = File(instance.gameDir)
-        val versionDir = File(gameRoot, "versions/${instance.version}")
-        val json = loadVersionWithInheritance(gameRoot, instance.version) ?: return emptyList()
-        val result = ArrayList<File>()
-        json.optJSONArray("libraries")?.let { array ->
-            for (i in 0 until array.length()) {
-                val library = array.optJSONObject(i) ?: continue
-                if (!rulesAllow(library.optJSONArray("rules"))) continue
-                val downloads = library.optJSONObject("downloads")
-                val artifact = downloads?.optJSONObject("artifact")
-                val path = artifact?.optString("path").orEmpty().ifBlank { mavenPath(library.optString("name")) }
-                if (path.isNotBlank()) result.add(File(gameRoot, "libraries/$path"))
-                downloads?.optJSONObject("classifiers")?.let { classifiers ->
-                    val native = classifiers.optJSONObject(nativesKey())
-                        ?: classifiers.optJSONObject("natives-linux")
-                    native?.optString("path")?.takeIf { it.isNotBlank() }
-                        ?.let { result.add(File(gameRoot, "libraries/$it")) }
-                }
-            }
-        }
-        return result
-    }
-
     private fun nativesKey(): String = when {
         android.os.Build.SUPPORTED_ABIS.any { it.contains("arm64") } -> "natives-linux-arm64"
         android.os.Build.SUPPORTED_ABIS.any { it.contains("armeabi") } -> "natives-linux-arm32"
         else -> "natives-linux"
-    }
-
-    private fun mavenPath(name: String): String {
-        val parts = name.trim().split(':')
-        if (parts.size < 3) return ""
-        val group = parts[0].replace('.', '/')
-        val artifact = parts[1]
-        val version = parts[2]
-        val classifier = parts.getOrNull(3).orEmpty()
-        val suffix = if (classifier.isBlank()) "" else "-$classifier"
-        return "$group/$artifact/$version/$artifact-$version$suffix.jar"
     }
 
     private fun runPreCommand(instance: top.tcraft.launcher.model.Instance) {

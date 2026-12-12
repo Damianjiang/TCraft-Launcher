@@ -13,7 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import top.tcraft.launcher.model.Instance
 import java.io.File
 
 object InstallManager {
@@ -81,11 +80,6 @@ object InstallManager {
     @Volatile
     var cancelRequested: Boolean = false
         private set
-
-    fun activeTask(): Task? = tasks.firstOrNull { it.id == activeId && it.state == STATE_RUNNING }
-        ?: tasks.firstOrNull { it.state == STATE_RUNNING }
-
-    fun pendingCount(): Int = tasks.count { it.state == STATE_QUEUED }
 
     // Java runtime downloads share this queue, so the orb and task center show them
     fun startJava(context: Context, major: Int): Boolean {
@@ -167,26 +161,27 @@ object InstallManager {
             ensureRunningFlag()
             return
         }
+        // Do not cancel the worker job: the queue must keep running after the
+        // active task notices the flag and unwinds.
         cancelRequested = true
         status = "正在取消"
-        job?.cancel()
-        updateTask(id) {
-            it.copy(state = STATE_CANCELLED, status = "已取消", finishedAt = System.currentTimeMillis())
-        }
-        endActive("已取消", Result(false, "已取消", "${task.version.id} 安装已取消"))
     }
 
     fun cancelAll() {
-        tasks.filter { !it.finished }.forEach { task ->
-            if (task.state == STATE_RUNNING) {
-                cancelRequested = true
-                job?.cancel()
-            }
+        val active = tasks.firstOrNull { it.state == STATE_RUNNING }
+        tasks.filter { it.state == STATE_QUEUED }.forEach { task ->
             updateTask(task.id) {
                 it.copy(state = STATE_CANCELLED, status = "已取消", finishedAt = System.currentTimeMillis())
             }
         }
-        endActive("已取消", Result(false, "已取消", "全部安装任务已取消"))
+        if (active != null) {
+            cancelRequested = true
+            status = "正在取消"
+        } else {
+            lastResult = Result(false, "已取消", "全部安装任务已取消")
+            completedAt = System.currentTimeMillis()
+            ensureRunningFlag()
+        }
     }
 
     fun clearFinished() {
@@ -200,9 +195,10 @@ object InstallManager {
         loaderVersion: String? = null,
         instanceName: String = ""
     ): Boolean {
+        val safeName = instanceName.trim()
         val duplicate = tasks.any {
             !it.finished && it.version.id == version.id && it.type == type &&
-                it.loaderVersion == loaderVersion && it.instanceName == instanceName
+                it.loaderVersion == loaderVersion && it.instanceName == safeName
         }
         if (duplicate) return false
         val app = context.applicationContext
@@ -211,7 +207,7 @@ object InstallManager {
             version = version,
             type = type,
             loaderVersion = loaderVersion,
-            instanceName = instanceName,
+            instanceName = safeName,
             createdAt = System.currentTimeMillis()
         )
         tasks = tasks + task
@@ -426,17 +422,6 @@ object InstallManager {
             updateTask(taskId) {
                 it.copy(progress = value.coerceIn(0f, 1f), status = text)
             }
-        }
-    }
-
-    private fun endActive(statusText: String, result: Result) {
-        main.post {
-            progress = 0f
-            status = statusText
-            lastResult = result
-            completedAt = System.currentTimeMillis()
-            activeId = 0L
-            ensureRunningFlag()
         }
     }
 

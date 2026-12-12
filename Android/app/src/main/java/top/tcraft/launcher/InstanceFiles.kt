@@ -44,8 +44,6 @@ object InstanceFiles {
 
     fun resourcePacks(instance: top.tcraft.launcher.model.Instance): List<File> = packs(instance, "resourcepacks")
 
-    fun shaderPacks(instance: top.tcraft.launcher.model.Instance): List<File> = packs(instance, "shaderpacks")
-
     private fun packs(instance: top.tcraft.launcher.model.Instance, folder: String): List<File> {
         val dir = File(InstancePaths.dataDir(instance), folder)
         return dir.listFiles()
