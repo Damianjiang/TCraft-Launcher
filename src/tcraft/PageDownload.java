@@ -42,13 +42,13 @@ public class PageDownload implements Page {
     @Override
     public Node left() {
         VBox panel = new VBox(0);
-        panel.setPadding(new Insets(18, 0, 0, 0));
+        panel.setPadding(new Insets(14, 12, 10, 12));
         panel.setMaxWidth(Double.MAX_VALUE);
         panel.setMaxHeight(Double.MAX_VALUE);
         panel.getChildren().add(category("原版游戏", "box", "原版游戏"));
         Label group = Ui.label("社区资源", 12, Theme.text);
         group.setOpacity(0.6);
-        VBox.setMargin(group, new Insets(20, 5, 4, 13));
+        VBox.setMargin(group, new Insets(16, 5, 4, 2));
         panel.getChildren().add(group);
         panel.getChildren().add(category("Mod", "puzzle", "Mod"));
         panel.getChildren().add(category("整合包", "package", "整合包"));
@@ -61,7 +61,7 @@ public class PageDownload implements Page {
     }
 
     private Node category(String title, String icon, String key) {
-        Ui.ListItem item = new Ui.ListItem(Theme.icon(icon, 17, Theme.text), title, null, 36);
+        Ui.ListItem item = new Ui.ListItem(Theme.icon(icon, 17, Theme.text), title, null, 34);
         item.setUserData(key);
         item.setSelected(key.equals(data.downloadCategory));
         StackPane refresh = Ui.iconButton("refresh-cw", 22, 13, "刷新", () -> {

@@ -75,7 +75,7 @@ public class PageInstance implements Page {
         double sortWidth = Lang.mode == 1 ? 175 : 116;
         sort.setPrefWidth(sortWidth);
         sort.setMinWidth(sortWidth);
-        sort.setPrefHeight(32);
+        sort.setPrefHeight(30);
         sort.setOnAction(e -> {
             sortMode = Math.max(0, sort.getSelectionModel().getSelectedIndex());
             data.set("UiInstanceSort", sortMode);
@@ -973,13 +973,13 @@ public class PageInstance implements Page {
     public static Node buildFolderPanel(MainWindow win) {
         Data data = Data.get();
         VBox panel = new VBox(0);
-        panel.setPadding(new Insets(16, 12, 14, 12));
+        panel.setPadding(new Insets(14, 12, 10, 12));
         panel.setMaxWidth(Double.MAX_VALUE);
         panel.setMaxHeight(Double.MAX_VALUE);
 
         Label folderHead = Ui.label("文件夹列表", 12, Theme.gray2);
         folderHead.setOpacity(0.85);
-        VBox.setMargin(folderHead, new Insets(0, 0, 8, 4));
+        VBox.setMargin(folderHead, new Insets(0, 0, 8, 2));
         panel.getChildren().add(folderHead);
 
         for (Data.FolderItem folder : data.folders) {
@@ -1003,7 +1003,7 @@ public class PageInstance implements Page {
 
         Label addHead = Ui.label("添加或导入", 12, Theme.gray2);
         addHead.setOpacity(0.85);
-        VBox.setMargin(addHead, new Insets(18, 0, 6, 4));
+        VBox.setMargin(addHead, new Insets(18, 0, 6, 2));
         panel.getChildren().add(addHead);
 
         Ui.ListItem addFolder = new Ui.ListItem(Theme.icon("folder-plus", 17, Theme.text), "添加游戏目录", "导入现有的 .minecraft", 38);
@@ -1022,7 +1022,7 @@ public class PageInstance implements Page {
         Label note = Ui.label(Lang.t("游戏目录") + "\n" + data.gameDir, 10.5, Theme.gray3);
         note.setWrapText(true);
         note.setMaxWidth(240);
-        VBox.setMargin(note, new Insets(14, 4, 8, 4));
+        VBox.setMargin(note, new Insets(14, 2, 8, 2));
         panel.getChildren().add(note);
         ScrollPane scroll = Ui.scroll(panel);
         scroll.setFitToWidth(true);

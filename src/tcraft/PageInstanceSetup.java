@@ -69,14 +69,14 @@ public class PageInstanceSetup implements Page {
     @Override
     public Node left() {
         VBox panel = new VBox(0);
-        panel.setPadding(new Insets(12, 8, 10, 8));
+        panel.setPadding(new Insets(14, 12, 10, 12));
         panel.setMaxWidth(Double.MAX_VALUE);
         panel.setMaxHeight(Double.MAX_VALUE);
         Data.Instance ins = data.instance();
         if (ins != null) {
             Label head = Ui.bold(ins.name, 14, Theme.text);
             head.setWrapText(true);
-            head.setPadding(new Insets(2, 6, 8, 6));
+            head.setPadding(new Insets(2, 2, 8, 2));
             panel.getChildren().add(head);
         }
         leftList = new VBox(0);
@@ -117,7 +117,7 @@ public class PageInstanceSetup implements Page {
     }
 
     private Node nav(String title, String icon, String key) {
-        Ui.ListItem item = new Ui.ListItem(Theme.icon(icon, 16, Theme.text), title, null, 34);
+        Ui.ListItem item = new Ui.ListItem(Theme.icon(icon, 17, Theme.text), title, null, 34);
         item.setUserData(key); // refreshRight 同步左栏选中态用
         item.setSelected(key.equals(data.instanceSection));
         item.setOnMouseClicked(e -> {
@@ -139,7 +139,7 @@ public class PageInstanceSetup implements Page {
     }
 
     private Node clickable(String title, String icon, Runnable action) {
-        Ui.ListItem item = new Ui.ListItem(Theme.icon(icon, 16, Theme.text), title, null, 34);
+        Ui.ListItem item = new Ui.ListItem(Theme.icon(icon, 17, Theme.text), title, null, 34);
         item.setOnMouseClicked(e -> action.run());
         return item;
     }
@@ -180,7 +180,7 @@ public class PageInstanceSetup implements Page {
         final int gen = ++rightBuildGen;
         ScrollPane scroll = Ui.scroll(new StackPane());
         VBox page = new VBox();
-        page.setPadding(new Insets(22, 28, 28, 28));
+        page.setPadding(new Insets(22, 28, 30, 28));
         page.setFillWidth(true);
         page.setMaxWidth(Double.MAX_VALUE);
         scroll.setContent(page);
@@ -212,7 +212,7 @@ public class PageInstanceSetup implements Page {
     }
 
     private void header(VBox page, String title, String subtitle) {
-        Ui.pageHeader(page, title, subtitle, 18);
+        Ui.pageHeader(page, title, subtitle, 20);
     }
 
     private Ui.Card addCard(VBox page, String title) {
@@ -2936,7 +2936,6 @@ public class PageInstanceSetup implements Page {
                 });
                 btns.getChildren().addAll(open, setBg, del);
                 rowBtns.getChildren().add(btns);
-                rowBtns.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_CLICKED, e -> e.consume());
                 box.getChildren().add(rowBtns);
                 box.setOnMouseClicked(e -> previewScreenshot(shot));
                 box.setPadding(new Insets(6));
@@ -2966,24 +2965,32 @@ public class PageInstanceSetup implements Page {
             win.toast("无法读取截图", shot.getFileName().toString(), 3);
             return;
         }
+        // fit inside the live window: a fixed 760x520 preview overflows on small or scaled windows
+        double layerW = win.modalLayer == null ? 0 : win.modalLayer.getWidth();
+        double layerH = win.modalLayer == null ? 0 : win.modalLayer.getHeight();
+        if (layerW <= 0) layerW = win.stage.getWidth();
+        if (layerH <= 0) layerH = win.stage.getHeight();
+        final double cardW = Math.max(280, Math.min(800, layerW - 48));
+        final double cardH = Math.max(200, layerH - 40);
+        double boxW = Math.max(160, cardW - 40);
+        double boxH = Math.max(120, cardH - 118);
+        double scale = Math.min(Math.min(760, boxW) / img.getWidth(),
+                Math.min(520, boxH) / img.getHeight());
         VBox card = new VBox(12);
         card.setPadding(new Insets(18, 20, 14, 20));
         card.setBackground(Ui.fill(Theme.dialogBg, 12));
         card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
         Label title = Ui.semi(shot.getFileName().toString(), 16, Theme.text);
+        title.setMaxWidth(boxW);
+        title.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
         ImageView big = new ImageView(img);
         big.setPreserveRatio(true);
-        double w = Math.min(760, img.getWidth());
-        double h = Math.min(520, img.getHeight());
-        if (w / img.getWidth() < h / img.getHeight()) {
-            big.setFitWidth(w);
-            big.setFitHeight(w * img.getHeight() / img.getWidth());
-        } else {
-            big.setFitHeight(h);
-            big.setFitWidth(h * img.getWidth() / img.getHeight());
-        }
-        HBox actions = new HBox(10);
+        big.setFitWidth(img.getWidth() * scale);
+        big.setFitHeight(img.getHeight() * scale);
+        big.setSmooth(true);
+        FlowPane actions = new FlowPane(10, 8);
         actions.setAlignment(Pos.CENTER_RIGHT);
+        actions.setPrefWrapLength(boxW);
         actions.getChildren().addAll(
                 Ui.button("设为背景", Ui.BTN_HIGHLIGHT, () -> setScreenshotAsBackground(shot)),
                 Ui.button("复制图片", Ui.BTN_NORMAL, () -> {

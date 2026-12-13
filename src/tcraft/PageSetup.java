@@ -45,7 +45,7 @@ public class PageSetup implements Page {
     @Override
     public Node left() {
         VBox panel = new VBox(0);
-        panel.setPadding(new Insets(14, 10, 8, 12));
+        panel.setPadding(new Insets(14, 12, 10, 12));
         panel.setMaxWidth(Double.MAX_VALUE);
         panel.setMaxHeight(Double.MAX_VALUE);
         Label title = Ui.bold("设置", 21, Theme.text);
@@ -281,7 +281,7 @@ public class PageSetup implements Page {
         StackPane switchLayer = new StackPane(switchBtn);
         switchLayer.setAlignment(Pos.CENTER);
         switchLayer.setMaxWidth(Double.MAX_VALUE);
-        VBox.setMargin(switchLayer, new Insets(-5, 0, 15, 0));
+        VBox.setMargin(switchLayer, new Insets(0, 0, 15, 0));
         page.getChildren().add(switchLayer);
     }
 

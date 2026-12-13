@@ -90,23 +90,21 @@ public class PageTasks implements Page {
     @Override
     public Node right() {
         VBox page = new VBox(10);
-        page.setPadding(new Insets(20, 25, 12, 25));
+        page.setPadding(new Insets(22, 25, 12, 25));
         page.setMaxWidth(Double.MAX_VALUE);
         page.setMaxHeight(Double.MAX_VALUE);
 
-        HBox head = new HBox(10);
+        HBox head = new HBox(12);
         head.setAlignment(Pos.CENTER_LEFT);
         head.setMaxWidth(Double.MAX_VALUE);
-        Label title = Ui.bold("任务管理", 22, Theme.text);
-        Region sp = new Region();
-        HBox.setHgrow(sp, Priority.ALWAYS);
+        VBox titles = Ui.pageHead("任务管理", "下载、安装与解压任务会在这里排队。");
+        HBox.setHgrow(titles, Priority.ALWAYS);
         StackPane clear = Ui.button("清除已完成", Ui.BTN_NORMAL, () -> {
             Tasks.INSTANCE.clearFinished();
             rebuild();
         });
-        clear.setScaleX(0.9);
-        clear.setScaleY(0.9);
-        head.getChildren().addAll(title, sp, clear);
+        head.getChildren().addAll(titles, clear);
+        VBox.setMargin(head, new Insets(0, 0, 20, 0));
 
         taskList = new VBox(12);
         taskList.setMinWidth(0);
@@ -293,7 +291,6 @@ public class PageTasks implements Page {
                 task.cancel();
                 update();
             });
-            cancel.setPrefHeight(28);
             // Four CJK characters plus horizontal padding exceed a fixed 76px, which clipped the label
             cancel.setMinWidth(Region.USE_PREF_SIZE);
             HBox head = new HBox(8, title, stateLabel, sp, cancel);

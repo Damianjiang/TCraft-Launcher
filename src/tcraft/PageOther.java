@@ -50,7 +50,7 @@ public class PageOther implements Page {
     @Override
     public Node left() {
         VBox panel = new VBox(0);
-        panel.setPadding(new Insets(12, 0, 0, 0));
+        panel.setPadding(new Insets(14, 12, 10, 12));
         panel.setMaxWidth(Double.MAX_VALUE);
         panel.setMaxHeight(Double.MAX_VALUE);
         boolean hideAbout = data.getBool("UiHiddenOtherAbout", false);
@@ -64,7 +64,7 @@ public class PageOther implements Page {
         }
         for (Plugins.PageEntry entry : Plugins.get().pluginPages()) {
             Ui.ListItem item = new Ui.ListItem(
-                    Plugins.get().icon(entry.owner, entry.icon, 17, Theme.text), entry.title, null, 36);
+                    Plugins.get().icon(entry.owner, entry.icon, 17, Theme.text), entry.title, null, 34);
             String key = "plugin:" + entry.key;
             item.setUserData(key);
             item.setSelected(key.equals(data.otherSection));
@@ -77,7 +77,7 @@ public class PageOther implements Page {
         }
         panel.getChildren().add(nav("Minecraft 新闻", "newspaper", "news"));
         if (!data.getBool("UiHiddenPageSetup", false)) {
-            Ui.ListItem setup = new Ui.ListItem(Theme.icon("settings", 17, Theme.text), "设置", null, 36);
+            Ui.ListItem setup = new Ui.ListItem(Theme.icon("settings", 17, Theme.text), "设置", null, 34);
             VBox.setMargin(setup, new Insets(8, 0, 0, 0));
             setup.setOnMouseClicked(e -> win.openPage("setup", true));
             panel.getChildren().add(setup);
@@ -86,7 +86,7 @@ public class PageOther implements Page {
     }
 
     private Node nav(String title, String icon, String key) {
-        Ui.ListItem item = new Ui.ListItem(Theme.icon(icon, 17, Theme.text), title, null, 36);
+        Ui.ListItem item = new Ui.ListItem(Theme.icon(icon, 17, Theme.text), title, null, 34);
         item.setUserData(key);
         item.setSelected(key.equals(data.otherSection));
         if ("news".equals(key)) {
@@ -150,7 +150,7 @@ public class PageOther implements Page {
     public Node right() {
         ScrollPane scroll = Ui.scroll(new StackPane());
         VBox page = new VBox();
-        page.setPadding(new Insets(25, 28, 28, 28));
+        page.setPadding(new Insets(22, 28, 30, 28));
         page.setFillWidth(true);
         page.setMaxWidth(Double.MAX_VALUE);
         page.setMinWidth(0);
@@ -191,6 +191,7 @@ public class PageOther implements Page {
     }
 
     private void buildAbout(VBox page) {
+        header(page, "关于", "TCraft Launcher · 个人开发者 Damian2012");
         Ui.Card legal = Ui.card("法律声明");
         Label en = Ui.label("NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.\n非 MINECRAFT 官方产品。未经 MOJANG 或 MICROSOFT 批准，也不与 MOJANG 或 MICROSOFT 关联。", 12.5, Theme.text);
         en.setWrapText(true);
@@ -199,7 +200,7 @@ public class PageOther implements Page {
         Label resp = paragraph("开发者、发布者与责任方均为个人开发者 Damian2012。本软件按「现状」提供，不对使用或无法使用本软件造成的直接、间接损失承担责任；对存档、配置等文件的操作请自行备份。\n\n侵权投诉、合规问题与功能反馈：orange38665@qq.com；GitHub Issues（https://github.com/Damianjiang/TCraft-Launcher/issues）。涉及 Minecraft 品牌的投诉，也可通过 https://help.minecraft.net/ 联系 Mojang。\n\nMinecraft EULA：https://www.minecraft.net/eula\nMinecraft 使用准则：https://www.minecraft.net/usage-guidelines\n本启动器使用了 Lucide 图标库（ISC 协议）等开源组件，相关权利归各自作者所有。");
         legal.add(en, copy, resp);
         legal.setCollapsed(true);
-        VBox.setMargin(legal, new Insets(0, 0, 15, 0));
+        VBox.setMargin(legal, new Insets(0, 0, 16, 0));
         page.getChildren().add(legal);
 
         Ui.Card legalLinks = Ui.card("法律与隐私");
@@ -209,7 +210,7 @@ public class PageOther implements Page {
                 legalLink("隐私政策", Legal.PRIVACY_URL));
         links.setAlignment(Pos.CENTER_LEFT);
         legalLinks.add(links);
-        VBox.setMargin(legalLinks, new Insets(0, 0, 15, 0));
+        VBox.setMargin(legalLinks, new Insets(0, 0, 16, 0));
         page.getChildren().add(legalLinks);
 
         Ui.Card about = Ui.card("关于");
@@ -235,7 +236,7 @@ public class PageOther implements Page {
         updateRow.getChildren().addAll(updateBtn, updateHint);
         VBox.setMargin(updateRow, new Insets(12, 0, 0, 0));
         about.add(updateRow);
-        VBox.setMargin(about, new Insets(0, 0, 15, 0));
+        VBox.setMargin(about, new Insets(0, 0, 16, 0));
         page.getChildren().add(about);
 
         String osName = System.getProperty("os.name", "");
@@ -248,13 +249,13 @@ public class PageOther implements Page {
         env.add(Ui.settingRow("Java", Ui.label(System.getProperty("java.version", "")
                 + " · " + System.getProperty("java.vendor", ""), 12.5, Theme.gray2)));
         env.add(Ui.settingRow("启动器", Ui.label("v" + Build.VERSION, 12.5, Theme.gray2)));
-        VBox.setMargin(env, new Insets(0, 0, 15, 0));
+        VBox.setMargin(env, new Insets(0, 0, 16, 0));
         page.getChildren().add(env);
 
         Ui.Card thanks = Ui.card("参考与致谢");
         thanks.add(paragraph("TCL 的功能规划与交互设计参考了社区启动器的通用做法，界面与代码均为独立编写，与其他启动器无隶属、赞助或背书关系。\n"
                 + "图标来自 Lucide（ISC），WebP 解码使用 jwebp（Apache-2.0），联机能力来自 EasyTier，在此一并致谢。"));
-        VBox.setMargin(thanks, new Insets(0, 0, 15, 0));
+        VBox.setMargin(thanks, new Insets(0, 0, 16, 0));
         page.getChildren().add(thanks);
 
         Ui.Card repo = Ui.card("开源地址");
@@ -381,7 +382,7 @@ public class PageOther implements Page {
                 open.setOnMouseClicked(e -> openUrl(link));
                 card.add(open);
             }
-            VBox.setMargin(card, new Insets(0, 0, 14, 0));
+            VBox.setMargin(card, new Insets(0, 0, 16, 0));
             page.getChildren().add(card);
             newsNodes.add(card);
         }
@@ -407,7 +408,7 @@ public class PageOther implements Page {
             VBox card = new VBox(10);
             card.setPadding(new Insets(16, 18, 18, 18));
             card.setBackground(Ui.fill(Theme.cardBg, 8));
-            VBox.setMargin(card, new Insets(0, 0, 14, 0));
+            VBox.setMargin(card, new Insets(0, 0, 16, 0));
 
             Region titleBar = skeletonBar(150, 14);
             StackPane img = new StackPane();
@@ -566,7 +567,7 @@ public class PageOther implements Page {
         }
         VBox.setMargin(actions, new Insets(14, 0, 0, 0));
         status.add(actions);
-        VBox.setMargin(status, new Insets(0, 0, 15, 0));
+        VBox.setMargin(status, new Insets(0, 0, 16, 0));
         page.getChildren().add(status);
 
         Ui.Card how = Ui.card("工作方式");
@@ -574,7 +575,7 @@ public class PageOther implements Page {
                 + "已收录的项目会直接定位并优先展示，结果中的中文名也来自本地词库。"));
         how.add(paragraph("引擎只在简体和繁体中文界面启用；英文或其他语言界面不会加载，也不会弹窗。"
                 + "词库只保存在启动器目录，不写入游戏目录。"));
-        VBox.setMargin(how, new Insets(0, 0, 15, 0));
+        VBox.setMargin(how, new Insets(0, 0, 16, 0));
         page.getChildren().add(how);
 
         Ui.Card update = Ui.card("独立更新");

@@ -60,7 +60,7 @@ public class PageResourceDetail implements Page {
     @Override
     public Node left() {
         VBox panel = new VBox(0);
-        panel.setPadding(new Insets(18, 0, 0, 0));
+        panel.setPadding(new Insets(14, 12, 10, 12));
         panel.setMaxWidth(Double.MAX_VALUE);
         panel.setMaxHeight(Double.MAX_VALUE);
         String[][] cats = {
@@ -70,10 +70,10 @@ public class PageResourceDetail implements Page {
             Label group = c[0].equals("Mod") ? Ui.label("社区资源", 12, Theme.text) : null;
             if (group != null) {
                 group.setOpacity(0.6);
-                VBox.setMargin(group, new Insets(20, 5, 4, 13));
+                VBox.setMargin(group, new Insets(16, 5, 4, 2));
                 panel.getChildren().add(group);
             }
-            Ui.ListItem item = new Ui.ListItem(Theme.icon(c[1], 17, Theme.text), c[0], null, 36);
+            Ui.ListItem item = new Ui.ListItem(Theme.icon(c[1], 17, Theme.text), c[0], null, 34);
             item.setOnMouseClicked(e -> {
                 data.downloadCategory = c[0];
                 win.openPage("download", true);

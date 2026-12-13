@@ -143,9 +143,10 @@ public final class Ui {
             if (sizes[i] == current) selected = i;
         }
         ComboBox<String> cb = combo(new String[]{"10", "15", "20", "30", "50", "100"}, selected);
-        cb.setPrefWidth(68);
-        cb.setMinWidth(68);
-        cb.setMaxWidth(68);
+        // 68 was too narrow: theme padding plus the arrow elided "100" into "..."
+        cb.setPrefWidth(92);
+        cb.setMinWidth(92);
+        cb.setMaxWidth(92);
         cb.setPrefHeight(28);
         return cb;
     }
