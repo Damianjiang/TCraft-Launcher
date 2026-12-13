@@ -25,6 +25,7 @@ public final class Md {
             if (line.startsWith("### ") || line.startsWith("## ") || line.startsWith("# ")) {
                 String title = line.replaceFirst("^#{1,3}\\s+", "");
                 Label head = Ui.bold(title, 13, Theme.text);
+                head.setWrapText(true);
                 VBox.setMargin(head, new javafx.geometry.Insets(6, 0, 1, 0));
                 box.getChildren().add(head);
                 continue;

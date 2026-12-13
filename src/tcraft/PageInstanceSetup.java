@@ -2929,12 +2929,13 @@ public class PageInstanceSetup implements Page {
                 btns.setAlignment(Pos.CENTER);
                 StackPane open = Ui.listAction("search", 24, 14, "预览截图", () -> previewScreenshot(shot));
                 StackPane setBg = Ui.listAction("image", 24, 14, "设为启动器背景", () -> setScreenshotAsBackground(shot));
+                StackPane copy = Ui.listAction("copy", 24, 14, "复制图片", () -> copyScreenshotToClipboard(shot));
                 StackPane del = Ui.listAction("trash-2", 24, 14, "删除截图", () -> {
                     selected.remove(shot);
                     deleteSelected.setDisable(selected.isEmpty());
                     deleteFile(shot, "截图");
                 });
-                btns.getChildren().addAll(open, setBg, del);
+                btns.getChildren().addAll(open, setBg, copy, del);
                 rowBtns.getChildren().add(btns);
                 box.getChildren().add(rowBtns);
                 box.setOnMouseClicked(e -> previewScreenshot(shot));
@@ -2965,40 +2966,20 @@ public class PageInstanceSetup implements Page {
             win.toast("无法读取截图", shot.getFileName().toString(), 3);
             return;
         }
-        // fit inside the live window: a fixed 760x520 preview overflows on small or scaled windows
-        double layerW = win.modalLayer == null ? 0 : win.modalLayer.getWidth();
-        double layerH = win.modalLayer == null ? 0 : win.modalLayer.getHeight();
-        if (layerW <= 0) layerW = win.stage.getWidth();
-        if (layerH <= 0) layerH = win.stage.getHeight();
-        final double cardW = Math.max(280, Math.min(800, layerW - 48));
-        final double cardH = Math.max(200, layerH - 40);
-        double boxW = Math.max(160, cardW - 40);
-        double boxH = Math.max(120, cardH - 118);
-        double scale = Math.min(Math.min(760, boxW) / img.getWidth(),
-                Math.min(520, boxH) / img.getHeight());
         VBox card = new VBox(12);
         card.setPadding(new Insets(18, 20, 14, 20));
         card.setBackground(Ui.fill(Theme.dialogBg, 12));
         card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
         Label title = Ui.semi(shot.getFileName().toString(), 16, Theme.text);
-        title.setMaxWidth(boxW);
         title.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
         ImageView big = new ImageView(img);
         big.setPreserveRatio(true);
-        big.setFitWidth(img.getWidth() * scale);
-        big.setFitHeight(img.getHeight() * scale);
         big.setSmooth(true);
         FlowPane actions = new FlowPane(10, 8);
         actions.setAlignment(Pos.CENTER_RIGHT);
-        actions.setPrefWrapLength(boxW);
         actions.getChildren().addAll(
                 Ui.button("设为背景", Ui.BTN_HIGHLIGHT, () -> setScreenshotAsBackground(shot)),
-                Ui.button("复制图片", Ui.BTN_NORMAL, () -> {
-                    javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
-                    cc.putImage(img);
-                    javafx.scene.input.Clipboard.getSystemClipboard().setContent(cc);
-                    win.toast("已复制图片", "", 1);
-                }),
+                Ui.button("复制图片", Ui.BTN_NORMAL, () -> copyImageToClipboard(img, shot.getFileName().toString())),
                 Ui.button("打开原图", Ui.BTN_NORMAL, () -> openFolder(shot.toString())),
                 Ui.button("删除", Ui.BTN_RED, () -> {
                     win.setModalCloseHook(null);
@@ -3012,6 +2993,51 @@ public class PageInstanceSetup implements Page {
                 }));
         card.getChildren().addAll(title, big, actions);
         win.showModal(card, true);
+        // card follows the window, width hugs the scaled image
+        win.keepModalFitted(card, () -> {
+            double[] vp = win.modalViewport();
+            double maxW = Math.max(240, vp[0] - 56);
+            double maxH = Math.max(200, vp[1] - 56);
+            double scale = Math.min(1, Math.min(maxW / img.getWidth(),
+                    Math.max(90, maxH - 116) / img.getHeight()));
+            double imgW = Math.max(160, img.getWidth() * scale);
+            double imgH = Math.max(90, img.getHeight() * scale);
+            double cardW = Math.min(maxW, Math.max(260, imgW + 40));
+            card.setMinWidth(Math.min(cardW, 260));
+            card.setPrefWidth(cardW);
+            card.setMaxWidth(cardW);
+            card.setMaxHeight(maxH);
+            card.setPrefHeight(javafx.scene.layout.Region.USE_COMPUTED_SIZE);
+            big.setFitWidth(imgW);
+            big.setFitHeight(imgH);
+            title.setMaxWidth(cardW - 40);
+            actions.setPrefWrapLength(cardW - 40);
+        });
+    }
+
+    private void copyScreenshotToClipboard(Path shot) {
+        String name = shot.getFileName().toString();
+        Threads.start("TCL-Shot-Copy", () -> {
+            javafx.scene.image.Image img;
+            try {
+                img = new javafx.scene.image.Image(shot.toUri().toString(), 0, 0, true, true, false);
+            } catch (Exception e) {
+                javafx.application.Platform.runLater(() -> win.toast("无法复制截图", name, 3));
+                return;
+            }
+            if (img.isError() || img.getWidth() <= 0 || img.getHeight() <= 0) {
+                javafx.application.Platform.runLater(() -> win.toast("无法复制截图", name, 3));
+                return;
+            }
+            javafx.application.Platform.runLater(() -> copyImageToClipboard(img, name));
+        });
+    }
+
+    private void copyImageToClipboard(Image img, String name) {
+        javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
+        cc.putImage(img);
+        javafx.scene.input.Clipboard.getSystemClipboard().setContent(cc);
+        win.toast("已复制图片", name, 1);
     }
 
     private void setScreenshotAsBackground(Path shot) {
@@ -3033,8 +3059,8 @@ public class PageInstanceSetup implements Page {
                 Files.createDirectories(dir);
                 Files.copy(shot, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 javafx.application.Platform.runLater(() -> {
-                    data.set("UiBackgroundType", 0);
-                    win.refreshWallpaper(true);
+                    // use this file, the reset path would fall back to the built-in wallpaper
+                    win.applyWallpaperFile(target);
                     win.toast("已设为背景", shot.getFileName().toString(), 1);
                 });
             } catch (Exception e) {

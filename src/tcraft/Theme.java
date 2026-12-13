@@ -330,6 +330,11 @@ public final class Theme {
         }
     }
 
+    // wallpaper picked on the next load
+    public static void setPendingWallpaper(Path file) {
+        pendingWallpaper = file;
+    }
+
     public static boolean loadCustomWallpaper(Path dir) {
         try {
             if (dir == null || !Files.isDirectory(dir)) return false;

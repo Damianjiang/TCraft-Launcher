@@ -592,6 +592,7 @@ Minecraft、Minecraft 徽标及相关名称、品牌、图像与音效的著作�
 存为预设	Save as preset	存爲預設
 打开所在文件夹	Open folder	打開所在文件夾
 复制图片	Copy image	複製圖片
+无法复制截图	Cannot copy the screenshot	無法複製截圖
 正版皮肤与披风	Premium skin & cape	正版皮膚與披風
 兑换 CDKEY	Redeem CDKEY	兌換 CDKEY
 官网管理	Manage on website	官網管理

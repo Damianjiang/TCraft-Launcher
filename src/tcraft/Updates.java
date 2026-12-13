@@ -427,6 +427,8 @@ public final class Updates {
         body.getChildren().addAll(title, sub, logTitle, logScroll);
         card.getChildren().addAll(body, actions);
         win.showModal(card, false);
+        // cross-version notes can be long, keep the card inside the window
+        win.fitModal(card, logScroll, 520, 120, 300);
     }
 
     private static void showUpdate(MainWindow win, Release release) {
@@ -498,6 +500,7 @@ public final class Updates {
         body.getChildren().addAll(latest, now, logTitle, logScroll);
         card.getChildren().addAll(body, actions);
         win.showModal(card, false);
+        win.fitModal(card, logScroll, 520, 110, 220);
     }
 
     private static volatile boolean updating;

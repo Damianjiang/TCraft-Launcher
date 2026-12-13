@@ -665,6 +665,25 @@ public final class MainWindow {
         });
     }
 
+    // swap to the given wallpaper without a restart
+    public void applyWallpaperFile(Path file) {
+        if (file == null || !Files.isRegularFile(file)) {
+            refreshWallpaper(false);
+            return;
+        }
+        stopVideo();
+        if (data.getInt("UiBackgroundType", 0) == 1) data.set("UiBackgroundType", 0);
+        Theme.setPendingWallpaper(file);
+        Path pictures = Paths.get(data.gameDir, "TCL", "Pictures");
+        if (!Theme.loadCustomWallpaper(pictures)) {
+            refreshWallpaper(true);
+            return;
+        }
+        // decode finishes on a later pulse, onWallpaperReady repaints
+        applyBackground();
+        startWallpaperRotation();
+    }
+
     public void refreshWallpaper(boolean reset) {
         if (reset) Theme.resetWallpaper();
         else {
@@ -3285,6 +3304,70 @@ public final class MainWindow {
         return modalContent != null;
     }
 
+    // current modal area, falls back to window size before first layout
+    public double[] modalViewport() {
+        double w = modalLayer == null ? 0 : modalLayer.getWidth();
+        double h = modalLayer == null ? 0 : modalLayer.getHeight();
+        if (w <= 1) w = stage.getWidth();
+        if (h <= 1) h = stage.getHeight();
+        return new double[]{Math.max(280, w), Math.max(220, h)};
+    }
+
+    private final List<ChangeListener<Number>> modalFitListeners = new ArrayList<>();
+
+    private void dropModalFitListeners() {
+        if (modalLayer != null) {
+            for (ChangeListener<Number> l : modalFitListeners) {
+                modalLayer.widthProperty().removeListener(l);
+                modalLayer.heightProperty().removeListener(l);
+            }
+        }
+        modalFitListeners.clear();
+    }
+
+    // re-run a dialog's own sizing whenever the window changes size
+    public void keepModalFitted(javafx.scene.layout.Region card, Runnable apply) {
+        apply.run();
+        if (modalLayer == null) return;
+        ChangeListener<Number> refit = new ChangeListener<>() {
+            @Override
+            public void changed(javafx.beans.value.ObservableValue<? extends Number> o, Number a, Number b) {
+                if (modalContent == card) {
+                    apply.run();
+                } else {
+                    modalLayer.widthProperty().removeListener(this);
+                    modalLayer.heightProperty().removeListener(this);
+                }
+            }
+        };
+        modalFitListeners.add(refit);
+        modalLayer.widthProperty().addListener(refit);
+        modalLayer.heightProperty().addListener(refit);
+    }
+
+    // width follows the window, height goes to the scroll area
+    public void fitModal(javafx.scene.layout.Region card, ScrollPane area, double wantWidth,
+                         double minAreaHeight, double maxAreaHeight) {
+        keepModalFitted(card, () -> {
+            double[] vp = modalViewport();
+            double w = Math.max(260, Math.min(wantWidth, vp[0] - 36));
+            card.setMinWidth(Math.min(w, 260));
+            card.setPrefWidth(w);
+            card.setMaxWidth(w);
+            card.setMaxHeight(vp[1] - 24);
+            // height follows the content, not only the first layout
+            card.setPrefHeight(javafx.scene.layout.Region.USE_COMPUTED_SIZE);
+            if (area == null) return;
+            // fixed blocks above and below the scroll area
+            double rest = vp[1] - 36 - 214;
+            double h = Math.max(minAreaHeight, Math.min(maxAreaHeight, rest));
+            // cap only, short logs keep their own height
+            area.setPrefViewportHeight(h);
+            area.setMinHeight(Math.min(minAreaHeight, h));
+            area.setMaxHeight(h);
+        });
+    }
+
     public void showModal(Node card, boolean dismissable) {
         showModal(card, dismissable, null);
     }
@@ -3295,6 +3378,7 @@ public final class MainWindow {
         if (modalExit != null) modalExit.stop();
         if (modalEnter != null) modalEnter.stop();
         Color target = mask == null ? Theme.modalMask : mask;
+        dropModalFitListeners();
         Color from = maskColor(modalLayer);
         // 被顶掉的旧弹窗也要放行等待方
         Runnable staleHook = modalCloseHook;
@@ -3420,6 +3504,7 @@ public final class MainWindow {
         if (modalEnter != null) modalEnter.stop();
         if (maskFade != null) maskFade.stop();
         if (modalExit != null) modalExit.stop();
+        dropModalFitListeners();
         // 关闭时推进错误队列
         Errors.onModalDismissed();
         Runnable hook = modalCloseHook;
