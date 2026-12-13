@@ -152,6 +152,8 @@ object TerracottaController {
     }
 
     fun stop(context: Context) {
+        pollJob?.cancel()
+        pollJob = null
         if (initialized) {
             runCatching { TerracottaAndroidAPI.setWaiting() }
         }
@@ -208,7 +210,8 @@ object TerracottaController {
     }
 
     private fun startPolling() {
-        if (pollJob != null) return
+        pollJob?.takeIf { it.isActive }?.let { return }
+        pollJob?.cancel()
         pollJob = scope.launch {
             while (isActive) {
                 if (!initialized) {

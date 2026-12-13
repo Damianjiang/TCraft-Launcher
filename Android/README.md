@@ -2,7 +2,7 @@
 
 TCraft Launcher 的 Android 客户端，使用 Kotlin 与 Jetpack Compose 编写，面向 Android 8.0 及以上、arm64 设备。
 
-> 当前为 **1.0.24 测试版**：启动、版本安装、实例管理、资源下载、账户与设置等主流程可用，实例详情、文件管理、外观与备份能力持续补齐。遇到问题请附版本号、设备型号、Android 版本和日志提交 Issue。
+> 当前为 **1.0.25 测试版**：启动、版本安装、实例管理、资源下载、账户与设置等主流程可用，实例详情、文件管理、外观与备份能力持续补齐。遇到问题请附版本号、设备型号、Android 版本和日志提交 Issue。
 
 ## 功能
 
@@ -32,8 +32,8 @@ TCraft Launcher 的 Android 客户端，使用 Kotlin 与 Jetpack Compose 编写
 Windows 使用 `gradlew.bat`。产物位于 `app/build/outputs/apk/debug/app-debug.apk`。
 
 - 只打包 `arm64-v8a`，x86 模拟器无法安装。
-- `app/src/main/assets` 内含 JRE 与渲染运行库，体积较大，属于运行必需资源。
-- 测试版使用调试签名，正式签名在发布正式版时单独配置。
+- `app/src/main/assets` 内含渲染运行库（LWJGL、Caciocavallo、联机与桥接组件等）；JRE 不随包，首次启动按需下载到应用私有目录。
+- 当前 debug 与 release 均使用调试签名；正式签名在发布正式版前单独配置。
 - 本机 SDK 路径写在 `local.properties`，该文件不入库。
 
 ## 目录
@@ -41,7 +41,7 @@ Windows 使用 `gradlew.bat`。产物位于 `app/build/outputs/apk/debug/app-deb
 ```
 app/src/main/java/top/tcraft/launcher/    Kotlin 源码
 app/src/main/res/                         图标、布局与字符串
-app/src/main/assets/                      JRE、LWJGL 与游戏运行库
+app/src/main/assets/                      LWJGL、Caciocavallo 与游戏运行库
 app/src/main/jniLibs/                    native 预编译库
 gradle/                                   Gradle Wrapper
 ```
@@ -52,7 +52,7 @@ gradle/                                   Gradle Wrapper
 - 安卓相关改动提交到 `android` 分支，或从 `android` 切出功能分支后发起 Pull Request。
 - 不直接向 `main` 合并安卓代码，也不要在 `android` 上提交桌面版构建产物。
 - 提交信息使用 `模块：中文短句`，例如 `下载：修复加载器版本列表`。
-- 构建产物、日志、截图、本机配置和签名文件不提交，规则见仓库根目录 `CONTRIBUTING.md`。
+- 构建产物、日志、截图、本机配置和签名文件不提交，规则见仓库根目录的贡献指南。
 
 ## 版本与发布
 
@@ -62,6 +62,6 @@ gradle/                                   Gradle Wrapper
 
 ## 许可
 
-安卓客户端整体按 [GNU GPLv3](LICENSE) 发布，第三方组件与来源见 [NOTICE.md](NOTICE.md)。仓库根目录的桌面版、文档站与官网仍按 MIT 许可证发布。
+安卓客户端整体按 [GNU GPLv3](LICENSE) 发布，第三方组件与来源见 [NOTICE.md](NOTICE.md)。仓库根目录的桌面版、文档站与官网仍按 MIT 许可证发布；MIT 部分指仓库根目录与桌面/文档/官网，不在本 Android 树内。
 
 Minecraft 是 Mojang / Microsoft 的商标，本项目与其无关。

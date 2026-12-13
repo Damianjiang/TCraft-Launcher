@@ -430,7 +430,7 @@ private fun InstallLoaderCard(
                 showDialog(
                     TclDialog.Info(
                         "${spec.title} 安装器已下载",
-                        "文件：${file.absolutePath}\n\n安装器已保存到本机。按电脑版流程，使用对应安装器把 ${spec.title} 注入实例后即可启动。"
+                        "文件：${file.name}\n\n安装器已保存到本机。按电脑版流程，使用对应安装器把 ${spec.title} 注入实例后即可启动。"
                     )
                 )
             }.onFailure {

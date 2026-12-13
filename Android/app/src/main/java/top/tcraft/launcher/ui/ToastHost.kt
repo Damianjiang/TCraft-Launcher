@@ -85,7 +85,7 @@ private fun ToastItem(toast: ToastMsg, onDismiss: () -> Unit) {
     var remaining by remember(toast.id) { mutableLongStateOf(toast.durationMs.toLong()) }
     var paused by remember(toast.id) { mutableStateOf(false) }
     var exiting by remember(toast.id) { mutableStateOf(false) }
-        var widthPx by remember(toast.id) { mutableFloatStateOf(1f) }
+    var widthPx by remember(toast.id) { mutableFloatStateOf(1f) }
 
     fun dismiss() {
         if (exiting) return
@@ -96,7 +96,7 @@ private fun ToastItem(toast: ToastMsg, onDismiss: () -> Unit) {
                 slide.snapTo(from)
                 dragValue = 0f
             }
-            launch { alpha.animateTo(0f, tween(animDuration(200, LauncherPrefs.animSpeed), easing = LinearEasing)) }
+            launch { alpha.animateTo(0f, tween(animDuration(200, LauncherPrefs.animSpeed), easing = FluentIn3)) }
             launch { slide.animateTo(from + 60f, tween(animDuration(200, LauncherPrefs.animSpeed), easing = FluentIn3)) }
             delay(animDuration(200, LauncherPrefs.animSpeed).toLong())
             onDismiss()
@@ -109,7 +109,7 @@ private fun ToastItem(toast: ToastMsg, onDismiss: () -> Unit) {
             slide.snapTo(0f)
             return@LaunchedEffect
         }
-        launch { alpha.animateTo(1f, tween(animDuration(260, LauncherPrefs.animSpeed), easing = LinearEasing)) }
+        launch { alpha.animateTo(1f, tween(animDuration(260, LauncherPrefs.animSpeed), easing = FluentOut3)) }
         launch { slide.animateTo(0f, tween(animDuration(260, LauncherPrefs.animSpeed), easing = FluentOut3)) }
     }
 
@@ -216,7 +216,7 @@ private fun ToastItem(toast: ToastMsg, onDismiss: () -> Unit) {
             }
             Spacer(Modifier.width(9.dp))
             Column(Modifier.widthIn(max = 344.dp)) {
-                TclText(toast.title, 12.5f, Color(0xFF404040), FontWeight.Bold, lineHeight = 17f)
+                TclText(toast.title, 12.5f, TclColors.Text, FontWeight.Bold, lineHeight = 17f)
                 if (toast.sub.isNotBlank()) {
                     Spacer(Modifier.height(2.dp))
                     TclText(

@@ -38,6 +38,7 @@ import top.tcraft.launcher.AccountStore
 import top.tcraft.launcher.AuthCharacter
 import top.tcraft.launcher.AuthService
 import top.tcraft.launcher.AuthSession
+import top.tcraft.launcher.Lang
 import top.tcraft.launcher.Skins
 import top.tcraft.launcher.ui.TclDialog
 import top.tcraft.launcher.ui.TclIcons
@@ -589,7 +590,7 @@ fun ConfirmDialog(ui: UiController, dialog: TclDialog.Confirm) {
     Spacer(Modifier.height(16.dp))
     DialogButtons {
         TclButton(
-            dialog.confirmText,
+            Lang.translate(dialog.confirmText),
             if (dialog.danger) TclButtonType.Red else TclButtonType.Highlight
         ) {
             ui.close()
@@ -638,7 +639,7 @@ fun DialogField(
     ) {
         if (value.isEmpty()) {
             Text(
-                placeholder,
+                Lang.translate(placeholder),
                 style = tclText(11.5f, TclColors.TextFaint),
                 maxLines = 1
             )

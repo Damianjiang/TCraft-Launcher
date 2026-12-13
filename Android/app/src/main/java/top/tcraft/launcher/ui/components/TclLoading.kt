@@ -249,7 +249,6 @@ fun TclLoadCard(
                     maxLines = 1,
                     modifier = Modifier.weight(1f)
                 )
-                TclText("", 11f, TclColors.TextTertiary)
             }
         }
     }

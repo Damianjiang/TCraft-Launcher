@@ -21,6 +21,7 @@ object MusicPlayer {
     private var player: MediaPlayer? = null
     private var index = -1
     private var pausedForGame = false
+    private var isPreparing = false
 
     fun dir(context: Context): File = File(context.filesDir, "TCL/Music")
 
@@ -83,6 +84,7 @@ object MusicPlayer {
         val list = tracks(ctx)
         available = list.size
         if (list.isEmpty()) return false
+        if (isPreparing) return true
         if (player != null && !playing) {
             return runCatching {
                 player?.start()
@@ -111,17 +113,24 @@ object MusicPlayer {
             mp.setVolume(volume() / 100f, volume() / 100f)
             mp.setOnCompletionListener { nextInternal() }
             mp.setOnErrorListener { _, _, _ ->
+                isPreparing = false
                 playing = false
                 nextInternal()
                 true
             }
-            mp.prepare()
-            mp.start()
+            mp.setOnPreparedListener {
+                isPreparing = false
+                runCatching { it.start() }
+                player = mp
+                playing = true
+                trackName = file.nameWithoutExtension
+            }
             player = mp
-            playing = true
-            trackName = file.nameWithoutExtension
+            isPreparing = true
+            mp.prepareAsync()
             true
         }.getOrElse {
+            isPreparing = false
             playing = false
             trackName = ""
             false
@@ -161,7 +170,7 @@ object MusicPlayer {
     }
 
     fun resume() {
-        if (player == null) return
+        if (player == null || isPreparing) return
         runCatching {
             player?.start()
             playing = true
@@ -176,6 +185,7 @@ object MusicPlayer {
     }
 
     private fun releasePlayer() {
+        isPreparing = false
         runCatching { player?.stop() }
         runCatching { player?.release() }
         player = null

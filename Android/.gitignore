@@ -30,3 +30,20 @@ captures/
 
 # Keep the Gradle wrapper
 !gradle/wrapper/gradle-wrapper.jar
+
+# screenshots and captures
+screenshots/
+.vscode/
+# more build outputs
+*.apks
+*.aar
+*.bundle
+# signing material
+*.p12
+*.pkcs12
+*.bks
+# runtime dumps
+*.hprof
+hs_err_pid*
+*.pid
+launcher.lock

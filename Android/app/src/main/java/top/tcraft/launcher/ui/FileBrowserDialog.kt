@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import top.tcraft.launcher.InstanceFiles
 import top.tcraft.launcher.InstanceTools
+import top.tcraft.launcher.Lang
 import top.tcraft.launcher.ui.components.DialogButtons
 import top.tcraft.launcher.ui.components.DialogTitle
 import top.tcraft.launcher.ui.components.DividerLine
@@ -71,11 +72,11 @@ fun FileBrowserDialog(ui: UiController, dialog: TclDialog.FileBrowser) {
     fun copyInto(targetDir: File) {
         val sources = clipboard.filter { it.exists() }
         if (sources.isEmpty()) {
-            error = "剪贴板里的文件已不存在"
+            error = Lang.translate("剪贴板里的文件已不存在")
             return
         }
         if (sources.any { targetDir.absolutePath == it.absolutePath || targetDir.absolutePath.startsWith(it.absolutePath + File.separator) }) {
-            error = "不能把文件夹复制到它自己里面"
+            error = Lang.translate("不能把文件夹复制到它自己里面")
             return
         }
         var done = 0
@@ -95,7 +96,7 @@ fun FileBrowserDialog(ui: UiController, dialog: TclDialog.FileBrowser) {
         cutting = false
         refresh()
         error = null
-        ui.toast("粘贴完成", "已处理 $done 项", if (done > 0) 0 else 2)
+        ui.toast(Lang.translate("粘贴完成"), Lang.translate("已处理 $done 项"), if (done > 0) 0 else 2)
     }
 
     fun deleteFiles(files: List<File>) {
@@ -106,7 +107,7 @@ fun FileBrowserDialog(ui: UiController, dialog: TclDialog.FileBrowser) {
         pendingDelete = emptyList()
         refresh()
         leaveSelection()
-        ui.toast("已删除", "$done 项")
+        ui.toast(Lang.translate("已删除"), "$done 项")
     }
 
     DialogTitle(dialog.title)
@@ -121,80 +122,80 @@ fun FileBrowserDialog(ui: UiController, dialog: TclDialog.FileBrowser) {
     )
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-        TclButton("新建文件夹", TclButtonType.Normal, Modifier.height(26.dp)) {
+        TclButton(Lang.translate("新建文件夹"), TclButtonType.Normal, Modifier.height(26.dp)) {
             creating = true
             newName = ""
             error = null
         }
-        TclButton(if (selecting) "完成" else "选择", TclButtonType.Normal, Modifier.height(26.dp)) {
+        TclButton(if (selecting) Lang.translate("完成") else Lang.translate("选择"), TclButtonType.Normal, Modifier.height(26.dp)) {
             selecting = !selecting
             if (!selecting) selected = emptySet()
         }
         if (clipboard.isNotEmpty()) {
-            TclButton(if (cutting) "粘贴（移动）" else "粘贴（复制）", TclButtonType.Theme, Modifier.height(26.dp)) {
+            TclButton(if (cutting) Lang.translate("粘贴（移动）") else Lang.translate("粘贴（复制）"), TclButtonType.Theme, Modifier.height(26.dp)) {
                 copyInto(current)
             }
         }
-        TclButton("刷新", TclButtonType.Normal, Modifier.height(26.dp)) { refresh() }
+        TclButton(Lang.translate("刷新"), TclButtonType.Normal, Modifier.height(26.dp)) { refresh() }
     }
     if (creating) {
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TclInputField(newName, "新文件夹名称", Modifier.weight(1f), height = 30.dp) { newName = it }
+            TclInputField(newName, Lang.translate("新文件夹名称"), Modifier.weight(1f), height = 30.dp) { newName = it }
             Spacer(Modifier.width(5.dp))
-            TclButton("创建", TclButtonType.Theme, Modifier.height(28.dp)) {
+            TclButton(Lang.translate("创建"), TclButtonType.Theme, Modifier.height(28.dp)) {
                 val name = newName.trim()
                 if (name.isBlank() || name.contains('/') || name.contains('\\')) {
-                    error = "文件夹名称不能为空或包含斜杠"
+                    error = Lang.translate("文件夹名称不能为空或包含斜杠")
                 } else {
                     val target = File(current, name)
                     if (target.exists()) {
-                        error = "同名文件夹已存在"
+                        error = Lang.translate("同名文件夹已存在")
                     } else if (target.mkdirs()) {
                         creating = false
                         refresh()
                     } else {
-                        error = "创建失败，请检查存储权限"
+                        error = Lang.translate("创建失败，请检查存储权限")
                     }
                 }
             }
             Spacer(Modifier.width(4.dp))
-            TclButton("取消", TclButtonType.Normal, Modifier.height(28.dp)) { creating = false }
+            TclButton(Lang.translate("取消"), TclButtonType.Normal, Modifier.height(28.dp)) { creating = false }
         }
     }
     if (selected.isNotEmpty()) {
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            TclText("已选 ${selected.size} 项", 10.5f, TclColors.TextSecondary)
-            TclButton("复制", TclButtonType.Normal, Modifier.height(26.dp)) {
+            TclText(Lang.translate("已选 ${selected.size} 项"), 10.5f, TclColors.TextSecondary)
+            TclButton(Lang.translate("复制"), TclButtonType.Normal, Modifier.height(26.dp)) {
                 clipboard = selected.map { File(current, it) }.filter { it.exists() }
                 cutting = false
                 leaveSelection()
-                ui.toast("已复制", "${clipboard.size} 项")
+                ui.toast(Lang.translate("已复制"), "${clipboard.size} 项")
             }
-            TclButton("剪切", TclButtonType.Normal, Modifier.height(26.dp)) {
+            TclButton(Lang.translate("剪切"), TclButtonType.Normal, Modifier.height(26.dp)) {
                 clipboard = selected.map { File(current, it) }.filter { it.exists() }
                 cutting = true
                 leaveSelection()
-                ui.toast("已剪切", "${clipboard.size} 项")
+                ui.toast(Lang.translate("已剪切"), "${clipboard.size} 项")
             }
-            TclButton("分享", TclButtonType.Normal, Modifier.height(26.dp)) {
+            TclButton(Lang.translate("分享"), TclButtonType.Normal, Modifier.height(26.dp)) {
                 val first = selected.map { File(current, it) }.firstOrNull { it.isFile }
                 if (first == null || !InstanceFiles.share(context, first)) {
-                    ui.toast("无法分享", "请选择单个文件")
+                    ui.toast(Lang.translate("无法分享"), Lang.translate("请选择单个文件"))
                 }
             }
-            TclButton("重命名", TclButtonType.Normal, Modifier.height(26.dp)) {
+            TclButton(Lang.translate("重命名"), TclButtonType.Normal, Modifier.height(26.dp)) {
                 val first = selected.map { File(current, it) }.firstOrNull()
                 if (first == null) {
-                    ui.toast("请选择一项", "")
+                    ui.toast(Lang.translate("请选择一项"), "")
                 } else {
                     renaming = first
                     renameText = first.name
                     error = null
                 }
             }
-            TclButton("删除", TclButtonType.Red, Modifier.height(26.dp)) {
+            TclButton(Lang.translate("删除"), TclButtonType.Red, Modifier.height(26.dp)) {
                 pendingDelete = selected.map { File(current, it) }.filter { it.exists() }
             }
         }
@@ -202,10 +203,10 @@ fun FileBrowserDialog(ui: UiController, dialog: TclDialog.FileBrowser) {
     if (pendingDelete.isNotEmpty()) {
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TclText("删除 ${pendingDelete.size} 项？此操作不可恢复。", 10.5f, TclColors.RedDark, modifier = Modifier.weight(1f))
-            TclButton("删除", TclButtonType.Red, Modifier.height(26.dp)) { deleteFiles(pendingDelete) }
+            TclText(Lang.translate("删除 ${pendingDelete.size} 项？此操作不可恢复。"), 10.5f, TclColors.RedDark, modifier = Modifier.weight(1f))
+            TclButton(Lang.translate("删除"), TclButtonType.Red, Modifier.height(26.dp)) { deleteFiles(pendingDelete) }
             Spacer(Modifier.width(4.dp))
-            TclButton("取消", TclButtonType.Normal, Modifier.height(26.dp)) { pendingDelete = emptyList() }
+            TclButton(Lang.translate("取消"), TclButtonType.Normal, Modifier.height(26.dp)) { pendingDelete = emptyList() }
         }
     }
     if (error != null) {
@@ -229,34 +230,34 @@ fun FileBrowserDialog(ui: UiController, dialog: TclDialog.FileBrowser) {
             ) {
                 TclIcon(TclIcons.arrow_left, 16.dp, TclColors.Accent)
                 Spacer(Modifier.width(8.dp))
-                TclText("返回上一级", 12f, TclColors.Accent)
+                TclText(Lang.translate("返回上一级"), 12f, TclColors.Accent)
             }
             DividerLine()
         }
         if (entries.isEmpty()) {
-            TclText("此目录为空", 12f, TclColors.TextTertiary)
+            TclText(Lang.translate("此目录为空"), 12f, TclColors.TextTertiary)
         }
         entries.forEachIndexed { index, file ->
             val checked = selected.contains(file.name)
             if (renaming?.absolutePath == file.absolutePath) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TclInputField(renameText, "新名称", Modifier.weight(1f), height = 30.dp) { renameText = it }
+                    TclInputField(renameText, Lang.translate("新名称"), Modifier.weight(1f), height = 30.dp) { renameText = it }
                     Spacer(Modifier.width(4.dp))
-                    TclButton("保存", TclButtonType.Theme, Modifier.height(28.dp)) {
+                    TclButton(Lang.translate("保存"), TclButtonType.Theme, Modifier.height(28.dp)) {
                         val name = renameText.trim()
                         if (name.isBlank() || name.contains('/') || name.contains('\\')) {
-                            error = "名称不能为空或包含斜杠"
+                            error = Lang.translate("名称不能为空或包含斜杠")
                         } else if (File(current, name).exists()) {
-                            error = "同名文件已存在"
+                            error = Lang.translate("同名文件已存在")
                         } else if (file.renameTo(File(current, name))) {
                             renaming = null
                             refresh()
                         } else {
-                            error = "重命名失败"
+                            error = Lang.translate("重命名失败")
                         }
                     }
                     Spacer(Modifier.width(4.dp))
-                    TclButton("取消", TclButtonType.Normal, Modifier.height(28.dp)) { renaming = null }
+                    TclButton(Lang.translate("取消"), TclButtonType.Normal, Modifier.height(28.dp)) { renaming = null }
                 }
             } else {
                 Row(
@@ -267,8 +268,8 @@ fun FileBrowserDialog(ui: UiController, dialog: TclDialog.FileBrowser) {
                                 path = file.absolutePath
                                 leaveSelection()
                             }
-                            !InstanceFiles.share(context, file) -> ui.toast("无法打开", file.name)
-                            else -> ui.toast("已打开分享", file.name)
+                            !InstanceFiles.share(context, file) -> ui.toast(Lang.translate("无法打开"), file.name)
+                            else -> ui.toast(Lang.translate("已打开分享"), file.name)
                         }
                     },
                     verticalAlignment = Alignment.CenterVertically
@@ -299,12 +300,12 @@ fun FileBrowserDialog(ui: UiController, dialog: TclDialog.FileBrowser) {
     Spacer(Modifier.height(8.dp))
     DialogButtons {
         if (clipboard.isNotEmpty()) {
-            TclButton("取消剪贴", TclButtonType.Normal, Modifier.height(34.dp)) {
+            TclButton(Lang.translate("取消剪贴"), TclButtonType.Normal, Modifier.height(34.dp)) {
                 clipboard = emptyList()
                 cutting = false
             }
         }
-        TclButton("关闭", TclButtonType.Theme, Modifier.height(34.dp)) { ui.close() }
+        TclButton(Lang.translate("关闭"), TclButtonType.Theme, Modifier.height(34.dp)) { ui.close() }
     }
 }
 

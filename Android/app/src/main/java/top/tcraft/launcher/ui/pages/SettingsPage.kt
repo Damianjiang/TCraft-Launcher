@@ -27,12 +27,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -61,6 +63,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import top.tcraft.launcher.ApkUpdater
 import top.tcraft.launcher.AppLog
 import top.tcraft.launcher.DownloadMonitor
 import top.tcraft.launcher.BuildConfig
@@ -171,14 +174,18 @@ fun SettingsPage(
                 }
                 SideNavItem("返回", TclIcons.arrow_left, height = 34.dp, onClick = onBack)
             }) {
-            Column(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = edge, end = edge, top = if (narrow) 16.dp else 22.dp, bottom = 30.dp)
-            ) {
-                AnimatedSectionHost(section, Modifier.fillMaxWidth()) { current ->
+            AnimatedSectionHost(section, Modifier.weight(1f).fillMaxHeight()) { current ->
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(remember(current) { ScrollState(0) })
+                        .padding(
+                            start = edge,
+                            end = edge,
+                            top = if (narrow) 16.dp else 22.dp,
+                            bottom = 30.dp
+                        )
+                ) {
                     when (current) {
                         "launch" -> AutoCascadeContent(current) { LaunchSettings(showDialog, onToast) }
                         "link" -> AutoCascadeContent(current) { LinkSettings(showDialog, onToast) }
@@ -328,11 +335,11 @@ private fun UiSettings(showDialog: (TclDialog) -> Unit, onToast: (String, String
                             Box(Modifier.weight(1f).height(22.dp)) {
                                 TclRadio(
                                     selected = theme == index,
-                                    text = preset.name,
+                                    text = top.tcraft.launcher.Lang.translate(preset.name),
                                     enabled = top.tcraft.launcher.LauncherPrefs.isThemeUnlocked(index)
                                 ) {
                                     top.tcraft.launcher.LauncherPrefs.updateTheme(index)
-                                    onToast("主题已切换", preset.name)
+                                    onToast("主题已切换", top.tcraft.launcher.Lang.translate(preset.name))
                                 }
                             }
                         }
@@ -1103,6 +1110,9 @@ private fun SystemSettings(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
+    var updateInfo by remember { mutableStateOf<ApkUpdater.Info?>(null) }
+    var downloading by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf(0f) }
     val downloadSource = LauncherPrefs.settingInt("SystemDownloadSource", 2).coerceIn(0, 2)
     val versionSource = LauncherPrefs.settingInt("SystemVersionSource", 0).coerceIn(0, 2)
     val downloadMode = LauncherPrefs.settingInt("SystemDownloadMode", 0).coerceIn(0, 1)
@@ -1233,36 +1243,84 @@ private fun SystemSettings(
         }
     }
     Spacer(Modifier.height(12.dp))
-    GlassCard(title = "启动器") {
-        SettingRow("当前版本", "Android ${Build.VERSION.RELEASE} · ${BuildConfig.VERSION_NAME}") {
-            TclButton(
-                if (checking) "检查中…" else "检查更新",
-                TclButtonType.Highlight,
-                Modifier.height(28.dp)
-            ) {
-                if (checking) return@TclButton
-                checking = true
-                scope.launch {
-                    val result = runCatching { MiscService.latestRelease() }
+    fun startCheck() {
+        checking = true
+        scope.launch {
+            ApkUpdater.check(context)
+                .onSuccess { info ->
                     checking = false
-                    result.onSuccess { release ->
-                        if (release == null) {
-                            onToast("检查更新失败", "没有找到 Android 版本")
-                            return@onSuccess
-                        }
-                        val newer = MiscService.isNewer(release.first, BuildConfig.VERSION_NAME)
+                    updateInfo = info.takeIf { it.newer }
+                    if (!info.newer) {
                         showDialog(
                             TclDialog.Info(
                                 "检查更新",
-                                "当前 Android 版本：${BuildConfig.VERSION_NAME}\n" +
-                                    "GitHub 最新 Android 版本：v${release.first}\n\n" +
-                                    if (newer) "发现新版本，可在实用工具中打开下载页。" else "已是最新版本。"
+                                "已是最新版本。当前版本 v${BuildConfig.VERSION_NAME}，GitHub 最新版本 v${info.versionName}。"
                             )
                         )
-                    }.onFailure {
-                        onToast("检查更新失败", it.message ?: "无法连接 GitHub")
                     }
                 }
+                .onFailure { e ->
+                    checking = false
+                    onToast("检查更新失败", e.message ?: "无法连接 GitHub")
+                }
+        }
+    }
+
+    fun startDownload(info: ApkUpdater.Info) {
+        if (info.apkUrl == null) {
+            MiscService.openUrl(context, info.pageUrl)
+            return
+        }
+        downloading = true
+        progress = 0f
+        scope.launch {
+            ApkUpdater.download(context, info, onProgress = { progress = it })
+                .onSuccess { file ->
+                    downloading = false
+                    if (ApkUpdater.install(context, file)) {
+                        onToast("正在安装更新", "v${info.versionName}")
+                    } else {
+                        onToast("无法拉起安装", "已打开 Releases 页面")
+                        MiscService.openUrl(context, info.pageUrl)
+                    }
+                }
+                .onFailure { e ->
+                    downloading = false
+                    onToast("下载更新失败", e.message ?: "网络错误")
+                }
+        }
+    }
+
+    val updateBusy = checking || downloading
+    val updateButtonLabel = when {
+        checking -> "检查中…"
+        downloading -> "下载中 ${(progress * 100).toInt()}%"
+        updateInfo != null -> "立即更新"
+        else -> "检查更新"
+    }
+
+    GlassCard(title = "启动器") {
+        SettingRow("当前版本", "Android ${Build.VERSION.RELEASE} · ${BuildConfig.VERSION_NAME}") {
+            TclButton(
+                updateButtonLabel,
+                TclButtonType.Highlight,
+                Modifier.height(28.dp),
+                enabled = !updateBusy
+            ) {
+                val pending = updateInfo
+                if (pending != null) startDownload(pending) else startCheck()
+            }
+        }
+        updateInfo?.let { info ->
+            Spacer(Modifier.height(6.dp))
+            TclText("最新版本：v${info.versionName}", 13f, TclColors.Accent, FontWeight.SemiBold)
+            if (info.notes.isNotBlank()) {
+                Spacer(Modifier.height(3.dp))
+                TclText(info.notes.trim(), 11.5f, TclColors.TextSecondary, lineHeight = 16f)
+            }
+            if (info.apkUrl == null) {
+                Spacer(Modifier.height(3.dp))
+                TclText("该版本未提供安装包，请前往 Releases 页面下载。", 11f, TclColors.TextTertiary)
             }
         }
         TclCheckbox(
@@ -1503,7 +1561,7 @@ private fun JavaSettings(
 
     GlassCard(title = "Java 版本") {
         listOf(8, 17, 21, 25).forEachIndexed { index, major ->
-            JavaVersionRow(major) { tick++ }
+            JavaVersionRow(major, showDialog) { tick++ }
             if (index != 3) DividerLine()
         }
     }
@@ -1614,7 +1672,7 @@ private fun JavaSettings(
 }
 
 @Composable
-private fun JavaVersionRow(major: Int, onChanged: () -> Unit) {
+private fun JavaVersionRow(major: Int, showDialog: (TclDialog) -> Unit, onChanged: () -> Unit) {
     val context = LocalContext.current
     val java = JreManager.javaPath(context, major)
     val installed = java.isFile
@@ -1662,11 +1720,21 @@ private fun JavaVersionRow(major: Int, onChanged: () -> Unit) {
                 }
                 Spacer(Modifier.width(4.dp))
                 TclIconButton(TclIcons.trash_2, 22.dp, 12.dp) {
-                    java.parentFile?.parentFile?.deleteRecursively()
-                    if (LauncherPrefs.settingString("JavaDefaultPath") == java.absolutePath) {
-                        LauncherPrefs.setSetting("JavaDefaultPath", "")
-                    }
-                    onChanged()
+                    val dir = java.parentFile?.parentFile
+                    showDialog(
+                        TclDialog.Confirm(
+                            "删除 Java",
+                            "将删除 ${dir?.name ?: "该运行时目录"}，不可恢复。",
+                            "删除",
+                            true
+                        ) {
+                            dir?.deleteRecursively()
+                            if (LauncherPrefs.settingString("JavaDefaultPath") == java.absolutePath) {
+                                LauncherPrefs.setSetting("JavaDefaultPath", "")
+                            }
+                            onChanged()
+                        }
+                    )
                 }
             }
             JreManager.archSupported(major) -> TclButton("下载", TclButtonType.Normal, Modifier.height(26.dp)) {
@@ -1682,14 +1750,26 @@ private fun LogSettings(
     onToast: (String, String) -> Unit
 ) {
     val context = LocalContext.current
-    var tick by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    var raw by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var autoScroll by remember { mutableStateOf(true) }
-    val level = LauncherPrefs.settingInt("UiLogLevel", 0).coerceIn(0, 2)
+    var rawSizeLabel by remember { mutableStateOf("") }
+    var filteredText by remember { mutableStateOf("") }
+    var lineCount by remember { mutableIntStateOf(0) }
+    var visibleLines by remember { mutableStateOf<List<String>>(emptyList()) }
+    var level by remember { mutableIntStateOf(LauncherPrefs.settingInt("UiLogLevel", 0).coerceIn(0, 2)) }
     val wrap = LauncherPrefs.settingBool("UiLogWrap", true)
     val levelNames = listOf("全部级别", "警告及错误", "仅错误")
-    val raw = remember(tick) { AppLog.readTail() }
-    val filtered = remember(raw, level, query) { AppLog.filter(raw, level, query) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var visible by remember { mutableStateOf(true) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            visible = event == androidx.lifecycle.Lifecycle.Event.ON_START
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val scrollState = rememberScrollState()
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain")
@@ -1697,7 +1777,7 @@ private fun LogSettings(
         if (uri != null) {
             runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { output ->
-                    output.write(filtered.toByteArray(Charsets.UTF_8))
+                    output.write(filteredText.toByteArray(Charsets.UTF_8))
                 }
             }.onSuccess {
                 onToast("导出完成", "launcher-current.log")
@@ -1708,12 +1788,30 @@ private fun LogSettings(
     }
 
     LaunchedEffect(Unit) {
-        while (true) {
+        while (isActive) {
+            if (visible) {
+                val snapshot = withContext(Dispatchers.IO) {
+                    AppLog.readTail() to DownloadMonitor.formatBytes(AppLog.sizeBytes())
+                }
+                raw = snapshot.first
+                rawSizeLabel = snapshot.second
+            }
             delay(1000)
-            tick += 1
         }
     }
-    LaunchedEffect(filtered, autoScroll) {
+
+    LaunchedEffect(raw, level, query) {
+        val result = withContext(Dispatchers.IO) {
+            val text = AppLog.filter(raw, level, query)
+            val lines = text.lineSequence().toList()
+            Triple(text, lines.size, lines.takeLast(600))
+        }
+        filteredText = result.first
+        lineCount = result.second
+        visibleLines = result.third
+    }
+
+    LaunchedEffect(visibleLines, autoScroll) {
         if (autoScroll && scrollState.maxValue > 0) {
             scrollState.animateScrollTo(scrollState.maxValue)
         }
@@ -1723,6 +1821,7 @@ private fun LogSettings(
     Row(verticalAlignment = Alignment.CenterVertically) {
         TclDropdown(levelNames, level, width = 106.dp) { i ->
             LauncherPrefs.setSetting("UiLogLevel", i)
+            level = i
         }
         Spacer(Modifier.width(7.dp))
         SearchField(query, "搜索日志内容", Modifier.weight(1f)) { query = it }
@@ -1740,9 +1839,11 @@ private fun LogSettings(
                     "清理",
                     true
                 ) {
-                    AppLog.clear()
-                    tick += 1
-                    onToast("日志已清理", "")
+                    scope.launch {
+                        withContext(Dispatchers.IO) { AppLog.clear() }
+                        raw = withContext(Dispatchers.IO) { AppLog.readTail() }
+                        onToast("日志已清理", "")
+                    }
                 }
             )
         }
@@ -1753,7 +1854,7 @@ private fun LogSettings(
     Spacer(Modifier.height(6.dp))
     GlassCard {
         TclCheckbox(autoScroll, "自动滚动到最新日志") { autoScroll = it }
-        if (filtered.isEmpty()) {
+        if (filteredText.isEmpty()) {
             Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
                 TclText("暂无匹配的日志", 12f, TclColors.TextTertiary)
             }
@@ -1765,7 +1866,7 @@ private fun LogSettings(
                         .heightIn(min = 180.dp, max = 360.dp)
                         .verticalScroll(scrollState)
                 ) {
-                    filtered.lineSequence().forEach { line ->
+                    visibleLines.forEach { line ->
                         Text(
                             text = line,
                             style = TextStyle(
@@ -1788,7 +1889,7 @@ private fun LogSettings(
         }
         Spacer(Modifier.height(6.dp))
         TclText(
-            "实时监听 ${AppLog.file().name} · ${filtered.lineSequence().count()} 行 · ${DownloadMonitor.formatBytes(AppLog.sizeBytes())}",
+            "实时监听 ${AppLog.file().name} · ${lineCount} 行 · $rawSizeLabel",
             11f,
             TclColors.TextTertiary
         )
@@ -1802,26 +1903,49 @@ private fun LogSettings(
 @Composable
 private fun CacheSettings(onToast: (String, String) -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var refresh by remember { mutableIntStateOf(0) }
-    val cacheSize = remember(refresh) { MiscService.cacheSize(context) }
-    val codeSize = remember(refresh) { MiscService.codeCacheSize(context) }
-    val logSize = remember(refresh) { AppLog.sizeBytes() }
-    val total = cacheSize + codeSize + logSize
-    val maxSize = maxOf(cacheSize, codeSize, logSize, 1L)
+    var cacheSize by remember(refresh) { mutableStateOf<Long?>(null) }
+    var codeSize by remember(refresh) { mutableStateOf<Long?>(null) }
+    var logSize by remember(refresh) { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(refresh) {
+        val stats = withContext(Dispatchers.IO) {
+            Triple(MiscService.cacheSize(context), MiscService.codeCacheSize(context), AppLog.sizeBytes())
+        }
+        cacheSize = stats.first
+        codeSize = stats.second
+        logSize = stats.third
+    }
+
+    val cache = cacheSize ?: 0L
+    val code = codeSize ?: 0L
+    val log = logSize ?: 0L
+    val total = cache + code + log
+    val maxSize = maxOf(cache, code, log, 1L)
+    val computing = cacheSize == null || codeSize == null || logSize == null
+
+    fun sizeLabel(value: Long?): String =
+        if (value == null) "计算中" else DownloadMonitor.formatBytes(value)
 
     PageHeader("存储与清理", "查看实际缓存占用，清理不会删除账户、实例与存档。")
     GlassCard(title = "存储总览") {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TclText(DownloadMonitor.formatBytes(total), 21f, TclColors.Accent, FontWeight.Bold)
+            TclText(
+                if (computing) "计算中" else DownloadMonitor.formatBytes(total),
+                21f,
+                TclColors.Accent,
+                FontWeight.Bold
+            )
             Spacer(Modifier.width(8.dp))
             TclText("可清理缓存", 11.5f, TclColors.TextSecondary)
             Spacer(Modifier.weight(1f))
             TclButton("刷新", TclButtonType.Normal, Modifier.height(26.dp)) { refresh += 1 }
         }
         Spacer(Modifier.height(4.dp))
-        SizeBar("应用缓存", DownloadMonitor.formatBytes(cacheSize), cacheSize.toFloat() / maxSize)
-        SizeBar("代码缓存", DownloadMonitor.formatBytes(codeSize), codeSize.toFloat() / maxSize)
-        SizeBar("日志文件", DownloadMonitor.formatBytes(logSize), logSize.toFloat() / maxSize)
+        SizeBar("应用缓存", sizeLabel(cacheSize), cache.toFloat() / maxSize)
+        SizeBar("代码缓存", sizeLabel(codeSize), code.toFloat() / maxSize)
+        SizeBar("日志文件", sizeLabel(logSize), log.toFloat() / maxSize)
         Spacer(Modifier.height(4.dp))
         TclText(
             "应用缓存包含远程图标、版本清单、皮肤图片、下载临时包与解压临时目录。",
@@ -1834,31 +1958,42 @@ private fun CacheSettings(onToast: (String, String) -> Unit) {
     GlassCard(title = "清理") {
         SettingRow("应用缓存", "远程图标、版本清单、皮肤图片与下载临时文件") {
             TclButton("清理", TclButtonType.Normal, Modifier.height(25.dp)) {
-                val freed = MiscService.clearCache(context)
-                refresh += 1
-                onToast("已清理应用缓存", DownloadMonitor.formatBytes(freed))
+                scope.launch {
+                    val freed = withContext(Dispatchers.IO) { MiscService.clearCache(context) }
+                    refresh += 1
+                    onToast("已清理应用缓存", DownloadMonitor.formatBytes(freed))
+                }
             }
         }
         SettingRow("代码缓存", "系统生成的编译缓存，会自动恢复") {
             TclButton("清理", TclButtonType.Normal, Modifier.height(25.dp)) {
-                val freed = MiscService.clearCodeCache(context)
-                refresh += 1
-                onToast("已清理代码缓存", DownloadMonitor.formatBytes(freed))
+                scope.launch {
+                    val freed = withContext(Dispatchers.IO) { MiscService.clearCodeCache(context) }
+                    refresh += 1
+                    onToast("已清理代码缓存", DownloadMonitor.formatBytes(freed))
+                }
             }
         }
         SettingRow("日志文件", "清空当前启动器日志") {
             TclButton("清理", TclButtonType.Normal, Modifier.height(25.dp)) {
-                val freed = AppLog.sizeBytes()
-                AppLog.clear()
-                refresh += 1
-                onToast("已清理日志", DownloadMonitor.formatBytes(freed))
+                scope.launch {
+                    val freed = withContext(Dispatchers.IO) {
+                        AppLog.sizeBytes().also { AppLog.clear() }
+                    }
+                    refresh += 1
+                    onToast("已清理日志", DownloadMonitor.formatBytes(freed))
+                }
             }
         }
         Spacer(Modifier.height(5.dp))
         TclButton("清理全部缓存", TclButtonType.Red) {
-            val freed = MiscService.clearCache(context) + MiscService.clearCodeCache(context)
-            refresh += 1
-            onToast("已清理全部缓存", DownloadMonitor.formatBytes(freed))
+            scope.launch {
+                val freed = withContext(Dispatchers.IO) {
+                    MiscService.clearCache(context) + MiscService.clearCodeCache(context)
+                }
+                refresh += 1
+                onToast("已清理全部缓存", DownloadMonitor.formatBytes(freed))
+            }
         }
     }
     Spacer(Modifier.height(12.dp))
@@ -2240,7 +2375,7 @@ private fun SizeBar(label: String, value: String, ratio: Float) {
                 .weight(1f)
                 .height(7.dp)
                 .clip(RoundedCornerShape(4.dp))
-                .background(Color(0xFFE3E0D6))
+                .background(TclColors.fieldBg)
         ) {
             Box(
                 Modifier

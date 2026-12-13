@@ -46,8 +46,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.tcraft.launcher.BuildConfig
 import top.tcraft.launcher.GameLauncher
+import top.tcraft.launcher.GamePaths
 import top.tcraft.launcher.InstanceStore
 import top.tcraft.launcher.JreManager
+import top.tcraft.launcher.Lang
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.NativeGameLauncher
 import top.tcraft.launcher.R
@@ -118,7 +120,7 @@ fun FirstRunSetup(onFinished: () -> Unit) {
         if (showFeedback) {
             Toast.makeText(
                 context,
-                if (storageGranted) "权限状态已刷新" else "应用目录可直接使用；自定义目录需要所有文件访问",
+                if (storageGranted) Lang.translate("权限状态已刷新") else Lang.translate("应用目录可直接使用；自定义目录需要所有文件访问"),
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -534,7 +536,7 @@ private fun PermissionStep(
 ) {
     SetupSection("访问权限") {
         TclText(
-            "授权后，新实例默认放在 /storage/emulated/0/FCL/.minecraft；未授权时会退回应用私有目录，之后可在设置中更改。",
+            "授权后，新实例默认放在 ${GamePaths.sharedRoot().absolutePath}；未授权时会退回应用私有目录，之后可在设置中更改。",
             11f,
             TclColors.TextSecondary,
             lineHeight = 16f

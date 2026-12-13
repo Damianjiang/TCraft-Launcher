@@ -34,7 +34,8 @@ import top.tcraft.launcher.BuildConfig
 import top.tcraft.launcher.NetworkSettings
 import top.tcraft.launcher.Skins
 import java.net.URL
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
+import java.util.LinkedHashMap
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -42,8 +43,19 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
 
-private val skinCache = ConcurrentHashMap<String, Bitmap>()
-private val capeCache = ConcurrentHashMap<String, Bitmap>()
+private const val SKIN_CACHE_MAX = 32
+private val skinCache = Collections.synchronizedMap(LinkedHashMap<String, Bitmap>())
+private val capeCache = Collections.synchronizedMap(LinkedHashMap<String, Bitmap>())
+
+private fun putLimited(map: MutableMap<String, Bitmap>, key: String, value: Bitmap) {
+    synchronized(map) {
+        map[key] = value
+        if (map.size > SKIN_CACHE_MAX) {
+            val oldest = map.keys.firstOrNull()
+            if (oldest != null) map.remove(oldest)
+        }
+    }
+}
 
 fun clearSkin3DCache() {
     skinCache.clear()
@@ -71,7 +83,7 @@ private fun loadCape(uuid: String): Bitmap? {
             connection.disconnect()
         }
     }.getOrNull()
-    if (bitmap != null) capeCache[uuid] = bitmap
+    if (bitmap != null) putLimited(capeCache, uuid, bitmap)
     return bitmap
 }
 
@@ -96,7 +108,7 @@ private fun loadSkin(uuid: String): Bitmap? {
             connection.disconnect()
         }
     }.getOrNull()
-    if (bitmap != null) skinCache[uuid] = bitmap
+    if (bitmap != null) putLimited(skinCache, uuid, bitmap)
     return bitmap
 }
 
@@ -107,7 +119,7 @@ private fun loadLocalSkin(path: String): Bitmap? {
     val bitmap = if (decoded.width < 64 || decoded.height < 32 || decoded.width % 32 != 0) null
     else if (decoded.width > 512) Bitmap.createScaledBitmap(decoded, 512, 512 * decoded.height / decoded.width, true)
     else decoded
-    if (bitmap != null) skinCache[path] = bitmap
+    if (bitmap != null) putLimited(skinCache, path, bitmap)
     return bitmap
 }
 

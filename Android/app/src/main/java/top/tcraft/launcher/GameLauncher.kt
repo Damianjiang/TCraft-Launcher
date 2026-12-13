@@ -11,6 +11,9 @@ import java.util.concurrent.TimeUnit
 object GameLauncher {
     const val EXTRA_GAME_EXIT = "game_exit"
 
+    private val launchLock = Any()
+
+    @Volatile
     var runningInstance: String? = null
         private set
     var lastStatus: String = ""
@@ -127,9 +130,6 @@ object GameLauncher {
                 }
                 AccountStore.replace(index, refreshed.getOrThrow())
             }
-            if (InstanceConfig.optimizeRam(instance.name)) {
-                runCatching { System.gc() }
-            }
             runPreCommand(instance)
             val manualPath = InstanceConfig.javaPath(instance.name).ifBlank {
                 LauncherPrefs.settingString("LaunchJavaPath")
@@ -192,15 +192,17 @@ object GameLauncher {
             onResult(problem, "")
             return
         }
-        if (runningInstance != null && !GameRunState.isRunning(context)) {
-            runningInstance = null
-            GameRunState.clear(context)
+        synchronized(launchLock) {
+            if (runningInstance != null && !GameRunState.isRunning(context)) {
+                runningInstance = null
+                GameRunState.clear(context)
+            }
+            if (runningInstance != null || GameRunState.isRunning(context)) {
+                onResult("已有游戏正在运行：${runningInstance ?: GameRunState.instanceName(context)}", "")
+                return
+            }
+            if (GameRunState.marked(context)) GameRunState.clear(context)
         }
-        if (runningInstance != null || GameRunState.isRunning(context)) {
-            onResult("已有游戏正在运行：${runningInstance ?: GameRunState.instanceName(context)}", "")
-            return
-        }
-        if (GameRunState.marked(context)) GameRunState.clear(context)
         val gameRoot = File(instance.gameDir)
         val dataRoot = InstancePaths.dataDir(instance)
         InstanceFiles.applyPreferredLanguage(instance)

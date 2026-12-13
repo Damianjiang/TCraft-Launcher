@@ -1,6 +1,5 @@
 package top.tcraft.launcher.ui.pages
 
-import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -26,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -44,13 +45,20 @@ import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.tcraft.launcher.AppLog
+import top.tcraft.launcher.CrashResult
+import top.tcraft.launcher.HistoryItem
 import top.tcraft.launcher.HistoryStore
 import top.tcraft.launcher.InstanceFiles
 import top.tcraft.launcher.InstanceTools
 import top.tcraft.launcher.Lang
 import top.tcraft.launcher.LogUploader
 import top.tcraft.launcher.LauncherPrefs
+import top.tcraft.launcher.ModMeta
 import top.tcraft.launcher.ModrinthService
+import top.tcraft.launcher.NestedJar
+import top.tcraft.launcher.PackInfo
+import top.tcraft.launcher.PackManifest
 import top.tcraft.launcher.R
 import top.tcraft.launcher.SaveEntry
 import top.tcraft.launcher.ServerEntry
@@ -234,13 +242,23 @@ private fun ModsSection(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refresh by remember(instance.name) { mutableIntStateOf(0) }
-    val mods = remember(instance.name, refresh) { InstanceTools.listFiles(InstanceTools.dirOf(instance, "mods")) }
+    var mods by remember(instance.name, refresh) { mutableStateOf<List<File>>(emptyList()) }
+    LaunchedEffect(instance.name, refresh) {
+        mods = withContext(Dispatchers.IO) { InstanceTools.listFiles(InstanceTools.dirOf(instance, "mods")) }
+    }
     var query by remember(instance.name) { mutableStateOf("") }
     var filter by remember(instance.name) { mutableIntStateOf(0) }
     var detail by remember(instance.name) { mutableStateOf<File?>(null) }
     val showName = LauncherPrefs.settingInt("SystemToolModLocalNameStyle", 0) == 1
-    val metas = remember(instance.name, refresh, showName) {
-        if (showName) mods.associateWith { InstanceTools.modMeta(it) } else emptyMap()
+    var metas by remember(instance.name, refresh, showName) { mutableStateOf<Map<File, ModMeta?>>(emptyMap()) }
+    LaunchedEffect(instance.name, refresh, showName, mods) {
+        if (!showName) {
+            metas = emptyMap()
+            return@LaunchedEffect
+        }
+        metas = withContext(Dispatchers.IO) {
+            mods.associate { it to InstanceTools.modMeta(it) }
+        }
     }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
@@ -370,15 +388,19 @@ private fun ModsSection(
     }
     val selected = detail
     if (selected != null) {
-        val meta = remember(selected.absolutePath) { InstanceTools.modMeta(selected) }
-        val nested = remember(selected.absolutePath) {
-            runCatching {
-                java.util.zip.ZipFile(selected).use { zip ->
-                    zip.entries().asSequence().count {
-                        !it.isDirectory && it.name.endsWith(".jar", true)
+        val meta by produceState<ModMeta?>(null, selected.absolutePath, selected.lastModified()) {
+            value = withContext(Dispatchers.IO) { InstanceTools.modMeta(selected) }
+        }
+        val nested by produceState(0, selected.absolutePath, selected.lastModified()) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    java.util.zip.ZipFile(selected).use { zip ->
+                        zip.entries().asSequence().count {
+                            !it.isDirectory && it.name.endsWith(".jar", true)
+                        }
                     }
-                }
-            }.getOrDefault(0)
+                }.onFailure { AppLog.log("NestedJar", "统计嵌套 Jar 失败: ${it.message}") }.getOrDefault(0)
+            }
         }
         Dialog(onDismissRequest = { detail = null }) {
             Box(
@@ -392,9 +414,10 @@ private fun ModsSection(
                 Column {
                     DialogTitle("Mod 信息")
                     TclText(meta?.name?.ifBlank { null } ?: selected.name.removeSuffix(".disabled"), 16f, TclColors.Text, FontWeight.Bold)
-                    if (meta != null) {
-                        TclText("${meta.loader} · ${meta.version.ifBlank { "未知版本" }}", 11f, TclColors.TextSecondary)
-                        if (meta.authors.isNotBlank()) TclText("作者：${meta.authors}", 11f, TclColors.TextSecondary)
+                    val m = meta
+                    if (m != null) {
+                        TclText("${m.loader} · ${m.version.ifBlank { "未知版本" }}", 11f, TclColors.TextSecondary)
+                        if (m.authors.isNotBlank()) TclText("作者：${m.authors}", 11f, TclColors.TextSecondary)
                     }
                     Spacer(Modifier.height(8.dp))
                     KVRow("文件名", selected.name, 72.dp)
@@ -434,13 +457,21 @@ private fun PacksSection(
     val folder = if (shader) "shaderpacks" else "resourcepacks"
     val dir = InstanceTools.dirOf(instance, folder)
     var refresh by remember(instance.name, folder) { mutableIntStateOf(0) }
-    val files = remember(instance.name, folder, refresh) {
-        dir.listFiles()?.filter { it.isFile && (it.extension.equals("zip", true) || it.name.endsWith(".disabled")) }
-            ?.sortedBy { it.name.lowercase(Locale.ROOT) }.orEmpty()
+    var files by remember(instance.name, folder, refresh) { mutableStateOf<List<File>>(emptyList()) }
+    LaunchedEffect(instance.name, folder, refresh) {
+        files = withContext(Dispatchers.IO) {
+            dir.listFiles()?.filter { it.isFile && (it.extension.equals("zip", true) || it.name.endsWith(".disabled")) }
+                ?.sortedBy { it.name.lowercase(Locale.ROOT) }.orEmpty()
+        }
     }
-    val currentShader = remember(instance.name, refresh) { InstanceTools.currentShader(instance) }
-    val enabledNames = remember(instance.name, refresh) {
-        if (shader) emptyList() else InstanceTools.resourcePackNames(instance).filter { it.second }.map { it.first }
+    var currentShader by remember(instance.name, refresh) { mutableStateOf("") }
+    var enabledNames by remember(instance.name, refresh) { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(instance.name, refresh) {
+        withContext(Dispatchers.IO) {
+            currentShader = InstanceTools.currentShader(instance)
+            enabledNames = if (shader) emptyList()
+                else InstanceTools.resourcePackNames(instance).filter { it.second }.map { it.first }
+        }
     }
     var info by remember(instance.name) { mutableStateOf<File?>(null) }
     var multiMode by remember(instance.name, folder) { mutableStateOf(false) }
@@ -488,7 +519,9 @@ private fun PacksSection(
             files.forEachIndexed { index, pack ->
                 val name = pack.name.removeSuffix(".disabled")
                 val enabled = if (shader) currentShader == name else enabledNames.any { it.equals(name, true) }
-                val meta = remember(pack.absolutePath) { InstanceTools.resourcePackInfo(pack) }
+                val meta by produceState<PackInfo>(PackInfo(pack.name, "", 0), pack.absolutePath, pack.lastModified()) {
+                    value = withContext(Dispatchers.IO) { InstanceTools.resourcePackInfo(pack) }
+                }
                 Row(Modifier.fillMaxWidth().height(42.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (multiMode) {
                         TclCheckbox(picked.contains(pack.name), "", {
@@ -604,7 +637,9 @@ private fun PacksSection(
     }
     val selected = info
     if (selected != null) {
-        val meta = remember(selected.absolutePath) { InstanceTools.resourcePackInfo(selected) }
+        val meta by produceState<PackInfo>(PackInfo(selected.name, "", 0), selected.absolutePath, selected.lastModified()) {
+            value = withContext(Dispatchers.IO) { InstanceTools.resourcePackInfo(selected) }
+        }
         val enabled = if (shader) currentShader == selected.name else enabledNames.any {
             it.equals(selected.name.removeSuffix(".disabled"), true)
         }
@@ -656,7 +691,10 @@ private fun SavesSection(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refresh by remember(instance.name) { mutableIntStateOf(0) }
-    val saves = remember(instance.name, refresh) { InstanceTools.saves(instance) }
+    var saves by remember(instance.name, refresh) { mutableStateOf<List<SaveEntry>>(emptyList()) }
+    LaunchedEffect(instance.name, refresh) {
+        saves = withContext(Dispatchers.IO) { InstanceTools.saves(instance) }
+    }
     var saveQuery by remember(instance.name) { mutableStateOf("") }
     var saveSort by remember(instance.name) { mutableIntStateOf(0) }
     val visibleSaves = remember(saves, saveQuery, saveSort) {
@@ -771,14 +809,17 @@ private fun SavesSection(
             EmptyHint("没有匹配的世界")
         } else {
             visibleSaves.forEachIndexed { index, save ->
-                val icon = remember(save.icon?.absolutePath) { InstanceTools.saveIcon(save) }
+                val iconState by produceState<ImageBitmap?>(null, save.icon?.absolutePath) {
+                    value = withContext(Dispatchers.IO) { InstanceTools.saveIcon(save)?.asImageBitmap() }
+                }
+                val icon = iconState
                 Row(
                     Modifier.fillMaxWidth().height(52.dp).clickNoRipple { detail = save },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (icon != null) {
                         Image(
-                            bitmap = icon.asImageBitmap(),
+                            bitmap = icon,
                             contentDescription = save.levelName,
                             modifier = Modifier.size(34.dp).clip(RoundedCornerShape(4.dp)),
                             contentScale = ContentScale.Crop
@@ -888,18 +929,26 @@ private fun SaveDatapacksSection(
     onOpenDownload: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var refresh by remember(instance.name) { mutableIntStateOf(0) }
-    val saves = remember(instance.name, refresh) { InstanceTools.saves(instance) }
+    var saves by remember(instance.name, refresh) { mutableStateOf<List<SaveEntry>>(emptyList()) }
+    LaunchedEffect(instance.name, refresh) {
+        saves = withContext(Dispatchers.IO) { InstanceTools.saves(instance, computeSize = false) }
+    }
     var pendingSave by remember(instance.name) { mutableStateOf<File?>(null) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val save = pendingSave
         pendingSave = null
         if (uri == null || save == null) return@rememberLauncherForActivityResult
-        val result = InstanceTools.copyInto(context, uri, File(save, "datapacks"))
-        result.onSuccess {
-            refresh++
-            onToast("数据包已安装", it.name)
-        }.onFailure { onToast("安装失败", it.message ?: "请重试") }
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                InstanceTools.copyInto(context, uri, File(save, "datapacks"))
+            }
+            result.onSuccess {
+                refresh++
+                onToast("数据包已安装", it.name)
+            }.onFailure { onToast("安装失败", it.message ?: "请重试") }
+        }
     }
     SectionHeader("存档数据包", if (saves.isEmpty()) "还没有存档。" else "按世界管理 datapacks，禁用会移动到 .tcl_disabled。") {
         TinyButton("下载数据包", TclButtonType.Highlight) { onOpenDownload("数据包") }
@@ -920,7 +969,14 @@ private fun SaveDatapacksSection(
                     }
                 }
                 Spacer(Modifier.height(5.dp))
-                val (active, disabled) = remember(save.dir.absolutePath, refresh) { InstanceTools.datapacks(save.dir) }
+                val packs by produceState<Pair<List<File>, List<File>>>(
+                    emptyList<File>() to emptyList(),
+                    save.dir.absolutePath,
+                    refresh
+                ) {
+                    value = withContext(Dispatchers.IO) { InstanceTools.datapacks(save.dir) }
+                }
+                val (active, disabled) = packs
                 if (active.isEmpty() && disabled.isEmpty()) {
                     TclText("  没有数据包", 10f, TclColors.TextTertiary)
                 } else {
@@ -977,7 +1033,10 @@ private fun SchematicsSection(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refresh by remember(instance.name) { mutableIntStateOf(0) }
-    val files = remember(instance.name, refresh) { InstanceTools.schematics(instance) }
+    var files by remember(instance.name, refresh) { mutableStateOf<List<File>>(emptyList()) }
+    LaunchedEffect(instance.name, refresh) {
+        files = withContext(Dispatchers.IO) { InstanceTools.schematics(instance) }
+    }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         val dir = InstanceTools.dirOf(instance, "schematics").apply { mkdirs() }
@@ -1069,8 +1128,23 @@ private fun ScreenshotsSection(
     onToast: (String, String) -> Unit
 ) {
     val context = LocalContext.current
+    val copyShot: (java.io.File) -> Unit = { shot ->
+        runCatching {
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", shot)
+            val clip = android.content.ClipData.newUri(context.contentResolver, shot.name, uri)
+            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(clip)
+        }.onSuccess {
+            onToast("已复制图片", shot.name)
+        }.onFailure {
+            onToast("复制失败", it.message ?: "无法写入剪贴板")
+        }
+    }
     var refresh by remember(instance.name) { mutableIntStateOf(0) }
-    val shots = remember(instance.name, refresh) { InstanceTools.screenshots(instance) }
+    var shots by remember(instance.name, refresh) { mutableStateOf<List<File>>(emptyList()) }
+    LaunchedEffect(instance.name, refresh) {
+        shots = withContext(Dispatchers.IO) { InstanceTools.screenshots(instance) }
+    }
     var preview by remember(instance.name) { mutableStateOf<File?>(null) }
     SectionHeader(
         "截图",
@@ -1094,11 +1168,12 @@ private fun ScreenshotsSection(
                     shots.chunked(columns).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             row.forEach { shot ->
-                                val bitmap = remember(shot.absolutePath, shot.lastModified()) {
-                                    runCatching {
-                                        BitmapFactory.decodeFile(shot.absolutePath)?.asImageBitmap()
-                                    }.getOrNull()
+                                val bitmapState by produceState<ImageBitmap?>(null, shot.absolutePath, shot.lastModified()) {
+                                    value = withContext(Dispatchers.IO) {
+                                        InstanceTools.decodeSampledBitmap(shot, 360)?.asImageBitmap()
+                                    }
                                 }
+                                val bitmap = bitmapState
                                 Column(Modifier.weight(1f)) {
                                     Box(
                                         Modifier
@@ -1125,6 +1200,7 @@ private fun ScreenshotsSection(
                                         TclText("分享", 8.5f, TclColors.Accent, modifier = Modifier.clickNoRipple {
                                             if (!InstanceTools.shareFile(context, shot, "image/*")) onToast("无法分享", shot.name)
                                         })
+                                        TclText("复制", 8.5f, TclColors.TextSecondary, modifier = Modifier.clickNoRipple { copyShot(shot) })
                                         TclText("设为背景", 8.5f, TclColors.TextSecondary, modifier = Modifier.clickNoRipple {
                                             runCatching {
                                                 val target = java.io.File(
@@ -1161,9 +1237,12 @@ private fun ScreenshotsSection(
     }
     val selected = preview
     if (selected != null) {
-        val bitmap = remember(selected.absolutePath) {
-            runCatching { BitmapFactory.decodeFile(selected.absolutePath)?.asImageBitmap() }.getOrNull()
+        val bitmapState by produceState<ImageBitmap?>(null, selected.absolutePath, selected.lastModified()) {
+            value = withContext(Dispatchers.IO) {
+                InstanceTools.decodeSampledBitmap(selected, 1080)?.asImageBitmap()
+            }
         }
+        val bitmap = bitmapState
         Dialog(onDismissRequest = { preview = null }) {
             Column(
                 Modifier.fillMaxWidth(0.96f).clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.94f)).padding(10.dp)
@@ -1179,6 +1258,7 @@ private fun ScreenshotsSection(
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TclText(selected.name, 10f, Color.White, modifier = Modifier.weight(1f), maxLines = 1)
+                    TinyButton("复制", TclButtonType.Dark) { copyShot(selected) }
                     TinyButton("关闭", TclButtonType.Dark) { preview = null }
                 }
             }
@@ -1195,7 +1275,10 @@ private fun ServersSection(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refresh by remember(instance.name) { mutableIntStateOf(0) }
-    val servers = remember(instance.name, refresh) { InstanceTools.servers(instance) }
+    var servers by remember(instance.name, refresh) { mutableStateOf<List<ServerEntry>>(emptyList()) }
+    LaunchedEffect(instance.name, refresh) {
+        servers = withContext(Dispatchers.IO) { InstanceTools.servers(instance) }
+    }
     var statuses by remember(instance.name) { mutableStateOf<Map<String, ServerStatus>>(emptyMap()) }
     var editing by remember(instance.name) { mutableStateOf<ServerEntry?>(null) }
     var adding by remember(instance.name) { mutableStateOf(false) }
@@ -1368,7 +1451,10 @@ private fun JarInJarSection(
 ) {
     val context = LocalContext.current
     var refresh by remember(instance.name) { mutableIntStateOf(0) }
-    val nested = remember(instance.name, refresh) { InstanceTools.nestedJars(instance) }
+    var nested by remember(instance.name, refresh) { mutableStateOf<List<NestedJar>>(emptyList()) }
+    LaunchedEffect(instance.name, refresh) {
+        nested = withContext(Dispatchers.IO) { InstanceTools.nestedJars(instance) }
+    }
     var query by remember(instance.name) { mutableStateOf("") }
     val grouped = nested.filter { query.isBlank() || it.outer.name.contains(query, true) || it.path.contains(query, true) }
         .groupBy { it.outer }
@@ -1402,7 +1488,8 @@ private fun JarInJarSection(
                             val dir = File(context.filesDir, "TCL/Export/Nested")
                             InstanceTools.extractNestedJar(jar, dir)
                                 .onSuccess {
-                                    if (!InstanceTools.shareFile(context, it)) onToast("已导出", it.absolutePath)
+                                    if (InstanceTools.shareFile(context, it)) onToast("已导出", it.name)
+                                    else onToast("分享失败", it.name)
                                 }
                                 .onFailure { onToast("导出失败", it.message ?: "请重试") }
                         }
@@ -1431,22 +1518,28 @@ private fun PackListSection(
     var refresh by remember(instance.name) { mutableIntStateOf(0) }
     var downloading by remember(instance.name) { mutableStateOf(false) }
     var progressText by remember(instance.name) { mutableStateOf("") }
-    val manifest = remember(instance.name, refresh) { InstanceTools.packManifest(instance) }
+    var manifest by remember(instance.name, refresh) { mutableStateOf<PackManifest?>(null) }
+    LaunchedEffect(instance.name, refresh) {
+        manifest = withContext(Dispatchers.IO) { InstanceTools.packManifest(instance) }
+    }
+    val m = manifest
     SectionHeader(
         "整合包清单",
-        if (manifest == null) "实例目录中没有 .mrpack / .zip 整合包文件。" else "从 ${manifest.file.name} 读取组件清单。"
+        if (m == null) "实例目录中没有 .mrpack / .zip 整合包文件。" else "从 ${m.file.name} 读取组件清单。"
     ) {
-        if (manifest != null) {
+        if (m != null) {
             TinyButton(if (downloading) "下载中" else "下载缺失", TclButtonType.Highlight) {
                 if (downloading) return@TinyButton
-                val missing = manifest.entries.count { !it.present && it.url.isNotBlank() }
+                val missing = m.entries.count { !it.present && it.url.isNotBlank() }
                 if (missing == 0) {
                     onToast("没有缺失文件", "所有可下载条目都已存在")
                 } else {
                     downloading = true
                     scope.launch {
                         val result = withContext(Dispatchers.IO) {
-                            InstanceTools.downloadMissing(manifest, instance) { progressText = it }
+                            InstanceTools.downloadMissing(m, instance) { progress ->
+                                scope.launch(Dispatchers.Main) { progressText = progress }
+                            }
                         }
                         downloading = false
                         progressText = ""
@@ -1459,7 +1552,7 @@ private fun PackListSection(
         }
         TinyButton("刷新") { refresh++ }
     }
-    if (manifest == null) {
+    if (m == null) {
         GlassCard {
             EmptyHint("请把原始 .mrpack 或含 modrinth.index.json 的 .zip 放入实例目录")
             Spacer(Modifier.height(6.dp))
@@ -1472,16 +1565,16 @@ private fun PackListSection(
         }
         return
     }
-    GlassCard(title = manifest.kind + " 整合包") {
-        TclText(manifest.name, 14f, TclColors.Text, FontWeight.Bold)
+    GlassCard(title = m.kind + " 整合包") {
+        TclText(m.name, 14f, TclColors.Text, FontWeight.Bold)
         TclText(
-            "版本 ${manifest.version.ifBlank { "未知" }} · Minecraft ${manifest.minecraft.ifBlank { "未知" }} · ${manifest.loader}",
+            "版本 ${m.version.ifBlank { "未知" }} · Minecraft ${m.minecraft.ifBlank { "未知" }} · ${m.loader}",
             10.5f,
             TclColors.TextSecondary
         )
         Spacer(Modifier.height(6.dp))
-        val done = manifest.entries.count { it.present }
-        TclText("已存在 $done / ${manifest.entries.size} 个文件", 10.5f, TclColors.TextTertiary)
+        val done = m.entries.count { it.present }
+        TclText("已存在 $done / ${m.entries.size} 个文件", 10.5f, TclColors.TextTertiary)
         if (downloading) {
             Spacer(Modifier.height(4.dp))
             TclProgress(0.45f, Modifier.fillMaxWidth())
@@ -1490,7 +1583,7 @@ private fun PackListSection(
     }
     Spacer(Modifier.height(8.dp))
     GlassCard(title = "组件清单") {
-        manifest.entries.forEachIndexed { index, entry ->
+        m.entries.forEachIndexed { index, entry ->
             Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
                 TclIcon(
                     if (entry.present) TclIcons.check else TclIcons.download,
@@ -1508,7 +1601,7 @@ private fun PackListSection(
                     if (entry.present) TclColors.Green else TclColors.TextTertiary
                 )
             }
-            if (index != manifest.entries.lastIndex) DividerLine()
+            if (index != m.entries.lastIndex) DividerLine()
         }
     }
 }
@@ -1821,9 +1914,16 @@ private fun OptionsSection(
     onToast: (String, String) -> Unit
 ) {
     val context = LocalContext.current
-    var options by remember(instance.name) { mutableStateOf(InstanceTools.readOptions(instance)) }
+    val scope = rememberCoroutineScope()
+    var options by remember(instance.name) { mutableStateOf<LinkedHashMap<String, String>>(linkedMapOf()) }
+    LaunchedEffect(instance.name) {
+        options = withContext(Dispatchers.IO) { LinkedHashMap(InstanceTools.readOptions(instance)) }
+    }
     var presetRefresh by remember(instance.name) { mutableIntStateOf(0) }
-    val presets = remember(instance.name, presetRefresh) { InstanceTools.presets(context, instance) }
+    var presets by remember(instance.name, presetRefresh) { mutableStateOf<List<File>>(emptyList()) }
+    LaunchedEffect(instance.name, presetRefresh) {
+        presets = withContext(Dispatchers.IO) { InstanceTools.presets(context, instance) }
+    }
     var rawQuery by remember(instance.name) { mutableStateOf("") }
     fun value(key: String, fallback: String = "") = options[key] ?: fallback
     fun set(key: String, value: String) {
@@ -1944,10 +2044,13 @@ private fun OptionsSection(
                     Spacer(Modifier.width(7.dp))
                     TclText(preset.nameWithoutExtension, 10.8f, TclColors.Text, modifier = Modifier.weight(1f), maxLines = 1)
                     TinyButton("应用", TclButtonType.Normal) {
-                        if (InstanceTools.applyPreset(instance, preset)) {
-                            options = InstanceTools.readOptions(instance)
-                            onToast("预设已应用", preset.nameWithoutExtension)
-                        } else onToast("应用失败", "无法写入 options.txt")
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) { InstanceTools.applyPreset(instance, preset) }
+                            if (ok) {
+                                options = withContext(Dispatchers.IO) { LinkedHashMap(InstanceTools.readOptions(instance)) }
+                                onToast("预设已应用", preset.nameWithoutExtension)
+                            } else onToast("应用失败", "无法写入 options.txt")
+                        }
                     }
                     Spacer(Modifier.width(6.dp))
                     TinyButton("删除", TclButtonType.Red) {
@@ -2029,20 +2132,25 @@ private fun DiagnosticsSection(
     val scope = rememberCoroutineScope()
     var refresh by remember(instance.name) { mutableIntStateOf(0) }
     var uploading by remember(instance.name) { mutableStateOf(false) }
-    val logs = remember(instance.name, refresh) { InstanceTools.logFiles(instance) }
-    var selectedPath by remember(instance.name, refresh) {
-        mutableStateOf(logs.firstOrNull()?.absolutePath.orEmpty())
+    var logs by remember(instance.name, refresh) { mutableStateOf<List<File>>(emptyList()) }
+    LaunchedEffect(instance.name, refresh) {
+        logs = withContext(Dispatchers.IO) { InstanceTools.logFiles(instance) }
     }
+    var selectedPath by remember(instance.name, refresh) { mutableStateOf("") }
     var level by remember(instance.name) { mutableIntStateOf(0) }
     var query by remember(instance.name) { mutableStateOf("") }
     val selected = logs.firstOrNull { it.absolutePath == selectedPath } ?: logs.firstOrNull()
-    val rawLines = remember(selected?.absolutePath, refresh) {
-        selected?.let { InstanceTools.readLog(it) }.orEmpty()
+    val rawLines by produceState<List<String>>(emptyList(), selected?.absolutePath, refresh) {
+        value = withContext(Dispatchers.IO) { selected?.let { InstanceTools.readLog(it) }.orEmpty() }
     }
-    val filtered = remember(rawLines, level, query) {
-        InstanceTools.filterLog(rawLines, InstanceTools.LOG_LEVELS[level], query)
+    val filtered by produceState<List<String>>(emptyList(), rawLines, level, query) {
+        value = withContext(Dispatchers.IO) {
+            InstanceTools.filterLog(rawLines, InstanceTools.LOG_LEVELS[level], query)
+        }
     }
-    val crash = remember(instance.name, refresh) { InstanceTools.analyzeCrash(instance) }
+    val crash by produceState<CrashResult>(CrashResult(emptyList(), emptyList()), instance.name, refresh) {
+        value = withContext(Dispatchers.IO) { InstanceTools.analyzeCrash(instance) }
+    }
     SectionHeader(
         "诊断",
         if (logs.isEmpty()) "还没有日志。启动一次游戏后这里会显示 latest.log 与崩溃报告。" else "读取日志最后 2 MB，共 ${rawLines.size} 行。"
@@ -2136,8 +2244,8 @@ private fun DiagnosticsSection(
                 TinyButton("清空日志") {
                     showDialog(
                         TclDialog.Confirm("清空日志", "会删除 logs 与 crash-reports 中的日志文件，不影响游戏存档。", "清空", true) {
-                            InstanceTools.dirOf(instance, "logs").listFiles()?.forEach { it.delete() }
-                            InstanceTools.dirOf(instance, "crash-reports").listFiles()?.forEach { it.delete() }
+                            InstanceTools.dirOf(instance, "logs").listFiles()?.forEach { it.deleteRecursively() }
+                            InstanceTools.dirOf(instance, "crash-reports").listFiles()?.forEach { it.deleteRecursively() }
                             refresh++
                             onToast("日志已清空", "下次启动会重新生成")
                         }
@@ -2182,8 +2290,11 @@ private fun HistorySection(
 ) {
     val context = LocalContext.current
     var refresh by remember(instance.name) { mutableIntStateOf(0) }
-    val history = remember(instance.name, refresh) {
-        HistoryStore.read().filter { it.detail.startsWith("${instance.name} ·") }
+    var history by remember(instance.name, refresh) { mutableStateOf<List<HistoryItem>>(emptyList()) }
+    LaunchedEffect(instance.name, refresh) {
+        history = withContext(Dispatchers.IO) {
+            HistoryStore.read().filter { it.detail.startsWith("${instance.name} ·") }
+        }
     }
     SectionHeader(
         "历史",

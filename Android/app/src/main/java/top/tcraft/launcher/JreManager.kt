@@ -268,6 +268,8 @@ object JreManager {
     private fun extractFile(file: File, dest: File, onDetail: (String, Long, Long) -> Unit) {
         val compressedTotal = file.length()
         val buffer = ByteArray(256 * 1024)
+        val basePath = runCatching { dest.canonicalPath }.getOrNull()
+        var skipped = 0
         file.inputStream().use { input ->
             XZCompressorInputStream(input).use { xz ->
                 TarArchiveInputStream(xz).use { tar ->
@@ -275,13 +277,24 @@ object JreManager {
                     while (true) {
                         val entry = tar.nextEntry ?: break
                         val name = entry.name.removePrefix("./")
-                        if (name.isBlank() || name.contains("..")) continue
+                        if (name.isBlank()) { skipped++; continue }
+                        val target = File(dest, name)
+                        val targetOk = basePath != null && runCatching {
+                            val canonical = target.canonicalPath
+                            canonical == basePath || canonical.startsWith(basePath + File.separator)
+                        }.getOrDefault(false)
+                        if (!targetOk) { skipped++; continue }
+                        val linkOk = !entry.isSymbolicLink || runCatching {
+                            val linkTarget = File(target.parentFile ?: dest, entry.linkName)
+                            val canonical = linkTarget.canonicalPath
+                            canonical == basePath || canonical.startsWith(basePath + File.separator)
+                        }.getOrDefault(false)
+                        if (!linkOk) { skipped++; continue }
                         val now = System.currentTimeMillis()
                         if (now - lastReport >= 80L || entry.isDirectory) {
                             lastReport = now
                             onDetail(name, xz.compressedCount, compressedTotal)
                         }
-                        val target = File(dest, name)
                         if (entry.isDirectory) {
                             target.mkdirs()
                         } else if (entry.isSymbolicLink) {
@@ -303,6 +316,7 @@ object JreManager {
                             }
                         }
                     }
+                    if (skipped > 0) AppLog.log("JreManager", "跳过 $skipped 个越界 tar 条目")
                     onDetail("解压完成", compressedTotal, compressedTotal)
                 }
             }

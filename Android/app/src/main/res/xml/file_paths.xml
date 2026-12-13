@@ -2,5 +2,8 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path name="game" path="game/" />
     <external-files-path name="game_external" path="game/" />
+    <external-files-path name="game_external_minecraft" path=".minecraft/" />
+    <external-path name="shared_minecraft" path="FCL/.minecraft/" />
     <cache-path name="cache" path="." />
+    <cache-path name="update" path="update/" />
 </paths>

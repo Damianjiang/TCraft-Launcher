@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import top.tcraft.launcher.StorageAccess
+import top.tcraft.launcher.Lang
 import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.theme.TclColors
 import java.io.File
@@ -95,7 +96,7 @@ fun DirectoryPickerDialog(
                     .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TclText(title, 14f, TclColors.Text, FontWeight.Bold, modifier = Modifier.weight(1f))
+                    TclText(Lang.translate(title), 14f, TclColors.Text, FontWeight.Bold, modifier = Modifier.weight(1f))
                     TclIconButton(TclIcons.x, 26.dp, 13.dp, TclColors.TextSecondary, onClick = onDismiss)
                 }
                 Spacer(Modifier.height(8.dp))
@@ -120,18 +121,18 @@ fun DirectoryPickerDialog(
                 if (!granted) {
                     Spacer(Modifier.height(10.dp))
                     TclText(
-                        "需要“所有文件访问”权限才能浏览和写入自定义目录。",
+                        Lang.translate("需要“所有文件访问”权限才能浏览和写入自定义目录。"),
                         11f,
                         TclColors.RedDark,
                         lineHeight = 16f
                     )
                     Spacer(Modifier.height(8.dp))
-                    TclButton("去授权", TclButtonType.Theme, Modifier.height(30.dp)) {
+                    TclButton(Lang.translate("去授权"), TclButtonType.Theme, Modifier.height(30.dp)) {
                         StorageAccess.openAllFilesSettings(context)
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                Column(Modifier.heightIn(max = 340.dp)) {
+                Column {
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 340.dp)) {
                         if (up) {
                             item {
@@ -151,7 +152,7 @@ fun DirectoryPickerDialog(
                         if (folders.isEmpty()) {
                             item {
                                 Box(Modifier.fillMaxWidth().height(86.dp), contentAlignment = Alignment.Center) {
-                                    TclText("此目录下没有子文件夹", 11f, TclColors.TextTertiary)
+                                    TclText(Lang.translate("此目录下没有子文件夹"), 11f, TclColors.TextTertiary)
                                 }
                             }
                         }
@@ -160,14 +161,14 @@ fun DirectoryPickerDialog(
                 if (creating) {
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TclInputField(newName, "新文件夹名称", Modifier.weight(1f), height = 32.dp) {
+                        TclInputField(newName, Lang.translate("新文件夹名称"), Modifier.weight(1f), height = 32.dp) {
                             newName = it
                         }
                         Spacer(Modifier.width(6.dp))
-                        TclButton("创建", TclButtonType.Theme, Modifier.height(30.dp), enabled = canWrite && newName.isNotBlank()) {
+                        TclButton(Lang.translate("创建"), TclButtonType.Theme, Modifier.height(30.dp), enabled = canWrite && newName.isNotBlank()) {
                             val name = newName.trim()
                             if (name.isEmpty() || name.contains('/')) {
-                                error = "文件夹名称无效"
+                                error = Lang.translate("文件夹名称无效")
                             } else {
                                 val target = File(current, name)
                                 if (target.mkdirs() || target.isDirectory) {
@@ -176,12 +177,12 @@ fun DirectoryPickerDialog(
                                     creating = false
                                     error = null
                                 } else {
-                                    error = "无法创建文件夹，请检查存储权限"
+                                    error = Lang.translate("无法创建文件夹，请检查存储权限")
                                 }
                             }
                         }
                         Spacer(Modifier.width(4.dp))
-                        TclButton("取消", TclButtonType.Normal, Modifier.height(30.dp)) {
+                        TclButton(Lang.translate("取消"), TclButtonType.Normal, Modifier.height(30.dp)) {
                             creating = false
                             newName = ""
                         }
@@ -193,24 +194,24 @@ fun DirectoryPickerDialog(
                 }
                 if (!canWrite && granted) {
                     Spacer(Modifier.height(5.dp))
-                    TclText("当前目录不可写，请换一个目录。", 10.5f, TclColors.RedDark)
+                    TclText(Lang.translate("当前目录不可写，请换一个目录。"), 10.5f, TclColors.RedDark)
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TclButton("新建文件夹", TclButtonType.Normal, Modifier.height(30.dp), enabled = granted) {
+                    TclButton(Lang.translate("新建文件夹"), TclButtonType.Normal, Modifier.height(30.dp), enabled = granted) {
                         creating = true
                         error = null
                     }
                     Spacer(Modifier.weight(1f))
-                    TclButton("取消", TclButtonType.Normal, Modifier.height(30.dp)) { onDismiss() }
+                    TclButton(Lang.translate("取消"), TclButtonType.Normal, Modifier.height(30.dp)) { onDismiss() }
                     Spacer(Modifier.width(8.dp))
-                    TclButton("选择此目录", TclButtonType.Highlight, Modifier.height(30.dp), enabled = canWrite) {
+                    TclButton(Lang.translate("选择此目录"), TclButtonType.Highlight, Modifier.height(30.dp), enabled = canWrite) {
                         onPick(current)
                     }
                 }
                 if (Environment.getExternalStorageState() != Environment.MEDIA_MOUNTED) {
                     Spacer(Modifier.height(5.dp))
-                    TclText("外部存储当前不可用或为只读。", 10f, TclColors.TextTertiary)
+                    TclText(Lang.translate("外部存储当前不可用或为只读。"), 10f, TclColors.TextTertiary)
                 }
             }
         }

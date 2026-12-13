@@ -1,18 +1,12 @@
 package top.tcraft.launcher.ui.components
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -95,6 +89,7 @@ import top.tcraft.launcher.Haptics
 import top.tcraft.launcher.R
 import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.theme.CardShape
+import top.tcraft.launcher.ui.theme.FluentOut2
 import top.tcraft.launcher.ui.theme.FluentOut3
 import top.tcraft.launcher.ui.theme.FluentOut4
 import top.tcraft.launcher.ui.theme.FluentIn2
@@ -108,19 +103,24 @@ import kotlin.math.roundToInt
 @Composable
 fun PageEnterBlock(index: Int, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val animationsOn = LauncherPrefs.animSpeed > 0
-    val progress = remember { Animatable(if (animationsOn) 0f else 1f) }
+    val alpha = remember { Animatable(if (animationsOn) 0f else 1f) }
+    val lift = remember { Animatable(if (animationsOn) 0f else 1f) }
     LaunchedEffect(animationsOn) {
         if (!animationsOn) {
-            progress.snapTo(1f)
+            alpha.snapTo(1f)
+            lift.snapTo(1f)
             return@LaunchedEffect
         }
         delay((index.coerceAtMost(8) * 14).toLong())
-        progress.animateTo(1f, tween(animDuration(260, LauncherPrefs.animSpeed), easing = FluentOut3))
+        launch {
+            alpha.animateTo(1f, tween(animDuration(140, LauncherPrefs.animSpeed), easing = FluentOut2))
+        }
+        lift.animateTo(1f, tween(animDuration(260, LauncherPrefs.animSpeed), easing = FluentOut3))
     }
     val density = LocalDensity.current.density
     Box(modifier.graphicsLayer {
-        alpha = progress.value
-        translationY = -12f * density * (1f - progress.value)
+        this.alpha = alpha.value
+        translationY = -12f * density * (1f - lift.value)
     }, content = content)
 }
 
@@ -133,7 +133,6 @@ class CascadeCounter(private val start: Int = 0) {
 }
 
 val LocalCascadeCounter = compositionLocalOf<CascadeCounter?> { null }
-val LocalPageEnterDelay = compositionLocalOf { 0 }
 val LocalSidebarOnRight = compositionLocalOf { false }
 private val LocalCompactSidebarClose = compositionLocalOf<(() -> Unit)?> { null }
 
@@ -145,34 +144,45 @@ fun AutoCascadeContent(resetKey: Any? = Unit, start: Int = 0, content: @Composab
     }
 }
 
+// Keeps a single section composed: the outgoing pane fades out before the swap,
+// so two section layouts can never share the same scrollable slot.
 @Composable
 fun AnimatedSectionHost(
     section: String,
     modifier: Modifier = Modifier,
     content: @Composable (String) -> Unit
 ) {
-    val exitMs = animDuration(90, LauncherPrefs.animSpeed)
-    val enterMs = animDuration(260, LauncherPrefs.animSpeed)
-    AnimatedContent(
-        targetState = section,
-        modifier = modifier,
-        transitionSpec = {
-            (
-                fadeIn(tween(enterMs, delayMillis = exitMs, easing = FluentOut3)) +
-                    scaleIn(
-                        initialScale = 0.97f,
-                        animationSpec = tween(enterMs, delayMillis = exitMs, easing = FluentOut3)
-                    )
-                ) togetherWith (
-                fadeOut(tween(exitMs, easing = FluentIn2)) +
-                    scaleOut(
-                        targetScale = 0.98f,
-                        animationSpec = tween(exitMs, easing = FluentIn2)
-                    )
-                )
-        },
-        label = "section"
-    ) { target -> content(target) }
+    val speed = LauncherPrefs.animSpeed
+    var shown by remember { mutableStateOf(section) }
+    val fade = remember { Animatable(1f) }
+    val lift = remember { Animatable(0f) }
+    LaunchedEffect(section) {
+        if (section == shown) {
+            if (fade.value < 0.99f) {
+                fade.animateTo(1f, tween(animDuration(120, speed), easing = FluentOut3))
+                lift.animateTo(0f, tween(animDuration(120, speed), easing = FluentOut3))
+            }
+            return@LaunchedEffect
+        }
+        if (speed <= 0) {
+            shown = section
+            fade.snapTo(1f)
+            lift.snapTo(0f)
+            return@LaunchedEffect
+        }
+        fade.animateTo(0f, tween(animDuration(70, speed), easing = FluentIn2))
+        shown = section
+        lift.snapTo(8f)
+        launch { fade.animateTo(1f, tween(animDuration(200, speed), easing = FluentOut3)) }
+        lift.animateTo(0f, tween(animDuration(240, speed), easing = FluentOut3))
+    }
+    val density = LocalDensity.current.density
+    Box(modifier.graphicsLayer {
+        alpha = fade.value
+        translationY = lift.value * density
+    }) {
+        content(shown)
+    }
 }
 
 @Composable
@@ -612,7 +622,7 @@ fun AccountBadge(account: top.tcraft.launcher.model.AccountItem?, onClick: () ->
         if (showName) {
             Spacer(Modifier.width(7.dp))
             TclText(
-                account?.name ?: "未登录",
+                account?.name ?: top.tcraft.launcher.Lang.translate("未登录"),
                 12.5f,
                 Color.White,
                 modifier = Modifier.widthIn(max = 90.dp),
@@ -689,7 +699,7 @@ fun SidebarScaffold(
                 ) {
                     TclIconButton(TclIcons.list, 26.dp, 14.dp) { open = true }
                     Spacer(Modifier.width(4.dp))
-                    TclText(compactLabel, 11.5f, TclColors.TextSecondary, maxLines = 1)
+                    TclText(top.tcraft.launcher.Lang.translate(compactLabel), 11.5f, TclColors.TextSecondary, maxLines = 1)
                 }
                 Row(Modifier.weight(1f).fillMaxWidth()) { content() }
             }

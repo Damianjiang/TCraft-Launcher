@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import top.tcraft.launcher.Lang
 import top.tcraft.launcher.ui.theme.FluentOut3
 import top.tcraft.launcher.ui.theme.TclColors
 
@@ -146,6 +147,7 @@ fun ImportPanelHost() {
     val shown = current ?: lastState
     val visible = current != null
 
+    // Swallow the system back gesture while an import task is running.
     BackHandler(enabled = ImportUI.busy) { }
 
     AnimatedVisibility(
@@ -244,14 +246,14 @@ private fun ImportPanelBody(state: ImportPanelState, width: androidx.compose.ui.
                 Modifier.weight(0.9f),
                 horizontalAlignment = Alignment.End
             ) {
-                ImportKey("当前步骤")
+                ImportKey(Lang.translate("当前步骤"))
                 Spacer(Modifier.height(5.dp))
-                ImportKey("进度")
+                ImportKey(Lang.translate("进度"))
             }
             Spacer(Modifier.width(18.dp))
             Column(Modifier.weight(1.7f)) {
                 TclText(
-                    state.step.ifBlank { "准备中" },
+                    state.step.ifBlank { Lang.translate("准备中") },
                     12f,
                     TclColors.Text,
                     maxLines = 2,
@@ -261,13 +263,13 @@ private fun ImportPanelBody(state: ImportPanelState, width: androidx.compose.ui.
                 Row {
                     val count = when {
                         state.failed -> ""
-                        state.finished && state.total <= 0 -> "完成"
+                        state.finished && state.total <= 0 -> Lang.translate("完成")
                         state.total > 0 -> "${state.done} / ${state.total}"
                         state.done > 0 -> "${state.done} 个文件"
                         else -> ""
                     }
                     val percent = when {
-                        state.failed -> "失败"
+                        state.failed -> Lang.translate("失败")
                         state.finished -> "100 %"
                         state.total > 0 -> "${(state.done * 100 / state.total).coerceIn(0, 100)} %"
                         else -> ""

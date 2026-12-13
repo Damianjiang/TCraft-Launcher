@@ -1,15 +1,43 @@
 package top.tcraft.launcher
 
 import android.content.Context
+import android.content.SharedPreferences
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicLong
 
 object AppLog {
     private var logDir: File? = null
     private var appContext: Context? = null
     private val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+    @Volatile
+    private var cachedPrefs: SharedPreferences? = null
+
+    private val queue = ConcurrentLinkedQueue<String>()
+    private val pendingBytes = AtomicLong(0L)
+    private val flushSignal = Object()
+    private val flushThread = Thread(::flushLoop, "tcl-log-flush").apply {
+        isDaemon = true
+        start()
+    }
+
+    init {
+        Runtime.getRuntime().addShutdownHook(Thread { flush() })
+    }
+
+    private fun prefs(): SharedPreferences? {
+        cachedPrefs?.let { return it }
+        synchronized(this) {
+            cachedPrefs?.let { return it }
+            val app = appContext ?: return null
+            val created = app.getSharedPreferences("tcl_launcher", Context.MODE_PRIVATE)
+            cachedPrefs = created
+            return created
+        }
+    }
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -26,22 +54,54 @@ object AppLog {
     }
 
     fun log(tag: String, message: String) {
-        val level = appContext
-            ?.getSharedPreferences("tcl_launcher", Context.MODE_PRIVATE)
-            ?.getInt("UiLogLevel", 0) ?: 0
+        val level = prefs()?.getInt("UiLogLevel", 0) ?: 0
         val lower = message.lowercase(Locale.ROOT)
         val isError = lower.contains("error") || lower.contains("fatal") ||
             lower.contains("失败") || lower.contains("异常") || lower.contains("crash")
         val isWarn = isError || lower.contains("warn") || lower.contains("警告")
         if ((level >= 2 && !isError) || (level == 1 && !isWarn)) return
-        val file = file()
-        runCatching {
-            file.parentFile?.mkdirs()
-            file.appendText("${stamp.format(Date())} [$tag] $message\n")
+        val time = synchronized(stamp) { stamp.format(Date()) }
+        val line = "$time [$tag] $message\n"
+        queue.offer(line)
+        pendingBytes.addAndGet(line.length.toLong())
+        if (pendingBytes.get() >= 64 * 1024) signalFlush()
+    }
+
+    private fun flushLoop() {
+        while (true) {
+            runCatching {
+                synchronized(flushSignal) {
+                    flushSignal.wait(200L)
+                }
+            }
+            flush()
         }
     }
 
+    @Synchronized
+    private fun flush() {
+        val builder = StringBuilder()
+        var drained = 0L
+        while (true) {
+            val line = queue.poll() ?: break
+            builder.append(line)
+            drained += line.length
+        }
+        if (drained == 0L) return
+        pendingBytes.addAndGet(-drained)
+        runCatching {
+            val file = file()
+            file.parentFile?.mkdirs()
+            file.appendText(builder.toString())
+        }
+    }
+
+    private fun signalFlush() {
+        synchronized(flushSignal) { flushSignal.notifyAll() }
+    }
+
     fun readTail(maxLines: Int = 600, maxBytes: Int = 384 * 1024): String {
+        flush()
         val file = file()
         if (!file.isFile) return ""
         return runCatching {
@@ -72,6 +132,9 @@ object AppLog {
 
     fun clear() {
         runCatching {
+            flush()
+            queue.clear()
+            pendingBytes.set(0L)
             file().writeText("")
             log("App", "Log cleared")
         }

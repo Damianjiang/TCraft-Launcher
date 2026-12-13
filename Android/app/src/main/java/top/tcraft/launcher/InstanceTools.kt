@@ -1,6 +1,7 @@
 package top.tcraft.launcher
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import org.json.JSONArray
 import org.json.JSONObject
@@ -131,11 +132,19 @@ object InstanceTools {
     fun listDirs(dir: File): List<File> =
         dir.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name.lowercase(Locale.ROOT) }.orEmpty()
 
+    // bounded cache keyed by dir path + mtime, evicts oldest after 64 entries
+    private val sizeCache = object : LinkedHashMap<String, Long>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > 64
+    }
+
     fun folderSize(dir: File): Long {
         if (!dir.exists()) return 0L
         if (dir.isFile) return dir.length()
+        val key = "${dir.absolutePath}|${dir.lastModified()}"
+        synchronized(sizeCache) { sizeCache[key]?.let { return it } }
         var total = 0L
         dir.walkTopDown().forEach { if (it.isFile) total += it.length() }
+        synchronized(sizeCache) { sizeCache[key] = total }
         return total
     }
 
@@ -383,22 +392,23 @@ object InstanceTools {
     fun resourcePackInfo(file: File): PackInfo {
         val name = file.name
         val fallback = PackInfo(name, "", 0)
-        val metaFile = if (file.isDirectory) File(file, "pack.mcmeta") else runCatching {
-            ZipFile(file).use { zip ->
-                val entry = zip.getEntry("pack.mcmeta") ?: return@use null
-                val text = zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).readText()
-                val temp = File.createTempFile("pack", ".mcmeta")
-                temp.writeText(text)
-                temp
+        val text = runCatching {
+            if (file.isDirectory) {
+                File(file, "pack.mcmeta").takeIf { it.isFile }?.readText(Charsets.UTF_8)
+            } else {
+                ZipFile(file).use { zip ->
+                    val entry = zip.getEntry("pack.mcmeta") ?: return@use null
+                    zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                }
             }
-        }.getOrNull() ?: return fallback
+        }.onFailure { AppLog.log("PackMeta", "读取 ${file.name} 失败: ${it.message}") }.getOrNull()
+            ?: return fallback
         return runCatching {
-            val json = JSONObject(metaFile.readText(Charsets.UTF_8))
+            val json = JSONObject(text)
             val pack = json.optJSONObject("pack") ?: return@runCatching fallback
-            val desc = pack.opt("description")
             PackInfo(
                 name,
-                textOf(desc),
+                textOf(pack.opt("description")),
                 pack.optInt("pack_format", pack.optInt("format", 0))
             )
         }.getOrElse { fallback }
@@ -412,25 +422,30 @@ object InstanceTools {
     fun setShader(instance: Instance, name: String?): Boolean =
         setOption(instance, "shaderPack", name ?: "OFF")
 
-    fun saves(instance: Instance): List<SaveEntry> {
-        val dir = dirOf(instance, "saves")
-        return listDirs(dir).map { save ->
-            val data = runCatching { NbtIo.read(File(save, "level.dat")) }.getOrNull()
-                ?.let { (it["Data"] as? Nbt.Compound) ?: it }
-            SaveEntry(
-                dir = save,
-                levelName = data?.string("LevelName").orEmpty().ifBlank { save.name },
-                version = (data?.compound("Version")?.string("Name").orEmpty()).ifBlank { "未知版本" },
-                gameType = gameTypeName(data?.int("GameType") ?: -1),
-                difficulty = difficultyName(data?.byte("Difficulty") ?: -1),
-                hardcore = (data?.byte("Hardcore") ?: 0) == 1.toByte(),
-                cheats = (data?.byte("allowCommands") ?: 0) == 1.toByte(),
-                lastPlayed = data?.long("LastPlayed") ?: save.lastModified(),
-                size = folderSize(save),
-                icon = File(save, "icon.png").takeIf { it.isFile }
-            )
-        }.sortedByDescending { it.lastPlayed }
+    fun saveDirs(instance: Instance): List<File> =
+        listDirs(dirOf(instance, "saves")).sortedByDescending { it.lastModified() }
+
+    fun loadSaveEntry(save: File, computeSize: Boolean): SaveEntry {
+        val data = runCatching { NbtIo.read(File(save, "level.dat")) }
+            .onFailure { AppLog.log("Save", "读取 level.dat 失败 ${save.name}: ${it.message}") }
+            .getOrNull()
+            ?.let { (it["Data"] as? Nbt.Compound) ?: it }
+        return SaveEntry(
+            dir = save,
+            levelName = data?.string("LevelName").orEmpty().ifBlank { save.name },
+            version = (data?.compound("Version")?.string("Name").orEmpty()).ifBlank { "未知版本" },
+            gameType = gameTypeName(data?.int("GameType") ?: -1),
+            difficulty = difficultyName(data?.byte("Difficulty") ?: -1),
+            hardcore = (data?.byte("Hardcore") ?: 0) == 1.toByte(),
+            cheats = (data?.byte("allowCommands") ?: 0) == 1.toByte(),
+            lastPlayed = data?.long("LastPlayed") ?: save.lastModified(),
+            size = if (computeSize) folderSize(save) else 0L,
+            icon = File(save, "icon.png").takeIf { it.isFile }
+        )
     }
+
+    fun saves(instance: Instance, computeSize: Boolean = true): List<SaveEntry> =
+        saveDirs(instance).map { loadSaveEntry(it, computeSize) }
 
     private fun gameTypeName(value: Int): String = when (value) {
         0 -> "生存模式"
@@ -448,8 +463,24 @@ object InstanceTools {
         else -> "未知"
     }
 
-    fun saveIcon(entry: SaveEntry): android.graphics.Bitmap? =
-        entry.icon?.let { runCatching { BitmapFactory.decodeFile(it.absolutePath) }.getOrNull() }
+    fun saveIcon(entry: SaveEntry): Bitmap? =
+        entry.icon?.let { decodeSampledBitmap(it, 96) }
+
+    // decode with power-of-two sample so longest side stays under targetPx
+    fun decodeSampledBitmap(file: File, targetPx: Int): Bitmap? {
+        if (!file.isFile) return null
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) > targetPx || bounds.outHeight / (sample * 2) > targetPx) {
+                sample *= 2
+            }
+            val options = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeFile(file.absolutePath, options)
+        }.onFailure { AppLog.log("Image", "解码 ${file.name} 失败: ${it.message}") }.getOrNull()
+    }
 
     fun datapacks(save: File): Pair<List<File>, List<File>> {
         val dir = File(save, "datapacks")
@@ -502,7 +533,7 @@ object InstanceTools {
                         }
                     }
                 }
-            }
+            }.onFailure { AppLog.log("NestedJar", "扫描 ${jar.name} 失败: ${it.message}") }
         }
         return result.sortedWith(compareBy({ it.outer.name.lowercase(Locale.ROOT) }, { it.path }))
     }
@@ -521,7 +552,9 @@ object InstanceTools {
 
     fun servers(instance: Instance): List<ServerEntry> {
         val file = File(InstancePaths.dataDir(instance), "servers.dat")
-        val root = runCatching { NbtIo.read(file) }.getOrNull() ?: return emptyList()
+        val root = runCatching { NbtIo.read(file) }
+            .onFailure { AppLog.log("Servers", "读取 servers.dat 失败: ${it.message}") }
+            .getOrNull() ?: return emptyList()
         val list = root.list("servers") ?: return emptyList()
         return list.mapNotNull { tag ->
             val compound = tag as? Nbt.Compound ?: return@mapNotNull null
@@ -731,7 +764,7 @@ object InstanceTools {
                     }
                 }
             }
-        }.getOrNull()
+        }.onFailure { AppLog.log("PackManifest", "解析 ${candidate.name} 失败: ${it.message}") }.getOrNull()
     }
 
     private fun entryText(zip: ZipFile, name: String): String? {
@@ -904,7 +937,7 @@ object InstanceTools {
         return crashes + logs
     }
 
-    fun readLog(file: File, maxBytes: Int = 2 * 1024 * 1024): List<String> {
+    fun readLog(file: File, maxBytes: Int = 512 * 1024): List<String> {
         if (!file.isFile) return emptyList()
         return runCatching {
             val size = file.length()
@@ -915,7 +948,7 @@ object InstanceTools {
                 raf.readFully(data)
                 String(data, Charsets.UTF_8).split(Regex("\\r?\\n"))
             }
-        }.getOrDefault(emptyList())
+        }.onFailure { AppLog.log("Log", "读取 ${file.name} 失败: ${it.message}") }.getOrDefault(emptyList())
     }
 
     fun filterLog(lines: List<String>, level: String, query: String): List<String> {
@@ -930,9 +963,9 @@ object InstanceTools {
         val lines = ArrayList<String>()
         val crashDir = dirOf(instance, "crash-reports")
         crashDir.listFiles()?.filter { it.isFile }?.maxByOrNull { it.lastModified() }?.let {
-            lines.addAll(readLog(it, 1024 * 1024))
+            lines.addAll(readLog(it, 512 * 1024))
         }
-        readLog(File(dirOf(instance, "logs"), "latest.log"), 1024 * 1024).let { lines.addAll(it) }
+        readLog(File(dirOf(instance, "logs"), "latest.log"), 512 * 1024).let { lines.addAll(it) }
         return analyzeLines(lines)
     }
 
@@ -981,9 +1014,16 @@ object InstanceTools {
     }
 
 
+    // bounded LRU cache, key includes path + mtime + size so stale entries are missed
+    private val modMetaCache = object : LinkedHashMap<String, ModMeta?>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ModMeta?>?): Boolean = size > 128
+    }
+
     fun modMeta(file: File): ModMeta? {
         if (!file.isFile) return null
-        return runCatching {
+        val key = "${file.absolutePath}|${file.lastModified()}|${file.length()}"
+        synchronized(modMetaCache) { modMetaCache[key]?.let { return it } }
+        val result = runCatching {
             ZipFile(file).use { zip ->
                 zip.getEntry("fabric.mod.json")?.let { entry ->
                     val json = JSONObject(zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).readText())
@@ -1028,7 +1068,9 @@ object InstanceTools {
                 }
                 null
             }
-        }.getOrNull()
+        }.onFailure { AppLog.log("ModMeta", "解析 ${file.name} 失败: ${it.message}") }.getOrNull()
+        synchronized(modMetaCache) { modMetaCache[key] = result }
+        return result
     }
 
     private fun textOfAuthors(value: Any?): String = when (value) {

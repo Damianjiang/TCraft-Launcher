@@ -2,6 +2,8 @@
 
 package top.tcraft.launcher.ui.pages
 
+import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -51,6 +54,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import top.tcraft.launcher.ApkUpdater
 import top.tcraft.launcher.BuildConfig
 import top.tcraft.launcher.DownloadMonitor
 import top.tcraft.launcher.EngineManager
@@ -58,6 +62,7 @@ import top.tcraft.launcher.InstallManager
 import top.tcraft.launcher.InstanceFiles
 import top.tcraft.launcher.InstancePaths
 import top.tcraft.launcher.InstanceStore
+import top.tcraft.launcher.InstanceTools
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.MiscService
 import top.tcraft.launcher.NetworkSettings
@@ -67,13 +72,17 @@ import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.components.DividerLine
 import top.tcraft.launcher.ui.components.AutoCascadeContent
 import top.tcraft.launcher.ui.components.AnimatedSectionHost
+import top.tcraft.launcher.ui.components.DirectoryPickerDialog
 import top.tcraft.launcher.ui.components.EmptyHint
 import top.tcraft.launcher.ui.components.Tag
+import top.tcraft.launcher.ui.components.TclInputField
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import java.net.URL
+import java.util.LinkedHashMap
 import top.tcraft.launcher.ui.components.GlassCard
 import top.tcraft.launcher.ui.components.KVRow
 import top.tcraft.launcher.ui.components.PageHeader
@@ -134,14 +143,18 @@ fun OtherPage(
                 Spacer(Modifier.height(8.dp))
                 SideNavItem("设置", TclIcons.settings, height = 36.dp, onClick = onOpenSettings)
             }) {
-            Column(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = edge, end = edge, top = if (narrow) 16.dp else 25.dp, bottom = 28.dp)
-            ) {
-                AnimatedSectionHost(section, Modifier.fillMaxWidth()) { current ->
+            AnimatedSectionHost(section, Modifier.weight(1f).fillMaxHeight()) { current ->
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(remember(current) { ScrollState(0) })
+                        .padding(
+                            start = edge,
+                            end = edge,
+                            top = if (narrow) 16.dp else 25.dp,
+                            bottom = 28.dp
+                        )
+                ) {
                     when (current) {
                         "tasks" -> AutoCascadeContent(current) { TasksContent(onToast) }
                         "tools" -> AutoCascadeContent(current) {
@@ -158,7 +171,7 @@ fun OtherPage(
 }
 
 private fun openBrowser(
-    context: android.content.Context,
+    context: Context,
     url: String,
     onToast: (String, String) -> Unit
 ) {
@@ -390,6 +403,8 @@ private fun ToolsContent(
     val scope = rememberCoroutineScope()
     val instance = InstanceStore.selected
     var cacheTick by remember { mutableIntStateOf(0) }
+    var updating by remember { mutableStateOf(false) }
+    var updateStatus by remember { mutableStateOf("") }
     val cacheMb = remember(cacheTick) { MiscService.cacheSize(context) / 1024 / 1024 }
     val gameDir = instance?.let { runCatching { InstancePaths.dataDir(it).absolutePath }.getOrNull() }?.ifBlank { null }
 
@@ -446,21 +461,67 @@ private fun ToolsContent(
             }
         }
         SettingRow("检查启动器更新", "从 GitHub Releases 读取最新版本") {
-            TclButton("检查", TclButtonType.Highlight) {
+            TclButton(if (updating) updateStatus.ifBlank { "检查中" } else "检查", TclButtonType.Highlight) {
+                if (updating) return@TclButton
+                updating = true
+                updateStatus = "检查中"
                 scope.launch {
-                    val release = MiscService.latestRelease()
-                    if (release == null) {
-                        onToast("检查失败", "无法连接 GitHub")
-                    } else if (!MiscService.isNewer(release.first, BuildConfig.VERSION_NAME)) {
-                        onToast("已是最新版本", "v${release.first}")
-                    } else {
-                        onToast("发现新版本", "v${release.first}")
-                        MiscService.openUrl(context, release.second)
+                    val result = withContext(Dispatchers.IO) { ApkUpdater.check(context) }
+                    result.onFailure {
+                        updating = false
+                        updateStatus = ""
+                        onToast("检查失败", it.message ?: "无法连接 GitHub")
+                    }.onSuccess { info ->
+                        if (!info.newer) {
+                            updating = false
+                            updateStatus = ""
+                            onToast("已是最新版本", "v${info.versionName}")
+                            return@onSuccess
+                        }
+                        showDialog(
+                            TclDialog.Confirm(
+                                "发现新版本 · v${info.versionName}",
+                                info.notes.ifBlank { "这个版本没有填写更新说明。" },
+                                "更新",
+                                false
+                            ) {
+                                scope.launch {
+                                    updating = true
+                                    updateStatus = "下载中 0%"
+                                    val dl = withContext(Dispatchers.IO) {
+                                        ApkUpdater.download(
+                                            context,
+                                            info,
+                                            onProgress = { p ->
+                                                updateStatus = "下载中 ${(p * 100).toInt()}%"
+                                            },
+                                            isCancelled = { false }
+                                        )
+                                    }
+                                    dl.onFailure {
+                                        updating = false
+                                        updateStatus = ""
+                                        onToast("更新失败", it.message ?: "安装包下载失败")
+                                    }.onSuccess { apk ->
+                                        val installed = ApkUpdater.install(context, apk)
+                                        if (!installed) MiscService.openUrl(context, info.pageUrl)
+                                        updating = false
+                                        updateStatus = ""
+                                        onToast(
+                                            if (installed) "安装包已就绪" else "已打开更新页面",
+                                            info.versionName
+                                        )
+                                    }
+                                }
+                            }
+                        )
                     }
                 }
             }
         }
     }
+    Spacer(Modifier.height(8.dp))
+    CustomDownloadCard(onToast)
     Spacer(Modifier.height(8.dp))
     GlassCard(title = "快捷入口") {
         ButtonFlow {
@@ -475,6 +536,162 @@ private fun ToolsContent(
             }
         }
     }
+}
+
+@Composable
+private fun CustomDownloadCard(onToast: (String, String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val defaultDir = remember { context.getExternalFilesDir("custom") }
+    var url by remember { mutableStateOf("") }
+    var dirPath by remember { mutableStateOf(defaultDir?.absolutePath.orEmpty()) }
+    var picking by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var cancelRequested by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    var progress by remember { mutableStateOf(0f) }
+
+    GlassCard(title = "自定义下载") {
+        TclText("文件地址", 11.5f, TclColors.TextSecondary)
+        Spacer(Modifier.height(5.dp))
+        TclInputField(url, "以 http:// 或 https:// 开头的直链", Modifier.fillMaxWidth()) { url = it }
+        Spacer(Modifier.height(10.dp))
+        TclText("保存目录", 11.5f, TclColors.TextSecondary)
+        Spacer(Modifier.height(5.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TclInputField(dirPath, "保存到哪个文件夹", Modifier.weight(1f)) { dirPath = it }
+            Spacer(Modifier.width(8.dp))
+            TclButton("浏览", TclButtonType.Normal, Modifier.height(32.dp)) { picking = true }
+        }
+        if (busy) {
+            Spacer(Modifier.height(10.dp))
+            TclProgress(progress, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(4.dp))
+            TclText(status, 10.5f, TclColors.TextTertiary, maxLines = 1)
+        }
+        Spacer(Modifier.height(10.dp))
+        ButtonFlow {
+            TclButton(
+                if (busy) "取消下载" else "开始下载",
+                if (busy) TclButtonType.Normal else TclButtonType.Highlight
+            ) {
+                if (busy) {
+                    cancelRequested = true
+                    return@TclButton
+                }
+                val link = url.trim()
+                if (!link.startsWith("http://", true) && !link.startsWith("https://", true)) {
+                    onToast("链接无效", "只支持 http 或 https 开头的直链")
+                    return@TclButton
+                }
+                val dir = File(dirPath.trim().ifBlank { defaultDir?.absolutePath.orEmpty() })
+                if (!dir.exists() && !dir.mkdirs()) {
+                    onToast("保存目录无效", "请换一个可写的目录")
+                    return@TclButton
+                }
+                busy = true
+                cancelRequested = false
+                progress = 0f
+                status = "正在连接"
+                scope.launch {
+                    val result = runCatching {
+                        runCustomDownload(
+                            link,
+                            dir,
+                            onProgress = { p ->
+                                progress = p
+                                status = "下载中 ${(p * 100).toInt()}%"
+                            },
+                            isCancelled = { cancelRequested }
+                        )
+                    }
+                    result.onFailure {
+                        if (cancelRequested) onToast("已取消", "下载未完成")
+                        else onToast("下载失败", it.message ?: "无法下载该文件")
+                    }.onSuccess { target ->
+                        onToast("下载完成", target.name)
+                    }
+                    busy = false
+                    status = ""
+                }
+            }
+        }
+    }
+    if (picking) {
+        DirectoryPickerDialog(
+            startPath = dirPath.ifBlank { defaultDir?.absolutePath.orEmpty() },
+            title = "选择保存目录",
+            onDismiss = { picking = false },
+            onPick = { dir ->
+                dirPath = dir.absolutePath
+                picking = false
+            }
+        )
+    }
+}
+
+// No resume support: a cancelled or failed download restarts from scratch
+private suspend fun runCustomDownload(
+    link: String,
+    dir: File,
+    onProgress: (Float) -> Unit,
+    isCancelled: () -> Boolean
+): File = withContext(Dispatchers.IO) {
+    val connection = NetworkSettings.connection(URL(link)).apply {
+        connectTimeout = NetworkSettings.timeoutMs()
+        readTimeout = NetworkSettings.timeoutMs()
+        instanceFollowRedirects = true
+        setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
+    }
+    var target: File? = null
+    try {
+        val code = connection.responseCode
+        if (code !in 200..299) throw IllegalStateException("下载失败 HTTP $code")
+        val total = connection.contentLengthLong
+        val name = fileNameFromUrl(link, connection.getHeaderField("Content-Disposition"))
+        val targetFile = InstanceTools.uniqueFile(dir, name)
+        target = targetFile
+        var read = 0L
+        connection.inputStream.use { input ->
+            FileOutputStream(targetFile).use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    if (isCancelled()) throw IllegalStateException("已取消")
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                    read += count
+                    if (total > 0L) onProgress((read.toFloat() / total).coerceIn(0f, 1f))
+                }
+            }
+        }
+        targetFile
+    } catch (t: Throwable) {
+        target?.takeIf { it.exists() }?.delete()
+        throw t
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun fileNameFromUrl(link: String, disposition: String?): String {
+    val fromHeader = disposition?.let { parseDispositionName(it) }
+    val path = runCatching { URL(link).path }.getOrNull().orEmpty()
+    val segment = path.substringAfterLast('/')
+    val decoded = runCatching { java.net.URLDecoder.decode(segment, "UTF-8") }.getOrDefault(segment)
+    val raw = fromHeader ?: decoded
+    val cleaned = raw.replace(Regex("[\\\\/:*?\"<>|\\r\\n]"), "_").trim()
+    return cleaned.ifBlank { "download" }
+}
+
+private fun parseDispositionName(header: String): String? {
+    val star = Regex("""filename\*=[^;]*''([^;]+)""").find(header)?.groupValues?.get(1)
+    if (!star.isNullOrBlank()) {
+        return runCatching { java.net.URLDecoder.decode(star.trim().trim('"'), "UTF-8") }
+            .getOrNull()?.takeIf { it.isNotBlank() }
+    }
+    val plain = Regex("""filename="?([^";]+)"?""").find(header)?.groupValues?.get(1)
+    return plain?.trim()?.takeIf { it.isNotBlank() }
 }
 
 private fun gameJunkDirs(root: File): List<File> =
@@ -612,9 +829,28 @@ private fun TasksContent(onToast: (String, String) -> Unit) {
         stats = DownloadMonitor.Stats()
     }
     val tasks = InstallManager.tasks
+    val activeTasks = tasks.filter { !it.finished }
+    val overallProgress = when {
+        stats.total > 0L -> stats.percent
+        activeTasks.isNotEmpty() -> activeTasks.map { it.progress.coerceIn(0f, 1f) }.average().toFloat()
+        tasks.any { it.state == InstallManager.STATE_DONE } -> 1f
+        tasks.isEmpty() -> 1f
+        else -> 0f
+    }
     val runningGame = top.tcraft.launcher.GameLauncher.runningInstance
     PageHeader("任务", "安装任务按顺序执行，可以同时排队多个版本；游戏运行状态也集中在这里。")
     GlassCard(title = if (InstallManager.running) "任务队列 · 进行中" else "任务队列") {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            BigStat(Modifier.weight(1f), "总进度", "${(overallProgress * 100).toInt()}%")
+            BigStat(
+                Modifier.weight(1f),
+                "总速度",
+                if (stats.speed > 0L) "${DownloadMonitor.formatBytes(stats.speed)}/秒" else "0 B/秒"
+            )
+        }
         if (tasks.isEmpty()) {
             TclText("暂无安装任务。", 12f, TclColors.TextSecondary)
         } else {
@@ -625,9 +861,9 @@ private fun TasksContent(onToast: (String, String) -> Unit) {
                             when {
                                 task.javaMajor > 0 -> "Java ${task.javaMajor} 运行时"
                                 task.isResource -> task.resourceProject?.title.orEmpty() +
-                                    " · ${task.resourceCategory}" +
+                                    " · ${taskResourceLabel(task.resourceCategory)}" +
                                     (task.resourceTarget.takeIf { it.isNotBlank() }?.let { " → $it" } ?: "")
-                                else -> "${task.version.id} · ${task.type}" +
+                                else -> "${task.version.id} · ${taskTypeLabel(task.type)}" +
                                     (task.loaderVersion?.takeIf { it.isNotBlank() }?.let { " $it" } ?: "")
                             },
                             12.5f,
@@ -659,7 +895,7 @@ private fun TasksContent(onToast: (String, String) -> Unit) {
                             InstallManager.cancel(task.id)
                         }
                     } else {
-                        Tag(task.state, if (task.state == InstallManager.STATE_DONE) TclColors.Green else TclColors.TextTertiary)
+                        Tag(taskStateLabel(task.state), if (task.state == InstallManager.STATE_DONE) TclColors.Green else TclColors.TextTertiary)
                     }
                 }
                 if (task.state == InstallManager.STATE_RUNNING) {
@@ -730,6 +966,15 @@ private fun TasksContent(onToast: (String, String) -> Unit) {
             TclText(last.title, 12f, if (last.success) TclColors.Green else TclColors.RedDark, FontWeight.SemiBold)
             TclText(last.message, 11.5f, TclColors.TextSecondary, lineHeight = 16f)
         }
+    }
+}
+
+@Composable
+private fun BigStat(modifier: Modifier, title: String, value: String) {
+    Column(modifier) {
+        TclText(title, 11.5f, TclColors.Accent)
+        Spacer(Modifier.height(3.dp))
+        TclText(value, 18f, TclColors.Text, FontWeight.Bold)
     }
 }
 
@@ -874,12 +1119,39 @@ private fun NewsCard(item: NewsItem, onOpen: () -> Unit) {
     }
 }
 
-private val newsImageCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+private const val NEWS_IMAGE_MAX_COUNT = 20
+private const val NEWS_IMAGE_MAX_BYTES = 12L * 1024 * 1024
+private const val NEWS_IMAGE_TARGET_PX = 640
+private val newsImageCache = object : LinkedHashMap<String, ImageBitmap>(16, 0.75f, true) {}
+private var newsCacheBytes = 0L
+
+private fun newsCacheGet(url: String): ImageBitmap? = synchronized(newsImageCache) {
+    newsImageCache[url]?.let {
+        newsImageCache[url] = it
+        it
+    }
+}
+
+private fun newsCachePut(url: String, bitmap: ImageBitmap) {
+    val bytes = bitmap.width.toLong() * bitmap.height * 4L
+    synchronized(newsImageCache) {
+        newsImageCache.remove(url)?.let { old ->
+            newsCacheBytes -= old.width.toLong() * old.height * 4L
+        }
+        newsImageCache[url] = bitmap
+        newsCacheBytes += bytes
+        while (newsImageCache.size > NEWS_IMAGE_MAX_COUNT || newsCacheBytes > NEWS_IMAGE_MAX_BYTES) {
+            val eldest = newsImageCache.keys.firstOrNull() ?: break
+            val old = newsImageCache.remove(eldest) ?: continue
+            newsCacheBytes -= old.width.toLong() * old.height * 4L
+        }
+    }
+}
 
 @Composable
 private fun NewsImage(url: String) {
-    val bitmap by produceState<ImageBitmap?>(initialValue = newsImageCache[url], key1 = url) {
-        value = newsImageCache[url]
+    val bitmap by produceState<ImageBitmap?>(initialValue = newsCacheGet(url), key1 = url) {
+        value = newsCacheGet(url)
         if (value != null) return@produceState
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -891,9 +1163,8 @@ private fun NewsImage(url: String) {
                 }
                 try {
                     if (connection.responseCode !in 200..299) return@runCatching null
-                    connection.inputStream.use { BitmapFactory.decodeStream(it) }
-                        ?.asImageBitmap()
-                        ?.also { newsImageCache[url] = it }
+                    val bytes = connection.inputStream.use { it.readBytes() }
+                    decodeNewsBitmap(bytes)?.asImageBitmap()?.also { newsCachePut(url, it) }
                 } finally {
                     connection.disconnect()
                 }
@@ -918,4 +1189,42 @@ private fun NewsImage(url: String) {
             )
         }
     }
+}
+
+private fun decodeNewsBitmap(bytes: ByteArray): Bitmap? {
+    if (bytes.isEmpty()) return null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    var sample = 1
+    var longSide = maxOf(bounds.outWidth, bounds.outHeight)
+    while (longSide / sample > NEWS_IMAGE_TARGET_PX) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+}
+
+private fun taskTypeLabel(raw: String): String = when (raw) {
+    "Mod", "mod" -> "模组"
+    "modpack" -> "整合包"
+    "resourcepack" -> "资源包"
+    "shader" -> "光影包"
+    "datapack" -> "数据包"
+    else -> raw
+}
+
+private fun taskResourceLabel(raw: String): String = when (raw) {
+    "Mod", "mod" -> "模组"
+    "modpack" -> "整合包"
+    "resourcepack" -> "资源包"
+    "shader" -> "光影包"
+    "datapack" -> "数据包"
+    else -> raw
+}
+
+private fun taskStateLabel(raw: String): String = when (raw) {
+    InstallManager.STATE_RUNNING, "running" -> "进行中"
+    InstallManager.STATE_QUEUED, "queued" -> "排队中"
+    InstallManager.STATE_DONE, "done" -> "已完成"
+    InstallManager.STATE_FAILED, "failed" -> "失败"
+    InstallManager.STATE_CANCELLED, "cancelled" -> "已取消"
+    else -> raw
 }

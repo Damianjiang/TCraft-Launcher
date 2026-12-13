@@ -46,7 +46,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -95,7 +94,6 @@ import top.tcraft.launcher.ui.components.DialogButtons
 import top.tcraft.launcher.ui.components.DialogTitle
 import top.tcraft.launcher.ui.components.DividerLine
 import top.tcraft.launcher.ui.components.ImportPanelHost
-import top.tcraft.launcher.ui.components.LocalPageEnterDelay
 import top.tcraft.launcher.ui.components.LocalSidebarOnRight
 import top.tcraft.launcher.ui.components.SearchField
 import top.tcraft.launcher.ui.components.TclButton
@@ -465,15 +463,29 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                         .weight(1f)
                         .padding(start = safeLeft, end = safeRight, bottom = bottomInset)
                 ) {
-                    CompositionLocalProvider(LocalPageEnterDelay provides 0) {
                     val pageEnterOffset = with(density) { 10.dp.roundToPx() }
-                    val pageExitOffset = with(density) { 7.dp.roundToPx() }
+                    val pageExitOffset = with(density) { 10.dp.roundToPx() }
                     val exitMs = animDuration(90, LauncherPrefs.animSpeed)
                     val enterMs = animDuration(260, LauncherPrefs.animSpeed)
+                    val fadeMs = animDuration(80, LauncherPrefs.animSpeed)
                     AnimatedContent(
                         targetState = route,
                         transitionSpec = {
-                            (
+                            val root = targetState in mainTabs.map { it.first }
+                            val enterTransition = if (root) {
+                                fadeIn(
+                                    tween(
+                                        fadeMs,
+                                        easing = androidx.compose.animation.core.LinearEasing
+                                    )
+                                ) + scaleIn(
+                                    initialScale = 0.96f,
+                                    animationSpec = tween(
+                                        enterMs,
+                                        easing = top.tcraft.launcher.ui.theme.FluentOut3
+                                    )
+                                )
+                            } else {
                                 fadeIn(
                                     tween(
                                         enterMs,
@@ -494,7 +506,8 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                                         easing = top.tcraft.launcher.ui.theme.FluentOut3
                                     )
                                 ) { pageEnterOffset }
-                                ) togetherWith (
+                            }
+                            enterTransition togetherWith (
                                 fadeOut(tween(exitMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)) +
                                     scaleOut(
                                         targetScale = 0.97f,
@@ -655,7 +668,6 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                             .padding(end = 15.dp, bottom = 14.dp),
                         visible = top.tcraft.launcher.InstallManager.running && route != "tasks" && !legalVisible && !setupVisible
                     )
-                }
             }
             }
 
@@ -1326,10 +1338,16 @@ private fun DialogHost(
                     tween(animDuration(200, LauncherPrefs.animSpeed), easing = androidx.compose.animation.core.LinearEasing)
                 )
             }
-            cardAlpha.snapTo(1f)
+            cardAlpha.snapTo(0f)
             cardY.snapTo(40f)
             cardRotate.snapTo(-4f)
             delay(animDuration(60, LauncherPrefs.animSpeed).toLong())
+            launch {
+                cardAlpha.animateTo(
+                    1f,
+                    tween(animDuration(120, LauncherPrefs.animSpeed), easing = androidx.compose.animation.core.LinearEasing)
+                )
+            }
             launch {
                 cardY.animateTo(
                     0f,

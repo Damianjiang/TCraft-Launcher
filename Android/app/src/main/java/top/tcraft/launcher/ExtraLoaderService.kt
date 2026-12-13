@@ -82,6 +82,10 @@ object ExtraLoaderService {
 
     private fun get(url: String): String {
         val connection = NetworkSettings.connection(URL(url))
-        return connection.inputStream.bufferedReader().use { it.readText() }
+        return try {
+            connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
     }
 }

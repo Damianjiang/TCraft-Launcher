@@ -103,6 +103,7 @@ import top.tcraft.launcher.ui.components.clickNoRipple
 import top.tcraft.launcher.ui.components.tclPress
 import top.tcraft.launcher.ui.theme.TclColors
 import top.tcraft.launcher.ui.theme.animDuration
+import java.io.File
 
 @Composable
 fun InstancePage(
@@ -162,7 +163,7 @@ fun InstancePage(
                         }
                         onToast(
                             if (alreadyKnown) "已切换游戏目录" else "已添加游戏目录",
-                            target.absolutePath
+                            target.name
                         )
                     }
                 }
@@ -171,20 +172,44 @@ fun InstancePage(
     }
 
     var pendingBackup by remember { mutableStateOf<Instance?>(null) }
+    var jobLabel by remember { mutableStateOf<String?>(null) }
+    var jobDone by remember { mutableIntStateOf(0) }
+    var jobTotal by remember { mutableIntStateOf(0) }
+    var jobCancel by remember { mutableStateOf(false) }
+    val jobHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    fun publishProgress(done: Int, total: Int) {
+        jobHandler.post {
+            jobDone = done
+            jobTotal = total
+        }
+    }
     val backupPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         val target = pendingBackup
         pendingBackup = null
         if (uri == null || target == null) return@rememberLauncherForActivityResult
-        onToast("正在备份", target.name)
+        jobCancel = false
+        publishProgress(0, 0)
+        jobLabel = "正在备份 ${target.name}"
+        onToast("开始备份", target.name)
         scope.launch {
-            runCatching {
+            val result = runCatching {
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri)?.use { output ->
-                        InstanceBackup.backup(context, target, output)
+                        InstanceBackup.backup(
+                            context,
+                            target,
+                            output,
+                            onProgress = { done, total -> publishProgress(done, total) },
+                            isCancelled = { jobCancel }
+                        )
                     } ?: throw IllegalStateException("无法写入备份文件")
                 }
-            }.onSuccess { count -> onToast("备份完成", "$count 个文件") }
-                .onFailure { onToast("备份失败", it.message ?: "无法创建备份") }
+            }
+            jobLabel = null
+            result.onSuccess { info ->
+                if (info.cancelled) onToast("已取消备份", target.name)
+                else onToast("备份完成", "${info.files} 个文件")
+            }.onFailure { onToast("备份失败", it.message ?: "无法创建备份") }
         }
     }
 
@@ -245,7 +270,7 @@ fun InstancePage(
             )
             "backup" -> {
                 pendingBackup = instance
-                backupPicker.launch("TCraft-${instance.name}-${System.currentTimeMillis()}.zip")
+                backupPicker.launch(backupFileName(instance))
             }
             "exportpack" -> {
                 onSelect(instance)
@@ -312,17 +337,7 @@ fun InstancePage(
                     onToast("无法创建快捷方式", "桌面可能不支持固定快捷方式")
                 }
             }
-            "delete" -> showDialog(
-                TclDialog.Confirm(
-                    "删除实例",
-                    "确定要删除实例「${instance.name}」吗？\n只删除实例配置，不会删除账户与存档。",
-                    "删除",
-                    true
-                ) {
-                    InstanceStore.remove(instance)
-                    onToast("实例已删除", instance.name)
-                }
-            )
+            "delete" -> confirmDeleteInstance(instance, showDialog, onToast, scope) {}
         }
     }
 
@@ -352,7 +367,7 @@ fun InstancePage(
                         title = folder.name,
                         icon = if (active) TclIcons.folder_open else TclIcons.folder,
                         selected = active,
-                        subtitle = folder.path,
+                        subtitle = folder.name,
                         height = 40.dp
                     ) {
                         if (!active) {
@@ -369,7 +384,7 @@ fun InstancePage(
                                         GameFolders.belongsTo(it.gameDir, folder.path)
                                     }?.let(onSelect)
                                 }
-                                onToast("已切换文件夹", folder.path)
+                                onToast("已切换文件夹", folder.name)
                             }
                         }
                     }
@@ -397,7 +412,7 @@ fun InstancePage(
                 ) {
                     TclText("游戏目录", 10.5f, TclColors.TextTertiary, maxLines = 1)
                     TclText(
-                        gameRoot,
+                        File(gameRoot).name,
                         8.5f,
                         TclColors.TextTertiary,
                         lineHeight = 11f
@@ -419,6 +434,10 @@ fun InstancePage(
                         .fillMaxSize()
                         .padding(start = pad, end = pad, top = 14.dp, bottom = 14.dp)
                 ) {
+                    jobLabel?.let { label ->
+                        BackupProgressBanner(label, jobDone, jobTotal) { jobCancel = true }
+                        Spacer(Modifier.height(10.dp))
+                    }
                     PageEnterBlock(0) {
                         Column(Modifier.padding(bottom = 4.dp)) {
                             val toolsRow: @Composable () -> Unit = {
@@ -1161,18 +1180,42 @@ fun InstanceDetailPage(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var jobLabel by remember { mutableStateOf<String?>(null) }
+    var jobDone by remember { mutableIntStateOf(0) }
+    var jobTotal by remember { mutableIntStateOf(0) }
+    var jobCancel by remember { mutableStateOf(false) }
+    val jobHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    fun publishProgress(done: Int, total: Int) {
+        jobHandler.post {
+            jobDone = done
+            jobTotal = total
+        }
+    }
     val backupPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        jobCancel = false
+        publishProgress(0, 0)
+        jobLabel = "正在备份 ${instance.name}"
+        onToast("开始备份", instance.name)
         scope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri)?.use { output ->
-                        InstanceBackup.backup(context, instance, output)
+                        InstanceBackup.backup(
+                            context,
+                            instance,
+                            output,
+                            onProgress = { done, total -> publishProgress(done, total) },
+                            isCancelled = { jobCancel }
+                        )
                     } ?: throw IllegalStateException("无法写入备份文件")
                 }
             }
-            result.onSuccess { count -> onToast("备份完成", "$count 个文件") }
-                .onFailure { onToast("备份失败", it.message ?: "无法创建备份") }
+            jobLabel = null
+            result.onSuccess { info ->
+                if (info.cancelled) onToast("已取消备份", instance.name)
+                else onToast("备份完成", "${info.files} 个文件")
+            }.onFailure { onToast("备份失败", it.message ?: "无法创建备份") }
         }
     }
     val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -1188,16 +1231,29 @@ fun InstanceDetailPage(
                 "恢复",
                 true
             ) {
+                jobCancel = false
+                publishProgress(0, 0)
+                jobLabel = "正在恢复 ${instance.name}"
+                onToast("开始恢复", instance.name)
                 scope.launch {
                     val result = runCatching {
                         withContext(Dispatchers.IO) {
                             context.contentResolver.openInputStream(uri)?.use { input ->
-                                InstanceBackup.restore(context, instance, input)
+                                InstanceBackup.restore(
+                                    context,
+                                    instance,
+                                    input,
+                                    onProgress = { done, total -> publishProgress(done, total) },
+                                    isCancelled = { jobCancel }
+                                )
                             } ?: throw IllegalStateException("无法读取备份文件")
                         }
                     }
-                    result.onSuccess { count -> onToast("恢复完成", "$count 个文件") }
-                        .onFailure { onToast("恢复失败", it.message ?: "备份文件不可用") }
+                    jobLabel = null
+                    result.onSuccess { info ->
+                        if (info.cancelled) onToast("已取消恢复", instance.name)
+                        else onToast("恢复完成", "${info.files} 个文件")
+                    }.onFailure { onToast("恢复失败", it.message ?: "备份文件不可用") }
                 }
             }
         )
@@ -1219,18 +1275,7 @@ fun InstanceDetailPage(
         )
     }
     fun deleteInstance() {
-        showDialog(
-            TclDialog.Confirm(
-                "删除实例",
-                "确定要删除实例「${instance.name}」吗？\n只删除实例配置，不会删除账户与存档。",
-                "删除",
-                true
-            ) {
-                InstanceStore.remove(instance)
-                onToast("实例已删除", instance.name)
-                onBack()
-            }
-        )
+        confirmDeleteInstance(instance, showDialog, onToast, scope) { onBack() }
     }
     fun showSaves() {
         onSection("saves")
@@ -1269,16 +1314,20 @@ fun InstanceDetailPage(
                     SideNavItem("复制实例", TclIcons.copy, height = 34.dp) {
                         copyInstance()
                     }
-                    SideNavItem("备份实例", TclIcons.archive, height = 34.dp) {
+                    SideNavItem("备份与恢复", TclIcons.archive, height = 34.dp) {
                         if (GameLauncher.runningInstance != null) {
                             onToast("无法备份", "请先退出正在运行的游戏")
                         } else {
-                            val safeName = instance.name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-                            backupPicker.launch("TCraft-$safeName-${System.currentTimeMillis()}.zip")
+                            showDialog(
+                                TclDialog.Choice("备份与恢复", listOf("备份实例", "恢复备份"), 0) { index ->
+                                    if (index == 0) {
+                                        backupPicker.launch(backupFileName(instance))
+                                    } else {
+                                        restorePicker.launch(arrayOf("application/zip", "application/octet-stream"))
+                                    }
+                                }
+                            )
                         }
-                    }
-                    SideNavItem("恢复备份", TclIcons.archive, height = 34.dp) {
-                        restorePicker.launch(arrayOf("application/zip", "application/octet-stream"))
                     }
                 }
                 SideNavItem("返回", TclIcons.arrow_left, height = 34.dp, onClick = onBack)
@@ -1291,6 +1340,10 @@ fun InstanceDetailPage(
                     .verticalScroll(rememberScrollState())
                     .padding(start = edge, end = edge, top = 22.dp, bottom = 28.dp)
             ) {
+                jobLabel?.let { label ->
+                    BackupProgressBanner(label, jobDone, jobTotal) { jobCancel = true }
+                    Spacer(Modifier.height(12.dp))
+                }
                 if (section == "overview") {
                     OverviewContent(
                         instance = instance,
@@ -1840,6 +1893,88 @@ private fun DetailSectionContent(
     }
 }
 
+@Composable
+private fun BackupProgressBanner(label: String, done: Int, total: Int, onCancel: () -> Unit) {
+    val ratio = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+    val detail = if (total > 0) "$done / $total 个文件" else "已处理 $done 个文件"
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(TclColors.cardBg)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            TclText(label, 12.5f, TclColors.Text, FontWeight.Bold, maxLines = 1)
+            Spacer(Modifier.height(4.dp))
+            TclText(detail, 11f, TclColors.TextSecondary)
+            Spacer(Modifier.height(6.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(TclColors.TextTertiary.copy(alpha = 0.18f))
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(ratio)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(TclColors.Accent)
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        TclButton("取消", TclButtonType.Normal, Modifier.height(28.dp), onClick = onCancel)
+    }
+}
+
+private fun backupFileName(instance: Instance): String {
+    val safe = instance.name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+    val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.CHINA).format(java.util.Date())
+    return "TCraft-$safe-$stamp.zip"
+}
+
+// Mirrors the desktop delete dialog: isolated instances lose their data directory.
+private fun confirmDeleteInstance(
+    instance: Instance,
+    showDialog: (TclDialog) -> Unit,
+    onToast: (String, String) -> Unit,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onDeleted: () -> Unit
+) {
+    val isolated = InstanceConfig.isolation(instance.name)
+    val dir = if (isolated) runCatching { InstancePaths.dataDir(instance) }.getOrNull() else null
+    val extra = if (dir != null) {
+        "\n同时删除磁盘目录（不可恢复）：\n${dir.absolutePath}"
+    } else {
+        "\n当前未开启版本隔离，共享游戏目录不会被删除。"
+    }
+    showDialog(
+        TclDialog.Confirm(
+            "删除实例",
+            "确定要删除实例「${instance.name}」吗？$extra",
+            "删除",
+            true
+        ) {
+            scope.launch {
+                val removedData = withContext(Dispatchers.IO) {
+                    if (isolated) InstanceStore.deleteData(instance) else false
+                }
+                InstanceStore.remove(instance)
+                if (isolated && !removedData) {
+                    onToast("目录未删除", "实例数据清理失败，可稍后手动删除")
+                } else {
+                    onToast("实例已删除", instance.name)
+                }
+                onDeleted()
+            }
+        }
+    )
+}
+
 private fun versionWeight(version: String): Int {
     val match = Regex("(\\d+)\\.(\\d+)(?:\\.(\\d+))?").find(version) ?: return 0
     val major = match.groupValues[1].toIntOrNull() ?: 0
@@ -1848,7 +1983,8 @@ private fun versionWeight(version: String): Int {
     return major * 10000 + minor * 100 + patch
 }
 
-private fun gcModeLabel(mode: Int): String = when (mode) {    0 -> "尽量使用 ZGC"
+private fun gcModeLabel(mode: Int): String = when (mode) {
+    0 -> "尽量使用 ZGC"
     1 -> "尽量使用分代 ZGC"
     2 -> "标准 G1GC"
     3 -> "不指定"

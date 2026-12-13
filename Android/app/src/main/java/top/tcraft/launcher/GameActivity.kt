@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.provider.MediaStore
 import android.view.Gravity
@@ -39,6 +40,7 @@ import com.tungsten.fclauncher.keycodes.AndroidKeycodeMap
 import com.tungsten.fclauncher.keycodes.FCLKeycodes
 import org.lwjgl.glfw.CallbackBridge
 import top.tcraft.launcher.model.Instance
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 
@@ -56,6 +58,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     private var gamepadWanted = true
     private var lookSensitivity = 1f
     private val overlayHandler = Handler(Looper.getMainLooper())
+    private val screenshotThread = HandlerThread("tcraft-screenshot").apply { start() }
+    private val screenshotHandler = Handler(screenshotThread.looper)
     private val performanceTick = object : Runnable {
         override fun run() {
             if (!performanceVisible) return
@@ -70,6 +74,24 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             }.getOrDefault("未知")
             performanceView?.text = "FPS $fps  |  $memory"
             overlayHandler.postDelayed(this, 1000L)
+        }
+    }
+    private val launchStageTick1 = Runnable {
+        if (launchOverlay.visibility == View.VISIBLE) {
+            launchOverlay.setStage(Lang.translate("游戏仍在启动，请稍候…"))
+        }
+    }
+    private val launchStageTick2 = Runnable {
+        if (launchOverlay.visibility == View.VISIBLE) {
+            launchOverlay.setStage(Lang.translate("启动时间较长，仍在加载游戏核心…"))
+        }
+    }
+    private val launchStageTick3 = Runnable {
+        if (launchOverlay.visibility == View.VISIBLE) {
+            menuView.visibility = View.VISIBLE
+            menuView.setGameInfo(instance.version, RendererPolicy.label(spec.renderer))
+            menuView.setGamepadConnected(gamepad.hasGamepad(this@GameActivity))
+            launchOverlay.setStage(Lang.translate("启动时间较长，可点右下角按钮查看日志或退出"))
         }
     }
     private var started = false
@@ -318,24 +340,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             )
             return
         }
-        surfaceView.postDelayed({
-            if (launchOverlay.visibility == View.VISIBLE) {
-                launchOverlay.setStage(Lang.translate("游戏仍在启动，请稍候…"))
-            }
-        }, 8000)
-        surfaceView.postDelayed({
-            if (launchOverlay.visibility == View.VISIBLE) {
-                launchOverlay.setStage(Lang.translate("启动时间较长，仍在加载游戏核心…"))
-            }
-        }, 30000)
-        surfaceView.postDelayed({
-            if (launchOverlay.visibility == View.VISIBLE) {
-                menuView.visibility = View.VISIBLE
-                menuView.setGameInfo(instance.version, RendererPolicy.label(spec.renderer))
-                menuView.setGamepadConnected(gamepad.hasGamepad(this))
-                launchOverlay.setStage(Lang.translate("启动时间较长，可点右下角按钮查看日志或退出"))
-            }
-        }, 45000)
+        surfaceView.postDelayed(launchStageTick1, 8000)
+        surfaceView.postDelayed(launchStageTick2, 30000)
+        surfaceView.postDelayed(launchStageTick3, 45000)
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -547,7 +554,17 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             showToast("画面尚未准备好")
             return
         }
-        val bitmap = Bitmap.createBitmap(surfaceView.width, surfaceView.height, Bitmap.Config.ARGB_8888)
+        if (!canAllocateBitmap(surfaceView.width, surfaceView.height)) {
+            showToast("内存不足，无法截图")
+            return
+        }
+        val bitmap = runCatching {
+            Bitmap.createBitmap(surfaceView.width, surfaceView.height, Bitmap.Config.ARGB_8888)
+        }.getOrNull()
+        if (bitmap == null) {
+            showToast("内存不足，无法截图")
+            return
+        }
         PixelCopy.request(
             surfaceView,
             bitmap,
@@ -563,35 +580,58 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         )
     }
 
+    private fun canAllocateBitmap(width: Int, height: Int): Boolean = runCatching {
+        val manager = getSystemService(ActivityManager::class.java)
+        val info = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(info)
+        val required = width.toLong() * height.toLong() * 4
+        required < info.availMem / 2
+    }.getOrDefault(true)
+
     private fun saveScreenshot(bitmap: Bitmap) {
-        runCatching {
-            val name = "TCraft_${System.currentTimeMillis()}.png"
-            val local = File(InstancePaths.dataDir(instance), "screenshots/$name")
-            local.parentFile?.mkdirs()
-            FileOutputStream(local).use { output -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, output) }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/TCraft")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
+        screenshotHandler.post {
+            // Compress once, reuse the same bytes for file and album
+            val bytes = runCatching {
+                ByteArrayOutputStream().use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    out.toByteArray()
                 }
-                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: throw IllegalStateException("无法创建相册条目")
-                contentResolver.openOutputStream(uri).use { output ->
-                    if (output == null) throw IllegalStateException("无法写入相册")
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
-                }
-                values.clear()
-                values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                contentResolver.update(uri, values, null, null)
-                showToast("截图已保存到相册和实例")
-            } else {
-                MediaScannerConnection.scanFile(this, arrayOf(local.absolutePath), arrayOf("image/png"), null)
-                showToast("截图已保存到 ${local.absolutePath}")
+            }.getOrNull()
+            bitmap.recycle()
+            if (bytes == null) {
+                overlayHandler.post { showToast("截图保存失败：内存不足") }
+                return@post
             }
-        }.onFailure { showToast("截图保存失败：${it.message ?: it.javaClass.simpleName}") }
-        bitmap.recycle()
+            runCatching {
+                val name = "TCraft_${System.currentTimeMillis()}.png"
+                val local = File(InstancePaths.dataDir(instance), "screenshots/$name")
+                local.parentFile?.mkdirs()
+                FileOutputStream(local).use { output -> output.write(bytes) }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/TCraft")
+                        put(MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                    val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: throw IllegalStateException("无法创建相册条目")
+                    contentResolver.openOutputStream(uri).use { output ->
+                        if (output == null) throw IllegalStateException("无法写入相册")
+                        output.write(bytes)
+                    }
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    contentResolver.update(uri, values, null, null)
+                    overlayHandler.post { showToast("截图已保存到相册和实例") }
+                } else {
+                    MediaScannerConnection.scanFile(this, arrayOf(local.absolutePath), arrayOf("image/png"), null)
+                    overlayHandler.post { showToast("截图已保存到 ${local.absolutePath}") }
+                }
+            }.onFailure {
+                overlayHandler.post { showToast("截图保存失败：${it.message ?: it.javaClass.simpleName}") }
+            }
+        }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -616,11 +656,17 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     override fun onDestroy() {
         errorDialog?.dismiss()
         overlayHandler.removeCallbacks(performanceTick)
+        if (::surfaceView.isInitialized) {
+            surfaceView.removeCallbacks(launchStageTick1)
+            surfaceView.removeCallbacks(launchStageTick2)
+            surfaceView.removeCallbacks(launchStageTick3)
+        }
         if (::controlView.isInitialized) {
             controlView.releaseAll()
             controlView.save()
         }
         if (::gamepad.isInitialized) gamepad.releaseAll()
+        screenshotThread.quitSafely()
         NativeGameLauncher.shutdown()
         super.onDestroy()
     }

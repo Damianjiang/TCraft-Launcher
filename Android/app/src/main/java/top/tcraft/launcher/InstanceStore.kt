@@ -206,12 +206,18 @@ object InstanceStore {
 
     fun deleteData(instance: Instance): Boolean {
         if (!InstanceConfig.isolation(instance.name)) return false
-        val dir = runCatching { InstancePaths.dataDir(instance).absolutePath }.getOrNull() ?: return false
-        if (dir.isBlank()) return false
-        val root = java.io.File(dir)
-        if (!root.absolutePath.contains("/instances/")) return false
-        val deleted = runCatching { root.deleteRecursively() }.getOrDefault(false)
-        return deleted
+        val root = runCatching { InstancePaths.dataDir(instance) }.getOrNull() ?: return false
+        if (root.absolutePath.isBlank()) return false
+        val base = runCatching { File(InstancePaths.root(instance), "instances") }.getOrNull() ?: return false
+        // Resolve symlinks and lexical dots before checking the prefix
+        val inside = runCatching {
+            root.canonicalFile.toPath().startsWith(base.canonicalFile.toPath())
+        }.getOrDefault(false)
+        if (!inside) {
+            AppLog.log("InstanceStore", "拒绝删除越界目录：${root.absolutePath}")
+            return false
+        }
+        return runCatching { root.deleteRecursively() }.getOrDefault(false)
     }
 
     fun remove(instance: Instance) {

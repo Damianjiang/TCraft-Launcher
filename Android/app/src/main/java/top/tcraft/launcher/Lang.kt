@@ -45,7 +45,8 @@ object Lang {
     fun translate(text: String): String {
         val active = effectiveMode()
         if (active == 0 || text.isBlank()) return text
-        table[text]?.let { row ->
+        val key = text.trim()
+        table[key]?.let { row ->
             val value = if (active == 1) row.first else row.second
             if (value.isNotBlank()) return value
         }
@@ -72,7 +73,7 @@ object Lang {
     private fun translateNumbered(text: String, active: Int): String? {
         val numbers = numberPattern.findAll(text).map { it.value }.toList()
         if (numbers.isEmpty()) return null
-        val row = table[numberPattern.replace(text, "#")] ?: return null
+        val row = table[numberPattern.replace(text.trim(), "#")] ?: return null
         val value = if (active == 1) row.first else row.second
         if (value.isBlank()) return null
         var index = 0
@@ -84,14 +85,28 @@ object Lang {
         return runCatching {
             val map = HashMap<String, Pair<String, String>>(4096)
             context.assets.open("langtables.txt").bufferedReader(Charsets.UTF_8).useLines { lines ->
-                lines.forEach { line ->
-                    if (line.isBlank() || line.startsWith("\uFEFF")) return@forEach
-                    val columns = line.split('\t')
-                    if (columns.size < 2) return@forEach
-                    val key = unescape(columns[0])
-                    if (key.isBlank() || map.containsKey(key)) return@forEach
-                    val en = unescape(columns[1])
-                    val tw = if (columns.size > 2 && columns[2].isNotBlank()) unescape(columns[2]) else key
+                var lineNo = 0
+                lines.forEach { rawLine ->
+                    lineNo++
+                    val line = rawLine.replace("\uFEFF", "").trim()
+                    if (line.isBlank()) return@forEach
+                    val columns = line.split('\t').map { it.trim() }
+                    if (columns.size < 2) {
+                        android.util.Log.w("Lang", "skip line $lineNo: columns < 2")
+                        return@forEach
+                    }
+                    val key = unescape(columns[0]).trim()
+                    if (key.isBlank()) return@forEach
+                    if (map.containsKey(key)) {
+                        android.util.Log.w("Lang", "duplicate key at line $lineNo: $key")
+                        return@forEach
+                    }
+                    val en = unescape(columns[1]).trim()
+                    val tw = if (columns.size > 2 && columns[2].isNotBlank()) {
+                        unescape(columns[2]).trim()
+                    } else {
+                        key
+                    }
                     map[key] = en to tw
                 }
             }

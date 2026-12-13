@@ -122,7 +122,7 @@ object InstallManager {
         val task = Task(
             id = nextId++,
             version = RemoteVersion(project.title, version.versionNumber, "", 0L),
-            type = if (category == "整合包") "整合包" else category,
+            type = category,
             loaderVersion = null,
             instanceName = target,
             createdAt = System.currentTimeMillis(),
@@ -303,7 +303,6 @@ object InstallManager {
                 val resourceName = next.resourceProject?.title.orEmpty()
                 val doneTitle = when {
                     isJava -> "Java ${next.javaMajor} 已就绪"
-                    isResource && next.resourceCategory == "整合包" -> "$resourceName 已安装"
                     isResource -> "$resourceName 已安装"
                     else -> "安装完成"
                 }

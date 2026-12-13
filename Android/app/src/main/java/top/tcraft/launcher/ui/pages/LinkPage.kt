@@ -168,7 +168,7 @@ private fun LinkRoom(showDialog: (TclDialog) -> Unit) {
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = if (compact) 16.dp else 32.dp, vertical = 20.dp),
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.TopCenter
         ) {
             PageEnterBlock(0) {
                 Column(
@@ -358,7 +358,7 @@ private fun copyText(context: Context, text: String, label: String) {
     }
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
-    android.widget.Toast.makeText(context, top.tcraft.launcher.Lang.translate("已复制$label"), android.widget.Toast.LENGTH_SHORT).show()
+    android.widget.Toast.makeText(context, top.tcraft.launcher.Lang.translate("已复制") + " $label", android.widget.Toast.LENGTH_SHORT).show()
 }
 
 private fun leaveRoom(showDialog: (TclDialog) -> Unit, context: Context) {

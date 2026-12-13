@@ -4101,7 +4101,6 @@ Java # 运行时准备失败，请检查网络、存储空间或手动指定 Jav
 可以在设置里调整内存、渲染器和触控布局。	Adjust memory, renderer and touch layout in Settings.	可以在設定裡調整記憶體、渲染器和觸控佈局。
 启动失败时可在任务详情里查看完整日志。	If launching fails, open the task details for the full log.	啟動失敗時可在任務詳情裡查看完整日誌。
 长按游戏画面可以打开菜单，随时返回启动器。	Long-press the game screen to open the menu and return to the launcher.	長按遊戲畫面可以開啟選單，隨時返回啟動器。
-
 补全运行库	Rebuilding runtime libraries	補全執行階段程式庫
 先准备存储、Java 和图形后端，完成后进入启动页。	Set up storage, Java, and the graphics backend before entering the launcher.	先準備儲存空間、Java 和圖形後端，完成後進入啟動頁。
 首次启动	First launch	首次啟動

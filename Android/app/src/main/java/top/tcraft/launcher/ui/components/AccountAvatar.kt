@@ -30,10 +30,22 @@ import top.tcraft.launcher.NetworkSettings
 import top.tcraft.launcher.Skins
 import top.tcraft.launcher.model.AccountItem
 import java.net.URL
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
+import java.util.LinkedHashMap
 
-private val avatarCache = ConcurrentHashMap<String, ImageBitmap>()
+private const val AVATAR_CACHE_MAX = 200
+private val avatarCache = Collections.synchronizedMap(LinkedHashMap<String, ImageBitmap>())
 private var avatarVersion by mutableIntStateOf(0)
+
+private fun putAvatarCache(key: String, bitmap: ImageBitmap) {
+    synchronized(avatarCache) {
+        avatarCache[key] = bitmap
+        if (avatarCache.size > AVATAR_CACHE_MAX) {
+            val oldest = avatarCache.keys.firstOrNull()
+            if (oldest != null) avatarCache.remove(oldest)
+        }
+    }
+}
 
 // desktop clips the head with a 3px rounded square
 private val HeadShape = RoundedCornerShape(3.dp)
@@ -62,9 +74,9 @@ fun AccountAvatar(account: AccountItem, size: Dp, modifier: Modifier = Modifier)
         if (value != null) return@produceState
         value = withContext(Dispatchers.IO) {
             if (remoteHead) {
-                fetchHead(account.uuid, pixels)?.also { avatarCache[key] = it }
+                fetchHead(account.uuid, pixels)?.also { putAvatarCache(key, it) }
             } else {
-                Skins.head(context, account, pixels)?.asImageBitmap()?.also { avatarCache[key] = it }
+                Skins.head(context, account, pixels)?.asImageBitmap()?.also { putAvatarCache(key, it) }
             }
         }
     }
