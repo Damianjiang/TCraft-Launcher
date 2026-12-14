@@ -138,7 +138,7 @@ WebP 解码库由启动器首次启动时自动补齐。
 | Java | 17（`javac --release 17`） |
 | JavaFX | 17.0.x |
 | 插件 API | `PluginContext.API_VERSION = 1` |
-| 客户端 | TCraft Launcher 1.3.x |
+| 客户端 | TCraft Launcher 1.3.97 |
 
 API 只做向后兼容的增量时不会提升版本号；删除或改变已有签名会提升 `api`，旧插件会被拒绝加载。
 
@@ -153,6 +153,42 @@ API 只做向后兼容的增量时不会提升版本号；删除或改变已有�
 - [Lucide 图标](https://lucide.dev/icons/) —— 启动器内置图标名对应的图标集。
 - [jwebp](https://github.com/Glavo/jwebp) —— JavaFX 的 WebP 解码支持。
 - [EasyTier](https://github.com/EasyTier/EasyTier) —— 启动器联机功能使用的网络组件。
+
+## 第三方许可与来源
+
+### Lucide 图标（ISC）
+
+启动器内置图标来自 [Lucide](https://lucide.dev/icons/)，打包的 SVG 位于 `res/icons/lucide/`。Lucide 以 ISC 许可证发布，文本如下：
+
+```text
+ISC License
+
+Copyright (c) 2022 Lucide contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION
+OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
+CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
+
+### jwebp（Apache-2.0）
+
+WebP 解码使用 [jwebp](https://github.com/Glavo/jwebp)，按 Apache License 2.0 发布，完整文本见 `res/licenses/jwebp-LICENSE.txt`。Apache 许可证附录提供了套用协议的模板占位说明：再分发时保留版权与许可声明；修改过的文件需标注变更内容。
+
+### EasyTier
+
+联机网络组件使用 [EasyTier](https://github.com/EasyTier/EasyTier)，许可证以其上游仓库所列为准。
+
+### 字体来源
+
+启动器与文档站均未内置打包字体，界面使用操作系统自带的系统字体栈（SF Pro Text、Segoe UI、PingFang SC、Microsoft YaHei、Noto Sans SC 等）；各字体权利归各自权利人所有。
 
 ## 文档站维护
 

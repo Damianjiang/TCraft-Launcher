@@ -168,7 +168,7 @@ view.add(card);
 - 动画：`Timeline`、`Transition`、`FadeTransition`、`TranslateTransition`
 
 ::: warning javafx.web / javafx.fxml
-默认只加载 `javafx.controls`、`javafx.media`。需要 WebView 或 FXML 时，请向启动器作者申请加入模块，
+默认只加载 `javafx.controls`、`javafx.media`。需要 WebView 或 FXML 时，请向 TCraftLauncher 开发组申请加入模块，
 或者使用 `javafx.scene.web` 之外的替代方案。
 :::
 

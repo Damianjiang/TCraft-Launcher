@@ -2,10 +2,13 @@
 
 插件是带 `plugin.json` 的 Java 目录或 jar。可添加页面、按钮、命令、弹窗、事件，也可直接操作 JavaFX 场景树。
 
+除 `api = 1` 代码插件外，`api = 2` 便携插件为纯声明式包，不含可执行代码，电脑版与安卓版按同一份页面与命令原生渲染，见 [便携插件（API v2）](/portable)。
+
 ## 能力
 
 | 能力 | 入口 | 位置 / 说明 |
 | --- | --- | --- |
+| 便携插件 | 页面 JSON、命令与声明式动作 | 电脑版与安卓版共用，见 [便携插件](/portable) |
 | 完整页面 | `ctx.ui().page(...)` | 「更多」左栏 |
 | 标题栏按钮 | `ctx.ui().titleButton(...)` | 窗口右上角 |
 | 首页按钮 | `ctx.ui().launchButton(...)` | 首页「插件扩展」 |
@@ -84,4 +87,5 @@ demo-hello.jar
 
 - [第一个插件](/guide)
 - [plugin.json](/manifest)
+- [便携插件（API v2）](/portable)
 - [进阶参考](/references)

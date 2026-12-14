@@ -875,15 +875,26 @@ public final class Resources {
             "https://maven.aliyun.com/repository/public",
             "https://repo1.maven.org/maven2"
     };
-    // A repo that timed out once is skipped for the rest of this run.
-    private static final java.util.Set<String> DEAD_REPOS =
-            java.util.concurrent.ConcurrentHashMap.newKeySet();
+    // A repo that timed out once is skipped until its TTL expires.
+    private static final java.util.Map<String, Long> DEAD_REPOS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long DEAD_TTL_MS = 10 * 60 * 1000L;
+
+    private static boolean isDeadRepo(String repo) {
+        Long marked = DEAD_REPOS.get(repo);
+        if (marked == null) return false;
+        if (System.currentTimeMillis() - marked > DEAD_TTL_MS) {
+            DEAD_REPOS.remove(repo);
+            return false;
+        }
+        return true;
+    }
 
     private static void downloadArtifact(String module, String classifier, String version, Path target,
                                          BatchProgress batch, int index) throws Exception {
         List<String> repos = new ArrayList<>();
         for (String repo : REPOS) {
-            if (!DEAD_REPOS.contains(repo)) repos.add(repo);
+            if (!isDeadRepo(repo)) repos.add(repo);
         }
         if (repos.isEmpty()) repos.addAll(Arrays.asList(REPOS));
 
@@ -893,10 +904,11 @@ public final class Resources {
                     + jarName(module, classifier, version);
             try {
                 download(url, target, batch, index);
+                DEAD_REPOS.remove(repo);
                 return;
             } catch (Exception e) {
                 last = e;
-                if (unusableRepo(e)) DEAD_REPOS.add(repo);
+                if (unusableRepo(e)) DEAD_REPOS.put(repo, System.currentTimeMillis());
             }
         }
         throw new IOException(Lang.tf("%s 下载失败", "JavaFX " + module), last);

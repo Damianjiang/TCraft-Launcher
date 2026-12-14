@@ -2009,23 +2009,26 @@ public final class Ui {
             field.setStyle("-fx-background-color: transparent;"
                     + "-fx-text-fill: " + web(Theme.text) + ";"
                     + "-fx-prompt-text-fill: " + web(Theme.gray4) + ";"
-                    + "-fx-padding: 0 40 0 10;"
+                    + "-fx-padding: 0 32 0 12;"
                     + "-fx-highlight-fill: " + web(Color.web("#7ebeea", 0.45)) + ";"
                     + "-fx-font-size: 13.5;");
             field.setBackground(Background.EMPTY);
+            field.setMinWidth(0);
             HBox.setHgrow(field, Priority.ALWAYS);
             field.setMaxWidth(Double.MAX_VALUE);
-            Node magnifier = Theme.icon("search", 14, Theme.text);
+            Node magnifier = Theme.icon("search", 15, Theme.text);
             clearBtn = iconButton("x", 24, 12, null, null);
             clearBtn.setOpacity(0);
             clearBtn.setMouseTransparent(true);
             clearBtn.setOnMouseClicked(e -> field.clear());
             Region leftPad = new Region();
-            leftPad.setPrefWidth(6);
+            leftPad.setPrefWidth(12);
+            leftPad.setMinWidth(12);
             Region rightPad = new Region();
             rightPad.setPrefWidth(4);
             HBox content = new HBox(leftPad, magnifier, field, rightPad, clearBtn);
             content.setAlignment(Pos.CENTER_LEFT);
+            content.setMaxWidth(Double.MAX_VALUE);
             getChildren().add(content);
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_ENTERED, e -> {
                 if (Performance.lowEnd()) return;

@@ -16,6 +16,8 @@ public final class Boot {
     static StartupWindow startupWindow;
     private static FileChannel instanceLockChannel;
     private static FileLock instanceLock;
+    // True when the file lock could not be opened; single-instance protection is degraded in that case
+    private static volatile boolean lockDegraded;
 
     private Boot() {
     }
@@ -220,7 +222,13 @@ public final class Boot {
                 ch = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
                         java.nio.file.LinkOption.NOFOLLOW_LINKS);
             } catch (Exception e) {
-                // 目录不可写不拦启动
+                // Directory is not writable: do not block startup, but record that the lock is inactive
+                lockDegraded = true;
+                System.err.println("[TCL] 实例锁文件不可用，单实例保护未生效，存在并发写入风险：" + e);
+                try {
+                    Log.error("实例锁文件不可用，单实例保护未生效：" + Log.describe(e));
+                } catch (Throwable ignored) {
+                }
                 return true;
             }
             try {

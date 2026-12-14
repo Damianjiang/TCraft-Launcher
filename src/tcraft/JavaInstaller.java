@@ -358,7 +358,6 @@ public final class JavaInstaller {
                 task.state = Tasks.State.FAILED;
                 task.error = e.getMessage();
                 javafx.application.Platform.runLater(() -> win.toast("Java 下载失败", e.getMessage(), 3));
-            } finally {
             }
         }, "TCL-JavaInstall");
         t.setDaemon(true);

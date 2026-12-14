@@ -1124,16 +1124,24 @@ public final class Modpacks {
         return "";
     }
 
+    private static final java.util.WeakHashMap<ZipFile, java.util.Map<String, ZipEntry>> ZIP_INDEX =
+            new java.util.WeakHashMap<>();
+
     private static ZipEntry entry(ZipFile zip, String name) {
-        ZipEntry e = zip.getEntry(name);
-        if (e == null) {
-            for (java.util.Enumeration<? extends ZipEntry> entries = zip.entries(); entries.hasMoreElements(); ) {
-                ZipEntry cand = entries.nextElement();
-                if (cand.getName().replace('\\', '/').equalsIgnoreCase(name)) return cand;
-            }
-            return null;
+        java.util.Map<String, ZipEntry> index = indexFor(zip);
+        return index.get(name.replace('\\', '/').toLowerCase(java.util.Locale.ROOT));
+    }
+
+    private static synchronized java.util.Map<String, ZipEntry> indexFor(ZipFile zip) {
+        java.util.Map<String, ZipEntry> index = ZIP_INDEX.get(zip);
+        if (index != null) return index;
+        index = new java.util.HashMap<>();
+        for (java.util.Enumeration<? extends ZipEntry> it = zip.entries(); it.hasMoreElements(); ) {
+            ZipEntry e = it.nextElement();
+            index.putIfAbsent(e.getName().replace('\\', '/').toLowerCase(java.util.Locale.ROOT), e);
         }
-        return e;
+        ZIP_INDEX.put(zip, index);
+        return index;
     }
 
     private static java.util.Map<String, Object> readJson(ZipFile zip, ZipEntry entry) throws Exception {
@@ -1226,7 +1234,9 @@ public final class Modpacks {
                 }
             }
             Path out = base.resolve(e.getName().replace('\\', '/')).normalize();
-            if (!out.startsWith(base)) continue;
+            if (!out.startsWith(base)) {
+                throw new java.io.IOException(Lang.t("整合包的覆盖目录超出了解压目录，请向整合包作者反馈此问题！"));
+            }
             if (e.isDirectory()) {
                 Files.createDirectories(out);
             } else {

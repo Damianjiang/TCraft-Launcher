@@ -2,7 +2,7 @@
 layout: home
 
 hero:
-  name: TCraft Launcher
+  name: "TCraft Launcher "
   text: 插件开发文档站
   tagline: Java + JavaFX 扩展页面、命令、网络、文件、进程与桌面控制。
   image:
@@ -35,6 +35,9 @@ features:
   - icon: ⌘
     title: 命令与事件
     details: 命令、弹窗、自定义事件、插件间广播与生命周期清理。
+  - icon: 🧩
+    title: 便携插件
+    details: 声明式页面与命令，电脑版与安卓版共用，按声明权限运行。
 ---
 
 ## 最短路径
@@ -63,6 +66,7 @@ features:
 | 调度 | `ctx.scheduler()` | 后台任务、延时、轮询、UI 回调 |
 | 启动器 | `ctx.launcher()` | 实例列表、选择、启动 |
 | 事件 | `ctx.events()` | 生命周期事件、插件间广播 |
+| 便携插件 | 页面 JSON 与声明式动作 | 电脑版与安卓版共用，见 [便携插件](/portable) |
 
 ## 官方入口
 

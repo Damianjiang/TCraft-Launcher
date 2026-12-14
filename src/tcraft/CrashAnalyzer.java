@@ -72,7 +72,7 @@ public final class CrashAnalyzer {
             if (line == null) continue;
             String low = line.toLowerCase(java.util.Locale.ROOT);
             boolean err = low.contains("error") || low.contains("exception")
-                    || low.contains("fatal") || low.contains("crash") || low.contains("/error");
+                    || low.contains("fatal") || low.contains("crash");
             if (err) {
                 fallback.add(line.trim());
                 if (++count >= 6) break;
@@ -114,10 +114,19 @@ public final class CrashAnalyzer {
             try (var raf = new java.io.RandomAccessFile(file.toFile(), "r")) {
                 raf.seek(from);
                 byte[] data = new byte[(int) (size - from)];
-                raf.readFully(data);
-                String text = new String(data, StandardCharsets.UTF_8);
+                int read = 0;
+                // Tolerate the file shrinking while we read: keep whatever bytes are available
+                while (read < data.length) {
+                    int n = raf.read(data, read, data.length - read);
+                    if (n < 0) break;
+                    read += n;
+                }
+                byte[] chunk = read == data.length ? data : java.util.Arrays.copyOf(data, read);
+                String text = new String(chunk, StandardCharsets.UTF_8);
                 String[] all = text.split("\\R");
                 int start = Math.max(0, all.length - maxLines);
+                // A non-zero offset may split a UTF-8 sequence; drop that partial first line
+                if (from > 0 && start == 0 && all.length > 1) start = 1;
                 for (int i = start; i < all.length; i++) out.add(all[i]);
             }
         } catch (Exception ignored) {

@@ -63,10 +63,6 @@ public final class Shell {
                 || os.contains("freebsd") || os.contains("openbsd") || os.contains("netbsd");
     }
 
-    private static boolean isLinux() {
-        return linux();
-    }
-
     public static java.nio.file.Path desktopDir() {
         String home = System.getProperty("user.home", "");
         if (windows()) {
@@ -82,7 +78,7 @@ public final class Shell {
             java.nio.file.Path localized = java.nio.file.Paths.get(home, "桌面");
             if (java.nio.file.Files.isDirectory(localized)) return localized;
         }
-        if (isLinux()) {
+        if (linux()) {
             try {
                 String cfgHome = System.getenv("XDG_CONFIG_HOME");
                 java.nio.file.Path cfg = cfgHome != null && !cfgHome.isBlank()
@@ -211,7 +207,7 @@ public final class Shell {
 
     // Linux 通知 缺 notify-send 跳过
     public static void linuxNotify(String title, String message) {
-        if (!isLinux()) return;
+        if (!linux()) return;
         try {
             Process p = new ProcessBuilder("notify-send",
                     title == null ? "TCraft Launcher" : title,
@@ -229,7 +225,7 @@ public final class Shell {
             macAlert(title, message);
             return;
         }
-        if (isLinux()) {
+        if (linux()) {
             linuxNotify(title, message);
             return;
         }
@@ -298,7 +294,7 @@ public final class Shell {
     public static boolean openUrl(String url) {
         if (url == null || url.isBlank() || !webUrl(url)) return false;
         if (isMac()) return openExternally("open", url);
-        if (isLinux()) {
+        if (linux()) {
             return openExternally("xdg-open", url) || openExternally("gio", "open", url);
         }
         if (!windows()) return false;
@@ -328,7 +324,7 @@ public final class Shell {
         if (path == null || path.isBlank()) return false;
         File f = new File(path);
         if (isMac()) return openExternally("open", f.getAbsolutePath());
-        if (isLinux()) {
+        if (linux()) {
             return openExternally("xdg-open", f.getAbsolutePath())
                     || openExternally("gio", "open", f.getAbsolutePath())
                     || desktopOpen(f);

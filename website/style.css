@@ -899,6 +899,11 @@ html.js .copy[data-reveal].in > :nth-child(3) { transition-delay: .14s; }
     margin-top: 16px;
 }
 
+.dl-seg[hidden],
+.dl-source[hidden] {
+    display: none;
+}
+
 .dl-source label {
     flex: none;
     color: var(--muted);
@@ -1296,9 +1301,10 @@ html.js .copy[data-reveal].in > :nth-child(3) { transition-delay: .14s; }
         border-radius: 6px;
     }
 
-    .nav { gap: 14px; }
+    .nav { gap: 9px; }
     .nav a { padding: 7px 0; font-size: 13px; }
     .nav .nav-extra { display: none; }
+    .nav .nav-lang { display: inline-flex; font-size: 12px; padding: 5px 0; }
     .theme-toggle { width: 30px; height: 30px; }
 
     .hero { width: calc(100% - 36px); padding: 118px 0 0; }

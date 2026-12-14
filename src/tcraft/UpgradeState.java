@@ -108,7 +108,12 @@ public final class UpgradeState {
             try (Writer w = Files.newBufferedWriter(f, StandardCharsets.UTF_8)) {
                 p.store(w, "TCraft Launcher self-update");
             }
-        } catch (IOException ignored) {
+        } catch (IOException e) {
+            // State persistence failure must not vanish; the notice may repeat or be missed without it
+            try {
+                Log.error("升级标记写入失败：" + Log.describe(e));
+            } catch (Throwable ignored) {
+            }
         }
     }
 }

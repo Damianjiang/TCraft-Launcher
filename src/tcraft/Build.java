@@ -20,7 +20,9 @@ public final class Build {
                     if (fallback != null) p.load(fallback);
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            // Early in startup; stderr is the only channel available before the log system runs
+            System.err.println("[TCL] 构建元数据读取失败，版本与渠道标识将退化为默认值：" + e);
         }
         VERSION = p.getProperty("version", "dev");
         EDITION = p.getProperty("edition", "dev");

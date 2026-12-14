@@ -9,13 +9,54 @@
     const ANDROID_TAG = /-android$/i;
     const RETIRED = /\.(command|zip)$/i;
 
+    const LANG = (document.documentElement.lang || 'zh-CN').toLowerCase();
+    const IS_EN = LANG.startsWith('en');
+    const IS_TW = LANG.startsWith('zh-tw') || LANG.includes('hant');
+    const TEXT = IS_EN ? {
+        pc: 'Desktop', android: 'Android', direct: 'GitHub direct',
+        loading: 'Fetching version…', unavailableTitle: 'Version unavailable',
+        testSpeed: 'Test speed', testing: 'Testing…', retest: 'Test again', unavailable: 'Unavailable',
+        noNotes: 'No release notes.', copy: 'Copy version', copied: 'Copied', copyFailed: 'Copy failed',
+        published: 'Published: ', notes: 'Release notes:', download: 'Download: ',
+        beta: 'Beta', stable: 'Stable', noApk: 'This release has no APK.', noFiles: 'No downloadable files.',
+        noIosTitle: 'No iOS version yet', noIosBody: 'TCraft Launcher has no iOS release yet. Use the desktop or Android version, or open GitHub Releases.',
+        noAndroid: 'No Android release found', incomplete: 'Incomplete response', fetchFailed: 'Could not fetch release information',
+        universal: 'Universal', other: 'Other',
+        error: 'Mirror ', errorTail: ' failed: ', retry: 'Switch mirrors or open GitHub Releases.',
+        fallback: 'Open GitHub Releases', mainTcl: 'Download TCL', mainAndroid: 'Download Android', mainOptions: 'View download options'
+    } : IS_TW ? {
+        pc: '電腦版', android: 'Android 版', direct: 'GitHub 直連',
+        loading: '正在取得版本…', unavailableTitle: '暫時無法取得版本',
+        testSpeed: '測速', testing: '測速中…', retest: '重新測速', unavailable: '不可用',
+        noNotes: '暫無更新說明。', copy: '複製版本', copied: '已複製', copyFailed: '複製失敗',
+        published: '發佈時間：', notes: '更新內容：', download: '下載：',
+        beta: '測試版', stable: '正式版', noApk: '這個版本沒有 APK。', noFiles: '暫無可下載檔案。',
+        noIosTitle: '暫無 iOS 版', noIosBody: 'TCraft Launcher 尚未發布 iOS 版本，可使用電腦版或 Android 版，或前往 GitHub Releases。',
+        noAndroid: '暫未找到 Android 版發佈', incomplete: '回應內容不完整', fetchFailed: '取得版本資訊失敗',
+        universal: '通用', other: '其他',
+        error: '線路 ', errorTail: ' 取得失敗：', retry: '換個線路，或前往 GitHub Releases。',
+        fallback: '前往 GitHub Releases', mainTcl: '下載 TCL', mainAndroid: '下載 Android 版', mainOptions: '查看下載選項'
+    } : {
+        pc: '电脑版', android: '安卓版', direct: 'GitHub 直连',
+        loading: '正在获取版本…', unavailableTitle: '暂时无法获取版本',
+        testSpeed: '测速', testing: '测速中…', retest: '重新测速', unavailable: '不可用',
+        noNotes: '暂无更新说明。', copy: '复制版本', copied: '已复制', copyFailed: '复制失败',
+        published: '发布时间：', notes: '更新内容：', download: '下载：',
+        beta: '测试版', stable: '正式版', noApk: '这个版本没有 APK。', noFiles: '暂无可下载文件。',
+        noIosTitle: '暂无 iOS 版', noIosBody: 'TCraft Launcher 暂未发布 iOS 版本，可使用电脑版或安卓版，或前往 GitHub Releases。',
+        noAndroid: '暂未找到安卓版发布', incomplete: '返回内容不完整', fetchFailed: '获取版本信息失败',
+        universal: '通用', other: '其他',
+        error: '线路 ', errorTail: ' 获取失败：', retry: '换个线路，或前往 GitHub Releases。',
+        fallback: '前往 GitHub Releases', mainTcl: '下载 TCL', mainAndroid: '下载安卓版', mainOptions: '查看下载选项'
+    };
+
     const NODES = [
         { name: 'gh-proxy.com', base: 'https://gh-proxy.com/' },
         { name: 'gh-proxy.org', base: 'https://gh-proxy.org/' },
         { name: 'ghfast.top', base: 'https://ghfast.top/' },
         { name: 'ghproxy.net', base: 'https://ghproxy.net/' },
         { name: 'ghproxy.imciel.com', base: 'https://ghproxy.imciel.com/' },
-        { name: 'GitHub 直连', base: '' }
+        { name: TEXT.direct, base: '' }
     ];
 
     const modal = document.getElementById('dlModal');
@@ -28,6 +69,7 @@
     const pcTab = document.getElementById('dlPc');
     const androidTab = document.getElementById('dlAndroid');
     const seg = pcTab ? pcTab.closest('.dl-seg') : null;
+    const dlSource = modal.querySelector('.dl-source');
     const panel = modal.querySelector('.dl-panel');
     const nodeSelect = document.getElementById('dlNode');
     const testBtn = document.getElementById('dlTest');
@@ -51,14 +93,14 @@
 
     function detectDevice() {
         const ua = navigator.userAgent || '';
-        if (/Android/i.test(ua) && !/Windows Phone/i.test(ua)) return 'android';
         if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
         if (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1) return 'ios';
+        if (/Android/i.test(ua) && !/Windows Phone/i.test(ua)) return 'android';
         return 'pc';
     }
 
     function channelName(ch) {
-        return ch === 'android' ? '安卓版' : '电脑版';
+        return ch === 'android' ? TEXT.android : TEXT.pc;
     }
 
     function setLog(text) {
@@ -106,7 +148,7 @@
                 const data = await response.json();
                 const found = ch === 'android' ? latestAndroid(data) : data;
                 if (!found || !found.tag_name) {
-                    throw new Error(ch === 'android' ? '暂未找到安卓版发布' : '返回内容不完整');
+                    throw new Error(ch === 'android' ? TEXT.noAndroid : TEXT.incomplete);
                 }
                 const result = { data: found, base: item.base };
                 cache.set(key, result);
@@ -115,7 +157,7 @@
                 lastError = error;
             }
         }
-        throw lastError || new Error('获取版本信息失败');
+        throw lastError || new Error(TEXT.fetchFailed);
     }
 
     function platformOf(name) {
@@ -123,9 +165,15 @@
         if (/\.exe$/i.test(name)) return 'Windows';
         if (/\.sh$/i.test(name)) return 'Linux';
         if (/\.dmg$/i.test(name)) return 'macOS';
-        if (/\.jar$/i.test(name)) return '通用';
+        if (/\.jar$/i.test(name)) return 'universal';
         if (/\.deb$/i.test(name)) return 'Debian';
-        return '其他';
+        return 'other';
+    }
+
+    function platformLabel(name) {
+        if (name === 'universal') return TEXT.universal;
+        if (name === 'other') return TEXT.other;
+        return name;
     }
 
     const OS_ORDER = {
@@ -133,9 +181,9 @@
         macOS: 1,
         Linux: 2,
         Debian: 3,
-        '通用': 4,
+        universal: 4,
         Android: 5,
-        '其他': 6
+        other: 6
     };
 
     function sizeOf(bytes) {
@@ -145,7 +193,7 @@
 
     // Strip Markdown for plain text copied into chat apps.
     function plainText(item) {
-        const lines = String(item.body || '暂无更新说明。')
+        const lines = String(item.body || TEXT.noNotes)
             .replace(/<!--[\s\S]*?-->/g, '')
             .replace(/\r\n?/g, '\n')
             .split('\n');
@@ -157,7 +205,7 @@
                 .replace(/`([^`]+)`/g, '$1')
                 .replace(/\*\*([^*]+)\*\*/g, '$1');
             line = line.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, text, url) =>
-                text === url ? text : text + '（' + url + '）');
+                text === url ? text : text + (IS_EN ? ' (' : '（') + url + (IS_EN ? ')' : '）'));
             out.push(line);
         }
         return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -166,13 +214,13 @@
     function copyInfo() {
         if (!release) return;
         const text = 'TCL ' + channelName(releaseChannel) + ' ' + release.tag_name + '\n'
-            + '发布时间：' + (release.published_at || '').slice(0, 10) + '\n\n'
-            + '更新内容：\n' + plainText(release) + '\n\n'
-            + '下载：' + SITE;
+            + TEXT.published + (release.published_at || '').slice(0, 10) + '\n\n'
+            + TEXT.notes + '\n' + plainText(release) + '\n\n'
+            + TEXT.download + SITE;
 
         const done = ok => {
-            copyBtn.textContent = ok ? '已复制' : '复制失败';
-            setTimeout(() => { copyBtn.textContent = '复制版本'; }, 1800);
+            copyBtn.textContent = ok ? TEXT.copied : TEXT.copyFailed;
+            setTimeout(() => { copyBtn.textContent = TEXT.copy; }, 1800);
         };
 
         const fallback = () => {
@@ -232,13 +280,13 @@
         const android = channel === 'android';
         const date = (release.published_at || '').slice(0, 10);
 
-        title.textContent = (android ? '安卓版 ' : '电脑版 ') + release.tag_name;
-        meta.textContent = [date, android ? '测试版' : '正式版'].filter(Boolean).join(' · ');
-        setMarkdown(release.body || '暂无更新说明。');
+        title.textContent = (android ? TEXT.android + ' ' : TEXT.pc + ' ') + release.tag_name;
+        meta.textContent = [date, android ? TEXT.beta : TEXT.stable].filter(Boolean).join(' · ');
+        setMarkdown(release.body || TEXT.noNotes);
         notes.hidden = false;
         resetNotes();
         copyBtn.disabled = false;
-        copyBtn.textContent = '复制版本';
+        copyBtn.textContent = TEXT.copy;
         assetsBox.replaceChildren();
 
         const files = (release.assets || [])
@@ -256,7 +304,7 @@
         files.forEach(asset => {
             assetsBox.appendChild(assetRow(
                 assetBase ? assetBase + asset.browser_download_url : asset.browser_download_url,
-                platformOf(asset.name),
+                platformLabel(platformOf(asset.name)),
                 asset.name,
                 sizeOf(asset.size)
             ));
@@ -265,9 +313,7 @@
         if (!files.length) {
             const empty = document.createElement('p');
             empty.className = 'dl-empty';
-            empty.textContent = android
-                ? '这个版本没有 APK。'
-                : '暂无可下载文件。';
+            empty.textContent = android ? TEXT.noApk : TEXT.noFiles;
             assetsBox.appendChild(empty);
         }
 
@@ -283,8 +329,8 @@
         releaseChannel = null;
         assetBase = '';
         copyBtn.disabled = true;
-        copyBtn.textContent = '复制版本';
-        title.textContent = '正在获取版本…';
+        copyBtn.textContent = TEXT.copy;
+        title.textContent = TEXT.loading;
         meta.textContent = '';
         setLog('');
         notes.hidden = true;
@@ -307,10 +353,10 @@
             render();
         } catch (error) {
             if (id !== requestId || picked !== channel) return;
-            title.textContent = '暂时无法获取版本';
+            title.textContent = TEXT.unavailableTitle;
             meta.textContent = '';
-            setLog('线路 ' + node.name + ' 获取失败：' + (error.message || error)
-                + '\n\n换个线路，或前往 GitHub Releases。');
+            setLog(TEXT.error + node.name + TEXT.errorTail + (error.message || error)
+                + '\n\n' + TEXT.retry);
             notes.hidden = false;
             notes.open = true;
             const link = document.createElement('a');
@@ -318,7 +364,7 @@
             link.href = RELEASES;
             link.target = '_blank';
             link.rel = 'noopener';
-            link.textContent = '前往 GitHub Releases';
+            link.textContent = TEXT.fallback;
             assetsBox.appendChild(link);
             if (panel) panel.classList.remove('loading');
             switching = false;
@@ -340,11 +386,33 @@
         channel = ch;
         pcTab.setAttribute('aria-pressed', String(ch === 'pc'));
         androidTab.setAttribute('aria-pressed', String(ch === 'android'));
+        if (seg) seg.hidden = false;
+        if (dlSource) dlSource.hidden = false;
+        nodeSelect.disabled = false;
         placeSeg(ch);
         testBtn.disabled = false;
-        testBtn.textContent = '测速';
+        testBtn.textContent = TEXT.testSpeed;
         buildNodes();
         if (load) loadNode(NODES[0]);
+    }
+
+    function showIosUnavailable() {
+        if (seg) seg.hidden = true;
+        if (dlSource) dlSource.hidden = true;
+        title.textContent = TEXT.noIosTitle;
+        meta.textContent = '';
+        setLog('');
+        notes.hidden = true;
+        resetNotes();
+        assetsBox.replaceChildren();
+        const empty = document.createElement('p');
+        empty.className = 'dl-empty';
+        empty.textContent = TEXT.noIosBody;
+        assetsBox.appendChild(empty);
+        copyBtn.disabled = true;
+        testBtn.disabled = true;
+        nodeSelect.disabled = true;
+        if (panel) panel.classList.remove('loading');
     }
 
     // Slides the selection pill; the first placement after opening snaps without motion.
@@ -514,6 +582,10 @@
             openingTimer = setTimeout(() => modal.classList.remove('opening'), 560);
         }
         const device = detectDevice();
+        if (device === 'ios' && mode !== 'pc' && mode !== 'android') {
+            showIosUnavailable();
+            return;
+        }
         let ch = device === 'android' ? 'android' : 'pc';
         if (mode === 'pc' || mode === 'android') ch = mode;
         setChannel(ch, true);
@@ -528,11 +600,11 @@
 
     async function testNodes() {
         testBtn.disabled = true;
-        testBtn.textContent = '测速中…';
+        testBtn.textContent = TEXT.testing;
 
         const options = [...nodeSelect.options];
         options.forEach((option, index) => {
-            option.textContent = NODES[index].name + ' · 测试中';
+            option.textContent = NODES[index].name + ' · ' + TEXT.testing;
         });
 
         let sample = null;
@@ -552,10 +624,10 @@
 
         if (!sample) {
             options.forEach((option, index) => {
-                option.textContent = NODES[index].name + ' · 不可用';
+                option.textContent = NODES[index].name + ' · ' + TEXT.unavailable;
             });
             testBtn.disabled = false;
-            testBtn.textContent = '重新测速';
+            testBtn.textContent = TEXT.retest;
             return;
         }
 
@@ -569,12 +641,12 @@
                 if (!response.ok) throw new Error('HTTP ' + response.status);
                 option.textContent = node.name + ' · ' + Math.round(performance.now() - start) + ' ms';
             } catch (error) {
-                option.textContent = node.name + ' · 不可用';
+                option.textContent = node.name + ' · ' + TEXT.unavailable;
             }
         }));
 
         testBtn.disabled = false;
-        testBtn.textContent = '重新测速';
+        testBtn.textContent = TEXT.retest;
     }
 
     const preset = new URLSearchParams(location.search).get('download');
@@ -587,8 +659,8 @@
     if (mainBtn) {
         const device = detectDevice();
         mainBtn.textContent = device === 'android'
-            ? '下载安卓版'
-            : device === 'ios' ? '查看下载选项' : '下载 TCL';
+            ? TEXT.mainAndroid
+            : device === 'ios' ? TEXT.mainOptions : TEXT.mainTcl;
     }
 
     document.querySelectorAll('[data-channel]').forEach(button => {

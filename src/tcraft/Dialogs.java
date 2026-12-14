@@ -13,7 +13,6 @@ import javafx.scene.paint.Color;
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 public final class Dialogs {
 
@@ -692,9 +691,9 @@ public final class Dialogs {
                     win.toast("需要服务器码", "注册页地址由服务器码决定，请先填写服务器码（向服务器管理员索取）。", 3);
                     return;
                 }
-                Shell.openUrl("https://login.mc-user.com:233/" + c + "/register");
+                Shell.openUrl(Yggdrasil.MC_USER_LOGIN + c + "/register");
             } else {
-                Shell.openUrl("https://login.mc-user.com:233/account/login");
+                Shell.openUrl(Yggdrasil.MC_USER_LOGIN + "account/login");
             }
         });
         HBox linkRow = new HBox();
@@ -715,7 +714,7 @@ public final class Dialogs {
                 try {
                     if (cancelled.get()) return;
                     Yggdrasil.Server auth = new Yggdrasil.Server(
-                            "https://auth.mc-user.com:233/" + c + "/", "统一通行证");
+                            Yggdrasil.MC_USER_AUTH + c + "/", "统一通行证");
                     Yggdrasil.Session session = Yggdrasil.authenticate(auth, usr, pwd,
                             java.util.UUID.randomUUID().toString());
                     Yggdrasil.Profile profile = session.selected;
@@ -834,6 +833,11 @@ public final class Dialogs {
         TextField nameField = Ui.field(readonly ? "玩家名" : "玩家名 / 角色名");
         TextField apiField = Ui.field("皮肤站地址，例如 https://littleskin.cn/csl");
         hide(apiField);
+        Runnable dismiss = () -> {
+            ticket[0]++;
+            viewer.dispose();
+            win.closeModal();
+        };
         StackPane fetchBtn = Ui.button("获取皮肤", Ui.BTN_THEME, () -> fetchSource(win, type, nameField, apiField,
                 skinRes, ticket, viewer, account));
         VBox inputArea = new VBox(6);
@@ -879,16 +883,10 @@ public final class Dialogs {
                 actions.getChildren().add(Ui.button("打开平台", Ui.BTN_THEME,
                         () -> openPlatform(win, account.server)));
             }
-            actions.getChildren().add(Ui.button("关闭", Ui.BTN_NORMAL, () -> {
-                viewer.dispose();
-                win.closeModal();
-            }));
+            actions.getChildren().add(Ui.button("关闭", Ui.BTN_NORMAL, dismiss));
         } else {
             actions.getChildren().addAll(
-                    Ui.button("取消", Ui.BTN_NORMAL, () -> {
-                        viewer.dispose();
-                        win.closeModal();
-                    }),
+                    Ui.button("取消", Ui.BTN_NORMAL, dismiss),
                     Ui.button("确定", Ui.BTN_HIGHLIGHT, () -> {
                         if (skinRes[0].isEmpty()) {
                             Errors.error("还没有可用的皮肤预览",
@@ -899,6 +897,7 @@ public final class Dialogs {
                         account.skin = skinRes[0];
                         Data.get().save();
                         win.refreshAccountBadge();
+                        ticket[0]++;
                         viewer.dispose();
                         win.closeModal();
                         win.openPage(win.currentKey, false);
@@ -918,8 +917,11 @@ public final class Dialogs {
         for (int i = 0; i < items.length; i++) items[i].setSelected(i == type[0]);
 
         win.showModal(card);
-        // 关闭或顶掉时停自转 hook 在 showModal 后设
-        win.setModalCloseHook(viewer::dispose);
+        // Stop the auto-rotation hook once the modal is dismissed; invalidate pending fetches
+        win.setModalCloseHook(() -> {
+            ticket[0]++;
+            viewer.dispose();
+        });
     }
 
     public static void platformAccounts(MainWindow win, Data.Account source) {

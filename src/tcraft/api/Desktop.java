@@ -102,6 +102,8 @@ public final class Desktop {
     /// Types text into the focused window. Text beyond lowercase letters, digits, spaces,
     /// tabs and newlines uses clipboard paste so uppercase, punctuation and CJK work on
     /// Windows, macOS and Linux. macOS uses Command+V instead of Ctrl+V.
+    /// The paste sequence runs off the JavaFX thread when called on it; do not rely on
+    /// the clipboard being restored synchronously after this method returns.
     public void typeText(String text) {
         if (text == null || text.isEmpty()) return;
         boolean simple = text.chars().allMatch(c ->
@@ -115,23 +117,35 @@ public final class Desktop {
             }
             return;
         }
-        String previous = null;
-        try {
-            Object value = Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor);
-            previous = value == null ? null : value.toString();
-        } catch (Exception ignored) {
-        }
-        Toolkit.getDefaultToolkit().getSystemClipboard()
-                .setContents(new StringSelection(text), null);
-        combo(isMac() ? "META" : "CTRL", "V");
-        try {
-            Thread.sleep(150);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-        if (previous != null) {
-            Toolkit.getDefaultToolkit().getSystemClipboard()
-                    .setContents(new StringSelection(previous), null);
+        Runnable paste = () -> {
+            Toolkit toolkit = Toolkit.getDefaultToolkit();
+            String previous = null;
+            boolean hadPrevious = false;
+            try {
+                Object value = toolkit.getSystemClipboard().getData(DataFlavor.stringFlavor);
+                if (value != null) {
+                    previous = value.toString();
+                    hadPrevious = true;
+                }
+            } catch (Exception ignored) {
+            }
+            toolkit.getSystemClipboard()
+                    .setContents(new StringSelection(text), null);
+            combo(isMac() ? "META" : "CTRL", "V");
+            try {
+                Thread.sleep(150);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            toolkit.getSystemClipboard().setContents(
+                    new StringSelection(hadPrevious ? previous : ""), null);
+        };
+        if (javafx.application.Platform.isFxApplicationThread()) {
+            Thread worker = new Thread(paste, "TCL-Desktop-Type");
+            worker.setDaemon(true);
+            worker.start();
+        } else {
+            paste.run();
         }
     }
 

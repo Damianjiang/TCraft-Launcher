@@ -16,6 +16,21 @@
 源码：[HelloPlugin.java](https://damianjiang.github.io/TCraft-Launcher/wiki/examples/HelloPlugin.java){target="_blank"} ·
 清单：[plugin.json](https://damianjiang.github.io/TCraft-Launcher/wiki/examples/plugin.json){target="_blank"}
 
+## 便携示例（API v2）
+
+[下载 portable-plugin.zip](/examples/portable-plugin.zip){target="_blank"}
+
+源码位于 `docs/public/examples/portable/`，离线可渲染，不请求外部网络。
+
+```text
+portable/
+├── plugin.json
+├── pages/home.json
+└── assets/icon.png
+```
+
+包内包含：命令 `demo.hello`（toast）；页面有计数写入存储、复制文案、打开官网、提示、输入框提交写存储。字段、限额与动作见 [便携插件（API v2）](/portable)。
+
 ## 模板一：Hello 插件（最小可运行）
 
 `plugin.json`
@@ -25,7 +40,7 @@
   "id": "demo.hello",
   "name": "Hello 插件",
   "version": "1.0.0",
-  "author": "Damian2012",
+  "author": "TCraftLauncher 开发组",
   "description": "插件系统联调示例：页面、按钮、命令、弹窗、存储与事件。",
   "icon": "puzzle",
   "main": "HelloPlugin",

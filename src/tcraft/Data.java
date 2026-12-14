@@ -38,6 +38,7 @@ public final class Data {
     }
 
     public static class Instance {
+        public static final String VANILLA = "原版";
         public String name;
         public String version;
         public String loader;
@@ -75,7 +76,7 @@ public final class Data {
             if (description != null && !description.isEmpty()) return renderedSummary(description);
             StringBuilder sb = new StringBuilder();
             sb.append(Lang.t("正式版 ")).append(version);
-            if (loader != null && !loader.isEmpty() && !"原版".equals(loader)) {
+            if (loader != null && !loader.isEmpty() && !VANILLA.equals(loader)) {
                 sb.append(Lang.t("，")).append(loader);
                 if (loaderVersion != null) sb.append(" ").append(loaderVersion);
             }
@@ -1215,7 +1216,7 @@ public final class Data {
         }
     }
 
-    public int getInt(String key, int def) {
+    public synchronized int getInt(String key, int def) {
         try {
             return Integer.parseInt(props.getProperty(key, String.valueOf(def)));
         } catch (Exception e) {
@@ -1223,18 +1224,18 @@ public final class Data {
         }
     }
 
-    public boolean getBool(String key, boolean def) {
+    public synchronized boolean getBool(String key, boolean def) {
         return Boolean.parseBoolean(props.getProperty(key, String.valueOf(def)));
     }
 
     public boolean crashAnalysisEnabled() {
-        if (props.getProperty("LaunchCrashAnalysis") != null) {
+        if (get("LaunchCrashAnalysis", null) != null) {
             return getBool("LaunchCrashAnalysis", true);
         }
         return !getBool("LaunchAdvanceDisableCrashAnalysis", false);
     }
 
-    public String get(String key, String def) {
+    public synchronized String get(String key, String def) {
         return props.getProperty(key, def);
     }
 
@@ -1307,6 +1308,18 @@ public final class Data {
             }
         }
         return false;
+    }
+
+    // Stop the deferred-save timer and writer pool on app exit
+    public void shutdown() {
+        synchronized (this) {
+            if (saveTask != null) {
+                saveTask.cancel();
+                saveTask = null;
+            }
+        }
+        saveTimer.cancel();
+        saveExecutor.shutdownNow();
     }
 
     public String instanceKey(String key) {
@@ -1619,6 +1632,12 @@ public final class Data {
             });
         } catch (java.util.concurrent.RejectedExecutionException e) {
             saveQueued.set(false);
+            // Pool is closed or rejected: fall back to a synchronous write so the dirty state is not lost
+            try {
+                Log.error("配置后台保存被拒绝，已回退同步落盘：" + Log.describe(e));
+            } catch (Throwable ignored) {
+            }
+            writeNow();
         }
     }
 

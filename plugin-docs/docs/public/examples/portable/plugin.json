@@ -1,0 +1,43 @@
+{
+  "id": "dev.portable.demo",
+  "name": {
+    "zh_CN": "便携示例",
+    "zh_TW": "可攜範例",
+    "en": "Portable Demo"
+  },
+  "version": "1.0.0",
+  "author": "TCraftLauncher 开发组",
+  "description": {
+    "zh_CN": "演示便携插件的页面、控件、命令与存储",
+    "zh_TW": "示範可攜外掛的頁面、控制項、命令與儲存",
+    "en": "Demonstrates portable plugin pages, widgets, commands and storage"
+  },
+  "api": 2,
+  "icon": "assets/icon.png",
+  "permissions": ["storage", "clipboard", "openlink", "toast"],
+  "pages": [
+    {
+      "id": "home",
+      "title": {
+        "zh_CN": "示例",
+        "zh_TW": "範例",
+        "en": "Demo"
+      },
+      "file": "pages/home.json"
+    }
+  ],
+  "commands": [
+    {
+      "name": "demo.hello",
+      "description": {
+        "zh_CN": "打招呼",
+        "zh_TW": "問候",
+        "en": "Say hello"
+      },
+      "action": {
+        "type": "toast",
+        "text": "Hello"
+      }
+    }
+  ]
+}

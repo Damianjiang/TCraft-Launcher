@@ -46,6 +46,7 @@ public final class ImportPanel extends StackPane {
     private final VBox barBox = new VBox();
     private int generation;
     private boolean busy;
+    private Thread trimThread;
 
     public ImportPanel() {
         setVisible(false);
@@ -163,6 +164,7 @@ public final class ImportPanel extends StackPane {
 
     public int begin(String heading, String target, int total) {
         generation++;
+        cancelTrim();
         busy = true;
         setVisible(true);
         setPickOnBounds(true);
@@ -233,12 +235,13 @@ public final class ImportPanel extends StackPane {
         PauseTransition wait = new PauseTransition(Duration.millis(650));
         wait.setOnFinished(e -> {
             close(after);
-            Threads.start("TCL-Memory", () -> {
+            trimThread = Threads.start("TCL-Memory", () -> {
                 try {
                     Thread.sleep(2000);
                 } catch (InterruptedException ignored) {
+                    return;
                 }
-                Memory.trim();
+                if (gen == generation && busy) Memory.trim();
             });
         });
         wait.play();
@@ -253,6 +256,7 @@ public final class ImportPanel extends StackPane {
             Platform.runLater(() -> close(after));
             return;
         }
+        cancelTrim();
         if (!isVisible()) {
             if (after != null) after.run();
             return;
@@ -277,6 +281,13 @@ public final class ImportPanel extends StackPane {
             if (after != null) after.run();
         });
         done.play();
+    }
+
+    private void cancelTrim() {
+        if (trimThread != null) {
+            trimThread.interrupt();
+            trimThread = null;
+        }
     }
 
     public boolean isBusy() {

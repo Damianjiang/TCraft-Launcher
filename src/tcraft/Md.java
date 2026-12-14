@@ -9,6 +9,9 @@ import javafx.scene.text.TextFlow;
 // Markdown 标题 列表 粗体 行内代码
 public final class Md {
 
+    private static final java.util.regex.Pattern TAG = java.util.regex.Pattern.compile(
+            "(?is)<\\s*(br|p|li|ul|ol|h[1-6]|div|span|a|strong|em|img|pre|code)[\\s>/]");
+
     private Md() {
     }
 
@@ -47,9 +50,7 @@ public final class Md {
     private static String plainText(String markdown) {
         if (markdown == null) return null;
         String text = markdown.replace("\r\n", "\n");
-        java.util.regex.Pattern tag = java.util.regex.Pattern.compile(
-                "(?is)<\\s*(br|p|li|ul|ol|h[1-6]|div|span|a|strong|em|img|pre|code)[\\s>/]");
-        if (!tag.matcher(text).find()) return text;
+        if (!TAG.matcher(text).find()) return text;
         text = text.replaceAll("(?i)<\\s*br\\s*/?>", "\n");
         text = text.replaceAll("(?i)<\\s*li[^>]*>", "- ");
         text = text.replaceAll("(?i)<\\s*h[1-6][^>]*>", "\n# ");

@@ -80,7 +80,7 @@ builder 可返回节点，也可返回 `null` 后自行 `view.add(...)`。
 ### Windows PowerShell
 
 ```powershell
-$JFX = "C:\javafx-sdk-17\lib"
+$JFX = "C:\path\to\javafx-sdk-17\lib"
 $LAUNCHER = "C:\path\to\TCraftLauncher.jar"
 New-Item -ItemType Directory -Force out | Out-Null
 
@@ -137,7 +137,7 @@ demo-hello/
 
 ## 三种打包形态
 
-目录插件、单 jar、zip 导入包的差异见 [plugin.json 清单](/manifest#目录插件与单-jar)。
+目录插件、单 jar、zip 导入包的差异见 [plugin.json 清单](/manifest#目录插件与单-jar-api-v1)。
 
 ## 下一步
 

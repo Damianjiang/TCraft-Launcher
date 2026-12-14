@@ -1,5 +1,10 @@
 # API 参考
 
+::: warning 本页 API v1 仅电脑版
+本页描述的是 `api = 1` 的 JavaFX 代码插件接口，仅电脑版可用；安卓端识别为「仅桌面」，不可启用。
+电脑版与安卓版共用的声明式插件见 [便携插件（API v2）](/portable)。
+:::
+
 插件 API 位于 `tcraft.api` 包，API 版本 `1`。插件编译时只需要 `TCraftLauncher.jar` 和 JavaFX 17。
 
 ```java

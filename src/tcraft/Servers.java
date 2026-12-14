@@ -564,6 +564,7 @@ public final class Servers {
             }
             return null;
         } catch (Exception e) {
+            Data.get().log("SRV 解析失败：" + Log.describe(e));
             return null;
         } finally {
             if (c != null) c.disconnect();

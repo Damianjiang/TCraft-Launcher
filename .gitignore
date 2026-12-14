@@ -19,6 +19,8 @@ obj/
 *.tmp
 *.cache
 *.bak
+*.orig
+*.rej
 
 # 运行与日志
 *.log

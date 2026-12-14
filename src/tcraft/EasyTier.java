@@ -303,7 +303,9 @@ public final class EasyTier {
             throw new Exception(Lang.tf("当前平台（%s-%s）没有内置的联机模块校验值，出于安全考虑已取消下载",
                     osTag(), arch()));
         }
-        HttpURLConnection c = (HttpURLConnection) URI.create(url).toURL().openConnection();
+        HttpURLConnection c = null;
+        try {
+        c = (HttpURLConnection) URI.create(url).toURL().openConnection();
         c.setConnectTimeout(12000);
         c.setReadTimeout(20000);
         c.setInstanceFollowRedirects(true);
@@ -344,6 +346,9 @@ public final class EasyTier {
         if (!expected.equalsIgnoreCase(actual)) {
             Files.deleteIfExists(target);
             throw new Exception(Lang.t("联机模块校验失败，请更换下载节点后重试"));
+        }
+        } finally {
+            if (c != null) c.disconnect();
         }
     }
 
@@ -759,18 +764,22 @@ public final class EasyTier {
     }
 
     private static String httpGet(String url) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) URI.create(url).toURL().openConnection();
-        c.setConnectTimeout(10000);
-        c.setReadTimeout(15000);
-        c.setInstanceFollowRedirects(true);
-        c.setRequestProperty("User-Agent", Http.UA);
-        c.setRequestProperty("Accept", "application/json");
-        int code = c.getResponseCode();
-        if (code != 200) throw new Exception("HTTP " + code);
-        try (InputStream in = c.getInputStream()) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            in.transferTo(out);
-            return out.toString(StandardCharsets.UTF_8);
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) URI.create(url).toURL().openConnection();
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(15000);
+            c.setInstanceFollowRedirects(true);
+            c.setRequestProperty("User-Agent", Http.UA);
+            c.setRequestProperty("Accept", "application/json");
+            int code = c.getResponseCode();
+            if (code != 200) throw new Exception("HTTP " + code);
+            try (InputStream in = c.getInputStream()) {
+                byte[] body = Fetch.readAll(in, 15_000, 16L * 1024 * 1024);
+                return new String(body, StandardCharsets.UTF_8);
+            }
+        } finally {
+            if (c != null) c.disconnect();
         }
     }
 

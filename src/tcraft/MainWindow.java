@@ -4610,6 +4610,9 @@ public final class MainWindow {
             data.flushSave();
             stopVideo();
             if (shellTimer != null) shellTimer.stop();
+            if (wallpaperTimer != null) wallpaperTimer.stop();
+            if (toastWatchdog != null) toastWatchdog.stop();
+            if (launchProgressAnim != null) launchProgressAnim.stop();
             Platform.exit();
             // Platform.exit 不退后台线程 延迟强退
             Thread killer = new Thread(() -> {

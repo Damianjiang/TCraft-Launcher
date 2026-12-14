@@ -110,6 +110,7 @@ public final class Json {
             return;
         }
         if (value.getClass().isArray()) {
+            if (seen.put(value, Boolean.TRUE) != null) throw new IllegalArgumentException("JSON contains a cycle");
             out.append('[');
             int length = java.lang.reflect.Array.getLength(value);
             for (int i = 0; i < length; i++) {
@@ -117,6 +118,7 @@ public final class Json {
                 write(java.lang.reflect.Array.get(value, i), out, seen);
             }
             out.append(']');
+            seen.remove(value);
             return;
         }
         out.append(quote(String.valueOf(value)));

@@ -91,7 +91,7 @@ public final class Fetch {
                                 Files.deleteIfExists(part);
                                 digest = digestFor(expect);
                                 done = 0;
-                                String algorithm = expect.length() == 64 ? "SHA-256" : "SHA-1";
+                                String algorithm = hashAlgorithm(expect);
                                 last = new IOException(Lang.tf("文件校验失败（%s 不匹配）", algorithm));
                                 // 内容不对 换源比原地重试有效
                                 continue candidateLoop;
@@ -288,12 +288,21 @@ public final class Fetch {
     }
 
     // launcher callers pass SHA-1; newer authlib metadata uses SHA-256
-    private static MessageDigest digestFor(String expected) {
-        String algorithm = expected != null && expected.length() == 64 ? "SHA-256" : "SHA-1";
+    private static String hashAlgorithm(String expected) {
+        if (expected.length() == 40) return "SHA-1";
+        if (expected.length() == 64) return "SHA-256";
+        return null;
+    }
+
+    private static MessageDigest digestFor(String expected) throws IOException {
+        String algorithm = hashAlgorithm(expected);
+        if (algorithm == null) {
+            throw new IOException(Lang.t("不支持的校验哈希长度：") + expected.length());
+        }
         try {
             return MessageDigest.getInstance(algorithm);
         } catch (Exception e) {
-            return null;
+            throw new IOException(Lang.t("校验摘要算法不可用：") + algorithm, e);
         }
     }
 

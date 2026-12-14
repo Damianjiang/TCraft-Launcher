@@ -178,6 +178,7 @@ public class PageDownload implements Page {
         StackPane clearBtn;
         VBox list;
         String error; // 错误文案 null 表示正常
+        boolean failed;
         boolean available = true;
         java.util.List<String> versions;
         boolean fetched;
@@ -441,6 +442,7 @@ public class PageDownload implements Page {
                     if (seq != lc.requestSeq || !now.equals(mc)) return;
                     lc.versions = v;
                     lc.error = null;
+                    lc.failed = false;
                     lc.fetched = true;
                     if (autoSelect(lc)) { refreshAll(); }
                     rebuildList(lc);
@@ -452,6 +454,7 @@ public class PageDownload implements Page {
                     String now = selectVersion == null ? "" : selectVersion.id;
                     if (seq != lc.requestSeq || !now.equals(mc)) return;
                     lc.versions = null; // 下次展开时重试
+                    lc.failed = true;
                     lc.error = e.getMessage() == null ? Lang.t("获取失败") : Lang.t(e.getMessage());
                     lc.fetched = false;
                     lc.list.getChildren().setAll(Ui.hint(Lang.t(lc.title) + Lang.t(" 版本列表获取失败：") + Lang.t(lc.error), 2));
@@ -602,10 +605,9 @@ public class PageDownload implements Page {
                 collapse(lc.statusIcon, false);
                 String status = (lc.error != null) ? Lang.t(lc.error) : "可以添加";
                 lc.statusLabel.setText(status);
-                lc.statusLabel.setTextFill("获取失败".equals(status) || "无".equals(status) ? Theme.red : Theme.gray4);
+                lc.statusLabel.setTextFill(lc.failed ? Theme.red : Theme.gray4);
                 collapse(lc.clearBtn, false);
             }
-            if (lc.error != null && lc.error.equals("无")) lc.card.setCollapsed(true);
         }
         refreshHints();
         autoName();
@@ -789,6 +791,7 @@ public class PageDownload implements Page {
         for (LoaderCard lc : loaderCardList) {
             lc.versions = null;
             lc.error = "获取中……";
+            lc.failed = false;
             lc.fetched = false;
         }
         refreshAll();
@@ -1398,7 +1401,8 @@ public class PageDownload implements Page {
                                         if (m != null) got.add(mrProject(m, p));
                                     }
                                 }
-                            } catch (Exception ignored) {
+                            } catch (Exception e) {
+                                data.log("读取推荐项目信息失败：" + Log.describe(e));
                             }
                         }
                         for (Object h : Modrinth.search(apiQuery, projectType, RESOURCE_PAGE_SIZE, versions, loaders,

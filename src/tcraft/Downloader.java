@@ -422,7 +422,8 @@ public final class Downloader {
                     Files.deleteIfExists(target);
                     downloadFile(task, assetUrl, target, 0, 0, h[0], h[0]);
                     if (assetReady(target, expectedSize, h[0])) ok++;
-                } catch (Exception ignored) {
+                } catch (Exception e) {
+                    data.log("补抓资源失败：" + h[0] + " " + Log.describe(e));
                 }
                 task.stage = "补抓失败文件 " + retried + " / " + retryQueue.size();
             }

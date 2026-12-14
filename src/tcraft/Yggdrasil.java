@@ -14,6 +14,9 @@ import java.util.UUID;
 
 public final class Yggdrasil {
 
+    public static final String MC_USER_AUTH = "https://auth.mc-user.com:233/";
+    public static final String MC_USER_LOGIN = "https://login.mc-user.com:233/";
+
     public static final class Server {
         public final String apiRoot;
         public final String name;
@@ -140,6 +143,11 @@ public final class Yggdrasil {
                 client = UUID.randomUUID().toString();
                 account.clientToken = client;
             }
+            // both tokens are gone: do not issue an empty-token request, ask for sign-in again
+            if ((account.accessToken == null || account.accessToken.isEmpty())
+                    && (account.refreshToken == null || account.refreshToken.isEmpty())) {
+                throw new AuthException(0, Lang.t("请重新登录"));
+            }
             if (account.accessToken != null && !account.accessToken.isEmpty()
                     && validate(server, account.accessToken, client)) return;
 
@@ -224,7 +232,7 @@ public final class Yggdrasil {
         if ("nide".equals(account.userType)) {
             String code = account.server == null ? "" : account.server.trim();
             if (code.isEmpty()) return null;
-            return new Server("https://auth.mc-user.com:233/" + code + "/", "统一通行证");
+            return new Server(MC_USER_AUTH + code + "/", "统一通行证");
         }
         if ("legacy".equals(account.userType)) {
             String root = account.server == null ? "" : account.server.trim();

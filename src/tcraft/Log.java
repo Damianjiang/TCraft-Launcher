@@ -168,29 +168,31 @@ public final class Log {
 
     public static String exportAll() {
         StringBuilder sb = new StringBuilder();
-        long total = 0;
+        long totalBytes = 0;
         for (Path p : allLogFiles()) {
-            if (total >= EXPORT_LIMIT) break;
+            if (totalBytes >= EXPORT_LIMIT) break;
             String body;
             try {
-                if (Files.size(p) > EXPORT_LIMIT - total) continue;
+                if (Files.size(p) > EXPORT_LIMIT - totalBytes) continue;
                 body = Files.readString(p, StandardCharsets.UTF_8);
             } catch (Throwable t) {
                 continue;
             }
-            if (total + body.length() > EXPORT_LIMIT) {
+            int bodyBytes = body.getBytes(StandardCharsets.UTF_8).length;
+            if (totalBytes + bodyBytes > EXPORT_LIMIT) {
                 sb.append("\n… 日志总量超过 ").append(EXPORT_LIMIT / 1024 / 1024)
                         .append(" MB，其余部分已省略\n");
                 break;
             }
             sb.append("===== ").append(p.getFileName()).append(" =====\n").append(body).append('\n');
-            total += body.length();
+            totalBytes += bodyBytes;
         }
         return sb.toString();
     }
 
     public static int cleanup() {
-        // 只关句柄不杀写线程
+        // Stop the writer thread alongside the handles so it does not idle-poll after cleanup
+        stopping = true;
         synchronized (LOCK) {
             closeMain();
             closeError();
@@ -244,6 +246,7 @@ public final class Log {
 
     private static void loop() {
         List<String[]> batch = new ArrayList<>(256);
+        int writeErrors = 0;
         while (!stopping) {
             try {
                 String[] first = QUEUE.poll(700, TimeUnit.MILLISECONDS);
@@ -260,6 +263,14 @@ public final class Log {
                     flushWriters();
                 }
                 batch.clear();
+                if (writeErrors > 0) {
+                    synchronized (LOCK) {
+                        writeLocked("[" + LocalDateTime.now().withNano(0)
+                                + "] [日志] 此前 " + writeErrors + " 次写盘失败已恢复", false);
+                        flushWriters();
+                    }
+                }
+                writeErrors = 0;
                 long drop = DROPPED.getAndSet(0);
                 if (drop > 0) {
                     synchronized (LOCK) {
@@ -271,10 +282,20 @@ public final class Log {
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();
                 break;
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                writeErrors++;
+                System.err.println("[TCL] 日志线程写入异常（第 " + writeErrors + " 次）：" + describe(t));
+                // Repeated unrecoverable failures exit the loop; the shutdown hook drains what remains
+                if (writeErrors >= 5) break;
             }
         }
+        boolean shutdownRequested = stopping;
         flushAndClose();
+        // Abnormal exit: reopen on the next enqueue instead of dropping logs for the rest of the session
+        if (!shutdownRequested) {
+            stopping = false;
+            started = false;
+        }
     }
 
     private static void writePending() {
@@ -308,6 +329,8 @@ public final class Log {
                 }
             }
         } catch (Throwable t) {
+            // Record the root cause before dropping the writers; stderr survives when log files are unusable
+            System.err.println("[TCL] 日志写盘失败：" + describe(t));
             closeMain();
             closeError();
         }
@@ -370,6 +393,7 @@ public final class Log {
 
     private static String readGroup(String base, long limit) {
         StringBuilder sb = new StringBuilder();
+        long totalBytes = 0;
         try {
             Path dir = Resources.logDir();
             String stem = base.endsWith(".log") ? base.substring(0, base.length() - 4) : base;
@@ -378,12 +402,18 @@ public final class Log {
             files.add(dir.resolve(base));
             for (Path p : files) {
                 if (!Files.isRegularFile(p)) continue;
-                if (Files.size(p) > limit - sb.length()) {
+                if (Files.size(p) > limit - totalBytes) {
                     sb.append("\n… 日志超过 ").append(limit / 1024 / 1024).append(" MB，其余部分已省略\n");
                     break;
                 }
                 String body = Files.readString(p, StandardCharsets.UTF_8);
+                int bodyBytes = body.getBytes(StandardCharsets.UTF_8).length;
+                if (totalBytes + bodyBytes > limit) {
+                    sb.append("\n… 日志超过 ").append(limit / 1024 / 1024).append(" MB，其余部分已省略\n");
+                    break;
+                }
                 sb.append(body);
+                totalBytes += bodyBytes;
             }
         } catch (Throwable ignored) {
         }

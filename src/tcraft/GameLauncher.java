@@ -21,6 +21,18 @@ public final class GameLauncher {
     private GameLauncher() {
     }
 
+    // resident precommand processes are reclaimed on app exit
+    private static final java.util.List<Process> preCommandProcesses =
+            java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+
+    public static void reclaimPreCommands() {
+        synchronized (preCommandProcesses) {
+            preCommandProcesses.removeIf(p -> !p.isAlive());
+            for (Process p : preCommandProcesses) killTree(p);
+            preCommandProcesses.clear();
+        }
+    }
+
     private static long physicalMemoryMb() {
         try {
             com.sun.management.OperatingSystemMXBean os =
@@ -880,6 +892,7 @@ public final class GameLauncher {
                 String arg = win ? "/c" : "-c";
                 preProcess = new ProcessBuilder(shell, arg, pre).directory(run.toFile())
                         .redirectErrorStream(true).start();
+                preCommandProcesses.add(preProcess);
                 // 持续排水防管道阻塞
                 final Process drain = preProcess;
                 Thread consumer = new Thread(() -> {
@@ -916,12 +929,15 @@ public final class GameLauncher {
                         }
                     }
                 }
-                // 不等待模式不杀常驻进程
+                // non-wait mode keeps the resident process; it stays registered for exit reclaim
                 data.launchLog("已执行启动前命令：" + pre);
             } catch (java.util.concurrent.CancellationException cancelError) {
                 if (preProcess != null && preProcess.isAlive()) killTree(preProcess);
+                preCommandProcesses.remove(preProcess);
                 throw cancelError;
             } catch (Exception e) {
+                if (preProcess != null && preProcess.isAlive()) killTree(preProcess);
+                preCommandProcesses.remove(preProcess);
                 data.launchLog("启动前命令执行失败：" + e.getMessage());
             }
         }
@@ -929,13 +945,8 @@ public final class GameLauncher {
 
         boolean optimizeRam = data.getInstanceBool("OptimizeRam", data.getBool("LaunchOptimizeRam", true));
         if (optimizeRam) {
-            System.gc();
-            try {
-                Thread.sleep(80);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw cancelException();
-            }
+            // soft GC only when heap pressure is high; no fixed sleep on the launch path
+            Memory.trim();
         }
         if (stop.getAsBoolean()) throw cancelException();
         ProcessBuilder builder = new ProcessBuilder(cmd);
@@ -1375,10 +1386,9 @@ public final class GameLauncher {
     }
 
     private static void ensureNideAgentJar(Path jar, String serverCode) throws Exception {
-        Tasks.Task probe = new Tasks.Task("t");
         String jarHash = "";
         try {
-            String text = Downloader.getText("https://auth.mc-user.com:233/" + serverCode);
+            String text = Downloader.getText(Yggdrasil.MC_USER_AUTH + serverCode);
             jarHash = Json.str(Json.obj(Json.parse(text)), "jarHash", "")
                     .toLowerCase(java.util.Locale.ROOT);
         } catch (Exception e) {
@@ -1395,7 +1405,7 @@ public final class GameLauncher {
         }
         if (Files.isRegularFile(jar) && sha1Of(jar).equalsIgnoreCase(jarHash)) return;
         try {
-            Modrinth.downloadUrl(probe, "https://login.mc-user.com:233/index/jar", jar, jarHash);
+            Modrinth.downloadUrl(null, Yggdrasil.MC_USER_LOGIN + "index/jar", jar, jarHash);
         } catch (Exception e) {
             if (Files.isRegularFile(jar)) {
                 Data.get().log("统一通行证 jar 下载失败，使用本地旧版本：" + Log.describe(e));
@@ -1406,7 +1416,6 @@ public final class GameLauncher {
     }
 
     private static void ensureAuthlibInjectorJar(Path jar) throws Exception {
-        Tasks.Task probe = new Tasks.Task("t");
         String text;
         try {
             text = Downloader.getText(
@@ -1443,7 +1452,7 @@ public final class GameLauncher {
             throw new Exception(Lang.t("获取 authlib-injector 下载地址失败"));
         }
         try {
-            Modrinth.downloadUrl(probe, url, jar, expected);
+            Modrinth.downloadUrl(null, url, jar, expected);
         } catch (Exception mirrorError) {
             String official = url.replace(
                     "https://bmclapi2.bangbang93.com/mirrors/authlib-injector",
@@ -1452,7 +1461,7 @@ public final class GameLauncher {
             // BMCL authlib 偶发断流，回退官方
             Files.deleteIfExists(jar);
             Files.deleteIfExists(jar.resolveSibling(jar.getFileName() + ".part"));
-            Modrinth.downloadUrl(probe, official, jar, expected);
+            Modrinth.downloadUrl(null, official, jar, expected);
         }
     }
 

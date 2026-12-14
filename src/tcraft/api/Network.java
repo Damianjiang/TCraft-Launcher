@@ -207,6 +207,7 @@ public final class Network {
         } catch (Exception e) {
             throw new IOException("WebSocket connect failed: " + e.getMessage(), e);
         }
+        session.closeHook = () -> resources.remove(session);
         resources.add(session);
         return session;
     }
@@ -222,6 +223,7 @@ public final class Network {
         Socket socket = new Socket();
         socket.connect(new InetSocketAddress(host, port), Math.max(0, connectTimeoutMs));
         TcpConnection connection = new TcpConnection(socket);
+        connection.closeHook = () -> resources.remove(connection);
         resources.add(connection);
         return connection;
     }
@@ -236,6 +238,7 @@ public final class Network {
         checkOpen();
         DatagramSocket socket = new DatagramSocket(localPort);
         UdpSocket udp = new UdpSocket(socket);
+        udp.closeHook = () -> resources.remove(udp);
         resources.add(udp);
         return udp;
     }
@@ -324,6 +327,7 @@ public final class Network {
         private final StringBuilder buffer = new StringBuilder();
         private volatile WebSocket socket;
         private volatile boolean closed;
+        Runnable closeHook;
 
         WebSocketSession(Consumer<String> onText, Consumer<Throwable> onError, Consumer<String> onClose) {
             this.onText = onText;
@@ -421,6 +425,7 @@ public final class Network {
                 } catch (Exception ignored) {
                 }
             }
+            if (closeHook != null) closeHook.run();
         }
     }
 
@@ -430,13 +435,26 @@ public final class Network {
         private final Socket socket;
         private final java.io.BufferedReader reader;
         private final java.io.BufferedWriter writer;
+        Runnable closeHook;
 
         TcpConnection(Socket socket) throws IOException {
             this.socket = socket;
-            this.reader = new java.io.BufferedReader(new java.io.InputStreamReader(
-                    socket.getInputStream(), StandardCharsets.UTF_8));
-            this.writer = new java.io.BufferedWriter(new java.io.OutputStreamWriter(
-                    socket.getOutputStream(), StandardCharsets.UTF_8));
+            java.io.BufferedReader r = null;
+            java.io.BufferedWriter w = null;
+            try {
+                r = new java.io.BufferedReader(new java.io.InputStreamReader(
+                        socket.getInputStream(), StandardCharsets.UTF_8));
+                w = new java.io.BufferedWriter(new java.io.OutputStreamWriter(
+                        socket.getOutputStream(), StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                try {
+                    socket.close();
+                } catch (IOException ignored) {
+                }
+                throw e;
+            }
+            this.reader = r;
+            this.writer = w;
         }
 
         /// Reads one line, or returns `null` when the peer closes the stream.
@@ -476,9 +494,18 @@ public final class Network {
         @Override
         public void close() {
             try {
+                if (writer != null) writer.close();
+            } catch (IOException ignored) {
+            }
+            try {
+                if (reader != null) reader.close();
+            } catch (IOException ignored) {
+            }
+            try {
                 socket.close();
             } catch (IOException ignored) {
             }
+            if (closeHook != null) closeHook.run();
         }
 
         private static byte[] readBytesToLimit(InputStream in, int maxBytes) throws IOException {
@@ -490,6 +517,7 @@ public final class Network {
     public static final class UdpSocket implements AutoCloseable {
 
         private final DatagramSocket socket;
+        Runnable closeHook;
 
         UdpSocket(DatagramSocket socket) {
             this.socket = socket;
@@ -524,6 +552,7 @@ public final class Network {
         @Override
         public void close() {
             socket.close();
+            if (closeHook != null) closeHook.run();
         }
     }
 

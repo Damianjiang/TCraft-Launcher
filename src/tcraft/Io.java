@@ -151,17 +151,23 @@ final class Io {
     // Copy a directory tree without following symlinks; returns copied file count.
     static int copyDirectory(Path src, Path dest) throws IOException {
         if (!Files.isDirectory(src)) throw new IOException("目录不存在：" + src);
+        Path source = src.toAbsolutePath().normalize();
+        Path target = dest.toAbsolutePath().normalize();
+        // Reject a destination nested inside the source to avoid self-copy during the walk
+        if (target.startsWith(source) && !target.equals(source)) {
+            throw new IOException("目标目录不能位于源目录内部：" + dest);
+        }
         int[] count = new int[1];
-        try (var walk = Files.walk(src)) {
+        try (var walk = Files.walk(source)) {
             walk.forEach(p -> {
                 if (Files.isSymbolicLink(p)) return;
                 try {
-                    Path target = dest.resolve(src.relativize(p).toString());
+                    Path out = target.resolve(source.relativize(p).toString());
                     if (Files.isDirectory(p)) {
-                        Files.createDirectories(target);
+                        Files.createDirectories(out);
                     } else {
-                        Files.createDirectories(target.getParent());
-                        Files.copy(p, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                        Files.createDirectories(out.getParent());
+                        Files.copy(p, out, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                         count[0]++;
                     }
                 } catch (Exception e) {

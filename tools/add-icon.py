@@ -126,7 +126,8 @@ def build_rsrc_section(images):
 
 
 def inject(src, dst, ico_path):
-    data = bytearray(open(src, "rb").read())
+    with open(src, "rb") as f:
+        data = bytearray(f.read())
     pe = struct.unpack_from("<I", data, 0x3C)[0]
     nsec = struct.unpack_from("<H", data, pe + 6)[0]
     optsz = struct.unpack_from("<H", data, pe + 20)[0]
@@ -144,7 +145,8 @@ def inject(src, dst, ico_path):
     if sizeofheaders - (sec_table + nsec * 40) < 40:
         raise ValueError("头部没有空间放新节表项")
 
-    images = parse_ico(open(ico_path, "rb").read())
+    with open(ico_path, "rb") as f:
+        images = parse_ico(f.read())
     rsrc, rsrc_size, de_base, blobs = build_rsrc_section(images)
 
     last = sec_table + (nsec - 1) * 40
@@ -180,7 +182,8 @@ def inject(src, dst, ico_path):
     dd = opt + 96 + 2 * 8
     struct.pack_into("<II", data, dd, new_va, len(fixed))
 
-    open(dst, "wb").write(bytes(data))
+    with open(dst, "wb") as f:
+        f.write(bytes(data))
     return new_va, len(fixed), raw_off, raw_size
 
 

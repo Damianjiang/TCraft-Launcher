@@ -700,13 +700,13 @@ public class PageResourceDetail implements Page {
     }
 
     private String instanceLoaderKey(Data.Instance ins) {
-        if (ins == null || ins.loader == null || ins.loader.isEmpty() || ins.loader.equals("原版")) return "";
+        if (ins == null || ins.loader == null || ins.loader.isEmpty() || Data.Instance.VANILLA.equals(ins.loader)) return "";
         if ("LegacyFabric".equalsIgnoreCase(ins.loader)) return "fabric";
         return ins.loader.toLowerCase(java.util.Locale.ROOT);
     }
 
     private boolean versionCompatible(List<String> gameVersions, String vanilla) {
-        if (gameVersions.isEmpty() || gameVersions.contains("未知版本")) return true;
+        if (gameVersions.isEmpty() || gameVersions.contains(ResourceVersion.UNKNOWN_VERSION)) return true;
         if (vanilla == null || vanilla.isEmpty()) return true;
         if (gameVersions.contains(vanilla)) return true;
         int drop = ResourceVersion.versionDrop(vanilla);

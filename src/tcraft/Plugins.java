@@ -37,6 +37,7 @@ import java.util.zip.ZipFile;
 public final class Plugins {
 
     public static final int API_VERSION = PluginContext.API_VERSION;
+    public static final int PORTABLE_API = Portable.PORTABLE_API;
     private static final Plugins INSTANCE = new Plugins();
     private static final int MAX_ENTRIES = 4096;
     private static final long MAX_BYTES = 512L * 1024 * 1024;
@@ -122,12 +123,17 @@ public final class Plugins {
         String icon = "";
         String thumbnail = "";
         String main;
+        boolean hasMain;
         String website = "";
         int api = 1;
         List<String> onInstall = new ArrayList<>();
+        final List<String> permissions = new ArrayList<>();
+        final List<Portable.PageRef> pages = new ArrayList<>();
+        final List<Portable.CommandRef> commands = new ArrayList<>();
 
         PluginInfo info(Path dataDir) {
-            return new PluginInfo(id, name, version, author, description, icon, main, website, api, dataDir);
+            return new PluginInfo(id, name, version, author, description, icon, main, website,
+                    api, dataDir, permissions);
         }
     }
 
@@ -150,8 +156,10 @@ public final class Plugins {
         final List<Node> floatButtons = new ArrayList<>();
         final List<String> pageKeys = new ArrayList<>();
         final List<String> commandNames = new ArrayList<>();
-        final List<Listener> listeners = new ArrayList<>();
+        final List<Listener> listeners = new CopyOnWriteArrayList<>();
         Properties store;
+        // portable runtime; null for api 1 plugins
+        Portable.Runtime portable;
         private PluginInfo info;
 
         LoadedPlugin(Manifest manifest, Path source, boolean directory, long order) {
@@ -410,9 +418,25 @@ public final class Plugins {
         return dir().resolve(".data").resolve(id);
     }
 
-    private void log(String pluginId, String message) {
+    void log(String pluginId, String message) {
         String line = "[插件][" + pluginId + "] " + message;
         if (win != null) win.data.log(line);
+    }
+
+    Map<String, PageDef> pageMap() {
+        return pages;
+    }
+
+    Map<String, Cmd> commandMap() {
+        return commands;
+    }
+
+    MainWindow window() {
+        return win;
+    }
+
+    void toast(String title, String message, int type) {
+        if (win != null) win.toast(title, message, type);
     }
 
     public List<LoadedPlugin> list() {
@@ -574,7 +598,13 @@ public final class Plugins {
         }
         if (m == null) return;
         try {
-            validate(m);
+            if (m.api == Portable.PORTABLE_API) {
+                Map<String, byte[]> files = directory
+                        ? Portable.readDirFiles(source) : Portable.readZipFiles(source);
+                Portable.validateManifest(m, files);
+            } else {
+                validate(m);
+            }
         } catch (Exception e) {
             LoadedPlugin bad = new LoadedPlugin(m, source, directory, orderSeq++);
             bad.state = "failed";
@@ -601,6 +631,14 @@ public final class Plugins {
     private void load(LoadedPlugin lp, boolean enabling) {
         unload(lp);
         lp.error = "";
+        if (lp.manifest.api == Portable.PORTABLE_API) {
+            if (enabling) Portable.attach(lp);
+            lp.state = enabling ? "loaded" : "disabled";
+            lp.enabled = enabling;
+            Data.get().set("Plugin." + lp.manifest.id + ".enabled", enabling);
+            log(lp.manifest.id, "已加载 " + lp.manifest.name + " " + lp.manifest.version);
+            return;
+        }
         try {
             List<URL> urls = new ArrayList<>();
             if (lp.directory) {
@@ -662,6 +700,7 @@ public final class Plugins {
     }
 
     private void unload(LoadedPlugin lp) {
+        Portable.detach(lp);
         if (lp.instance != null) {
             try {
                 lp.instance.onDisable();
@@ -682,6 +721,7 @@ public final class Plugins {
     }
 
     private void cleanup(LoadedPlugin lp) {
+        Portable.detach(lp);
         for (String key : lp.pageKeys) {
             PageDef def = pages.get(key);
             if (def != null && def.owner.equals(lp.manifest.id)) pages.remove(key);
@@ -926,7 +966,7 @@ public final class Plugins {
             for (LoadedPlugin p : owners) {
                 // disabled and unloaded plugins must not receive events
                 if (!"loaded".equals(p.state) || p.ctx == null) continue;
-                for (Listener l : new ArrayList<>(p.listeners)) {
+                for (Listener l : p.listeners) {
                     if (!l.event.equals(event)) continue;
                     try {
                         l.handler.accept(new Event(event, data));
@@ -943,12 +983,39 @@ public final class Plugins {
 
     // 读取包信息 不写磁盘
     public PluginInfo inspect(Path source) throws IOException {
+        String lower = source.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".zip") && peekZipApi(source) == Portable.PORTABLE_API) {
+            Map<String, byte[]> files = Portable.readZipFiles(source);
+            Manifest m = Portable.parseManifest(files);
+            Portable.validateManifest(m, files);
+            return m.info(null);
+        }
+        if (Files.isDirectory(source)) {
+            Manifest m = readManifestFromDir(source);
+            if (m.api == Portable.PORTABLE_API) {
+                Portable.validateManifest(m, Portable.readDirFiles(source));
+            } else {
+                validate(m);
+            }
+            return m.info(null);
+        }
         try (ZipFile zf = new ZipFile(source.toFile())) {
             ZipEntry entry = manifestEntry(zf);
             if (entry == null) throw new IOException(Lang.t("压缩包内没有 plugin.json"));
             Manifest m = readManifest(zf.getInputStream(entry));
             validate(m);
             return m.info(null);
+        }
+    }
+
+    private int peekZipApi(Path source) throws IOException {
+        try (ZipFile zf = new ZipFile(source.toFile())) {
+            ZipEntry entry = manifestEntry(zf);
+            if (entry == null) return 1;
+            Map<String, Object> root = Json.obj(Json.parse(
+                    new String(Io.read(zf.getInputStream(entry), MANIFEST_MAX), StandardCharsets.UTF_8)));
+            Object api = root.get("api");
+            return api instanceof Number ? ((Number) api).intValue() : 1;
         }
     }
 
@@ -962,12 +1029,20 @@ public final class Plugins {
         Manifest m;
         String manifestText;
         String prefix;
+        boolean portable;
+        Map<String, byte[]> portableFiles = null;
         try (ZipFile zf = new ZipFile(source.toFile())) {
             ZipEntry entry = manifestEntry(zf);
             if (entry == null) throw new IOException(Lang.t("压缩包内没有 plugin.json"));
             manifestText = new String(Io.read(zf.getInputStream(entry), MANIFEST_MAX), StandardCharsets.UTF_8);
             m = readManifest(manifestText);
-            validate(m);
+            portable = m.api == Portable.PORTABLE_API;
+            if (portable) {
+                portableFiles = Portable.readZipFiles(source);
+                Portable.validateManifest(m, portableFiles);
+            } else {
+                validate(m);
+            }
             String name = entry.getName().replace('\\', '/');
             prefix = name.equals("plugin.json") ? "" : name.substring(0, name.length() - "plugin.json".length());
         }
@@ -985,6 +1060,15 @@ public final class Plugins {
                 if (Files.size(source) > MAX_BYTES) throw new IOException(Lang.t("插件包超过上限（512MB）"));
                 Files.copy(source, staging.resolve(safeFileName(raw)), StandardCopyOption.REPLACE_EXISTING);
                 Files.writeString(staging.resolve("plugin.json"), manifestText, StandardCharsets.UTF_8);
+            } else if (portable) {
+                for (Map.Entry<String, byte[]> fe : portableFiles.entrySet()) {
+                    Path out = staging.resolve(fe.getKey()).normalize();
+                    if (!out.startsWith(staging) || out.equals(staging)) {
+                        throw new IOException(Lang.t("插件包包含非法路径：") + fe.getKey());
+                    }
+                    Files.createDirectories(out.getParent());
+                    Files.write(out, fe.getValue());
+                }
             } else {
                 int[] entries = {0};
                 long[] bytes = {0};
@@ -1064,7 +1148,7 @@ public final class Plugins {
     public void afterInstall(String id) {
         loadAll();
         LoadedPlugin lp = find(id);
-        if (lp != null && "loaded".equals(lp.state)) {
+        if (lp != null && "loaded".equals(lp.state) && lp.manifest.api != Portable.PORTABLE_API) {
             try {
                 lp.instance.onInstall(lp.ctx);
             } catch (Throwable t) {
@@ -1114,21 +1198,13 @@ public final class Plugins {
         return readManifest(new String(Io.read(in, MANIFEST_MAX), StandardCharsets.UTF_8));
     }
 
-    private Manifest readManifest(String text) {
+    private Manifest readManifest(String text) throws IOException {
+        Manifest m = Portable.parseManifest(text);
+        // api 1 plugins historically fell back to the id when name was omitted
+        if (m.name.isEmpty() && m.api != Portable.PORTABLE_API) m.name = m.id;
         Map<String, Object> root = Json.obj(Json.parse(text));
-        Manifest m = new Manifest();
-        m.id = Json.str(root, "id", "").trim();
-        m.name = Json.str(root, "name", m.id).trim();
-        m.version = Json.str(root, "version", "").trim();
-        m.author = Json.str(root, "author", "").trim();
-        m.description = Json.str(root, "description", "").trim();
-        m.icon = Json.str(root, "icon", "").trim();
         m.thumbnail = Json.str(root, "thumbnail", "").trim();
         if (m.thumbnail.isEmpty()) m.thumbnail = Json.str(root, "preview", "").trim();
-        m.main = Json.str(root, "main", "").trim();
-        m.website = Json.str(root, "website", "").trim();
-        Object api = root.get("api");
-        m.api = api instanceof Number ? ((Number) api).intValue() : 1;
         for (Object o : Json.arr(root.get("onInstall"))) m.onInstall.add(String.valueOf(o));
         return m;
     }

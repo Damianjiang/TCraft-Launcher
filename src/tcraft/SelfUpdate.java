@@ -2,7 +2,6 @@ package tcraft;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
@@ -143,11 +142,20 @@ public final class SelfUpdate {
 
     // 只按已知外壳字节判断源文件头长度
     private static int detectHeaderLength(ZipFile zip, FileChannel channel) throws IOException {
-        ByteBuffer buf = channel.map(FileChannel.MapMode.READ_ONLY, 0, channel.size());
+        long size = channel.size();
+        int limit = (int) Math.min(size, 8L * 1024 * 1024);
+        ByteBuffer buf = ByteBuffer.allocate(limit);
+        int read = 0;
+        while (read < limit) {
+            int n = channel.read(buf, read);
+            if (n < 0) break;
+            read += n;
+        }
+        buf.flip();
         for (String suffix : new String[]{"exe", "sh", "command"}) {
             Optional<byte[]> header = readHeader(zip, suffix);
             if (header.isEmpty()) continue;
-            ((Buffer) buf).rewind();
+            buf.rewind();
             boolean match = true;
             for (byte b : header.get()) {
                 if (!buf.hasRemaining() || b != buf.get()) {

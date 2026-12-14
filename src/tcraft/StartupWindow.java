@@ -132,14 +132,6 @@ public final class StartupWindow {
         return window != null && window.isShowing();
     }
 
-    public void setIndeterminate(String text) {
-        status = Lang.t(text == null ? "" : text);
-        detail = "";
-        creep = false;
-        target = -1;
-        repaint();
-    }
-
     public void setStatus(String text, int value) {
         status = Lang.t(text == null ? "" : text);
         detail = "";
@@ -155,10 +147,6 @@ public final class StartupWindow {
         if (target < 88) target = 88;
         creep = true;
         repaint();
-    }
-
-    public void setDownload(long done, long total, String text) {
-        applyDownload(text, done, total, total > 0 ? (int) Math.min(99, done * 100 / total) : -1);
     }
 
     // percent 是总进度

@@ -1,7 +1,7 @@
 # TCraft Launcher 贡献指南
 
 > 面向通过 Issue、Pull Request 或 fork 参与本项目的开发者。
-> 维护者：Damian2012 · 仓库：`Damianjiang/TCraft-Launcher`
+> 维护者：TCraftLauncher 开发组 · 仓库：`Damianjiang/TCraft-Launcher`
 
 ---
 

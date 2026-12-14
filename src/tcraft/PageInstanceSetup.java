@@ -369,7 +369,8 @@ public class PageInstanceSetup implements Page {
                         .sorted(java.util.Comparator.comparingLong((Path p) -> p.toFile().lastModified()).reversed())
                         .limit(12)
                         .forEach(p -> diagAddSource(Lang.tf("崩溃报告 · %s", p.getFileName()), p));
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                data.log("读取崩溃报告列表失败：" + Log.describe(e));
             }
         }
         Path launcherLog = Resources.logDir().resolve("launcher.log");
@@ -857,7 +858,8 @@ public class PageInstanceSetup implements Page {
         java.util.List<Path> presets = new ArrayList<>();
         try (java.util.stream.Stream<Path> st = Files.list(optionPresetDir())) {
             st.filter(p -> p.getFileName().toString().endsWith(".json")).sorted().forEach(presets::add);
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            data.log("读取选项预设列表失败：" + Log.describe(e));
         }
         if (presets.isEmpty()) {
             win.toast("还没有任何预设。", "先在选项页调好一套，再点「存为预设」。", 3);
@@ -1757,10 +1759,23 @@ public class PageInstanceSetup implements Page {
     }
 
     private void toggleMod(Path mod, boolean disabled) {
+        String name = mod.getFileName().toString();
+        String suffix = ".disabled";
+        Path target;
+        if (disabled) {
+            if (!name.endsWith(suffix)) {
+                win.toast("操作失败", Lang.t("文件状态与操作不符"), 3);
+                return;
+            }
+            target = mod.resolveSibling(name.substring(0, name.length() - suffix.length()));
+        } else {
+            if (name.endsWith(suffix)) {
+                win.toast("操作失败", Lang.t("文件状态与操作不符"), 3);
+                return;
+            }
+            target = mod.resolveSibling(name + suffix);
+        }
         try {
-            String name = mod.getFileName().toString();
-            Path target = disabled ? mod.resolveSibling(name.substring(0, name.length() - ".disabled".length()))
-                    : mod.resolveSibling(name + ".disabled");
             if (Files.exists(target)) {
                 Dialogs.confirm(win, "存在文件冲突", Lang.tf("目前同时存在启用和禁用的两个 Mod 文件：\n - %s\n - %s"
                         + "\n\n注意，这两个文件的内容并不相同。请手动删除或重命名其中一个后再试。",
@@ -1795,7 +1810,8 @@ public class PageInstanceSetup implements Page {
                                 Json.str(root, "version", ""), Json.str(root, "description", "")};
                     }
                 }
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                data.log("读取 Mod 元信息失败：" + mod.getFileName() + " " + Log.describe(e));
             }
             String time = "";
             try {
@@ -2095,7 +2111,8 @@ public class PageInstanceSetup implements Page {
                     stream.filter(filter).limit(10000).forEach(out::add);
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            data.log("读取目录列表失败：" + dir + " " + Log.describe(e));
         }
         out.sort(Comparator.comparing(p -> p.getFileName().toString().toLowerCase(java.util.Locale.ROOT)));
         return out;
@@ -2336,8 +2353,21 @@ public class PageInstanceSetup implements Page {
 
     private void togglePack(Path file, boolean disabled, String folder) {
         String name = file.getFileName().toString();
-        Path target = disabled ? file.resolveSibling(name.substring(0, name.length() - ".disabled".length()))
-                : file.resolveSibling(name + ".disabled");
+        String suffix = ".disabled";
+        Path target;
+        if (disabled) {
+            if (!name.endsWith(suffix)) {
+                win.toast("操作失败", Lang.t("文件状态与操作不符"), 3);
+                return;
+            }
+            target = file.resolveSibling(name.substring(0, name.length() - suffix.length()));
+        } else {
+            if (name.endsWith(suffix)) {
+                win.toast("操作失败", Lang.t("文件状态与操作不符"), 3);
+                return;
+            }
+            target = file.resolveSibling(name + suffix);
+        }
         if (Files.exists(target)) {
             win.toast("目标路径已存在文件", target.getFileName().toString(), 2);
             return;
@@ -2437,7 +2467,8 @@ public class PageInstanceSetup implements Page {
                     saves.sort(Comparator.comparing(p -> p.getFileName().toString().toLowerCase(java.util.Locale.ROOT)));
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            data.log("读取存档列表失败：" + Log.describe(e));
         }
         return saves;
     }
@@ -2508,7 +2539,8 @@ public class PageInstanceSetup implements Page {
                     backups.sort(Comparator.comparingLong((Path p) -> p.toFile().lastModified()).reversed());
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            data.log("读取备份列表失败：" + Log.describe(e));
         }
         return backups;
     }
@@ -3390,6 +3422,10 @@ public class PageInstanceSetup implements Page {
                 return t;
             });
 
+    static void shutdownPools() {
+        PING_POOL.shutdown();
+    }
+
     private void pingAll() {
         if (pingLock) return;
         pingLock = true;
@@ -3518,11 +3554,13 @@ public class PageInstanceSetup implements Page {
                                     .forEach(p -> {
                                         if (packs.size() < 10000) packs.add(p);
                                     });
-                        } catch (Exception ignored) {
+                        } catch (Exception e) {
+                            data.log("读取数据包目录失败：" + Log.describe(e));
                         }
                     }
                 });
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                data.log("扫描存档数据包失败：" + Log.describe(e));
             }
         }
         return packs;
@@ -4469,11 +4507,12 @@ public class PageInstanceSetup implements Page {
                 });
                 boolean confirmed;
                 try {
-                    confirmed = latch.await(5, java.util.concurrent.TimeUnit.MINUTES);
+                    confirmed = latch.await(30, java.util.concurrent.TimeUnit.SECONDS);
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
                     confirmed = false;
                 }
+                // timeout or dismiss aborts the export instead of parking the worker thread
                 if (!confirmed) javafx.application.Platform.runLater(win::closeModal);
                 if (!proceed[0]) throw new Exception("导出已取消");
             }
@@ -4985,7 +5024,8 @@ public class PageInstanceSetup implements Page {
             Path src = gameTcl.resolve(sub);
             if (Files.isDirectory(src)) Io.copyDirectory(src, payloadRoot.resolve("TCL").resolve(sub));
         }
-        for (String f : new String[]{"Logo.png", "Setup.ini", "hints.txt"}) {
+        // local Setup.ini holds instance settings and secrets, never repackaged
+        for (String f : new String[]{"Logo.png", "hints.txt"}) {
             Path src = gameTcl.resolve(f);
             if (Files.isRegularFile(src)) {
                 Files.copy(src, payloadRoot.resolve("TCL").resolve(f), java.nio.file.StandardCopyOption.REPLACE_EXISTING);

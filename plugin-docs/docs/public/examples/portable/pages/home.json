@@ -1,0 +1,125 @@
+{
+  "title": {
+    "zh_CN": "便携示例",
+    "zh_TW": "可攜範例",
+    "en": "Portable Demo"
+  },
+  "subtitle": {
+    "zh_CN": "离线渲染，不请求外部网络",
+    "zh_TW": "離線渲染，不請求外部網路",
+    "en": "Renders offline without external network requests"
+  },
+  "widgets": [
+    {
+      "type": "heading",
+      "text": {
+        "zh_CN": "计数与备注",
+        "zh_TW": "計數與備註",
+        "en": "Count and note"
+      },
+      "subtitle": {
+        "zh_CN": "数据保存在插件私有存储",
+        "zh_TW": "資料儲存在外掛私有儲存",
+        "en": "Saved in private plugin storage"
+      }
+    },
+    {
+      "type": "text",
+      "text": {
+        "zh_CN": "点击次数：{{store.clicks}}",
+        "zh_TW": "點擊次數：{{store.clicks}}",
+        "en": "Clicks: {{store.clicks}}"
+      },
+      "tone": "normal"
+    },
+    {
+      "type": "stats",
+      "items": [
+        {
+          "label": {
+            "zh_CN": "点击次数",
+            "zh_TW": "點擊次數",
+            "en": "Clicks"
+          },
+          "value": "{{store.clicks}}"
+        },
+        {
+          "label": {
+            "zh_CN": "备注",
+            "zh_TW": "備註",
+            "en": "Note"
+          },
+          "value": "{{store.note}}"
+        }
+      ]
+    },
+    {
+      "type": "buttons",
+      "items": [
+        {
+          "label": {
+            "zh_CN": "写入点击次数 1",
+            "zh_TW": "寫入點擊次數 1",
+            "en": "Set clicks to 1"
+          },
+          "style": "primary",
+          "action": {
+            "type": "store.set",
+            "key": "clicks",
+            "value": "1"
+          }
+        },
+        {
+          "label": {
+            "zh_CN": "复制文案",
+            "zh_TW": "複製文案",
+            "en": "Copy text"
+          },
+          "action": {
+            "type": "copy",
+            "text": "TCraft Launcher"
+          }
+        },
+        {
+          "label": {
+            "zh_CN": "打开官网",
+            "zh_TW": "開啟官網",
+            "en": "Open website"
+          },
+          "action": {
+            "type": "open",
+            "url": "https://tcraft.pages.dev"
+          }
+        },
+        {
+          "label": {
+            "zh_CN": "提示",
+            "zh_TW": "提示",
+            "en": "Toast"
+          },
+          "action": {
+            "type": "toast",
+            "text": "Hello"
+          }
+        }
+      ]
+    },
+    {
+      "type": "divider"
+    },
+    {
+      "type": "input",
+      "id": "note",
+      "hint": {
+        "zh_CN": "输入一段备注",
+        "zh_TW": "輸入一段備註",
+        "en": "Type a note"
+      },
+      "submit": {
+        "type": "store.set",
+        "key": "note",
+        "value": "{{input.note}}"
+      }
+    }
+  ]
+}

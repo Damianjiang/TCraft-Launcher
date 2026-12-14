@@ -66,9 +66,10 @@ public final class InstanceMeta {
         return versionDir(ins).resolve("TCL").resolve("Setup.ini");
     }
 
-    // 按修改时间缓存
-    private static final java.util.concurrent.ConcurrentHashMap<String, CachedIni> INI_CACHE =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    // LRU by access order, bounded to avoid a full flush on saturation
+    private static final java.util.Map<String, CachedIni> INI_CACHE =
+            java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(32, 0.75f, true));
+    private static final int INI_CACHE_LIMIT = 512;
 
     private static final class CachedIni {
         final long modified;
@@ -90,8 +91,10 @@ public final class InstanceMeta {
         if (Files.size(file) > 1024L * 1024) throw new java.io.IOException("Setup.ini 过大");
         long modified = Files.getLastModifiedTime(file).toMillis();
         String key = file.toAbsolutePath().toString();
-        CachedIni cached = INI_CACHE.get(key);
-        if (cached != null && cached.modified == modified) return cached.values;
+        synchronized (INI_CACHE) {
+            CachedIni cached = INI_CACHE.get(key);
+            if (cached != null && cached.modified == modified) return cached.values;
+        }
         List<String> lines = readSetupLines(file);
         java.util.Map<String, String> values = new java.util.HashMap<>();
         for (String line : lines) {
@@ -101,8 +104,12 @@ public final class InstanceMeta {
             values.put(trimmed.substring(0, eq).trim().toLowerCase(java.util.Locale.ROOT),
                     trimmed.substring(eq + 1).trim());
         }
-        if (INI_CACHE.size() >= 512) INI_CACHE.clear();
-        INI_CACHE.put(key, new CachedIni(modified, values));
+        synchronized (INI_CACHE) {
+            while (INI_CACHE.size() >= INI_CACHE_LIMIT) {
+                INI_CACHE.remove(INI_CACHE.keySet().iterator().next());
+            }
+            INI_CACHE.put(key, new CachedIni(modified, values));
+        }
         return values;
     }
 
@@ -192,15 +199,16 @@ public final class InstanceMeta {
         }
     }
 
-    private static final java.util.concurrent.ConcurrentHashMap<String, CachedVersionMeta> VERSION_META =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<String, CachedVersionMeta> VERSION_META =
+            java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(32, 0.75f, true));
+    private static final int VERSION_META_LIMIT = 512;
 
     // 实例名可能被改 以版本 JSON 为准
     public static String loader(Data.Instance ins) {
         VersionMeta meta = versionMeta(versionDir(ins));
         if (!meta.loader.isEmpty()) return meta.loader;
         String saved = normalizeLoader(ins.loader);
-        if (!saved.isEmpty() && !"原版".equals(saved)) return saved;
+        if (!saved.isEmpty() && !Data.Instance.VANILLA.equals(saved)) return saved;
         return loaderFromText((ins.name == null ? "" : ins.name) + " " + (ins.version == null ? "" : ins.version));
     }
 
@@ -301,7 +309,7 @@ public final class InstanceMeta {
         if (lower.contains("forge")) return "Forge";
         if (lower.contains("optifine")) return "OptiFine";
         if (lower.contains("liteloader")) return "LiteLoader";
-        if ("原版".equals(text) || "vanilla".equals(lower)) return "原版";
+        if (Data.Instance.VANILLA.equals(text) || "vanilla".equals(lower)) return Data.Instance.VANILLA;
         return text;
     }
 
@@ -347,8 +355,10 @@ public final class InstanceMeta {
             long modified = Files.getLastModifiedTime(file).toMillis();
             long size = Files.size(file);
             if (size <= 0 || size > MAX_VERSION_JSON) return new VersionMeta("", "");
-            CachedVersionMeta cached = VERSION_META.get(key);
-            if (cached != null && cached.modified == modified && cached.size == size) return cached.meta;
+            synchronized (VERSION_META) {
+                CachedVersionMeta cached = VERSION_META.get(key);
+                if (cached != null && cached.modified == modified && cached.size == size) return cached.meta;
+            }
 
             String text;
             try (java.io.InputStream in = Files.newInputStream(file)) {
@@ -388,8 +398,12 @@ public final class InstanceMeta {
             if (kind.isEmpty()) kind = ownKind;
             if (kind.isEmpty()) kind = kindFromId(Json.str(root, "id", ""));
             VersionMeta meta = new VersionMeta(loader, kind);
-            if (VERSION_META.size() >= 512) VERSION_META.clear();
-            VERSION_META.put(key, new CachedVersionMeta(modified, size, meta));
+            synchronized (VERSION_META) {
+                while (VERSION_META.size() >= VERSION_META_LIMIT) {
+                    VERSION_META.remove(VERSION_META.keySet().iterator().next());
+                }
+                VERSION_META.put(key, new CachedVersionMeta(modified, size, meta));
+            }
             return meta;
         } catch (java.io.IOException | RuntimeException e) {
             return new VersionMeta("", "");

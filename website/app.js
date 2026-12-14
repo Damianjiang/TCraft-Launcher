@@ -1,4 +1,15 @@
 (function () {
+    const lang = (document.documentElement.lang || 'zh-CN').toLowerCase();
+    const isEn = lang.startsWith('en');
+    const isTw = lang.startsWith('zh-tw') || lang.includes('hant');
+    const label = isEn ? {
+        dark: 'Switch to light mode', light: 'Switch to dark mode', shot: 'View screenshot: '
+    } : isTw ? {
+        dark: '切換到亮色模式', light: '切換到暗色模式', shot: '檢視截圖：'
+    } : {
+        dark: '切换到亮色模式', light: '切换到暗色模式', shot: '查看截图：'
+    };
+
     const topbar = document.getElementById('topbar');
     if (topbar) {
         const sync = () => {
@@ -20,9 +31,9 @@
         root.dataset.theme = theme;
         if (themeToggle) {
             const dark = theme === 'dark';
-            themeToggle.setAttribute('aria-label', dark ? '切换到亮色模式' : '切换到暗色模式');
+            themeToggle.setAttribute('aria-label', dark ? label.dark : label.light);
             themeToggle.setAttribute('aria-pressed', String(dark));
-            themeToggle.title = dark ? '切换到亮色模式' : '切换到暗色模式';
+            themeToggle.title = dark ? label.dark : label.light;
         }
         if (themeMeta) themeMeta.content = theme === 'dark' ? '#121410' : '#f3efe5';
     };
@@ -146,7 +157,7 @@
     shots.forEach((img, index) => {
         img.tabIndex = 0;
         img.setAttribute('role', 'button');
-        img.setAttribute('aria-label', '查看截图：' + img.alt);
+        img.setAttribute('aria-label', label.shot + img.alt);
 
         const open = () => {
             show(index);

@@ -4,7 +4,7 @@ TCraft Launcher 安卓版使用 Kotlin 与 Jetpack Compose 编写，面向 Andro
 
 ## 当前状态
 
-当前版本为 **1.0.0 测试版**。启动、版本安装、实例管理、资源下载、账户与设置等主流程已经可用，部分界面细节和功能仍在补齐。
+当前版本为 **1.0.26 测试版**。启动、版本安装、实例管理、资源下载、账户与设置等主流程已经可用，部分界面细节和功能仍在补齐。
 
 | 模块 | 状态 |
 | --- | --- |
@@ -14,8 +14,16 @@ TCraft Launcher 安卓版使用 Kotlin 与 Jetpack Compose 编写，面向 Andro
 | 下载 | 原版游戏、Mod、整合包、资源包、光影、世界 |
 | 账户 | 微软登录、离线账户、外置登录 |
 | 其他 | 壁纸与主题、下载任务、日志查看、崩溃分析 |
+| 插件 | 支持 `api=2` 便携插件；`api=1` 代码插件仅桌面版 |
 
 测试版可能存在问题，反馈时请附版本号、设备型号、Android 版本和日志。
+
+## 插件
+
+- `api = 2` 便携插件：电脑版与安卓版均可导入、启用、停用、删除，页面与命令由原生渲染，只使用声明过的权限。
+- `api = 1` 代码插件：仅桌面版，安卓端识别为「仅桌面」，不可启用。
+
+便携插件的字段、限额与动作见 [便携插件（API v2）](/portable)。接口与限制以客户端实际版本为准。
 
 ## 分支
 
@@ -32,15 +40,24 @@ TCraft Launcher 安卓版使用 Kotlin 与 Jetpack Compose 编写，面向 Andro
 需要 JDK 17 及以上与 Android SDK 35，在仓库 `Android/` 目录执行：
 
 ```bash
-./gradlew :app:assembleRelease
+./gradlew :app:assembleDebug
 ```
 
-Windows 使用 `gradlew.bat`。产物位于 `app/build/outputs/apk/release/app-release.apk`。
+Windows 使用 `gradlew.bat`。产物位于 `app/build/outputs/apk/debug/app-debug.apk`。
 
 - 只打包 `arm64-v8a`，x86 模拟器无法安装
 - `app/src/main/assets` 内含 JRE 与渲染运行库，体积较大，属于运行必需资源
 - 测试版使用调试签名，正式签名在发布正式版时单独配置
 - 本机 SDK 路径写在 `local.properties`，该文件不入库
+
+## 请求标识与分端说明
+
+插件 `http` 动作发出的请求按端区分 User-Agent：
+
+- 桌面版：`TCraft-Launcher/<version>`
+- 安卓版：`TCraft-Launcher-Android/<version>`
+
+其中 `<version>` 为当前客户端版本号。
 
 ## 版本与发布
 

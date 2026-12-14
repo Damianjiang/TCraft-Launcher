@@ -67,10 +67,6 @@ final class SmoothScroll {
     private boolean smoothEnabled = true;
     private long settingsAt;
 
-    static void install(ScrollPane pane) {
-        install(pane, DEFAULT_WHEEL_SPEED);
-    }
-
     static void install(ScrollPane pane, double wheelSpeed) {
         if (pane == null || pane.getProperties().get(KEY) instanceof SmoothScroll) return;
         pane.getProperties().put(WHEEL_KEY, wheelSpeed);

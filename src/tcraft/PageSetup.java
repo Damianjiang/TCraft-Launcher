@@ -21,9 +21,20 @@ import java.util.function.Consumer;
 
 public class PageSetup implements Page {
 
+    private record ProxyCheck(boolean ok, String message) {
+    }
+
     private final MainWindow win;
     private final Data data = Data.get();
     private VBox ramDisplayHost;
+    private Timeline ramTick;
+    private Timeline logTick;
+
+    @Override
+    public void onHide() {
+        if (ramTick != null) ramTick.stop();
+        if (logTick != null) logTick.stop();
+    }
 
     public PageSetup(MainWindow win, String section) {
         this.win = win;
@@ -398,16 +409,15 @@ public class PageSetup implements Page {
         ramDisplayHost = new VBox(0);
         mem.add(ramDisplayHost);
         refreshMemoryDisplay(data.getInt("LaunchRam", 4096));
-        final Timeline[] ramTick = new Timeline[1];
-        ramTick[0] = new Timeline(new KeyFrame(javafx.util.Duration.seconds(2), e -> {
+        ramTick = new Timeline(new KeyFrame(javafx.util.Duration.seconds(2), e -> {
             if (page.getScene() == null) {
-                ramTick[0].stop();
+                ramTick.stop();
             } else {
                 refreshMemoryDisplay(data.getInt("LaunchRam", 4096));
             }
         }));
-        ramTick[0].setCycleCount(javafx.animation.Animation.INDEFINITE);
-        ramTick[0].play();
+        ramTick.setCycleCount(javafx.animation.Animation.INDEFINITE);
+        ramTick.play();
     }
 
     private void buildLaunchAdvancedCard(VBox page) {
@@ -450,10 +460,11 @@ public class PageSetup implements Page {
 
         // 无缓存先占位
         List<String> javas;
+        String javaNotFound = Lang.t("未找到 Java");
         if (data.hasJavaScanCache()) {
             javas = findJavas();
         } else {
-            javas = new ArrayList<>(List.of(data.javaPath.isEmpty() ? "未找到 Java" : data.javaPath));
+            javas = new ArrayList<>(List.of(data.javaPath.isEmpty() ? javaNotFound : data.javaPath));
             Threads.start("TCL-JavaScan", () -> {
                 data.scanJavaRuntimes();
                 javafx.application.Platform.runLater(() -> {
@@ -466,7 +477,7 @@ public class PageSetup implements Page {
         ComboBox<String> javaCombo = Ui.combo(javas.toArray(new String[0]), Math.max(0, javas.indexOf(data.javaPath)));
         javaCombo.setOnAction(e -> {
             String path = javaCombo.getSelectionModel().getSelectedItem();
-            if (path == null || path.equals("未找到 Java")) return;
+            if (path == null || path.equals(javaNotFound)) return;
             if (data.javaPath.equals(path)) return;
             // javaMajor 放后台
             win.toast("正在识别 Java 版本…", path, 0);
@@ -1767,12 +1778,12 @@ public class PageSetup implements Page {
         live.add(view);
         Label status = Ui.label(Lang.t("实时监听 launcher.log…"), 11.5, Theme.gray3);
         live.add(status);
-        final Timeline[] tick = new Timeline[1];
+        logTick = new Timeline();
         final String[] lastKey = {""};
         final java.util.concurrent.atomic.AtomicBoolean busy = new java.util.concurrent.atomic.AtomicBoolean();
-        tick[0] = new Timeline(new KeyFrame(javafx.util.Duration.millis(600), e -> {
+        logTick.getKeyFrames().add(new KeyFrame(javafx.util.Duration.millis(600), e -> {
             if (page.getScene() == null) {
-                tick[0].stop();
+                logTick.stop();
                 return;
             }
             if (busy.get()) return;
@@ -1813,8 +1824,8 @@ public class PageSetup implements Page {
                 });
             });
         }));
-        tick[0].setCycleCount(javafx.animation.Animation.INDEFINITE);
-        tick[0].play();
+        logTick.setCycleCount(javafx.animation.Animation.INDEFINITE);
+        logTick.play();
 
         Ui.Card all = addCard(page, "全部日志");
         List<Path> files = new ArrayList<>();
@@ -2263,11 +2274,11 @@ public class PageSetup implements Page {
         StackPane testProxyBtn = Ui.button("测试当前代理", Ui.BTN_NORMAL, () -> {
             proxyNote.setText(Lang.t("正在测试代理…"));
             Threads.start("TCL-Proxy-Test", () -> {
-                String result = testProxy();
+                ProxyCheck result = testProxy();
                 Platform.runLater(() -> {
-                    proxyNote.setText(result);
-                    win.toast(result.startsWith("连接成功") ? "代理可用" : "代理不可用", result,
-                            result.startsWith("连接成功") ? 1 : 3);
+                    proxyNote.setText(result.message());
+                    win.toast(result.ok() ? Lang.t("代理可用") : Lang.t("代理不可用"), result.message(),
+                            result.ok() ? 1 : 3);
                 });
             });
         });
@@ -2536,7 +2547,7 @@ public class PageSetup implements Page {
 
 
 
-    private String testProxy() {
+    private ProxyCheck testProxy() {
         Data d = Data.get();
         int mode = d.getInt("SystemHttpProxyType", 1);
         String host = d.get("SystemProxyHost", "");
@@ -2553,7 +2564,7 @@ public class PageSetup implements Page {
                         new java.net.InetSocketAddress(host, Integer.parseInt(port)));
             }
         } catch (Exception e) {
-            return Lang.tf("代理参数无效：%s", e.getMessage());
+            return new ProxyCheck(false, Lang.tf("代理参数无效：%s", e.getMessage()));
         }
         long start = System.currentTimeMillis();
         java.net.HttpURLConnection conn = null;
@@ -2568,9 +2579,11 @@ public class PageSetup implements Page {
             conn.setReadTimeout(5000);
             conn.setRequestMethod("HEAD");
             int code = conn.getResponseCode();
-            return "连接成功，HTTP " + code + "，延迟 " + (System.currentTimeMillis() - start) + " ms";
+            long delay = System.currentTimeMillis() - start;
+            return new ProxyCheck(true, Lang.tf("连接成功，HTTP %d，延迟 %d ms", code, delay));
         } catch (Exception e) {
-            return "连接失败：" + (e.getMessage() == null ? "网络错误" : e.getMessage());
+            String msg = e.getMessage() == null ? Lang.t("网络错误") : e.getMessage();
+            return new ProxyCheck(false, Lang.t("连接失败：") + msg);
         } finally {
             if (conn != null) conn.disconnect();
         }

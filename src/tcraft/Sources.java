@@ -29,6 +29,7 @@ public final class Sources {
 
     public static List<String> rank(List<String> urls) {
         if (urls == null || urls.size() < 2) return urls;
+        expire();
         // 镜像源已经排在前面时不再测速重排，保证默认镜像优先
         if (isMirrorHost(host(urls.get(0)))) return urls;
         // 每个域名取一个样本 URL
@@ -92,6 +93,13 @@ public final class Sources {
             return null;
         }
         return v[0];
+    }
+
+    private static void expire() {
+        long now = System.currentTimeMillis();
+        for (Map.Entry<String, double[]> e : SPEED.entrySet()) {
+            if (now - (long) e.getValue()[1] > TTL_MS) SPEED.remove(e.getKey());
+        }
     }
 
     private static double probe(String url) {

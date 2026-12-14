@@ -87,14 +87,6 @@ public final class CurseForge {
 
     private static final long SEARCH_TTL_MS = 90_000L;
 
-    public static List<Project> search(String query, int classId, int limit) throws IOException {
-        return search(query, classId, limit, 0, 0);
-    }
-
-    public static List<Project> search(String query, int classId, int limit, int categoryId, int offset) throws IOException {
-        return search(query, classId, limit, categoryId, offset, "", -1);
-    }
-
     public static List<Project> search(String query, int classId, int limit, int categoryId, int offset,
                                        String gameVersion, int modLoaderType) throws IOException {
         String key = apiKey();

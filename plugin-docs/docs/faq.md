@@ -79,7 +79,7 @@ JavaFX 本身由启动器提供，不要把 JavaFX 打进插件。
 ## 支持 FXML 和 WebView 吗
 
 默认只加载 `javafx.controls`、`javafx.graphics`、`javafx.media`，不含 `javafx.fxml` 和 `javafx.web`。
-需要这些模块请联系启动器作者，或在插件内用纯 Java 构建界面。
+需要这些模块请联系 TCraftLauncher 开发组，或在插件内用纯 Java 构建界面。
 
 ## 图标不显示
 
