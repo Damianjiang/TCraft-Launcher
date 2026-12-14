@@ -45,6 +45,10 @@ public class PageAccountManager implements Page {
         skinPool.allowCoreThreadTimeOut(true);
     }
 
+    static void shutdownPools() {
+        skinPool.shutdown();
+    }
+
     private static final class RowRef {
         StackPane row;
         Ui.RadioBox radio;

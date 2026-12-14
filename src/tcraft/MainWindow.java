@@ -112,10 +112,10 @@ public final class MainWindow {
     private Timeline modalEnter;
     private Rotate modalRotate;
     private PauseTransition rightCacheCleanup;
+    private final List<Timeline> enterAnims = new ArrayList<>();
+    private PauseTransition enterSettle;
     private Timeline rightRefreshAnim;
     private int rightRefreshToken;
-    // 动画打断时补 onHide
-    private Page rightPendingHide;
     // onHide 只该各调一次
     private Page lastHiddenPage;
     private Runnable modalCloseHook;
@@ -230,6 +230,7 @@ public final class MainWindow {
         Theme.onCssReload(() -> {
             URL u = Theme.css();
             if (u != null) scene.getStylesheets().setAll(u.toExternalForm());
+            applyWindowRadius();
             applyBackground();
             refreshTitleBar();
         });
@@ -501,7 +502,6 @@ public final class MainWindow {
             curLeft = null;
             curRight = null;
             lastHiddenPage = null;
-            rightPendingHide = null;
             backgroundTrimmed = true;
             if (bgRect != null) {
                 bgRect.setFill(null);
@@ -516,11 +516,12 @@ public final class MainWindow {
         PackIcons.clearCache();
         CurseForge.clearCache();
         Modrinth.clearCache();
-        System.gc();
+        Memory.trim();
     }
 
     private void updateExtras() {
-        if ((shellTick++ & 3) == 0) {
+        // display topology rarely changes, so probe it every 5 s instead of every second
+        if (shellTick++ % 20 == 0) {
             String sig = screenSignature();
             boolean screenChanged = !sig.equals(lastScreenSignature);
             lastScreenSignature = sig;
@@ -662,6 +663,25 @@ public final class MainWindow {
                 wallpaperTimer.play();
             });
         });
+    }
+
+    // swap to the given wallpaper without a restart
+    public void applyWallpaperFile(Path file) {
+        if (file == null || !Files.isRegularFile(file)) {
+            refreshWallpaper(false);
+            return;
+        }
+        stopVideo();
+        if (data.getInt("UiBackgroundType", 0) == 1) data.set("UiBackgroundType", 0);
+        Theme.setPendingWallpaper(file);
+        Path pictures = Paths.get(data.gameDir, "TCL", "Pictures");
+        if (!Theme.loadCustomWallpaper(pictures)) {
+            refreshWallpaper(true);
+            return;
+        }
+        // decode finishes on a later pulse, onWallpaperReady repaints
+        applyBackground();
+        startWallpaperRotation();
     }
 
     public void refreshWallpaper(boolean reset) {
@@ -878,7 +898,6 @@ public final class MainWindow {
         playVideo();
     }
 
-    // 预加载下一张
     private void preloadNext() {
         if (vidPlaylist.size() < 2) return;
         Path next = vidPlaylist.get(Math.floorMod(vidIndex + 1, vidPlaylist.size()));
@@ -1074,7 +1093,7 @@ public final class MainWindow {
         frame.setMinSize(0, 0);
         Region shadowPlate = new Region();
         frameShadowPlate = shadowPlate;
-        shadowPlate.setBackground(Ui.fill(Color.WHITE, windowRadius()));
+        shadowPlate.setBackground(Ui.fill(windowPlateColor(), windowRadius()));
         shadowPlate.setEffect(Theme.shadow(22, 6, 0.35, Color.web("#2a3240")));
         // 阴影常驻缓存会多占一块窗口大小的渲染面，交给 Prism 按脏区重绘
         shadowPlate.setCache(false);
@@ -1149,9 +1168,14 @@ public final class MainWindow {
         return Math.max(0, data.getInt("UiWindowRadius", 6));
     }
 
+    // Plate behind the rounded window; shows through the transparent corners
+    private static Color windowPlateColor() {
+        return Theme.dark ? Color.web("#161b22") : Color.WHITE;
+    }
+
     public void applyWindowRadius() {
         double r = windowRadius();
-        if (frameShadowPlate != null) frameShadowPlate.setBackground(Ui.fill(Color.WHITE, r));
+        if (frameShadowPlate != null) frameShadowPlate.setBackground(Ui.fill(windowPlateColor(), r));
         if (frameClip != null) {
             frameClip.setArcWidth(r * 2);
             frameClip.setArcHeight(r * 2);
@@ -1209,7 +1233,9 @@ public final class MainWindow {
         }
         bgRect.setFill(show ? backgroundPaint(img, w, h, data.getInt("UiBackgroundSuit", 0)) : null);
         if (cover != null) {
-            cover.setFill(show ? Color.web("#ffffff", 150 / 255.0) : Color.web("#ffffff", 241 / 255.0));
+            cover.setFill(show
+                    ? (Theme.dark ? Color.web("#0f1318", 168 / 255.0) : Color.web("#ffffff", 150 / 255.0))
+                    : (Theme.dark ? Color.web("#151a21") : Color.web("#ffffff", 241 / 255.0)));
         }
         if (vidBack != null) vidBack.setOpacity(alpha);
         applyPanelBackground();
@@ -1283,22 +1309,26 @@ public final class MainWindow {
     }
 
     private Color panelGradAccent;
+    private boolean panelGradDark;
     private LinearGradient panelGradCache;
 
     private void applyPanelBackground() {
         if (body == null) return;
         if (!data.getBool("UiBackgroundColorful", true)) {
-            body.setBackground(new Background(new BackgroundFill(Color.web("#f5f5f5"), CornerRadii.EMPTY, Insets.EMPTY)));
+            Color solid = Theme.dark ? Color.web("#151a21") : Color.web("#f5f5f5");
+            body.setBackground(new Background(new BackgroundFill(solid, CornerRadii.EMPTY, Insets.EMPTY)));
             return;
         }
         // 按 accent 缓存渐变
-        if (panelGradCache == null || panelGradAccent != Theme.accent) {
+        if (panelGradCache == null || panelGradAccent != Theme.accent || panelGradDark != Theme.dark) {
             double hue = Theme.accent.getHue(), sat = Theme.accent.getSaturation() * 0.8;
             panelGradAccent = Theme.accent;
+            panelGradDark = Theme.dark;
+            double lift = Theme.dark ? 15 : 91;
             panelGradCache = new LinearGradient(0.9, 0, 0.1, 1, true, CycleMethod.NO_CYCLE,
-                    new Stop(0, Theme.hsl(hue - 15, sat * 100, 91)),
-                    new Stop(0.4, Theme.hsl(hue, sat * 100, 91)),
-                    new Stop(1, Theme.hsl(hue + 15, sat * 100, 91)));
+                    new Stop(0, Theme.hsl(hue - 15, sat * 100, lift)),
+                    new Stop(0.4, Theme.hsl(hue, sat * 100, Theme.dark ? lift - 3 : lift)),
+                    new Stop(1, Theme.hsl(hue + 15, sat * 100, Theme.dark ? lift + 1 : lift)));
         }
         body.setBackground(new Background(new BackgroundFill(
                 panelGradCache, CornerRadii.EMPTY, Insets.EMPTY)));
@@ -1791,7 +1821,6 @@ public final class MainWindow {
         StackPane.setAlignment(toastList, Pos.BOTTOM_RIGHT);
         StackPane.setMargin(toastList, new Insets(0, 20, 20, 0));
         toastLayer.getChildren().add(toastList);
-        startToastWatchdog();
         b.getChildren().add(toastLayer);
 
         extraLayer = new StackPane();
@@ -1918,7 +1947,6 @@ public final class MainWindow {
         applyNav(key);
     }
 
-    // 插件变动后刷新界面
     public void onPluginsChanged() {
         if (!javafx.application.Platform.isFxApplicationThread()) {
             javafx.application.Platform.runLater(this::onPluginsChanged);
@@ -2042,13 +2070,9 @@ public final class MainWindow {
         if (rightRefreshAnim != null) {
             rightRefreshAnim.stop();
             rightRefreshAnim = null;
-            // stop 后完成回调不跑 在此补 onHide
-            hidePage(rightPendingHide);
-            rightPendingHide = null;
         }
         // 旧页面立刻停掉后台扫描/请求，避免转场期间继续改旧树。
         hidePage(oldPage);
-        rightPendingHide = null;
         final int token = ++rightRefreshToken;
         if (!animate || !animationsOn()) {
             applyRight(oldPage, page, right);
@@ -2094,34 +2118,9 @@ public final class MainWindow {
             }
             old.setCache(false);
             old.setCacheHint(javafx.scene.CacheHint.DEFAULT);
-            currentPage = page;
-            lastHiddenPage = null;
-            rightHost.getChildren().setAll(right);
-            curRight = right;
-            rightHost.setOpacity(1);
-            rightHost.setTranslateY(0);
-            rightHost.setMouseTransparent(false);
-            leftHost.setOpacity(1);
-            leftHost.setMouseTransparent(false);
-            if (curLeft != null) {
-                curLeft.setOpacity(1);
-                curLeft.setTranslateY(0);
-                curLeft.setScaleX(1);
-                curLeft.setScaleY(1);
-            }
-            syncLeftSelection(page.sectionKey());
-            bindBackToTop(right);
-            right.setOpacity(1);
-            right.setTranslateY(0);
-            for (Node c : childrenOf(right)) {
-                if (c.opacityProperty().isBound()) continue;
-                c.setMouseTransparent(false);
-                setOpacitySafe(c, 1);
-                c.setTranslateY(0);
-            }
+            settlePage(page, right);
             rightRefreshAnim = null;
         });
-        rightPendingHide = null;
         rightRefreshAnim = cross;
         cross.play();
     }
@@ -2150,7 +2149,11 @@ public final class MainWindow {
     private void applyRight(Page oldPage, Page page, Node right) {
         switchToken++;
         hidePage(oldPage);
-        rightPendingHide = null;
+        settlePage(page, right);
+    }
+
+    // Puts a new right-hand page in place and resets its animation state.
+    private void settlePage(Page page, Node right) {
         currentPage = page;
         lastHiddenPage = null;
         constrainRight(right);
@@ -2202,8 +2205,6 @@ public final class MainWindow {
         if (rightRefreshAnim != null) {
             rightRefreshAnim.stop();
             rightRefreshAnim = null;
-            hidePage(rightPendingHide);
-            rightPendingHide = null;
         }
         rightRefreshToken++;
         if (rightHost != null) {
@@ -2291,8 +2292,7 @@ public final class MainWindow {
     private void commitPage(Page page, String key) {
         try {
             hidePage(currentPage);
-            rightPendingHide = null;
-            lastHiddenPage = null;
+                lastHiddenPage = null;
             applyPage(page);
             currentPage = page;
             java.util.Map<String, Object> opened = new java.util.HashMap<>();
@@ -2463,6 +2463,7 @@ public final class MainWindow {
 
     private void enterPage(Page page, boolean animate) {
         if (page == null) return;
+        stopEnterAnims();
         Node left = curLeft;
         Node right = curRight;
         if (left != null) {
@@ -2478,7 +2479,7 @@ public final class MainWindow {
                                 new KeyValue(left.scaleXProperty(), 1, Ui.EASE_OUT_FLUENT),
                                 new KeyValue(left.scaleYProperty(), 1, Ui.EASE_OUT_FLUENT)));
                 tl.setOnFinished(e -> left.setCache(false));
-                tl.play();
+                trackEnter(tl);
             } else {
                 setOpacitySafe(left, 1);
                 left.setTranslateY(0);
@@ -2501,6 +2502,7 @@ public final class MainWindow {
         }
         leftHost.setMouseTransparent(false);
         rightHost.setMouseTransparent(false);
+        settleEnter(left, right);
     }
 
     private void enterRight(Node right) {
@@ -2548,7 +2550,7 @@ public final class MainWindow {
                             new KeyValue(c.opacityProperty(), 1, Ui.fluentOut(2))),
                     new KeyFrame(Duration.millis(delay + 260),
                             new KeyValue(c.translateYProperty(), 0, Ui.EASE_OUT_FLUENT)));
-            tl.play();
+            trackEnter(tl);
         }
     }
 
@@ -2616,7 +2618,45 @@ public final class MainWindow {
     }
 
     private boolean animationsOn() {
-        return !Performance.struggling() && data.getInt("UiAnimSpeed", 100) > 0;
+        return !Performance.lowEnd() && data.getInt("UiAnimSpeed", 100) > 0;
+    }
+
+    private void stopEnterAnims() {
+        for (Timeline t : enterAnims) t.stop();
+        enterAnims.clear();
+    }
+
+    // keep entrance timelines strongly referenced
+    private void trackEnter(Timeline tl) {
+        enterAnims.removeIf(t -> t.getStatus() == javafx.animation.Animation.Status.STOPPED);
+        enterAnims.add(tl);
+        tl.play();
+    }
+
+    // snap layout to final state after entrance
+    private void settleEnter(Node left, Node right) {
+        if (enterSettle != null) enterSettle.stop();
+        enterSettle = new PauseTransition(Duration.millis(430));
+        enterSettle.setOnFinished(e -> {
+            enterSettle = null;
+            if (left != null) {
+                setOpacitySafe(left, 1);
+                left.setTranslateY(0);
+                left.setScaleX(1);
+                left.setScaleY(1);
+                left.setCache(false);
+            }
+            if (right != null) {
+                setOpacitySafe(right, 1);
+                right.setTranslateY(0);
+                for (Node c : childrenOf(right)) {
+                    if (!c.opacityProperty().isBound()) setOpacitySafe(c, 1);
+                    c.setTranslateY(0);
+                    c.setMouseTransparent(false);
+                }
+            }
+        });
+        enterSettle.play();
     }
 
     private void applyNav(String key) {
@@ -2872,7 +2912,8 @@ public final class MainWindow {
         }
 
         void updateBar() {
-            double width = stack.getWidth();
+            double width = progressTrack.getWidth();
+            if (width <= 0) width = stack.getWidth() - 16;
             if (width <= 0) return;
             double fraction = Math.max(0, Math.min(1, remainingMs() / totalMs));
             progress.setPrefWidth(width * fraction);
@@ -2935,6 +2976,8 @@ public final class MainWindow {
                 return;
             }
         }
+        // watchdog only runs while toasts exist
+        if (toastWatchdog == null) startToastWatchdog();
         HBox card = new HBox(9);
         card.setAlignment(Pos.CENTER_LEFT);
         card.setPadding(new Insets(9, 12, 9, 12));
@@ -2961,9 +3004,9 @@ public final class MainWindow {
                 icon = "circle-help";
             }
         }
-        card.setBackground(Ui.fill(Color.web("#ffffff", 0.97), 8));
+        card.setBackground(Ui.fill(Theme.popoverBg(), 8));
         card.setBorder(new Border(new BorderStroke(Theme.gray6,
-                BorderStrokeStyle.SOLID, new CornerRadii(8, 8, 0, 0, false),
+                BorderStrokeStyle.SOLID, new CornerRadii(8),
                 new BorderWidths(1))));
         card.setEffect(Theme.shadow(14, 3, 0.16, Theme.text));
         StackPane iconBox = new StackPane(Theme.icon(icon, 18, c));
@@ -2990,15 +3033,19 @@ public final class MainWindow {
         progress.setPrefHeight(2);
         progress.setMaxHeight(2);
         progress.setMaxWidth(Region.USE_PREF_SIZE);
-        progress.setBackground(Ui.fill(c, new CornerRadii(0.0, 0.0, 8.0, 8.0, false)));
+        progress.setBackground(Ui.fill(c, 1));
         HBox progressTrack = new HBox(progress);
         progressTrack.setAlignment(Pos.CENTER_LEFT);
         progressTrack.setMinHeight(2);
         progressTrack.setMaxHeight(2);
-        progressTrack.setPickOnBounds(false);
-        progressTrack.setBackground(Ui.fill(Theme.gray6,
-                new CornerRadii(0.0, 0.0, 8.0, 8.0, false)));
-        VBox stack = new VBox(card, progressTrack);
+        progressTrack.setMouseTransparent(true);
+        progressTrack.setBackground(Ui.fill(Theme.gray6, 1));
+        // the bar sits inside the rounded card, so it cannot square off a corner
+        StackPane body = new StackPane(card, progressTrack);
+        StackPane.setAlignment(progressTrack, Pos.BOTTOM_LEFT);
+        StackPane.setMargin(progressTrack, new Insets(0, 8, 3, 8));
+        VBox stack = new VBox(body);
+        stack.getProperties().put("card", card);
         stack.setMaxWidth(toastMax);
         stack.setOpacity(0);
         stack.setTranslateX(28);
@@ -3022,16 +3069,19 @@ public final class MainWindow {
             at.hovering = false;
             at.resumeProgress();
         });
-        // toastList 未挂回时重试
+        // retry until toastList joins the scene, give up after ~7 s instead of polling forever
+        int[] tries = {0};
         Runnable[] addRef = new Runnable[1];
         addRef[0] = () -> {
             if (toastList.getScene() == null) {
+                if (++tries[0] > 60) return;
                 javafx.animation.PauseTransition retry = new PauseTransition(Duration.millis(120));
                 retry.setOnFinished(e -> addRef[0].run());
                 retry.play();
                 return;
             }
             toastList.getChildren().add(stack);
+            if (toastWatchdog == null) startToastWatchdog();
             at.startLife();
             while (toastList.getChildren().size() > 4) {
                 javafx.scene.Node oldest = toastList.getChildren().remove(0);
@@ -3047,10 +3097,7 @@ public final class MainWindow {
                             new KeyValue(stack.translateXProperty(), 0, Ui.EASE_OUT_FLUENT)));
             at.entry = in;
             in.play();
-            stack.widthProperty().addListener((o, a, b) -> {
-                progressTrack.setMaxWidth(b.doubleValue());
-                at.updateBar();
-            });
+            stack.widthProperty().addListener((o, a, b) -> at.updateBar());
         };
         addRef[0].run();
         installToastDrag(card, stack, at, close);
@@ -3067,17 +3114,16 @@ public final class MainWindow {
         double max = toastMaxWidth();
         double textMax = Math.max(100, max - 76);
         for (Node n : toastList.getChildren()) {
-            if (n instanceof VBox stack) stack.setMaxWidth(max);
-            if (n instanceof VBox stack && !stack.getChildren().isEmpty()
-                    && stack.getChildren().get(0) instanceof HBox card) {
-                card.setMaxWidth(max);
-                for (Node c : card.getChildren()) {
-                    if (c instanceof VBox texts) {
-                        texts.setMaxWidth(Math.max(100, max - 76));
-                        if (texts.getChildren().size() > 1
-                                && texts.getChildren().get(1) instanceof Label message) {
-                            message.setMaxWidth(textMax);
-                        }
+            if (!(n instanceof VBox stack)) continue;
+            stack.setMaxWidth(max);
+            if (!(stack.getProperties().get("card") instanceof HBox card)) continue;
+            card.setMaxWidth(max);
+            for (Node c : card.getChildren()) {
+                if (c instanceof VBox texts) {
+                    texts.setMaxWidth(Math.max(100, max - 76));
+                    if (texts.getChildren().size() > 1
+                            && texts.getChildren().get(1) instanceof Label message) {
+                        message.setMaxWidth(textMax);
                     }
                 }
             }
@@ -3115,7 +3161,6 @@ public final class MainWindow {
         }
     }
 
-    // 清理过期 toast
     private void startToastWatchdog() {
         if (toastWatchdog != null) toastWatchdog.stop();
         toastWatchdog = new javafx.animation.Timeline(
@@ -3136,6 +3181,11 @@ public final class MainWindow {
                 continue;
             }
             if (at.remainingMs() <= 0) dismissToast(n);
+        }
+        // no toast left, stop the 1 Hz timer until the next one
+        if (toastWatchdog != null && toastList.getChildren().isEmpty()) {
+            toastWatchdog.stop();
+            toastWatchdog = null;
         }
     }
 
@@ -3254,6 +3304,70 @@ public final class MainWindow {
         return modalContent != null;
     }
 
+    // current modal area, falls back to window size before first layout
+    public double[] modalViewport() {
+        double w = modalLayer == null ? 0 : modalLayer.getWidth();
+        double h = modalLayer == null ? 0 : modalLayer.getHeight();
+        if (w <= 1) w = stage.getWidth();
+        if (h <= 1) h = stage.getHeight();
+        return new double[]{Math.max(280, w), Math.max(220, h)};
+    }
+
+    private final List<ChangeListener<Number>> modalFitListeners = new ArrayList<>();
+
+    private void dropModalFitListeners() {
+        if (modalLayer != null) {
+            for (ChangeListener<Number> l : modalFitListeners) {
+                modalLayer.widthProperty().removeListener(l);
+                modalLayer.heightProperty().removeListener(l);
+            }
+        }
+        modalFitListeners.clear();
+    }
+
+    // re-run a dialog's own sizing whenever the window changes size
+    public void keepModalFitted(javafx.scene.layout.Region card, Runnable apply) {
+        apply.run();
+        if (modalLayer == null) return;
+        ChangeListener<Number> refit = new ChangeListener<>() {
+            @Override
+            public void changed(javafx.beans.value.ObservableValue<? extends Number> o, Number a, Number b) {
+                if (modalContent == card) {
+                    apply.run();
+                } else {
+                    modalLayer.widthProperty().removeListener(this);
+                    modalLayer.heightProperty().removeListener(this);
+                }
+            }
+        };
+        modalFitListeners.add(refit);
+        modalLayer.widthProperty().addListener(refit);
+        modalLayer.heightProperty().addListener(refit);
+    }
+
+    // width follows the window, height goes to the scroll area
+    public void fitModal(javafx.scene.layout.Region card, ScrollPane area, double wantWidth,
+                         double minAreaHeight, double maxAreaHeight) {
+        keepModalFitted(card, () -> {
+            double[] vp = modalViewport();
+            double w = Math.max(260, Math.min(wantWidth, vp[0] - 36));
+            card.setMinWidth(Math.min(w, 260));
+            card.setPrefWidth(w);
+            card.setMaxWidth(w);
+            card.setMaxHeight(vp[1] - 24);
+            // height follows the content, not only the first layout
+            card.setPrefHeight(javafx.scene.layout.Region.USE_COMPUTED_SIZE);
+            if (area == null) return;
+            // fixed blocks above and below the scroll area
+            double rest = vp[1] - 36 - 214;
+            double h = Math.max(minAreaHeight, Math.min(maxAreaHeight, rest));
+            // cap only, short logs keep their own height
+            area.setPrefViewportHeight(h);
+            area.setMinHeight(Math.min(minAreaHeight, h));
+            area.setMaxHeight(h);
+        });
+    }
+
     public void showModal(Node card, boolean dismissable) {
         showModal(card, dismissable, null);
     }
@@ -3264,6 +3378,7 @@ public final class MainWindow {
         if (modalExit != null) modalExit.stop();
         if (modalEnter != null) modalEnter.stop();
         Color target = mask == null ? Theme.modalMask : mask;
+        dropModalFitListeners();
         Color from = maskColor(modalLayer);
         // 被顶掉的旧弹窗也要放行等待方
         Runnable staleHook = modalCloseHook;
@@ -3389,6 +3504,7 @@ public final class MainWindow {
         if (modalEnter != null) modalEnter.stop();
         if (maskFade != null) maskFade.stop();
         if (modalExit != null) modalExit.stop();
+        dropModalFitListeners();
         // 关闭时推进错误队列
         Errors.onModalDismissed();
         Runnable hook = modalCloseHook;
@@ -3441,6 +3557,8 @@ public final class MainWindow {
                 maskFade.play();
             }
         }
+        // an open modal blocks the minimize trim, so retry once it is gone
+        scheduleBackgroundTrim();
     }
 
     private void finishModalHide() {
@@ -3475,7 +3593,84 @@ public final class MainWindow {
         card.getChildren().addAll(field, scroll, empty);
         StackPane.setAlignment(card, Pos.TOP_CENTER);
         StackPane.setMargin(card, new Insets(70, 0, 0, 0));
+        List<Object[]> entries = searchEntries();
+        final List<Runnable> visibleActions = new ArrayList<>();
+        Consumer<String> filter = q -> {
+            results.getChildren().clear();
+            visibleActions.clear();
+            // Locale.ROOT keeps tr/az case folding symmetrical
+            String query = q == null ? "" : q.trim().toLowerCase(java.util.Locale.ROOT);
+            int count = 0;
+            for (Object[] entry : entries) {
+                // match both source text and translated text
+                String title = (String) entry[4];
+                String sub = (String) entry[5];
+                String titleRaw = (String) entry[0];
+                String subRaw = (String) entry[1];
+                if (!query.isEmpty()
+                        && !(title.toLowerCase(java.util.Locale.ROOT).contains(query)
+                        || titleRaw.toLowerCase(java.util.Locale.ROOT).contains(query))
+                        && !(sub.toLowerCase(java.util.Locale.ROOT).contains(query)
+                        || subRaw.toLowerCase(java.util.Locale.ROOT).contains(query)))
+                    continue;
+                Node icon = Theme.icon((String) entry[2], 16, Theme.text);
+                Ui.ListItem item = new Ui.ListItem(icon, title, sub, 38);
+                Runnable action = (Runnable) entry[3];
+                item.setOnMouseClicked(e -> {
+                    closeSearch();
+                    action.run();
+                });
+                results.getChildren().add(item);
+                visibleActions.add(action);
+                count++;
+                if (count >= 30) break;
+            }
+            empty.setVisible(count == 0);
+            empty.setManaged(count == 0);
+            scroll.setVisible(count > 0);
+            scroll.setManaged(count > 0);
+            // cap at 7 rows, 40 px each
+            int rows = Math.min(7, Math.max(1, count));
+            scroll.setPrefViewportHeight(rows * 40.0 - 2);
+        };
+        filter.accept("");
+        PauseTransition searchDebounce = new PauseTransition(Duration.millis(130));
+        searchDebounce.setOnFinished(e -> filter.accept(field.getText()));
+        field.textProperty().addListener((o, a, b) -> searchDebounce.playFromStart());
+        field.setOnKeyPressed(e -> {
+            if (e.getCode() == KeyCode.ESCAPE) closeSearch();
+            if (e.getCode() == KeyCode.ENTER && !visibleActions.isEmpty()) {
+                Runnable action = visibleActions.get(0);
+                closeSearch();
+                action.run();
+            }
+        });
 
+        searchLayer.getChildren().add(card);
+        searchLayer.setVisible(true);
+        searchLayer.setOpacity(0);
+        FadeTransition ft = new FadeTransition(Duration.millis(120), searchLayer);
+        ft.setToValue(1);
+        ft.play();
+        card.setOpacity(0);
+        card.setScaleX(0.96);
+        card.setScaleY(0.96);
+        card.setTranslateY(8);
+        Timeline in = new Timeline(
+                new KeyFrame(Duration.ZERO, new KeyValue(card.opacityProperty(), 0),
+                        new KeyValue(card.scaleXProperty(), 0.96), new KeyValue(card.scaleYProperty(), 0.96),
+                        new KeyValue(card.translateYProperty(), 8)),
+                new KeyFrame(Duration.millis(180), new KeyValue(card.opacityProperty(), 1),
+                        new KeyValue(card.scaleXProperty(), 1), new KeyValue(card.scaleYProperty(), 1),
+                        new KeyValue(card.translateYProperty(), 0, Interpolator.EASE_OUT)));
+        in.play();
+        Platform.runLater(field::requestFocus);
+        searchLayer.setOnMouseClicked(e -> {
+            if (e.getTarget() == searchLayer) closeSearch();
+        });
+    }
+
+    private List<Object[]> searchEntries() {
         List<Object[]> entries = new ArrayList<>();
         // 6 列 隐藏开关过滤页面与分区
         if (!pageHidden("launch")) entries.add(searchEntry("启动", "主页", "play", (Runnable) () -> openPage("launch", true)));
@@ -3562,82 +3757,10 @@ public final class MainWindow {
                 }, Lang.t("设置 - ") + Lang.t(label), Lang.t("设置")});
             }
         }
-
-        final List<Runnable> visibleActions = new ArrayList<>();
-        Consumer<String> filter = q -> {
-            results.getChildren().clear();
-            visibleActions.clear();
-            // Locale.ROOT keeps tr/az case folding symmetrical
-            String query = q == null ? "" : q.trim().toLowerCase(java.util.Locale.ROOT);
-            int count = 0;
-            for (Object[] entry : entries) {
-                // 原文与中文都参与匹配
-                String title = (String) entry[4];
-                String sub = (String) entry[5];
-                String titleRaw = (String) entry[0];
-                String subRaw = (String) entry[1];
-                if (!query.isEmpty()
-                        && !(title.toLowerCase(java.util.Locale.ROOT).contains(query)
-                        || titleRaw.toLowerCase(java.util.Locale.ROOT).contains(query))
-                        && !(sub.toLowerCase(java.util.Locale.ROOT).contains(query)
-                        || subRaw.toLowerCase(java.util.Locale.ROOT).contains(query)))
-                    continue;
-                Node icon = Theme.icon((String) entry[2], 16, Theme.text);
-                Ui.ListItem item = new Ui.ListItem(icon, title, sub, 38);
-                Runnable action = (Runnable) entry[3];
-                item.setOnMouseClicked(e -> {
-                    closeSearch();
-                    action.run();
-                });
-                results.getChildren().add(item);
-                visibleActions.add(action);
-                count++;
-                if (count >= 30) break;
-            }
-            empty.setVisible(count == 0);
-            empty.setManaged(count == 0);
-            scroll.setVisible(count > 0);
-            scroll.setManaged(count > 0);
-            // 最多 7 行 行高 40
-            int rows = Math.min(7, Math.max(1, count));
-            scroll.setPrefViewportHeight(rows * 40.0 - 2);
-        };
-        filter.accept("");
-        PauseTransition searchDebounce = new PauseTransition(Duration.millis(130));
-        searchDebounce.setOnFinished(e -> filter.accept(field.getText()));
-        field.textProperty().addListener((o, a, b) -> searchDebounce.playFromStart());
-        field.setOnKeyPressed(e -> {
-            if (e.getCode() == KeyCode.ESCAPE) closeSearch();
-            if (e.getCode() == KeyCode.ENTER && !visibleActions.isEmpty()) {
-                Runnable action = visibleActions.get(0);
-                closeSearch();
-                action.run();
-            }
-        });
-
-        searchLayer.getChildren().add(card);
-        searchLayer.setVisible(true);
-        searchLayer.setOpacity(0);
-        FadeTransition ft = new FadeTransition(Duration.millis(120), searchLayer);
-        ft.setToValue(1);
-        ft.play();
-        card.setOpacity(0);
-        card.setScaleX(0.96);
-        card.setScaleY(0.96);
-        card.setTranslateY(8);
-        Timeline in = new Timeline(
-                new KeyFrame(Duration.ZERO, new KeyValue(card.opacityProperty(), 0),
-                        new KeyValue(card.scaleXProperty(), 0.96), new KeyValue(card.scaleYProperty(), 0.96),
-                        new KeyValue(card.translateYProperty(), 8)),
-                new KeyFrame(Duration.millis(180), new KeyValue(card.opacityProperty(), 1),
-                        new KeyValue(card.scaleXProperty(), 1), new KeyValue(card.scaleYProperty(), 1),
-                        new KeyValue(card.translateYProperty(), 0, Interpolator.EASE_OUT)));
-        in.play();
-        Platform.runLater(field::requestFocus);
-        searchLayer.setOnMouseClicked(e -> {
-            if (e.getTarget() == searchLayer) closeSearch();
-        });
+        return entries;
     }
+
+
 
     // 条目 6 列
     private Object[] searchEntry(String title, String sub, String icon, Runnable action) {
@@ -3696,7 +3819,6 @@ public final class MainWindow {
         langPopup = Ui.menuCard(anchor, rows);
     }
 
-    // 字体族按系统选
     private void applyRootFont() {
         root.setStyle("-fx-background-color: transparent; -fx-font-family: '" + Theme.fontFamily() + "';");
     }
@@ -3716,7 +3838,6 @@ public final class MainWindow {
         }
         String keep = currentKey;
         hidePage(currentPage);
-        rightPendingHide = null;
         lastHiddenPage = null;
         // 重建前放行错误队列与等待方
         boolean hadModal = modalContent != null;
@@ -3867,7 +3988,6 @@ public final class MainWindow {
         wave.play();
     }
 
-    private Timeline launchTimeline;
     private volatile boolean launchCancelled;
     private Timeline launchProgressAnim;
     private Rectangle launchProgressFill;
@@ -3912,7 +4032,6 @@ public final class MainWindow {
         launchWindowReady = false;
         launchWindowSignal = false;
         Data.Instance ins = data.instance();
-        String version = ins == null ? "未选择版本" : ins.version;
         launchLayer.getChildren().clear();
         launchLayer.setVisible(true);
         launchLayer.setPickOnBounds(true);
@@ -3927,7 +4046,7 @@ public final class MainWindow {
         maskIn.play();
 
         launchPanel = new BorderPane();
-        launchPanel.setBackground(Ui.fill(Color.web("#FBFBFB"), 0));
+        launchPanel.setBackground(Ui.fill(Theme.panelBg(), 0));
         launchPanel.setBorder(new Border(new BorderStroke(Theme.gray3, BorderStrokeStyle.SOLID, CornerRadii.EMPTY,
                 new BorderWidths(0, 1, 0, 0))));
         launchPanel.setPrefWidth(364);
@@ -4062,7 +4181,7 @@ public final class MainWindow {
         title.setOpacity(0.5);
         title.setPadding(new Insets(0, 8, 0, 8));
         // 标题底色盖住边框 形成缺口
-        title.setBackground(Ui.fill(Color.web("#FBFBFB"), 0));
+        title.setBackground(Ui.fill(Theme.panelBg(), 0));
         title.setTranslateY(-8);
         StackPane.setAlignment(title, Pos.TOP_CENTER);
         Label text = Ui.label(randomHint(), 12.5, Theme.text);
@@ -4153,7 +4272,6 @@ public final class MainWindow {
 
     private void runLaunchProgress(Data.Instance ins) {
         final int token = ++launchToken;
-        launchTimeline = null;
         launchCancelled = false;
         if (ins == null) {
             Errors.alert("Minecraft 启动失败", new Exception("还没有选择版本，请先在「实例」页选一个版本再启动。"));
@@ -4334,7 +4452,6 @@ public final class MainWindow {
         launchCancelled = true;
         // 让旧启动线程立即过期
         launchToken++;
-        if (launchTimeline != null) launchTimeline.stop();
         Process process = pendingLaunchProcess;
         if (process == null && launchWindowReady) process = gameProcess;
         pendingLaunchProcess = null;
@@ -4489,9 +4606,13 @@ public final class MainWindow {
                         new KeyValue(frame.translateYProperty(), 20, Interpolator.EASE_OUT),
                         new KeyValue(frame.rotateProperty(), 0.6, Interpolator.EASE_OUT)));
         exit.setOnFinished(e -> {
-            data.save();
+            // Flush synchronously on exit; a queued async save would be lost right after System.exit
+            data.flushSave();
             stopVideo();
             if (shellTimer != null) shellTimer.stop();
+            if (wallpaperTimer != null) wallpaperTimer.stop();
+            if (toastWatchdog != null) toastWatchdog.stop();
+            if (launchProgressAnim != null) launchProgressAnim.stop();
             Platform.exit();
             // Platform.exit 不退后台线程 延迟强退
             Thread killer = new Thread(() -> {

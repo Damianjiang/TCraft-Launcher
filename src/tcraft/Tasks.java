@@ -3,6 +3,7 @@ package tcraft;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class Tasks {
 
@@ -29,7 +30,8 @@ public final class Tasks {
         public volatile int threads;
         public volatile boolean canceled;
         public volatile String error;
-        public Runnable onCancel;
+        public volatile Runnable onCancel;
+        private final AtomicBoolean cancelGuard = new AtomicBoolean();
         public volatile String pendingText = "";
         public volatile Runnable pendingAction;
         public final List<SubTask> subs = new CopyOnWriteArrayList<>();
@@ -39,7 +41,8 @@ public final class Tasks {
         }
 
         public void cancel() {
-            if (canceled) return;
+            // CAS makes the cancel transition atomic; onCancel runs at most once even from two threads
+            if (!cancelGuard.compareAndSet(false, true)) return;
             canceled = true;
             stage = "正在取消…";
             if (onCancel != null) onCancel.run();

@@ -7,6 +7,9 @@ import java.util.Map;
 
 public class ResourceVersion {
 
+    public static final String LEGACY_TAG = "远古版本";
+    public static final String UNKNOWN_VERSION = "未知版本";
+
     public String id = "";
     public String display = "";
     public String version = "";
@@ -90,7 +93,7 @@ public class ResourceVersion {
             if (!t.contains(".")) continue;
             String mapped;
             if (t.contains("-")) mapped = t.substring(0, t.indexOf('-')) + " 预览版";
-            else if (t.startsWith("b1.")) mapped = "远古版本";
+            else if (t.startsWith("b1.")) mapped = LEGACY_TAG;
             else mapped = t;
             if (!standards.contains(mapped)) standards.add(mapped);
         }
@@ -105,7 +108,7 @@ public class ResourceVersion {
             for (String v : rawVersions) {
                 if (v.trim().matches("[0-9]{2}w[0-9]{2}[a-z]")) snaps.add(v.trim());
             }
-            r.gameVersions = snaps.isEmpty() ? new ArrayList<>(List.of("未知版本")) : snaps;
+            r.gameVersions = snaps.isEmpty() ? new ArrayList<>(List.of(UNKNOWN_VERSION)) : snaps;
         }
         return r;
     }
@@ -162,7 +165,7 @@ public class ResourceVersion {
         } else if (!standards.isEmpty()) {
             r.gameVersions = standards;
         } else {
-            r.gameVersions = new ArrayList<>(List.of("未知版本"));
+            r.gameVersions = new ArrayList<>(List.of(UNKNOWN_VERSION));
         }
         for (String l : java.util.List.of("fabric", "forge", "quilt", "neoforge")) {
             if (rawVersions.contains(l)) r.loaders.add(l);
@@ -181,7 +184,7 @@ public class ResourceVersion {
         for (String v : gameVersions) {
             if (v.contains(".") && !v.contains("w") && !v.toLowerCase(java.util.Locale.ROOT).contains("snapshot")
                     && !v.contains("rc") && !v.contains("pre") && !v.contains("experimental")
-                    && !v.contains("-") && !v.equals("远古版本")) {
+                    && !v.contains("-") && !v.equals(LEGACY_TAG)) {
                 allNonStandard = false;
                 break;
             }

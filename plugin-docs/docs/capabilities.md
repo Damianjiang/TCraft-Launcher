@@ -1,6 +1,6 @@
 # 网络、系统与桌面能力
 
-这一页是“我想让插件做什么，应该调用哪个 API”的速查表。所有方法签名以 [API 参考](/api) 为准。
+按需求查对应 API；方法签名以 [API 参考](/api) 为准。
 
 ::: danger 权限边界
 插件运行在启动器进程内，拥有和启动器相同的文件、网络、子进程和桌面权限，没有沙箱。
@@ -10,7 +10,7 @@
 ## 先记住三条规则
 
 1. **UI 线程只做 UI。** `onLoad`、页面 builder、按钮和命令回调都在 JavaFX 线程；网络、文件、进程、截图放 `ctx.scheduler().async(...)`。
-2. **UI 更新回主线程。** 后台线程不能直接改控件，统一用 `ctx.scheduler().ui(...)`。
+2. **UI 更新回主线程。** 后台线程不能直接改控件，改用 `ctx.scheduler().ui(...)`。
 3. **插件资源自动回收。** 调度器、WebSocket、TCP、UDP 和子进程会在禁用/重载时关闭；插件自己创建的线程仍要在 `onDisable` 里停止。
 
 ## 需求到 API 的映射
@@ -53,8 +53,7 @@ ctx.scheduler().async(() -> {
 });
 ```
 
-`post` 默认 30 秒超时；下载默认 5 分钟。`request` 支持任意 HTTP 方法，但 URL 只允许 `http/https`。
-WebSocket 只允许 `ws/wss`。
+`post` 默认 30 秒超时，下载默认 5 分钟；`request` 支持任意 HTTP 方法，URL 仅允许 `http/https`，WebSocket 仅允许 `ws/wss`。
 
 ## 执行命令并拿到输出
 
@@ -67,9 +66,7 @@ ctx.scheduler().async(() -> {
 });
 ```
 
-`run(String)` 在 Windows 走 `cmd.exe /c`，macOS/Linux 走 `/bin/sh -c`；`run(List<String>)` 不经过 shell。
-`Result` 有 `exitCode`、`stdout`、`stderr`、`timedOut`、`durationMs` 和 `success()`。
-输出在 macOS/Linux 按 UTF-8 解码，Windows 按 `native.encoding` 解码。
+`run(String)` 在 Windows 走 `cmd.exe /c`，macOS/Linux 走 `/bin/sh -c`；`run(List<String>)` 不经过 shell。`Result` 有 `exitCode`、`stdout`、`stderr`、`timedOut`、`durationMs` 和 `success()`；输出在 macOS/Linux 按 UTF-8 解码，Windows 按 `native.encoding` 解码。
 
 ::: warning
 不要把用户输入直接拼进 shell 命令。需要参数化时用 `start(List.of("git", "status"))` 这类命令列表，
@@ -85,11 +82,7 @@ ctx.files().writeText(data.resolve("config.json"), json);
 String saved = ctx.files().readText(data.resolve("config.json"));
 ```
 
-`ctx.files().deleteRecursive(path)` 会删除整棵树，不跟随符号链接；执行前必须确认路径在
-`ctx.dataDir()` 或用户明确选择的位置内。
-
-`ctx.dialogs().chooseFile(...)`、`chooseFiles(...)`、`saveFile(...)`、`chooseFolder(...)`
-会打开系统原生选择器，取消返回 `null` 或空列表。
+`deleteRecursive(path)` 删除整棵树且不跟随符号链接；执行前确认路径在 `ctx.dataDir()` 或用户明确选择的位置内。`chooseFile(...)`、`chooseFiles(...)`、`saveFile(...)`、`chooseFolder(...)` 打开系统原生选择器，取消返回 `null` 或空列表。
 
 ## 系统信息与剪贴板
 
@@ -101,13 +94,11 @@ ctx.system().clipboard(info);
 ctx.system().notify("系统信息", "已复制到剪贴板");
 ```
 
-`SystemInfo` 还提供 `env()`、`property()`、`home()`、`workingDir()`、`tempDir()`、`maxMemory()`、
-`freeMemory()`、`openUrl()`、`open()`、`openFolder()`、`beep()`。
+`SystemInfo` 还提供 `env()`、`property()`、`home()`、`workingDir()`、`tempDir()`、`maxMemory()`、`freeMemory()`、`openUrl()`、`open()`、`openFolder()`、`beep()`。
 
 ## 截图、鼠标和键盘
 
-桌面控制依赖图形会话；无显示器、部分 Linux X11（缺 XTEST）和受限 Wayland 会话可能直接失败。
-插件应在 `try/catch` 中执行，并在失败时提示用户换到有桌面的环境。
+桌面控制依赖图形会话；无显示器、部分 Linux X11（缺 XTEST）和受限 Wayland 会话可能直接失败，应在 `try/catch` 中执行并提示用户换到有桌面的环境。
 
 ```java
 ctx.dialogs().confirmDanger("桌面操作", "将移动鼠标并输入文字，是否继续？", () -> {
@@ -121,11 +112,7 @@ ctx.dialogs().confirmDanger("桌面操作", "将移动鼠标并输入文字，�
 });
 ```
 
-按键名支持 `ENTER`、`TAB`、`ESC`、`SPACE`、`BACKSPACE`、`DELETE`、方向键、`HOME`、`END`、
-`PAGEUP`、`PAGEDOWN`、`CTRL`、`SHIFT`、`ALT`、`META`、`F1`–`F12`，以及单个字符。
-macOS 的 Command 键用 `META`，复制/粘贴等组合键不要固定写 `CTRL`。
-`typeText` 对小写字母、数字、空格、Tab 和换行直接按键；大写、标点、中文等走剪贴板粘贴，
-并在完成后恢复原剪贴板文本。
+按键名支持 `ENTER`、`TAB`、`ESC`、`SPACE`、`BACKSPACE`、`DELETE`、方向键、`HOME`、`END`、`PAGEUP`、`PAGEDOWN`、`CTRL`、`SHIFT`、`ALT`、`META`、`F1`–`F12`，以及单个字符。macOS 的 Command 键用 `META`；`typeText` 对小写字母、数字、空格、Tab 和换行直接按键，大写、标点、中文等走剪贴板粘贴并恢复原剪贴板。
 
 ## 后台任务与轮询
 
@@ -149,7 +136,7 @@ ctx.launcher().select("1.20.1");
 ctx.scheduler().ui(() -> ctx.launcher().launch());
 ```
 
-`select` 会保存选择并刷新界面；`launch` 会走正常登录、内存检查和启动进度流程。
+`select` 保存选择并刷新界面；`launch` 走正常登录、内存检查和启动进度流程。
 
 ## 插件间事件
 
@@ -160,11 +147,4 @@ ctx.events().on("aidesk.status", event -> {
 });
 ```
 
-自定义事件会广播给所有已启用插件，包括发送者自己。事件名建议加插件 id 前缀。
-
-## 当前没有开放的能力
-
-- 没有安全沙箱、权限弹窗或网络域名白名单；插件和启动器同权限。
-- 没有 FXML / WebView 模块，默认只加载 `javafx.controls`、`javafx.graphics`、`javafx.media`。
-- 没有提权 API；需要管理员权限的操作由插件启动的系统进程自行处理。
-- 没有插件市场在线安装协议；当前通过 zip 导入或目录复制。
+自定义事件广播给所有已启用插件（包括发送者自己）；事件名建议加插件 id 前缀。

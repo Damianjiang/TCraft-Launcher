@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>TCraft Launcher — Minecraft Java Edition launcher</title>
+    <meta name="description" content="TCraft Launcher is a Minecraft Java Edition launcher for Windows, macOS, Linux and Android.">
+    <meta name="theme-color" content="#f3efe5">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="TCraft Launcher — Minecraft Java Edition launcher">
+    <meta property="og:description" content="Minecraft Java Edition launcher for Windows, macOS, Linux and Android.">
+    <meta property="og:image" content="https://damianjiang.github.io/TCraft-Launcher/assets/screenshots/01-home.jpg">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="canonical" href="https://damianjiang.github.io/TCraft-Launcher/en/">
+    <link rel="alternate" hreflang="zh-CN" href="https://damianjiang.github.io/TCraft-Launcher/">
+    <link rel="alternate" hreflang="zh-TW" href="https://damianjiang.github.io/TCraft-Launcher/zh-tw/">
+    <link rel="alternate" hreflang="en" href="https://damianjiang.github.io/TCraft-Launcher/en/">
+    <link rel="alternate" hreflang="x-default" href="https://damianjiang.github.io/TCraft-Launcher/">
+    <link rel="icon" href="../assets/icon.png">
+    <link rel="preconnect" href="https://img.shields.io">
+    <link rel="preload" as="image" href="../assets/screenshots/01-home.jpg" fetchpriority="high">
+    <script>
+        (function () {
+            var root = document.documentElement;
+            var saved = null;
+            try { saved = localStorage.getItem('tcl-theme'); } catch (error) {}
+            var dark = saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches);
+            root.dataset.theme = dark ? 'dark' : 'light';
+            root.classList.add('js');
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.content = dark ? '#121410' : '#f3efe5';
+        })();
+    </script>
+    <link rel="stylesheet" href="../style.css?v=20261214c">
+</head>
+<body>
+
+    <header class="topbar" id="topbar">
+        <a class="brand" href="#top" aria-label="TCraft Launcher home">
+            <img src="../assets/icon.png" alt="" width="28" height="28">
+            <span>TCraft Launcher</span>
+        </a>
+        <nav class="nav" aria-label="Main navigation">
+            <a href="#features">Features</a>
+            <a href="#platforms">Platforms</a>
+            <a href="#download">Download</a>
+            <a href="../wiki/en/">Docs</a>
+            <a class="nav-extra" href="https://github.com/Damianjiang/TCraft-Launcher" target="_blank" rel="noopener">GitHub</a>
+            <div class="lang" id="langMenu">
+                <button class="lang-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Select language, current English">
+                    <svg class="lang-globe" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18"></path><path d="M12 3c2.5 2.7 3.8 5.8 3.8 9S14.5 18.3 12 21c-2.5-2.7-3.8-5.8-3.8-9S9.5 5.7 12 3Z"></path></svg>
+                    <span class="lang-label">English</span>
+                    <svg class="lang-caret" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+                </button>
+                <div class="lang-pop" role="listbox" aria-label="Select language">
+                    <a class="lang-opt" role="option" aria-selected="false" href="../index.html" hreflang="zh-CN" lang="zh-CN">简体中文</a>
+                    <span class="lang-opt is-current" role="option" aria-selected="true">English<svg class="lang-check" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 8.5 3.5 3.5L13 5"></path></svg></span>
+                    <a class="lang-opt" role="option" aria-selected="false" href="../zh-tw/index.html" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a>
+                </div>
+            </div>
+            <button class="theme-toggle" id="themeToggle" type="button" aria-label="Switch to dark mode" aria-pressed="false" title="Switch theme">
+                <svg class="theme-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4"></circle>
+                    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path>
+                </svg>
+                <svg class="theme-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 8.5 8.5 0 1 0 20.5 14.5Z"></path>
+                </svg>
+            </button>
+        </nav>
+    </header>
+
+    <main id="top">
+
+        <section class="hero">
+            <img class="hero-icon" src="../assets/icon.png" alt="" width="80" height="80">
+            <p class="eyebrow">TCL</p>
+            <h1 class="hero-title" aria-label="Minecraft Java Edition launcher">
+                <span class="type-line" data-text="Minecraft" aria-hidden="true">Minecraft</span>
+                <span class="type-line" data-text="Java Edition Launcher" aria-hidden="true">Java Edition Launcher</span>
+            </h1>
+            <p class="lead">Versions, mods, modpacks, multiplayer.</p>
+            <div class="hero-actions">
+                <button class="btn btn-primary" id="mainDownload" data-channel="auto" type="button">Download TCL</button>
+                <a class="hero-link" href="https://github.com/Damianjiang/TCraft-Launcher" target="_blank" rel="noopener">
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.42 7.42 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+                    GitHub
+                </a>
+            </div>
+            <div class="repo-badges" role="group" aria-label="Project statistics">
+                <a class="repo-badge-link" href="https://github.com/Damianjiang/TCraft-Launcher/releases/latest" target="_blank" rel="noopener">
+                    <img src="https://img.shields.io/github/v/release/Damianjiang/TCraft-Launcher?style=flat-square&amp;label=release&amp;labelColor=3d443a&amp;color=1e6b6b" alt="Latest release" height="20">
+                </a>
+                <a class="repo-badge-link" href="https://github.com/Damianjiang/TCraft-Launcher/releases" target="_blank" rel="noopener">
+                    <img src="https://img.shields.io/github/downloads/Damianjiang/TCraft-Launcher/total?style=flat-square&amp;label=downloads&amp;labelColor=3d443a&amp;color=1e6b6b" alt="Total downloads" height="20">
+                </a>
+                <a class="repo-badge-link" href="https://github.com/Damianjiang/TCraft-Launcher/stargazers" target="_blank" rel="noopener">
+                    <img src="https://img.shields.io/github/stars/Damianjiang/TCraft-Launcher?style=flat-square&amp;label=stars&amp;labelColor=3d443a&amp;color=1e6b6b" alt="Stars" height="20">
+                </a>
+                <a class="repo-badge-link" href="https://github.com/Damianjiang/TCraft-Launcher/forks" target="_blank" rel="noopener">
+                    <img src="https://img.shields.io/github/forks/Damianjiang/TCraft-Launcher?style=flat-square&amp;label=forks&amp;labelColor=3d443a&amp;color=1e6b6b" alt="Forks" height="20">
+                </a>
+                <a class="repo-badge-link" href="https://github.com/Damianjiang/TCraft-Launcher/issues" target="_blank" rel="noopener">
+                    <img src="https://img.shields.io/github/issues/Damianjiang/TCraft-Launcher?style=flat-square&amp;label=issues&amp;labelColor=3d443a&amp;color=1e6b6b" alt="Issues" height="20">
+                </a>
+                <a class="repo-badge-link" href="https://github.com/Damianjiang/TCraft-Launcher#许可" target="_blank" rel="noopener">
+                    <img src="https://img.shields.io/badge/license-MIT%20%2F%20GPLv3-1e6b6b?style=flat-square&amp;labelColor=3d443a" alt="License" height="20">
+                </a>
+                <a class="repo-badge-link" href="https://github.com/Damianjiang/TCraft-Launcher" target="_blank" rel="noopener" aria-label="View TCraft Launcher on GitHub">
+                    <img src="https://img.shields.io/badge/GitHub-Damianjiang%2FTCraft--Launcher-24251f?style=flat-square&amp;logo=github&amp;logoColor=white" alt="GitHub" height="20">
+                </a>
+            </div>
+            <figure class="shot hero-shot">
+                <img src="../assets/screenshots/01-home.jpg" alt="TCraft Launcher home screen" width="1100" height="604" fetchpriority="high" data-zoom>
+            </figure>
+        </section>
+
+        <section class="features" id="features">
+            <article class="feature">
+                <div class="copy" data-reveal="left">
+                    <p class="feature-label">Multiplayer</p>
+                    <h2>Join with a code</h2>
+                    <p>Send a friend your multiplayer code and they can join your single-player world.</p>
+                </div>
+                <figure class="shot" data-reveal="right">
+                    <img src="../assets/screenshots/06-link.jpg" alt="Multiplayer room screen" width="1100" height="604" loading="lazy" decoding="async" data-zoom>
+                </figure>
+            </article>
+
+            <article class="feature reverse">
+                <figure class="shot" data-reveal="left">
+                    <img src="../assets/screenshots/02-instance.jpg" alt="Instance list screen" width="1100" height="604" loading="lazy" decoding="async" data-zoom>
+                </figure>
+                <div class="copy" data-reveal="right">
+                    <p class="feature-label">Instances</p>
+                    <h2>Every instance is isolated</h2>
+                    <p>Worlds, mods and Java versions stay separate. CurseForge and Modrinth modpacks are supported.</p>
+                </div>
+            </article>
+
+            <article class="feature">
+                <div class="copy" data-reveal="left">
+                    <p class="feature-label">Appearance</p>
+                    <h2>Make it yours</h2>
+                    <p>Wallpapers, accent colours, background music, and dark mode.</p>
+                </div>
+                <figure class="shot" data-reveal="right">
+                    <img src="../assets/screenshots/09-ui.jpg" alt="Appearance settings screen" width="1100" height="604" loading="lazy" decoding="async" data-zoom>
+                </figure>
+            </article>
+        </section>
+
+        <section class="platforms" id="platforms" data-reveal="up">
+            <h2>Supported platforms</h2>
+            <figure class="platform-photo">
+                <img src="../assets/platforms.webp" alt="TCraft Launcher running on three computers, a macOS laptop and two Windows laptops" loading="lazy" width="1400" height="1050">
+                <figcaption>Three devices, one launcher.</figcaption>
+            </figure>
+            <ul class="platform-list">
+                <li><img src="../assets/Windows.png" alt="" width="26" height="26"><span>Windows</span></li>
+                <li><img class="platform-macos" src="../assets/macos.png" alt="" width="26" height="26"><span>macOS</span></li>
+                <li><img src="../assets/linux.png" alt="" width="26" height="26"><span>Linux</span></li>
+                <li><img src="../assets/android.svg" alt="" width="26" height="26"><span>Android</span></li>
+            </ul>
+            <p>Desktop requires Java 17 or newer; Android requires Android 8.0 or newer and arm64 only.</p>
+        </section>
+
+        <section class="download" id="download">
+            <div class="download-card" data-reveal="up">
+                <h2>Download TCL</h2>
+                <p>Desktop downloads are direct; Android is still in beta.</p>
+                <div class="download-actions">
+                    <button class="btn btn-primary" type="button" data-channel="pc">Download desktop</button>
+                    <button class="btn btn-glass" type="button" data-channel="android">Download Android</button>
+                </div>
+                <p class="download-note">Switch mirrors if downloads are slow.</p>
+                <a class="docs-entry" href="../wiki/en/">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5V6a2 2 0 0 1 2-2h11a1 1 0 0 1 1 1v13"></path><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H18"></path><path d="M18 17v4H6.5A2.5 2.5 0 0 1 4 18.5"></path></svg>
+                    <span class="docs-entry-text"><strong>Plugin docs</strong><span>Format, API, examples, publishing</span></span>
+                    <span class="docs-entry-arrow" aria-hidden="true">→</span>
+                </a>
+            </div>
+        </section>
+
+    </main>
+
+    <footer class="footer">
+        <div class="footer-inner">
+            <p class="footer-brand">
+                <img src="../assets/icon.png" alt="" width="18" height="18">
+                <span>TCraft Launcher</span>
+                <span class="footer-copy">© 2026 TCraftLauncher Development Group</span>
+            </p>
+            <nav class="footer-links" aria-label="Related links">
+                <a href="../wiki/en/">Plugin docs</a>
+                <a href="https://github.com/Damianjiang/TCraft-Launcher" target="_blank" rel="noopener">GitHub</a>
+                <a href="https://github.com/Damianjiang/TCraft-Launcher/issues" target="_blank" rel="noopener">Report an issue</a>
+                <a href="../wiki/legal/terms.html" target="_blank" rel="noopener">Terms</a>
+                <a href="../wiki/legal/privacy.html" target="_blank" rel="noopener">Privacy</a>
+                <a href="https://qm.qq.com/q/UONlv4VgwE" target="_blank" rel="noopener">Community</a>
+                <a href="mailto:orange38665@qq.com">orange38665@qq.com</a>
+            </nav>
+        </div>
+        <p class="footer-note">Unofficial launcher, not affiliated with Mojang Studios or Microsoft · Desktop MIT, Android GPLv3</p>
+    </footer>
+
+    <dialog class="dl-modal" id="dlModal" aria-labelledby="dlHeading">
+        <div class="dl-sheet" tabindex="-1">
+            <div class="dl-grabber" aria-hidden="true"></div>
+            <header class="dl-head">
+                <div>
+                    <h2 id="dlHeading">Download TCL</h2>
+                    <p>Installers come from GitHub Releases.</p>
+                </div>
+                <button class="dl-close" id="dlClose" type="button" aria-label="Close">
+                    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+                        <path d="M4 4l8 8M12 4l-8 8"></path>
+                    </svg>
+                </button>
+            </header>
+
+            <div class="dl-seg" role="group" aria-label="Release channel">
+                <button id="dlPc" type="button" aria-pressed="true">Desktop</button>
+                <button id="dlAndroid" type="button" aria-pressed="false">Android</button>
+            </div>
+
+            <div class="dl-source">
+                <label for="dlNode">Download mirror</label>
+                <div class="dl-select-wrap">
+                    <select id="dlNode"></select>
+                </div>
+                <button class="dl-test" id="dlTest" type="button">Test speed</button>
+            </div>
+
+            <section class="dl-panel">
+                <div class="dl-panel-head">
+                    <h3 id="dlTitle">Fetching version…</h3>
+                    <p class="dl-meta" id="dlMeta"></p>
+                </div>
+                <details class="dl-notes" id="dlNotes" hidden>
+                    <summary>Release notes</summary>
+                    <div class="dl-log" id="dlLog"></div>
+                </details>
+                <div class="dl-assets" id="dlAssets"></div>
+            </section>
+
+            <footer class="dl-foot">
+                <button class="text-link" id="dlCopy" type="button" disabled>Copy version</button>
+                <a class="text-link" href="https://github.com/Damianjiang/TCraft-Launcher/releases" target="_blank" rel="noopener">View on GitHub</a>
+            </footer>
+        </div>
+    </dialog>
+
+    <dialog class="lightbox" id="lightbox" aria-label="View screenshot">
+        <div class="lightbox-bar">
+            <span id="lightboxCount">1 / 4</span>
+            <button class="lightbox-close" type="button" aria-label="Close">
+                <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+                    <path d="M4 4l8 8M12 4l-8 8"></path>
+                </svg>
+            </button>
+        </div>
+        <button class="lightbox-nav prev" type="button" data-lightbox="prev" aria-label="Previous image">‹</button>
+        <img alt="">
+        <button class="lightbox-nav next" type="button" data-lightbox="next" aria-label="Next image">›</button>
+        <p class="lightbox-caption" id="lightboxCaption"></p>
+    </dialog>
+
+    <svg id="glassDefs" width="0" height="0" aria-hidden="true" focusable="false"
+        style="position:absolute;width:0;height:0;overflow:hidden"></svg>
+
+    <script src="../markdown.js?v=20261209r" defer></script>
+    <script src="../download.js?v=20261214a" defer></script>
+    <script src="../glass.js?v=20261209r" defer></script>
+    <script src="../app.js?v=20261214b" defer></script>
+
+</body>
+</html>

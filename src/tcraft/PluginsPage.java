@@ -90,7 +90,7 @@ public final class PluginsPage {
         HBox sizeRow = new HBox(6, Ui.label("每页", 11.5, Theme.gray2), sizeBox);
         card.add(sizeRow);
 
-        VBox warn = new VBox(Ui.hint("插件拥有完整权限，可以读写文件、联网并执行任意代码。只安装你信任的插件。", 1));
+        VBox warn = new VBox(Ui.hint("代码插件可以读写文件、联网并执行任意代码；便携插件只使用声明过的权限。只安装你信任的插件。", 1));
         VBox.setMargin(warn, new Insets(2, 0, 4, 0));
         card.add(warn);
         card.add(rows);
@@ -161,7 +161,7 @@ public final class PluginsPage {
         render[0].run();
         Ui.dropFiles(page, files -> {
             if (files.isEmpty()) return;
-            if (files.size() > 1) win.toast("插件导入", "一次拖入一个插件包", 2);
+            if (files.size() > 1) win.toast("插件导入", Lang.t("每次最多导入一个插件包"), 2);
             importPlugin(win, files.get(0));
         });
     }
@@ -310,12 +310,20 @@ public final class PluginsPage {
             return;
         }
         boolean exists = Plugins.get().find(info.id) != null;
-        String text = Lang.t("插件：") + info.name + " " + info.version
-                + "\n" + Lang.t("标识：") + info.id
-                + (info.author.isEmpty() ? "" : "\n" + Lang.t("作者：") + info.author)
-                + "\n\n" + Lang.t("插件拥有完整权限，可以读写文件、联网并执行任意代码。只安装你信任的插件。")
-                + (exists ? "\n\n" + Lang.t("已存在同 id 插件，导入后将覆盖旧版本。") : "");
-        Dialogs.confirm(win, exists ? Lang.t("覆盖安装插件") : Lang.t("导入插件"), text,
+        StringBuilder text = new StringBuilder();
+        text.append(Lang.t("插件：")).append(info.name).append(" ").append(info.version)
+                .append("\n").append(Lang.t("标识：")).append(info.id);
+        if (info.portable) {
+            text.append("\n").append(Lang.t("插件格式")).append("：").append(Lang.t("便携"));
+            String perms = info.permissions.isEmpty() ? "—" : String.join("、", info.permissions);
+            text.append("\n").append(Lang.t("权限")).append("：").append(perms);
+            text.append("\n\n").append(Lang.t("便携插件可在电脑版和安卓版运行，只使用声明过的权限。"));
+        } else {
+            text.append(info.author.isEmpty() ? "" : "\n" + Lang.t("作者：") + info.author);
+            text.append("\n\n").append(Lang.t("插件拥有完整权限，可以读写文件、联网并执行任意代码。只安装你信任的插件。"));
+        }
+        if (exists) text.append("\n\n").append(Lang.t("已存在同 id 插件，导入后将覆盖旧版本。"));
+        Dialogs.confirm(win, exists ? Lang.t("覆盖安装插件") : Lang.t("导入插件"), text.toString(),
                 () -> startInstall(win, source, info, exists), true);
     }
 
@@ -360,7 +368,7 @@ public final class PluginsPage {
             args.setPrefWidth(190);
             top.getChildren().addAll(name, args,
                     Ui.button("运行", Ui.BTN_NORMAL, () -> Plugins.get().runCommand(c.name, args.getText())));
-            Label desc = Ui.label(c.description.isEmpty() ? " " : c.description, 11.5, Theme.gray2);
+            Label desc = Ui.label(c.description == null || c.description.isEmpty() ? " " : c.description, 11.5, Theme.gray2);
             row.getChildren().addAll(top, desc);
             row.setPadding(new Insets(7, 0, 7, 0));
             card.getChildren().add(row);
@@ -403,10 +411,13 @@ public final class PluginsPage {
         }
         card.getChildren().addAll(
                 meta("版本", p.manifest.version),
-                meta("作者", p.manifest.author.isEmpty() ? "—" : p.manifest.author),
-                meta("API", String.valueOf(p.manifest.api) + " / " + Plugins.API_VERSION),
+                meta("作者", p.manifest.author == null || p.manifest.author.isEmpty() ? "—" : p.manifest.author),
+                meta("插件格式", p.manifest.api == Plugins.PORTABLE_API ? Lang.t("便携") : Lang.t("仅桌面")),
                 meta("状态", stateLabel(p.state)),
-                meta("路径", p.source.toString()));
+                meta("路径", p.source == null ? "—" : p.source.toString()));
+        if (p.manifest.api == Plugins.PORTABLE_API && !p.manifest.permissions.isEmpty()) {
+            card.getChildren().add(meta("权限", String.join("、", p.manifest.permissions)));
+        }
         if ("failed".equals(p.state) && p.error != null && !p.error.isEmpty()) {
             Label err = Ui.label(p.error, 11.5, Theme.orange);
             err.setWrapText(true);
@@ -439,7 +450,11 @@ public final class PluginsPage {
             VBox.setMargin(section, new Insets(14, 0, 6, 0));
             card.getChildren().add(section);
             for (Plugins.PageEntry e : pages) {
-                Label row = Ui.label("· " + e.title + "  (" + e.key + ")", 12, Theme.gray2);
+                HBox row = new HBox(8);
+                Label l = Ui.label("· " + e.title + "  (" + e.key + ")", 12, Theme.gray2);
+                HBox.setHgrow(l, Priority.ALWAYS);
+                row.getChildren().addAll(l,
+                        Ui.button(Lang.t("查看插件页面"), Ui.BTN_NORMAL, () -> Plugins.get().openPage(e.key)));
                 card.getChildren().add(row);
             }
         }
@@ -465,7 +480,7 @@ public final class PluginsPage {
         card.setMaxWidth(width);
         card.setBackground(Ui.fill(Theme.dialogBg, 9));
         card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
-        Label t = Ui.semi(title, 22, Theme.accentDark);
+        Label t = Ui.semi(title, 22, Theme.accentText());
         Region line = Ui.line(Theme.accentDark, 2);
         line.setMaxWidth(Double.MAX_VALUE);
         VBox.setMargin(line, new Insets(8, 0, 12, 0));
@@ -487,11 +502,6 @@ public final class PluginsPage {
     }
 
     private static void header(VBox page, String title, String subtitle) {
-        VBox head = new VBox(5);
-        Label sub = Ui.label(subtitle, 13, Theme.text);
-        sub.setOpacity(0.55);
-        head.getChildren().addAll(Ui.bold(title, 30, Theme.text), sub);
-        VBox.setMargin(head, new Insets(0, 0, 18, 0));
-        page.getChildren().add(head);
+        Ui.pageHeader(page, title, subtitle, 18);
     }
 }

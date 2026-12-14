@@ -6,8 +6,8 @@ outline: deep
 
 # 用户协议
 
-最后更新：2026 年 12 月 4 日
-适用版本：TCraft Launcher 1.3.84 及后续版本
+最后更新：2026 年 12 月 14 日
+适用版本：TCraft Launcher 1.3.97 及后续版本
 
 [简体中文](#简体中文) · [English](#english) · [繁體中文](#繁體中文) · [隐私政策](/legal/privacy)
 
@@ -15,11 +15,11 @@ outline: deep
 
 ### 1. 协议范围
 
-本协议是你与个人开发者 Damian2012 之间关于下载、安装、启动和使用 TCraft Launcher（简称“TCL”或“本软件”）的约定。首次启动时点击“同意并继续”，即表示你已阅读、理解并同意本协议和[《隐私政策》](/legal/privacy)。如果你不同意，请停止使用并退出本软件。
+本协议是你与 TCraftLauncher 开发组之间关于下载、安装、启动和使用 TCraft Launcher（简称“TCL”或“本软件”）的约定。首次启动时点击“同意并继续”，即表示你已阅读、理解并同意本协议和[《隐私政策》](/legal/privacy)。如果你不同意，请停止使用并退出本软件。
 
 ### 2. 许可与使用范围
 
-TCL 的源代码依据 MIT 许可证开放，你可以依照 MIT 许可证使用、修改和分发源代码。官方构建的二进制文件、名称、图标和品牌标识由个人开发者 Damian2012 维护；MIT 许可证不授予你冒充官方版本、使用 TCraft 品牌误导他人或暗示获得官方背书的权利。
+TCL 的源代码依据 MIT 许可证开放，你可以依照 MIT 许可证使用、修改和分发源代码。官方构建的二进制文件、名称、图标和品牌标识由 TCraftLauncher 开发组维护；MIT 许可证不授予你冒充官方版本、使用 TCraft 品牌误导他人或暗示获得官方背书的权利。
 
 你不得利用本软件从事违法活动、侵犯他人权益、传播恶意程序、绕过 Minecraft 正版验证或分发游戏本体。使用本软件不代表你获得了 Minecraft、Mojang 或 Microsoft 的任何额外授权。
 
@@ -31,9 +31,9 @@ TCL 的源代码依据 MIT 许可证开放，你可以依照 MIT 许可证使用
 
 ### 4. 第三方服务
 
-本软件会连接 Microsoft / Mojang 的登录与游戏服务、Modrinth、CurseForge、BMCLAPI、EasyTier、GitHub 等服务。这些服务由第三方提供，本人无法控制其内容、可用性、安全性或数据处理方式，你应遵守相应服务条款。
+本软件会连接 Microsoft / Mojang 的登录与游戏服务、Modrinth、CurseForge、BMCLAPI、EasyTier、GitHub 等服务。这些服务由第三方提供，TCraftLauncher 开发组无法控制其内容、可用性、安全性或数据处理方式，你应遵守相应服务条款。
 
-第三方插件、下载资源、联机节点和外部链接不代表个人开发者 Damian2012 的立场或背书。因使用第三方内容产生的争议，应由你与相应提供方解决。
+第三方插件、下载资源、联机节点和外部链接不代表 TCraftLauncher 开发组的立场或背书。因使用第三方内容产生的争议，应由你与相应提供方解决。
 
 ### 5. 知识产权
 
@@ -43,15 +43,15 @@ Minecraft、Minecraft 徽标及相关名称、品牌、图像和音效的权利�
 
 ### 6. 免责声明与责任限制
 
-本软件按“现状”提供，不保证适销性、特定用途适用性、无中断或无错误。在适用法律允许的最大范围内，个人开发者 Damian2012 不对因使用或无法使用本软件造成的存档损坏、数据丢失、账号受限、服务中断、设备故障或间接损失承担责任。
+本软件按“现状”提供，不保证适销性、特定用途适用性、无中断或无错误。在适用法律允许的最大范围内，TCraftLauncher 开发组不对因使用或无法使用本软件造成的存档损坏、数据丢失、账号受限、服务中断、设备故障或间接损失承担责任。
 
 该限制不排除法律不得排除的责任。对存档、配置和整合包进行操作前，请自行备份。
 
 ### 7. 协议变更与终止
 
-本人可能因功能、法律或安全原因更新本协议，并在文档站和启动器内提示新版本。更新后继续使用本软件，视为你接受更新后的协议；如果你不同意，请停止使用并删除本软件。
+TCraftLauncher 开发组可能因功能、法律或安全原因更新本协议，并在文档站和启动器内提示新版本。更新后继续使用本软件，视为你接受更新后的协议；如果你不同意，请停止使用并删除本软件。
 
-你可以随时停止使用本软件。违反本协议或第三方服务条款时，本人可以停止提供官方支持、更新或相关服务。
+你可以随时停止使用本软件。违反本协议或第三方服务条款时，TCraftLauncher 开发组可以停止提供官方支持、更新或相关服务。
 
 ### 8. 适用法律与联系方式
 
@@ -65,11 +65,11 @@ Minecraft、Minecraft 徽标及相关名称、品牌、图像和音效的权利�
 
 ### 1. Scope
 
-This agreement governs your download, installation, launch, and use of TCraft Launcher ("TCL" or "the Software") and is made between you and Damian2012, an individual developer. Clicking "Agree and continue" on first launch means that you have read, understood, and accepted this agreement and the [Privacy Policy](/legal/privacy). If you do not agree, stop using the Software and exit.
+This agreement governs your download, installation, launch, and use of TCraft Launcher ("TCL" or "the Software") and is made between you and the TCraftLauncher Development Group. Clicking "Agree and continue" on first launch means that you have read, understood, and accepted this agreement and the [Privacy Policy](/legal/privacy). If you do not agree, stop using the Software and exit.
 
 ### 2. License and scope of use
 
-The TCL source code is released under the MIT License. You may use, modify, and distribute the source code under that license. Official binaries, names, icons, and brand identifiers are maintained by Damian2012, an individual developer. The MIT License does not give you the right to impersonate an official build, misuse the TCraft brand, or suggest official endorsement.
+The TCL source code is released under the MIT License. You may use, modify, and distribute the source code under that license. Official binaries, names, icons, and brand identifiers are maintained by the TCraftLauncher Development Group. The MIT License does not give you the right to impersonate an official build, misuse the TCraft brand, or suggest official endorsement.
 
 You must not use the Software for unlawful activity, infringement, malware distribution, bypassing Minecraft account verification, or distributing the Minecraft game itself. Using the Software does not grant you any additional rights from Minecraft, Mojang, or Microsoft.
 
@@ -81,9 +81,9 @@ You are responsible for backing up worlds, settings, modpacks, and other importa
 
 ### 4. Third-party services
 
-The Software connects to Microsoft / Mojang authentication and game services, Modrinth, CurseForge, BMCLAPI, EasyTier, GitHub, and other services. Those services are provided by third parties. I do not control their content, availability, security, or data practices, and you must comply with their terms.
+The Software connects to Microsoft / Mojang authentication and game services, Modrinth, CurseForge, BMCLAPI, EasyTier, GitHub, and other services. Those services are provided by third parties. We do not control their content, availability, security, or data practices, and you must comply with their terms.
 
-Third-party plugins, downloads, relay nodes, and external links do not represent the views or endorsement of Damian2012, an individual developer. Disputes involving third-party content must be resolved with the relevant provider.
+Third-party plugins, downloads, relay nodes, and external links do not represent the views or endorsement of the TCraftLauncher Development Group. Disputes involving third-party content must be resolved with the relevant provider.
 
 ### 5. Intellectual property
 
@@ -93,15 +93,15 @@ The Software does not include or distribute Minecraft game files. It does not pr
 
 ### 6. Disclaimer and limitation of liability
 
-The Software is provided "as is" without warranties of merchantability, fitness for a particular purpose, uninterrupted operation, or error-free operation. To the maximum extent permitted by applicable law, Damian2012, an individual developer, is not liable for corrupted worlds, data loss, account restrictions, service interruptions, device problems, or indirect losses arising from the use of or inability to use the Software.
+The Software is provided "as is" without warranties of merchantability, fitness for a particular purpose, uninterrupted operation, or error-free operation. To the maximum extent permitted by applicable law, the TCraftLauncher Development Group is not liable for corrupted worlds, data loss, account restrictions, service interruptions, device problems, or indirect losses arising from the use of or inability to use the Software.
 
 This limitation does not exclude liability that cannot be excluded by law. Back up your worlds, settings, and modpacks before making changes.
 
 ### 7. Changes and termination
 
-I may update this agreement for functional, legal, or security reasons and will announce the new version on the documentation site and in the launcher. Continued use after an update means that you accept the updated agreement. If you do not agree, stop using the Software and delete it.
+We may update this agreement for functional, legal, or security reasons and will announce the new version on the documentation site and in the launcher. Continued use after an update means that you accept the updated agreement. If you do not agree, stop using the Software and delete it.
 
-You may stop using the Software at any time. If you violate this agreement or a third-party service's terms, I may stop providing official support, updates, or related services.
+You may stop using the Software at any time. If you violate this agreement or a third-party service's terms, we may stop providing official support, updates, or related services.
 
 ### 8. Governing law and contact
 
@@ -115,11 +115,11 @@ Contact: orange38665@qq.com; GitHub Issues (https://github.com/Damianjiang/TCraf
 
 ### 1. 協議範圍
 
-本協議是你與個人開發者 Damian2012 之間關於下載、安裝、啟動和使用 TCraft Launcher（簡稱「TCL」或「本軟體」）的約定。首次啟動時點擊「同意並繼續」，即表示你已閱讀、理解並同意本協議和[《隱私政策》](/legal/privacy)。如果你不同意，請停止使用並退出本軟體。
+本協議是你與 TCraftLauncher 開發組之間關於下載、安裝、啟動和使用 TCraft Launcher（簡稱「TCL」或「本軟體」）的約定。首次啟動時點擊「同意並繼續」，即表示你已閱讀、理解並同意本協議和[《隱私政策》](/legal/privacy)。如果你不同意，請停止使用並退出本軟體。
 
 ### 2. 授權與使用範圍
 
-TCL 的原始碼依 MIT 授權條款開放，你可以依 MIT 授權條款使用、修改和散布原始碼。官方建置的二進位檔、名稱、圖示和品牌標識由個人開發者 Damian2012 維護；MIT 授權條款不授予你冒充官方版本、使用 TCraft 品牌誤導他人或暗示獲得官方背書的權利。
+TCL 的原始碼依 MIT 授權條款開放，你可以依 MIT 授權條款使用、修改和散布原始碼。官方建置的二進位檔、名稱、圖示和品牌標識由 TCraftLauncher 開發組維護；MIT 授權條款不授予你冒充官方版本、使用 TCraft 品牌誤導他人或暗示獲得官方背書的權利。
 
 你不得利用本軟體從事違法活動、侵害他人權益、傳播惡意程式、繞過 Minecraft 正版驗證或散布遊戲本體。使用本軟體不代表你獲得了 Minecraft、Mojang 或 Microsoft 的任何額外授權。
 
@@ -131,9 +131,9 @@ TCL 的原始碼依 MIT 授權條款開放，你可以依 MIT 授權條款使用
 
 ### 4. 第三方服務
 
-本軟體會連線 Microsoft / Mojang 的登入與遊戲服務、Modrinth、CurseForge、BMCLAPI、EasyTier、GitHub 等服務。這些服務由第三方提供，本人無法控制其內容、可用性、安全性或資料處理方式，你應遵守相應服務條款。
+本軟體會連線 Microsoft / Mojang 的登入與遊戲服務、Modrinth、CurseForge、BMCLAPI、EasyTier、GitHub 等服務。這些服務由第三方提供，TCraftLauncher 開發組無法控制其內容、可用性、安全性或資料處理方式，你應遵守相應服務條款。
 
-第三方外掛、下載資源、連線節點和外部連結不代表個人開發者 Damian2012 的立場或背書。因使用第三方內容產生的爭議，應由你與相應提供方解決。
+第三方外掛、下載資源、連線節點和外部連結不代表 TCraftLauncher 開發組的立場或背書。因使用第三方內容產生的爭議，應由你與相應提供方解決。
 
 ### 5. 智慧財產權
 
@@ -143,15 +143,15 @@ Minecraft、Minecraft 標誌及相關名稱、品牌、圖像和音效的權利�
 
 ### 6. 免責聲明與責任限制
 
-本軟體按「現狀」提供，不保證適銷性、特定用途適用性、不中斷或無錯誤。在適用法律允許的最大範圍內，個人開發者 Damian2012 不對因使用或無法使用本軟體造成的存檔損壞、資料遺失、帳號受限、服務中斷、裝置故障或間接損失承擔責任。
+本軟體按「現狀」提供，不保證適銷性、特定用途適用性、不中斷或無錯誤。在適用法律允許的最大範圍內，TCraftLauncher 開發組不對因使用或無法使用本軟體造成的存檔損壞、資料遺失、帳號受限、服務中斷、裝置故障或間接損失承擔責任。
 
 此限制不排除法律不得排除的責任。對存檔、設定和整合包進行操作前，請自行備份。
 
 ### 7. 協議變更與終止
 
-本人可能因功能、法律或安全原因更新本協議，並在文件站和啟動器內提示新版本。更新後繼續使用本軟體，視為你接受更新後的協議；如果你不同意，請停止使用並刪除本軟體。
+TCraftLauncher 開發組可能因功能、法律或安全原因更新本協議，並在文件站和啟動器內提示新版本。更新後繼續使用本軟體，視為你接受更新後的協議；如果你不同意，請停止使用並刪除本軟體。
 
-你可以隨時停止使用本軟體。違反本協議或第三方服務條款時，本人可以停止提供官方支援、更新或相關服務。
+你可以隨時停止使用本軟體。違反本協議或第三方服務條款時，TCraftLauncher 開發組可以停止提供官方支援、更新或相關服務。
 
 ### 8. 適用法律與聯絡方式
 

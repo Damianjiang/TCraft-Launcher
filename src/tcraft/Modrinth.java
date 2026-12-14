@@ -16,10 +16,6 @@ public final class Modrinth {
     private Modrinth() {
     }
 
-    public static List<Object> search(String query, String projectType, int limit) throws IOException {
-        return search(query, projectType, limit, null, null, null, 0, null);
-    }
-
     private static final Map<String, Object[]> SEARCH_CACHE = Collections.synchronizedMap(
             new LinkedHashMap<>(32, 0.75f, true) {
                 @Override
@@ -33,7 +29,7 @@ public final class Modrinth {
         SEARCH_CACHE.clear();
         UPDATE_CACHE.clear();
         VERSIONS_CACHE.clear();
-        PROJECT_CACHE.clear();
+        VERSIONS_TIME.clear();
         apiPreferenceKnown = false;
         preferMirror = true;
     }
@@ -95,6 +91,7 @@ public final class Modrinth {
                 }
             });
 
+    private static final long VERSIONS_TTL_MS = 600_000L;
     private static final Map<String, List<Object>> VERSIONS_CACHE = Collections.synchronizedMap(
             new LinkedHashMap<>(64, 0.75f, true) {
                 @Override
@@ -102,35 +99,21 @@ public final class Modrinth {
                     return size() > CACHE_LIMIT;
                 }
             });
-    private static final Map<String, Map<String, Object>> PROJECT_CACHE = Collections.synchronizedMap(
-            new LinkedHashMap<>(64, 0.75f, true) {
-                @Override
-                protected boolean removeEldestEntry(Map.Entry<String, Map<String, Object>> eldest) {
-                    return size() > CACHE_LIMIT;
-                }
-            });
-
+    private static final Map<String, Long> VERSIONS_TIME = Collections.synchronizedMap(new LinkedHashMap<>());
     private static String facet(String v) {
         return v == null ? "" : v.replace("\"", "").trim();
     }
 
     public static List<Object> projectVersions(String projectId) throws IOException {
         List<Object> cached = VERSIONS_CACHE.get(projectId);
-        if (cached != null) return cached;
+        Long at = VERSIONS_TIME.get(projectId);
+        if (cached != null && at != null && System.currentTimeMillis() - at < VERSIONS_TTL_MS) return cached;
         String text = get(API + "/project/" + URLEncoder.encode(projectId, StandardCharsets.UTF_8)
                 + "/version?include_changelog=false");
         List<Object> arr = Json.arr(Json.parse(text));
         VERSIONS_CACHE.put(projectId, arr);
+        VERSIONS_TIME.put(projectId, System.currentTimeMillis());
         return arr;
-    }
-
-    public static Map<String, Object> projectInfo(String projectId) throws IOException {
-        Map<String, Object> cached = PROJECT_CACHE.get(projectId);
-        if (cached != null) return cached;
-        String text = get(API + "/project/" + URLEncoder.encode(projectId, StandardCharsets.UTF_8));
-        Map<String, Object> obj = Json.obj(Json.parse(text));
-        PROJECT_CACHE.put(projectId, obj);
-        return obj;
     }
 
     public static List<Object> projectsInfo(List<String> ids) throws IOException {
@@ -145,7 +128,7 @@ public final class Modrinth {
     }
 
     // null 仅表示未收录
-    public static String[] checkUpdateBySha1(String sha1) {
+    public static String[] checkUpdateBySha1(String sha1) throws IOException {
         String key = sha1 == null ? "" : sha1.trim().toLowerCase(java.util.Locale.ROOT);
         // 空哈希查询会被 API 判为参数错误，按未收录处理
         if (key.isEmpty()) return null;
@@ -154,13 +137,8 @@ public final class Modrinth {
             String[] value = (String[]) cached[0];
             return value.length == 0 ? null : value;
         }
-        String text;
-        try {
-            String body = "{\"hashes\": [\"{h}\"], \"algorithm\": \"sha1\"}".replace("{h}", key);
-            text = post(API + "/version_files", body);
-        } catch (IOException e) {
-            throw new java.io.UncheckedIOException(e);
-        }
+        String body = "{\"hashes\": [\"{h}\"], \"algorithm\": \"sha1\"}".replace("{h}", key);
+        String text = post(API + "/version_files", body);
         Map<String, Object> root = Json.obj(Json.parse(text));
         Map<String, Object> hit = Json.obj(root.get(key));
         if (hit.isEmpty()) {
@@ -224,8 +202,9 @@ public final class Modrinth {
                     new java.util.concurrent.atomic.AtomicReference<>();
             java.util.concurrent.atomic.AtomicInteger left =
                     new java.util.concurrent.atomic.AtomicInteger(candidates.size());
+            java.util.List<java.util.concurrent.Future<?>> futures = new java.util.ArrayList<>();
             for (String candidate : candidates) {
-                Http.pool().execute(() -> {
+                futures.add(Http.pool().submit(() -> {
                     try {
                         String body = Http.getOnce(candidate, 6);
                         if (winner.compareAndSet(null, candidate)) winnerBody.complete(body);
@@ -237,7 +216,7 @@ public final class Modrinth {
                                     ? new IOException(Lang.t("请求失败：") + url) : lastError.get());
                         }
                     }
-                });
+                }));
             }
             try {
                 String body = winnerBody.get(7, java.util.concurrent.TimeUnit.SECONDS);
@@ -246,8 +225,10 @@ public final class Modrinth {
                     preferMirror = !hit.equals(url);
                     apiPreferenceKnown = true;
                 }
+                for (java.util.concurrent.Future<?> f : futures) f.cancel(false);
                 return body;
             } catch (Exception e) {
+                for (java.util.concurrent.Future<?> f : futures) f.cancel(false);
                 throw new IOException(Lang.t("请求失败：") + url, e);
             }
         }

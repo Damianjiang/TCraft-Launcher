@@ -16,14 +16,16 @@ public final class Boot {
     static StartupWindow startupWindow;
     private static FileChannel instanceLockChannel;
     private static FileLock instanceLock;
+    // True when the file lock could not be opened; single-instance protection is degraded in that case
+    private static volatile boolean lockDegraded;
 
     private Boot() {
     }
 
     public static void main(String[] args) {
         // 优先 IPv4，避免公共镜像域名解析到不可达 IPv6 时卡住几十秒
-        if (System.getProperty("java.net.preferIPv4Addresses") == null) {
-            System.setProperty("java.net.preferIPv4Addresses", "true");
+        if (System.getProperty("java.net.preferIPv4Stack") == null) {
+            System.setProperty("java.net.preferIPv4Stack", "true");
         }
         // 旧实例还在关窗口时先等它释放数据目录和锁 跨平台通用
         args = waitForPrevious(args);
@@ -110,7 +112,8 @@ public final class Boot {
                     + Lang.t("请安装 64 位 Java 17 后重新运行。"), null);
             return;
         }
-        if (relaunchTuned(args)) return;
+        // Without JavaFX the JVM restarts after the download; skip that restart so the card shows at once
+        if (hasFx() && relaunchTuned(args)) return;
         if (!acquireInstanceLock()) {
             System.err.println("[TCL] 已有实例在运行，本次启动退出");
             Shell.notifyDesktop("TCraft Launcher", Lang.t("启动器已在运行，请切换到已打开的窗口。"));
@@ -138,7 +141,7 @@ public final class Boot {
                     + Lang.t("请检查网络后重试，或删除 ")
                     + Resources.home().resolve("dependencies") + Lang.t(" 再运行。"), null);
         }
-        ui.setStatus(Lang.t("正在启动主界面…"), 90);
+        ui.setCreep(Lang.t("正在启动主界面…"));
         try {
             javafx.application.Application.launch(App.class, args);
         } catch (Throwable t) {
@@ -219,7 +222,13 @@ public final class Boot {
                 ch = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
                         java.nio.file.LinkOption.NOFOLLOW_LINKS);
             } catch (Exception e) {
-                // 目录不可写不拦启动
+                // Directory is not writable: do not block startup, but record that the lock is inactive
+                lockDegraded = true;
+                System.err.println("[TCL] 实例锁文件不可用，单实例保护未生效，存在并发写入风险：" + e);
+                try {
+                    Log.error("实例锁文件不可用，单实例保护未生效：" + Log.describe(e));
+                } catch (Throwable ignored) {
+                }
                 return true;
             }
             try {
@@ -424,7 +433,7 @@ public final class Boot {
                 throw new IOException("导入未完整写入，"
                         + failed + " 个文件被占用或写入失败，旧数据保留在 " + backup.getFileName());
             }
-            deleteTree(stage);
+            Io.deleteTree(stage);
             return true;
         } catch (Throwable t) {
             System.err.println("[TCL] 应用数据导入失败：" + t);
@@ -505,6 +514,7 @@ public final class Boot {
             @Override
             public java.nio.file.FileVisitResult preVisitDirectory(Path dir,
                     java.nio.file.attribute.BasicFileAttributes attrs) {
+                if (attrs.isSymbolicLink()) return java.nio.file.FileVisitResult.SKIP_SUBTREE;
                 try {
                     Files.createDirectories(base.resolve(payload.relativize(dir)));
                 } catch (Throwable ignored) {
@@ -516,6 +526,7 @@ public final class Boot {
             @Override
             public java.nio.file.FileVisitResult visitFile(Path file,
                     java.nio.file.attribute.BasicFileAttributes attrs) {
+                if (attrs.isSymbolicLink()) return java.nio.file.FileVisitResult.CONTINUE;
                 try {
                     Path out = base.resolve(payload.relativize(file));
                     Files.createDirectories(out.getParent());
@@ -527,19 +538,6 @@ public final class Boot {
             }
         });
         return failed[0];
-    }
-
-    private static void deleteTree(Path dir) {
-        if (dir == null || !Files.exists(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
-        try (java.util.stream.Stream<Path> stream = Files.walk(dir)) {
-            stream.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (Throwable ignored) {
-                }
-            });
-        } catch (Throwable ignored) {
-        }
     }
 
     private static void fail(String text, Throwable t) {

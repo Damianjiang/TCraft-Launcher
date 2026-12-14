@@ -133,15 +133,17 @@ public final class LevelDat {
                 int n = in.readInt();
                 if (n < 0 || n > 4 * 1024 * 1024) throw new IOException(Lang.t("整型数组过大"));
                 charge(dataBudget, 4L * n, Lang.t("NBT 数据过多"));
-                for (int i = 0; i < n; i++) in.readInt();
-                return null;
+                int[] arr = new int[n];
+                for (int i = 0; i < n; i++) arr[i] = in.readInt();
+                return arr;
             }
             case 12: {
                 int n = in.readInt();
                 if (n < 0 || n > 4 * 1024 * 1024) throw new IOException(Lang.t("长整型数组过大"));
                 charge(dataBudget, 8L * n, Lang.t("NBT 数据过多"));
-                for (int i = 0; i < n; i++) in.readLong();
-                return null;
+                long[] arr = new long[n];
+                for (int i = 0; i < n; i++) arr[i] = in.readLong();
+                return arr;
             }
             default:
                 throw new IOException(Lang.t("未知标签类型 ") + type);

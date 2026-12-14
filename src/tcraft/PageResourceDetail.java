@@ -60,7 +60,7 @@ public class PageResourceDetail implements Page {
     @Override
     public Node left() {
         VBox panel = new VBox(0);
-        panel.setPadding(new Insets(18, 0, 0, 0));
+        panel.setPadding(new Insets(14, 12, 10, 12));
         panel.setMaxWidth(Double.MAX_VALUE);
         panel.setMaxHeight(Double.MAX_VALUE);
         String[][] cats = {
@@ -70,10 +70,10 @@ public class PageResourceDetail implements Page {
             Label group = c[0].equals("Mod") ? Ui.label("社区资源", 12, Theme.text) : null;
             if (group != null) {
                 group.setOpacity(0.6);
-                VBox.setMargin(group, new Insets(20, 5, 4, 13));
+                VBox.setMargin(group, new Insets(16, 5, 4, 2));
                 panel.getChildren().add(group);
             }
-            Ui.ListItem item = new Ui.ListItem(Theme.icon(c[1], 17, Theme.text), c[0], null, 36);
+            Ui.ListItem item = new Ui.ListItem(Theme.icon(c[1], 17, Theme.text), c[0], null, 34);
             item.setOnMouseClicked(e -> {
                 data.downloadCategory = c[0];
                 win.openPage("download", true);
@@ -100,10 +100,10 @@ public class PageResourceDetail implements Page {
         VBox.setMargin(intro, new Insets(0, 0, 15, 0));
         page.getChildren().add(intro);
 
-        hintAlternativeText = Ui.label("", 12.5, Color.web("#1c5aa8"));
+        hintAlternativeText = Ui.label("", 12.5, Theme.dark ? Theme.accentLight : Color.web("#1c5aa8"));
         hintAlternativeText.setWrapText(true);
         hintAlternative = Ui.hint("", 0);
-        hintAlternative.getChildren().setAll(Theme.icon("info", 16, Color.web("#1c5aa8")), hintAlternativeText);
+        hintAlternative.getChildren().setAll(Theme.icon("info", 16, Theme.dark ? Theme.accentLight : Color.web("#1c5aa8")), hintAlternativeText);
         hintAlternative.setCursor(Cursor.HAND);
         hintAlternative.setOnMouseClicked(e -> hintAlternativeClick());
         hintAlternative.setManaged(false);
@@ -274,7 +274,7 @@ public class PageResourceDetail implements Page {
         err.setAlignment(Pos.CENTER);
         err.setPadding(new Insets(30, 20, 30, 20));
         err.setMaxWidth(470);
-        err.getChildren().add(Theme.icon("triangle-alert", 34, Color.web("#9a6512")));
+        err.getChildren().add(Theme.icon("triangle-alert", 34, Theme.dark ? Theme.orange : Color.web("#9a6512")));
         Label msg = Ui.label(Lang.t("获取版本列表失败：") + loadError, 13, Theme.text);
         msg.setWrapText(true);
         msg.setTextAlignment(javafx.scene.text.TextAlignment.CENTER);
@@ -656,7 +656,7 @@ public class PageResourceDetail implements Page {
     private Node releaseIcon(int type) {
         return switch (type) {
             case 0 -> Theme.icon("circle-check", 17, Color.web("#1f7a45"));
-            case 1 -> Theme.icon("flask-conical", 17, Color.web("#9a6512"));
+            case 1 -> Theme.icon("flask-conical", 17, Theme.dark ? Theme.orange : Color.web("#9a6512"));
             default -> Theme.icon("flask-conical", 17, Color.web("#a52a2a"));
         };
     }
@@ -688,17 +688,6 @@ public class PageResourceDetail implements Page {
         win.reloadPage();
     }
 
-    private String typeName(String type) {
-        return switch (type) {
-            case "modpack" -> "整合包";
-            case "datapack" -> "数据包";
-            case "resourcepack" -> "资源包";
-            case "shader" -> "光影包";
-            case "world" -> "世界";
-            default -> "Mod";
-        };
-    }
-
     private String subFolder(String type) {
         return switch (type) {
             case "modpack" -> "modpacks";
@@ -711,12 +700,13 @@ public class PageResourceDetail implements Page {
     }
 
     private String instanceLoaderKey(Data.Instance ins) {
-        if (ins == null || ins.loader == null || ins.loader.isEmpty() || ins.loader.equals("原版")) return "";
+        if (ins == null || ins.loader == null || ins.loader.isEmpty() || Data.Instance.VANILLA.equals(ins.loader)) return "";
+        if ("LegacyFabric".equalsIgnoreCase(ins.loader)) return "fabric";
         return ins.loader.toLowerCase(java.util.Locale.ROOT);
     }
 
     private boolean versionCompatible(List<String> gameVersions, String vanilla) {
-        if (gameVersions.isEmpty() || gameVersions.contains("未知版本")) return true;
+        if (gameVersions.isEmpty() || gameVersions.contains(ResourceVersion.UNKNOWN_VERSION)) return true;
         if (vanilla == null || vanilla.isEmpty()) return true;
         if (gameVersions.contains(vanilla)) return true;
         int drop = ResourceVersion.versionDrop(vanilla);
@@ -743,7 +733,7 @@ public class PageResourceDetail implements Page {
 
     private boolean instanceSuitable(Data.Instance ins, ResourceVersion file, List<String> allowed) {
         if ((file.resourceType.equals("mod") || file.resourceType.equals("datapack"))
-                && !versionCompatible(file.gameVersions, ins.version)) {
+                && !versionCompatible(file.gameVersions, InstanceMeta.gameVersion(ins))) {
             return false;
         }
         if (allowed.isEmpty()) return true;
@@ -801,7 +791,7 @@ public class PageResourceDetail implements Page {
 
     private void save(ResourceVersion file) {
         String type = file.resourceType;
-        String desc = typeName(type);
+        String desc = ResourceInfo.typeLabel(type);
         if (type.equals("modpack")) {
             Platform.runLater(() -> {
                 FileChooser chooser = new FileChooser();
@@ -887,11 +877,11 @@ public class PageResourceDetail implements Page {
         StackPane cancel = Ui.button("取消", Ui.BTN_NORMAL, win::closeModal);
         StackPane skip = Ui.button("仅下载原资源", Ui.BTN_NORMAL, () -> {
             win.closeModal();
-            startDownloadTask(typeName(file.resourceType), file, target, new ArrayList<>());
+            startDownloadTask(ResourceInfo.typeLabel(file.resourceType), file, target, new ArrayList<>());
         });
         StackPane ok = Ui.button("一并下载", Ui.BTN_THEME, () -> {
             win.closeModal();
-            startDownloadTask(typeName(file.resourceType), file, target, deps);
+            startDownloadTask(ResourceInfo.typeLabel(file.resourceType), file, target, deps);
         });
         buttons.getChildren().addAll(cancel, skip, ok);
         card.getChildren().addAll(title, body, buttons);
@@ -980,7 +970,8 @@ public class PageResourceDetail implements Page {
                     }
                     if (openAfterDone) openFolderQuiet(installed != null ? installed : target.getParent());
                 });
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                // Errors must not leave the task stuck in RUNNING
                 task.subs.forEach(sub -> {
                     if (sub.state == Tasks.State.RUNNING) sub.state = Tasks.State.FAILED;
                 });
@@ -993,7 +984,6 @@ public class PageResourceDetail implements Page {
                     task.error = task.stage;
                     Platform.runLater(() -> win.toast("下载失败", task.stage, 3));
                 }
-            } finally {
             }
         });
     }
@@ -1058,10 +1048,10 @@ public class PageResourceDetail implements Page {
             }
             return target;
         } catch (java.io.IOException | RuntimeException e) {
-            deleteTree(target);
+            Io.deleteTree(target);
             throw e;
         } finally {
-            deleteTree(temp);
+            Io.deleteTree(temp);
         }
     }
 
@@ -1126,19 +1116,6 @@ public class PageResourceDetail implements Page {
                     throw new RuntimeException(e);
                 }
             });
-        }
-    }
-
-    private static void deleteTree(Path dir) {
-        if (dir == null || !Files.exists(dir)) return;
-        try (var walk = Files.walk(dir)) {
-            walk.sorted(Comparator.reverseOrder()).forEach(path -> {
-                try {
-                    Files.deleteIfExists(path);
-                } catch (java.io.IOException ignored) {
-                }
-            });
-        } catch (java.io.IOException ignored) {
         }
     }
 
@@ -1247,7 +1224,7 @@ public class PageResourceDetail implements Page {
             for (Data.Instance ins : data.instances) {
                 String modsDir = Paths.get(folderOf(ins), "mods").toAbsolutePath().toString();
                 if (modsDir.equals(absTarget)) {
-                    instanceVanilla = ins.version;
+                    instanceVanilla = InstanceMeta.gameVersion(ins);
                     instanceLoader = instanceLoaderKey(ins);
                     break;
                 }
@@ -1374,35 +1351,7 @@ public class PageResourceDetail implements Page {
     }
 
     private Node iconNode(String url, double size) {
-        String u = url == null ? "" : url.trim();
-        StackPane box = new StackPane();
-        box.setMinSize(size, size);
-        box.setPrefSize(size, size);
-        box.setMaxSize(size, size);
-        box.setBackground(Ui.fill(Theme.halfWhite, 8));
-        if (!u.startsWith("http")) {
-            box.getChildren().add(Ui.image(u.isEmpty() ? "NoIcon.png" : u, size, size, true));
-            return box;
-        }
-        javafx.scene.image.Image cached = RemoteImages.cached(u, size);
-        if (cached != null) {
-            box.getChildren().add(imageView(cached, size));
-            return box;
-        }
-        box.getChildren().add(Ui.image("NoIcon.png", size, size, true));
-        RemoteImages.load(u, size, img -> {
-            if (img != null) box.getChildren().setAll(imageView(img, size));
-        });
-        return box;
-    }
-
-    private static javafx.scene.image.ImageView imageView(javafx.scene.image.Image img, double size) {
-        javafx.scene.image.ImageView iv = new javafx.scene.image.ImageView(img);
-        iv.setFitWidth(size);
-        iv.setFitHeight(size);
-        iv.setPreserveRatio(true);
-        iv.setSmooth(true);
-        return iv;
+        return RemoteImages.imageNode(url, size, 8);
     }
 
     private void openFolderQuiet(Path dir) {

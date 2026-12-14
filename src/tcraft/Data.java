@@ -38,6 +38,7 @@ public final class Data {
     }
 
     public static class Instance {
+        public static final String VANILLA = "原版";
         public String name;
         public String version;
         public String loader;
@@ -75,7 +76,7 @@ public final class Data {
             if (description != null && !description.isEmpty()) return renderedSummary(description);
             StringBuilder sb = new StringBuilder();
             sb.append(Lang.t("正式版 ")).append(version);
-            if (loader != null && !loader.isEmpty() && !"原版".equals(loader)) {
+            if (loader != null && !loader.isEmpty() && !VANILLA.equals(loader)) {
                 sb.append(Lang.t("，")).append(loader);
                 if (loaderVersion != null) sb.append(" ").append(loaderVersion);
             }
@@ -323,7 +324,25 @@ public final class Data {
         int hidden = 0;
         for (Instance ins : instances) {
             String folder = ins.folder != null && !ins.folder.isEmpty() ? ins.folder : gameDir;
-            Path json = Paths.get(folder, "versions", ins.version, ins.version + ".json");
+            String version = ins.version == null ? "" : ins.version.trim();
+            // A missing or path-like version would crash Paths.get or escape versions/
+            if (version.isEmpty() || version.contains("..") || version.indexOf('/') >= 0
+                    || version.indexOf('\\') >= 0) {
+                orphanInstances.add(ins);
+                hidden++;
+                log.add("[TCL] 本次会话隐藏配置不完整的实例：" + ins.name);
+                continue;
+            }
+            Path json;
+            try {
+                ins.version = version;
+                json = Paths.get(folder, "versions", version, version + ".json");
+            } catch (RuntimeException e) {
+                orphanInstances.add(ins);
+                hidden++;
+                log.add("[TCL] 本次会话隐藏路径无效的实例：" + ins.name);
+                continue;
+            }
             if (Files.isRegularFile(json)) {
                 keep.add(ins);
             } else {
@@ -1050,9 +1069,12 @@ public final class Data {
                 if (!Files.isRegularFile(dir.resolve(name + ".json"))) return;
                 boolean exists = false;
                 for (Instance i : instances) {
-                    // 已登记的版本目录不重复生成
-                    if (i.folder != null && i.folder.equals(gameDir)
-                            && (i.name.equals(name) || name.equals(i.version))) exists = true;
+                    // An empty folder means the default game directory
+                    String folder = i.folder == null || i.folder.isEmpty() ? gameDir : i.folder;
+                    if (samePath(folder, gameDir) && (i.name.equals(name) || name.equals(i.version))) {
+                        exists = true;
+                        break;
+                    }
                 }
                 if (exists) return;
                 String lower = name.toLowerCase(java.util.Locale.ROOT);
@@ -1194,7 +1216,7 @@ public final class Data {
         }
     }
 
-    public int getInt(String key, int def) {
+    public synchronized int getInt(String key, int def) {
         try {
             return Integer.parseInt(props.getProperty(key, String.valueOf(def)));
         } catch (Exception e) {
@@ -1202,18 +1224,18 @@ public final class Data {
         }
     }
 
-    public boolean getBool(String key, boolean def) {
+    public synchronized boolean getBool(String key, boolean def) {
         return Boolean.parseBoolean(props.getProperty(key, String.valueOf(def)));
     }
 
     public boolean crashAnalysisEnabled() {
-        if (props.getProperty("LaunchCrashAnalysis") != null) {
+        if (get("LaunchCrashAnalysis", null) != null) {
             return getBool("LaunchCrashAnalysis", true);
         }
         return !getBool("LaunchAdvanceDisableCrashAnalysis", false);
     }
 
-    public String get(String key, String def) {
+    public synchronized String get(String key, String def) {
         return props.getProperty(key, def);
     }
 
@@ -1231,10 +1253,6 @@ public final class Data {
                 t.setDaemon(true);
                 return t;
             });
-
-    void setRuntime(String key, String value) {
-        props.setProperty(key, clampValue(value));
-    }
 
     private static String clampValue(Object value) {
         String text = String.valueOf(value);
@@ -1274,15 +1292,34 @@ public final class Data {
     }
 
     // Synchronous write used on shutdown so the last change is not lost
-    public void flushSave() {
+    public boolean flushSave() {
         synchronized (this) {
             if (saveTask != null) {
                 saveTask.cancel();
                 saveTask = null;
             }
-            if (!saveDirty) return;
+            if (!saveDirty) return true;
         }
-        writeNow();
+        // Retry a few times so a change made during the write is not left in memory
+        for (int i = 0; i < 3; i++) {
+            if (!writeNow()) break;
+            synchronized (this) {
+                if (!saveDirty) return true;
+            }
+        }
+        return false;
+    }
+
+    // Stop the deferred-save timer and writer pool on app exit
+    public void shutdown() {
+        synchronized (this) {
+            if (saveTask != null) {
+                saveTask.cancel();
+                saveTask = null;
+            }
+        }
+        saveTimer.cancel();
+        saveExecutor.shutdownNow();
     }
 
     public String instanceKey(String key) {
@@ -1324,11 +1361,23 @@ public final class Data {
         // snapshot first; keep previous state if parsing aborts
         Properties previous = new Properties();
         previous.putAll(props);
+        // A parse failure can also leave lists and selection half-cleared; roll them back too
+        List<Account> accountSnap = new ArrayList<>(accounts);
+        List<Instance> instanceSnap = new ArrayList<>(instances);
+        List<FolderItem> folderSnap = new ArrayList<>(folders);
+        List<Favorite> favoriteSnap = new ArrayList<>(favorites);
+        List<Instance> orphanSnap = new ArrayList<>(orphanInstances);
+        int selectedAccountSnap = selectedAccount;
+        int selectedInstanceSnap = selectedInstance;
+        String gameDirSnap = gameDir;
+        String javaPathSnap = javaPath;
+        int langSnap = Lang.setting;
         try {
             // 清旧键 防导入残留叠加
             props.clear();
             if (!Files.exists(configPath)) {
-                props.setProperty("UiThemePreset", "-1");                props.setProperty("UiAutoThemeFromBackground", "true");
+                props.setProperty("UiThemePreset", "-1");
+                props.setProperty("UiAutoThemeFromBackground", "true");
                 props.setProperty("UiBackgroundOpacity", "1000");
                 props.setProperty("UiBackgroundBlur", "0");
                 props.setProperty("UiBackgroundSuit", "0");
@@ -1405,81 +1454,114 @@ public final class Data {
                 props.setProperty("LaunchIsolationMigrated", "true");
             }
             Lang.setMode(getInt("SystemLanguage", 0));
-            int count = Math.max(0, Math.min(10000, getInt("account.count", 0)));
-            accounts.clear();
-            for (int i = 0; i < count; i++) {
-                String raw = props.getProperty("account." + i);
-                if (raw == null) continue;
-                String[] p = raw.split("\\|", -1);
-                if (p.length >= 4) {
-                    Account a = new Account(p[0], p[1], p[2], Boolean.parseBoolean(p[3]));
-                    if (p.length >= 6) {
-                        a.accessToken = p[4];
-                        a.userType = p[5];
-                    }
-                    if (p.length >= 7) a.clientToken = p[6];
-                    if (p.length >= 8) a.server = p[7];
-                    if (p.length >= 9) a.refreshToken = p[8];
-                    if (p.length >= 10) {
-                        try {
-                            a.expiresAt = Long.parseLong(p[9]);
-                        } catch (Exception ignored) {
-                        }
-                    }
-                    if (p.length >= 11) a.loginName = p[10];
-                    accounts.add(a);
-                }
-            }
-            selectedAccount = getInt("account.selected", 0);
-            int icount = Math.max(0, Math.min(10000, getInt("instance.count", 0)));
-            instances.clear();
-            // stale orphans from the previous config would be re-saved by save()
-            orphanInstances.clear();
-            for (int i = 0; i < icount; i++) {
-                String raw = props.getProperty("instance." + i);
-                if (raw == null) continue;
-                String[] p = raw.split("\\|", -1);
-                if (p.length >= 9) {
-                    Instance ins = new Instance(p[0], p[1], p[2], p[3], p[4], p[5],
-                            parseLong(p[6]), Boolean.parseBoolean(p[7]), p[8]);
-                    if (p.length >= 10) ins.isolation = (int) parseLong(p[9]);
-                    // 旧格式无 addedAt 回退 lastPlayed
-                    long added = p.length >= 11 ? parseLong(p[10]) : 0;
-                    ins.addedAt = added > 0 ? added : ins.lastPlayed;
-                    instances.add(ins);
-                }
-            }
-            migrateLegacyIsolation();
-            selectedInstance = getInt("instance.selected", 0);
-            folders.clear();
-            int foldCount = Math.max(0, Math.min(5000, getInt("folder.count", 0)));
-            for (int i = 0; i < foldCount; i++) {
-                String raw = props.getProperty("folder." + i);
-                if (raw == null) continue;
-                String[] p = raw.split("\\|", -1);
-                if (p.length >= 2) folders.add(new FolderItem(p[0], p[1]));
-            }
-            String folderPath = get("folder.current", "");
-            // 迁移来的空目录或非法路径文本回落到新的默认游戏目录
-            if (!folderPath.isEmpty() && (!validPath(folderPath)
-                    || (isStockMinecraft(folderPath) && !stockVersionsExist(folderPath)))) {
-                folderPath = defaultGameDir();
-            }
-            if (folders.isEmpty() && !folderPath.isEmpty()) folders.add(new FolderItem("当前文件夹", folderPath));
-            if (!folderPath.isEmpty()) gameDir = folderPath;
-            javaPath = get("java.path", javaPath);
-            favorites.clear();
-            int fc = Math.max(0, Math.min(5000, getInt("favorite.count", 0)));
-            for (int i = 0; i < fc; i++) {
-                String f = props.getProperty("favorite." + i);
-                if (f != null && !f.isEmpty()) favorites.add(Favorite.decode(f));
-            }
+            loadAccountsFromProps();
+            loadInstancesFromProps();
+            loadFoldersFromProps();
+            loadFavoritesFromProps();
         } catch (Exception e) {
             props.clear();
             props.putAll(previous);
+            accounts.clear();
+            accounts.addAll(accountSnap);
+            instances.clear();
+            instances.addAll(instanceSnap);
+            folders.clear();
+            folders.addAll(folderSnap);
+            favorites.clear();
+            favorites.addAll(favoriteSnap);
+            orphanInstances.clear();
+            orphanInstances.addAll(orphanSnap);
+            selectedAccount = selectedAccountSnap;
+            selectedInstance = selectedInstanceSnap;
+            gameDir = gameDirSnap;
+            javaPath = javaPathSnap;
+            Lang.setMode(langSnap);
             Errors.error("配置加载异常，部分数据使用默认值", e, Errors.Behavior.NONE);
         }
     }
+
+    private void loadAccountsFromProps() {
+        int count = Math.max(0, Math.min(10000, getInt("account.count", 0)));
+        accounts.clear();
+        for (int i = 0; i < count; i++) {
+            String raw = props.getProperty("account." + i);
+            if (raw == null) continue;
+            String[] p = raw.split("\\|", -1);
+            if (p.length >= 4) {
+                Account a = new Account(p[0], p[1], p[2], Boolean.parseBoolean(p[3]));
+                if (p.length >= 6) {
+                    a.accessToken = p[4];
+                    a.userType = p[5];
+                }
+                if (p.length >= 7) a.clientToken = p[6];
+                if (p.length >= 8) a.server = p[7];
+                if (p.length >= 9) a.refreshToken = p[8];
+                if (p.length >= 10) {
+                    try {
+                        a.expiresAt = Long.parseLong(p[9]);
+                    } catch (Exception ignored) {
+                    }
+                }
+                if (p.length >= 11) a.loginName = p[10];
+                accounts.add(a);
+            }
+        }
+        selectedAccount = getInt("account.selected", 0);
+    }
+
+    private void loadInstancesFromProps() {
+        int icount = Math.max(0, Math.min(10000, getInt("instance.count", 0)));
+        instances.clear();
+        // stale orphans from the previous config would be re-saved by save()
+        orphanInstances.clear();
+        for (int i = 0; i < icount; i++) {
+            String raw = props.getProperty("instance." + i);
+            if (raw == null) continue;
+            String[] p = raw.split("\\|", -1);
+            if (p.length >= 9) {
+                Instance ins = new Instance(p[0], p[1], p[2], p[3], p[4], p[5],
+                        parseLong(p[6]), Boolean.parseBoolean(p[7]), p[8]);
+                if (p.length >= 10) ins.isolation = (int) parseLong(p[9]);
+                // old format has no addedAt, fall back to lastPlayed
+                long added = p.length >= 11 ? parseLong(p[10]) : 0;
+                ins.addedAt = added > 0 ? added : ins.lastPlayed;
+                instances.add(ins);
+            }
+        }
+        migrateLegacyIsolation();
+        selectedInstance = getInt("instance.selected", 0);
+    }
+
+    private void loadFoldersFromProps() {
+        folders.clear();
+        int foldCount = Math.max(0, Math.min(5000, getInt("folder.count", 0)));
+        for (int i = 0; i < foldCount; i++) {
+            String raw = props.getProperty("folder." + i);
+            if (raw == null) continue;
+            String[] p = raw.split("\\|", -1);
+            if (p.length >= 2) folders.add(new FolderItem(p[0], p[1]));
+        }
+        String folderPath = get("folder.current", "");
+        // migrated empty or invalid folder text falls back to the new default
+        if (!folderPath.isEmpty() && (!validPath(folderPath)
+                || (isStockMinecraft(folderPath) && !stockVersionsExist(folderPath)))) {
+            folderPath = defaultGameDir();
+        }
+        if (folders.isEmpty() && !folderPath.isEmpty()) folders.add(new FolderItem("当前文件夹", folderPath));
+        if (!folderPath.isEmpty()) gameDir = folderPath;
+        javaPath = get("java.path", javaPath);
+    }
+
+    private void loadFavoritesFromProps() {
+        favorites.clear();
+        int fc = Math.max(0, Math.min(5000, getInt("favorite.count", 0)));
+        for (int i = 0; i < fc; i++) {
+            String f = props.getProperty("favorite." + i);
+            if (f != null && !f.isEmpty()) favorites.add(Favorite.decode(f));
+        }
+    }
+
+
 
     // 配置里的路径文本可能来自旧版本或手工编辑，非法字符不能拖垮启动
     private static boolean validPath(String text) {
@@ -1550,6 +1632,12 @@ public final class Data {
             });
         } catch (java.util.concurrent.RejectedExecutionException e) {
             saveQueued.set(false);
+            // Pool is closed or rejected: fall back to a synchronous write so the dirty state is not lost
+            try {
+                Log.error("配置后台保存被拒绝，已回退同步落盘：" + Log.describe(e));
+            } catch (Throwable ignored) {
+            }
+            writeNow();
         }
     }
 
@@ -1654,12 +1742,7 @@ public final class Data {
                     out.write(payload);
                 }
                 restrictPermissions(tmp);
-                try {
-                    Files.move(tmp, configPath, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                            java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-                } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                    Files.move(tmp, configPath, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                }
+                Io.moveAtomic(tmp, configPath);
                 writtenSeq = seq;
             }
             restrictPermissions(configPath);
@@ -1755,7 +1838,7 @@ public final class Data {
             applyProxyProps();
         } finally {
             // 老连接仍是旧代理配置
-            if (INSTANCE != null) Http.rebuild();
+            Http.rebuild();
         }
     }
 
@@ -1877,12 +1960,7 @@ public final class Data {
                 out.store(os, "TCraft Launcher JavaFX export (tokens removed)");
             }
             restrictPermissions(tmp);
-            try {
-                Files.move(tmp, outPath, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(tmp, outPath, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
+            Io.moveAtomic(tmp, outPath);
             restrictPermissions(outPath);
             return true;
         } catch (Exception e) {
@@ -1946,12 +2024,7 @@ public final class Data {
                 incoming.store(out, "TCraft Launcher JavaFX");
             }
             restrictPermissions(importTmp);
-            try {
-                Files.move(importTmp, configPath, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(importTmp, configPath, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
+            Io.moveAtomic(importTmp, configPath);
             restrictPermissions(configPath);
             load();
             if (!dropped.isEmpty()) {

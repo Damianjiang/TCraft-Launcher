@@ -22,7 +22,6 @@ public final class Inst {
         if (!legacyFabric.isEmpty()) return "LegacyFabric";
         if (!liteLoader.isEmpty()) return "LiteLoader";
         if (!optiFine.isEmpty()) return "OptiFine";
-        if (!cleanroom.isEmpty() || !labyMod.isEmpty()) return "原版";
         return "原版";
     }
 

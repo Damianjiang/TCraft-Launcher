@@ -100,7 +100,7 @@ final class PluginDev {
             throw new IllegalArgumentException("插件 id 只能使用字母、数字、点、下划线、短横线，长度 2–64");
         }
         String name = blank(nameInput) ? id : nameInput.trim();
-        String author = blank(authorInput) ? "Damian2012" : authorInput.trim();
+        String author = blank(authorInput) ? "TCraftLauncher 开发组" : authorInput.trim();
         String main = blank(mainInput) ? id.replaceAll("[^A-Za-z0-9]", "") + "Plugin" : mainInput.trim();
         String className = main.contains(".") ? main.substring(main.lastIndexOf('.') + 1) : main;
         String packageName = main.contains(".") ? main.substring(0, main.lastIndexOf('.')) : "";
@@ -293,9 +293,9 @@ final class PluginDev {
                             TextField model = Widgets.field("模型，例如 gpt-4o-mini");
                             model.setText(ctx.storage().get("model", "gpt-4o-mini"));
                             PasswordField apiKey = new PasswordField();
-                            apiKey.setPromptText(Lang.t("API Key，仅保存在当前页面"));
+                            apiKey.setPromptText("API Key，仅保存在当前页面");
                             TextArea prompt = new TextArea();
-                            prompt.setPromptText(Lang.t("输入你的需求"));
+                            prompt.setPromptText("输入你的需求");
                             prompt.setPrefRowCount(4);
                             TextArea output = new TextArea();
                             output.setEditable(false);
@@ -332,7 +332,7 @@ final class PluginDev {
                         Map<String, String> headers = Map.of(
                                 "Authorization", "Bearer " + apiKey.getText(),
                                 "Content-Type", "application/json");
-                        output.setText(Lang.t("请求中…"));
+                        output.setText("请求中…");
                         ctx.scheduler().async(() -> {
                             try {
                                 String response = ctx.network().post(url, body, headers);
@@ -347,7 +347,7 @@ final class PluginDev {
                                 ctx.scheduler().ui(() -> output.setText(finalContent));
                             } catch (Exception e) {
                                 ctx.scheduler().ui(() -> {
-                                    output.setText(Lang.t("请求失败：") + e.getMessage());
+                                    output.setText("请求失败：" + e.getMessage());
                                     ctx.log("AI 请求失败：" + e);
                                 });
                             }
@@ -464,7 +464,7 @@ final class PluginDev {
             line.setAlignment(Pos.CENTER_LEFT);
             Label key = Ui.semi(row[0], 12.5, Theme.text);
             key.setMinWidth(44);
-            Label api = Ui.label(row[1], 12, Theme.accentDark);
+            Label api = Ui.label(row[1], 12, Theme.accentText());
             api.setMinWidth(120);
             Label desc = Ui.label(row[2], 11.5, Theme.gray2);
             desc.setWrapText(true);
@@ -502,6 +502,12 @@ final class PluginDev {
     }
 
     private static String escapeJava(String value) {
-        return value.replace("\\", "\\\\").replace("\"", "\\\"");
+        return value.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t")
+                .replace("\b", "\\b")
+                .replace("\f", "\\f");
     }
 }

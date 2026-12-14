@@ -21,9 +21,20 @@ import java.util.function.Consumer;
 
 public class PageSetup implements Page {
 
+    private record ProxyCheck(boolean ok, String message) {
+    }
+
     private final MainWindow win;
     private final Data data = Data.get();
     private VBox ramDisplayHost;
+    private Timeline ramTick;
+    private Timeline logTick;
+
+    @Override
+    public void onHide() {
+        if (ramTick != null) ramTick.stop();
+        if (logTick != null) logTick.stop();
+    }
 
     public PageSetup(MainWindow win, String section) {
         this.win = win;
@@ -45,7 +56,7 @@ public class PageSetup implements Page {
     @Override
     public Node left() {
         VBox panel = new VBox(0);
-        panel.setPadding(new Insets(14, 10, 8, 12));
+        panel.setPadding(new Insets(14, 12, 10, 12));
         panel.setMaxWidth(Double.MAX_VALUE);
         panel.setMaxHeight(Double.MAX_VALUE);
         Label title = Ui.bold("设置", 21, Theme.text);
@@ -246,12 +257,7 @@ public class PageSetup implements Page {
     }
 
     private void header(VBox page, String title, String subtitle) {
-        VBox head = new VBox(5);
-        Label sub = Ui.label(subtitle, 13, Theme.text);
-        sub.setOpacity(0.55);
-        head.getChildren().addAll(Ui.bold(title, 30, Theme.text), sub);
-        VBox.setMargin(head, new Insets(0, 0, 20, 0));
-        page.getChildren().add(head);
+        Ui.pageHeader(page, title, subtitle, 20);
     }
 
     private Ui.Card addCard(VBox page, String title) {
@@ -279,6 +285,18 @@ public class PageSetup implements Page {
 
     private void buildLaunch(VBox page) {
         header(page, "启动", "版本、窗口、内存与高级启动选项。");
+        buildLaunchArgCard(page);
+        buildLaunchMemoryCard(page);
+        buildLaunchAdvancedCard(page);
+        StackPane switchBtn = Ui.extraTextButton("arrow-right", "版本独立设置", win::openInstanceSetup);
+        StackPane switchLayer = new StackPane(switchBtn);
+        switchLayer.setAlignment(Pos.CENTER);
+        switchLayer.setMaxWidth(Double.MAX_VALUE);
+        VBox.setMargin(switchLayer, new Insets(0, 0, 15, 0));
+        page.getChildren().add(switchLayer);
+    }
+
+    private void buildLaunchArgCard(VBox page) {
         Ui.Card arg = addCard(page, "启动选项");
         comboRow(arg, "默认版本隔离", ISOLATION_ITEMS, data.getInt("LaunchIsolation", 4),
                 i -> data.set("LaunchIsolation", i));
@@ -331,7 +349,9 @@ public class PageSetup implements Page {
         HBox winBox = new HBox(8, winCombo, sizeRow);
         winBox.setAlignment(Pos.CENTER_LEFT);
         arg.add(Ui.settingRow("窗口大小", winBox));
+    }
 
+    private void buildLaunchMemoryCard(VBox page) {
         Ui.Card mem = addCard(page, "内存分配");
         int ramType = data.getInt("LaunchRamType", 0);
         Ui.RadioBox auto = Ui.radioBox("自动配置", ramType == 0);
@@ -389,17 +409,18 @@ public class PageSetup implements Page {
         ramDisplayHost = new VBox(0);
         mem.add(ramDisplayHost);
         refreshMemoryDisplay(data.getInt("LaunchRam", 4096));
-        final Timeline[] ramTick = new Timeline[1];
-        ramTick[0] = new Timeline(new KeyFrame(javafx.util.Duration.seconds(2), e -> {
+        ramTick = new Timeline(new KeyFrame(javafx.util.Duration.seconds(2), e -> {
             if (page.getScene() == null) {
-                ramTick[0].stop();
+                ramTick.stop();
             } else {
                 refreshMemoryDisplay(data.getInt("LaunchRam", 4096));
             }
         }));
-        ramTick[0].setCycleCount(javafx.animation.Animation.INDEFINITE);
-        ramTick[0].play();
+        ramTick.setCycleCount(javafx.animation.Animation.INDEFINITE);
+        ramTick.play();
+    }
 
+    private void buildLaunchAdvancedCard(VBox page) {
         Ui.Card adv = addCard(page, "高级选项");
         adv.setCollapsible(true);
         adv.setCollapsed(true);
@@ -439,10 +460,11 @@ public class PageSetup implements Page {
 
         // 无缓存先占位
         List<String> javas;
+        String javaNotFound = Lang.t("未找到 Java");
         if (data.hasJavaScanCache()) {
             javas = findJavas();
         } else {
-            javas = new ArrayList<>(List.of(data.javaPath.isEmpty() ? "未找到 Java" : data.javaPath));
+            javas = new ArrayList<>(List.of(data.javaPath.isEmpty() ? javaNotFound : data.javaPath));
             Threads.start("TCL-JavaScan", () -> {
                 data.scanJavaRuntimes();
                 javafx.application.Platform.runLater(() -> {
@@ -455,7 +477,7 @@ public class PageSetup implements Page {
         ComboBox<String> javaCombo = Ui.combo(javas.toArray(new String[0]), Math.max(0, javas.indexOf(data.javaPath)));
         javaCombo.setOnAction(e -> {
             String path = javaCombo.getSelectionModel().getSelectedItem();
-            if (path == null || path.equals("未找到 Java")) return;
+            if (path == null || path.equals(javaNotFound)) return;
             if (data.javaPath.equals(path)) return;
             // javaMajor 放后台
             win.toast("正在识别 Java 版本…", path, 0);
@@ -512,14 +534,9 @@ public class PageSetup implements Page {
                     });
         }
         adv.add(Ui.hint("版本独立设置中还有更多高级选项可供调整。", 0));
-
-        StackPane switchBtn = Ui.extraTextButton("arrow-right", "版本独立设置", win::openInstanceSetup);
-        StackPane switchLayer = new StackPane(switchBtn);
-        switchLayer.setAlignment(Pos.CENTER);
-        switchLayer.setMaxWidth(Double.MAX_VALUE);
-        VBox.setMargin(switchLayer, new Insets(-5, 0, 15, 0));
-        page.getChildren().add(switchLayer);
     }
+
+
 
     private Ui.Check directCheck(String text, String key, boolean def) {
         Ui.Check box = Ui.checkBox(text, false);
@@ -544,9 +561,19 @@ public class PageSetup implements Page {
         return v == 0 ? Lang.t("自动") : v + " MB";
     }
 
+    private Label ramUsedValue;
+    private Label ramGameValue;
+    private ProgressBar ramUsedBar;
+    private ProgressBar ramGameBar;
+    private String ramUsedText = "";
+    private String ramGameText = "";
+    private double ramUsedRatio = -1;
+    private double ramGameRatio = -1;
+
     private void refreshMemoryDisplay(int gameRamMb) {
         VBox host = ramDisplayHost;
         if (host == null) return;
+        if (ramUsedValue == null) buildMemoryDisplay(host);
         long totalMb = physicalRamMb();
         long freeMb;
         try {
@@ -557,29 +584,58 @@ public class PageSetup implements Page {
             freeMb = totalMb / 2;
         }
         long usedMb = Math.max(0, totalMb - freeMb);
+        String usedText = gb(usedMb) + " / " + gb(totalMb);
+        String gameText = gameRamMb >= 1024
+                ? String.format(java.util.Locale.ROOT, "%.1f GB", gameRamMb / 1024.0)
+                : gameRamMb + " MB";
+        double usedRatio = clampRatio(usedMb / (double) Math.max(1, totalMb));
+        double gameRatio = clampRatio(gameRamMb / (double) Math.max(1, totalMb));
+        // the 2 s tick only rewrites the numbers that moved, no node rebuild
+        if (!usedText.equals(ramUsedText)) {
+            ramUsedText = usedText;
+            ramUsedValue.setText(usedText);
+        }
+        if (Math.abs(usedRatio - ramUsedRatio) >= 0.005) {
+            ramUsedRatio = usedRatio;
+            ramUsedBar.setProgress(usedRatio);
+        }
+        if (!gameText.equals(ramGameText)) {
+            ramGameText = gameText;
+            ramGameValue.setText(gameText);
+        }
+        if (Math.abs(gameRatio - ramGameRatio) >= 0.005) {
+            ramGameRatio = gameRatio;
+            ramGameBar.setProgress(gameRatio);
+        }
+    }
+
+    private void buildMemoryDisplay(VBox host) {
+        ramUsedValue = Ui.bold("", 15, Theme.text);
+        ramGameValue = Ui.bold("", 15, Theme.text);
+        ramUsedBar = new ProgressBar(0.02);
+        ramGameBar = new ProgressBar(0.02);
         HBox bars = new HBox(24);
         bars.getChildren().addAll(
-                memoryBox("已使用内存", gb(usedMb) + " / " + gb(totalMb),
-                        usedMb / (double) Math.max(1, totalMb)),
-                memoryBox("游戏分配", gameRamMb >= 1024 ? String.format(java.util.Locale.ROOT, "%.1f GB", gameRamMb / 1024.0)
-                                : gameRamMb + " MB",
-                        gameRamMb / (double) Math.max(1, totalMb)));
+                memoryBox("已使用内存", ramUsedValue, ramUsedBar),
+                memoryBox("游戏分配", ramGameValue, ramGameBar));
         host.getChildren().setAll(bars);
+    }
+
+    private static double clampRatio(double ratio) {
+        return Math.max(0.02, Math.min(1, ratio));
     }
 
     private static String gb(long mb) {
         return mb >= 1024 ? String.format(java.util.Locale.ROOT, "%.1f GB", mb / 1024.0) : mb + " MB";
     }
 
-    private VBox memoryBox(String title, String value, double ratio) {
+    private VBox memoryBox(String title, Label value, ProgressBar bar) {
         VBox box = new VBox(4);
         box.setMinWidth(180);
         Label t = Ui.label(title, 11, Theme.gray2);
-        Label v = Ui.bold(value, 15, Theme.text);
-        ProgressBar bar = new ProgressBar(Math.max(0.02, Math.min(1, ratio)));
         bar.setPrefWidth(170);
         bar.setPrefHeight(7);
-        box.getChildren().addAll(t, v, bar);
+        box.getChildren().addAll(t, value, bar);
         return box;
     }
 
@@ -627,8 +683,25 @@ public class PageSetup implements Page {
 
     private void buildUi(VBox page) {
         header(page, "个性化", "主题、背景、声音与外观。改动自动保存，外观类设置即时生效。");
+        buildThemeCard(page);
+        buildMenuCards(page);
+        buildDetailCard(page);
+        buildFontCard(page);
+        buildHiddenCard(page);
+        buildCustomThemeCard(page);
+        buildBackgroundCard(page);
+        buildSoundCard(page);
+    }
+
+    private void buildThemeCard(VBox page) {
         Ui.Card theme = addCard(page, "主题与配色");
         theme.add(Ui.label("主题的强调色会应用到按钮、滑块与选中态，切换后立即生效。", 12, Theme.gray2));
+        Ui.Check darkMode = Ui.checkBox("深色模式", Theme.dark());
+        darkMode.setOnAction(() -> {
+            Theme.setDarkMode(darkMode.isSelected());
+            win.toast("外观已切换", darkMode.isSelected() ? "深色模式" : "浅色模式", 1);
+        });
+        theme.add(Ui.settingRow("界面配色", darkMode, "深色模式会同步切换面板、卡片、输入框与弹窗的配色。"));
         if (!Theme.nextHiddenThemeName().isEmpty()) {
             int left = Theme.launchesToNextUnlock(data.getInt("SystemCount", 0));
             // 键须与 res 表完全一致
@@ -674,7 +747,9 @@ public class PageSetup implements Page {
             data.set("UiLauncherTransparent", (int) (v * 10 - 400));
             win.applyWindowOpacity();
         }, "%");
+    }
 
+    private void buildMenuCards(VBox page) {
         // JavaFX 没有独立的弹卡透明度
         Ui.Card menu = addCard(page, "弹出菜单");
         Ui.Check menuAnim = Ui.checkBox("启用弹出菜单动画效果", false);
@@ -690,7 +765,9 @@ public class PageSetup implements Page {
             win.rebuildUi();
         });
         listBtn.add(buttons, Ui.label("开启后按钮会一直占住右侧空间，列表标题可显示的宽度会略微变窄。", 12, Theme.gray3));
+    }
 
+    private void buildDetailCard(VBox page) {
         Ui.Card detail = addCard(page, "界面细节");
         sliderRow(detail, "窗口圆角", 0, 24, data.getInt("UiWindowRadius", 6), v -> {
             data.set("UiWindowRadius", v.intValue());
@@ -775,7 +852,9 @@ public class PageSetup implements Page {
                 : data.getInt("UiMaxFps", 0) == 144 ? 5 : 6), i -> {
                     data.set("UiMaxFps", new int[]{0, 30, 60, 90, 120, 144, 240}[i]);
                 });
+    }
 
+    private void buildFontCard(VBox page) {
         Ui.Card fontCard = addCard(page, "字体");
         Theme.ensureUserFonts();
         java.util.List<String> fontOpts = new ArrayList<>();
@@ -825,7 +904,9 @@ public class PageSetup implements Page {
         fontCard.add(fontButtons);
         fontCard.add(Ui.hint("把 .ttf / .otf 字体放进 游戏目录/TCL/Fonts 后点「重新加载字体」，"
                 + "即可在列表中选择；macOS / Linux 会自动使用系统自带的苹方 / Noto Sans CJK。", 0));
+    }
 
+    private void buildHiddenCard(VBox page) {
         Ui.Card hidden = addCard(page, "功能隐藏");
         String[][] pages = {
                 {"启动页", "UiHiddenLaunch"},
@@ -890,7 +971,9 @@ public class PageSetup implements Page {
             hidden.setVisible(false);
             hidden.setManaged(false);
         }
+    }
 
+    private void buildCustomThemeCard(VBox page) {
         int preset = data.getInt("UiThemePreset", -1);
         if (preset == 14) {
             Ui.Card customTheme = addCard(page, "自定义主题色");
@@ -915,7 +998,9 @@ public class PageSetup implements Page {
             }, "°");
             deltaBar.setOnMouseReleased(e -> win.rebuildUi());
         }
+    }
 
+    private void buildBackgroundCard(VBox page) {
         boolean videoMode = data.getInt("UiBackgroundType", 0) == 1;
         int videoCount = win.scanVideos().size();
         int imageCount = countPictures();
@@ -972,7 +1057,7 @@ public class PageSetup implements Page {
             });
             bg.add(Ui.settingRow("自动轮播", rotateCombo));
 
-            sliderRow(bg, "不透明度", 0, 100, data.getInt("UiBackgroundOpacity", 1000) / 10, v -> {
+            sliderRow(bg, "不透明度", 0, 100, data.getInt("UiBackgroundOpacity", 1000) / 10.0, v -> {
                 data.set("UiBackgroundOpacity", (int) (v * 10));
                 win.applyBackground();
             }, "%");
@@ -1021,7 +1106,7 @@ public class PageSetup implements Page {
 
         mark = bg.content.getChildren().size();
         if (videoCount > 0) {
-            sliderRow(bg, "音量", 0, 100, data.getInt("UiVideoVolume", 500) / 10, v -> {
+            sliderRow(bg, "音量", 0, 100, data.getInt("UiVideoVolume", 500) / 10.0, v -> {
                 data.set("UiVideoVolume", (int) Math.round(v * 10));
                 win.updateVideoAudio();
             }, "%");
@@ -1061,7 +1146,9 @@ public class PageSetup implements Page {
 
         bg.add(imageBox, videoBox);
         applyMode.run();
+    }
 
+    private void buildSoundCard(VBox page) {
         Ui.Card sound = addCard(page, "背景音乐");
         sliderRow(sound, "音量", 0, 100, Music.volumePercent(), v -> {
             data.set("UiVolume", v.intValue());
@@ -1167,22 +1254,8 @@ public class PageSetup implements Page {
     }
 
     private void clearBackgroundFolder() {
-        int removed = 0;
         try {
-            Path dir = Paths.get(data.gameDir, "TCL", "Pictures");
-            if (Files.isDirectory(dir) && !Files.isSymbolicLink(dir)) {
-                try (var s = Files.list(dir)) {
-                    var it = s.filter(Files::isRegularFile).iterator();
-                    while (it.hasNext()) {
-                        Path p = it.next();
-                        try {
-                            Files.delete(p);
-                            removed++;
-                        } catch (Exception ignored) {
-                        }
-                    }
-                }
-            }
+            int removed = Io.clearFiles(Paths.get(data.gameDir, "TCL", "Pictures"));
             win.toast("已清空背景图片", Lang.tf("删除了 %d 个文件", removed), 1);
         } catch (Exception e) {
             win.toast("清空失败", e.getMessage(), 3);
@@ -1200,22 +1273,8 @@ public class PageSetup implements Page {
     }
 
     private void clearMusicFolder() {
-        int removed = 0;
         try {
-            Path dir = Music.folder(data.gameDir);
-            if (Files.isDirectory(dir) && !Files.isSymbolicLink(dir)) {
-                try (var s = Files.list(dir)) {
-                    var it = s.filter(Files::isRegularFile).iterator();
-                    while (it.hasNext()) {
-                        Path p = it.next();
-                        try {
-                            Files.delete(p);
-                            removed++;
-                        } catch (Exception ignored) {
-                        }
-                    }
-                }
-            }
+            int removed = Io.clearFiles(Music.folder(data.gameDir));
             win.toast("已清空背景音乐", Lang.tf("删除了 %d 个文件", removed), 1);
         } catch (Exception e) {
             win.toast("清空失败", e.getMessage(), 3);
@@ -1258,22 +1317,8 @@ public class PageSetup implements Page {
     }
 
     private void clearVideoFolder() {
-        int removed = 0;
         try {
-            Path dir = win.videoFolder();
-            if (Files.isDirectory(dir) && !Files.isSymbolicLink(dir)) {
-                try (var s = Files.list(dir)) {
-                    var it = s.filter(Files::isRegularFile).iterator();
-                    while (it.hasNext()) {
-                        Path p = it.next();
-                        try {
-                            Files.delete(p);
-                            removed++;
-                        } catch (Exception ignored) {
-                        }
-                    }
-                }
-            }
+            int removed = Io.clearFiles(win.videoFolder());
             win.toast("已清空背景视频", Lang.tf("删除了 %d 个文件", removed), 1);
         } catch (Exception e) {
             win.toast("清空失败", e.getMessage(), 3);
@@ -1733,12 +1778,12 @@ public class PageSetup implements Page {
         live.add(view);
         Label status = Ui.label(Lang.t("实时监听 launcher.log…"), 11.5, Theme.gray3);
         live.add(status);
-        final Timeline[] tick = new Timeline[1];
+        logTick = new Timeline();
         final String[] lastKey = {""};
         final java.util.concurrent.atomic.AtomicBoolean busy = new java.util.concurrent.atomic.AtomicBoolean();
-        tick[0] = new Timeline(new KeyFrame(javafx.util.Duration.millis(600), e -> {
+        logTick.getKeyFrames().add(new KeyFrame(javafx.util.Duration.millis(600), e -> {
             if (page.getScene() == null) {
-                tick[0].stop();
+                logTick.stop();
                 return;
             }
             if (busy.get()) return;
@@ -1779,8 +1824,8 @@ public class PageSetup implements Page {
                 });
             });
         }));
-        tick[0].setCycleCount(javafx.animation.Animation.INDEFINITE);
-        tick[0].play();
+        logTick.setCycleCount(javafx.animation.Animation.INDEFINITE);
+        logTick.play();
 
         Ui.Card all = addCard(page, "全部日志");
         List<Path> files = new ArrayList<>();
@@ -2190,6 +2235,14 @@ public class PageSetup implements Page {
 
     private void buildNetwork(VBox page) {
         header(page, "网络", "代理、下载源连通性与测速。");
+        buildProxyCard(page);
+        buildUpdateCard(page);
+        buildEngineCard(page);
+        buildMirrorCard(page);
+        buildSpeedCard(page);
+    }
+
+    private void buildProxyCard(VBox page) {
         Ui.Card proxy = addCard(page, "代理");
         String[] modes = {"不使用代理", "跟随系统代理", "HTTP 代理", "SOCKS5 代理"};
         int mode = Math.max(0, Math.min(3, data.getInt("SystemHttpProxyType", 1)));
@@ -2221,11 +2274,11 @@ public class PageSetup implements Page {
         StackPane testProxyBtn = Ui.button("测试当前代理", Ui.BTN_NORMAL, () -> {
             proxyNote.setText(Lang.t("正在测试代理…"));
             Threads.start("TCL-Proxy-Test", () -> {
-                String result = testProxy();
+                ProxyCheck result = testProxy();
                 Platform.runLater(() -> {
-                    proxyNote.setText(result);
-                    win.toast(result.startsWith("连接成功") ? "代理可用" : "代理不可用", result,
-                            result.startsWith("连接成功") ? 1 : 3);
+                    proxyNote.setText(result.message());
+                    win.toast(result.ok() ? Lang.t("代理可用") : Lang.t("代理不可用"), result.message(),
+                            result.ok() ? 1 : 3);
                 });
             });
         });
@@ -2262,7 +2315,9 @@ public class PageSetup implements Page {
                 testProxyBtn);
         proxy.add(actions);
         proxyNote.setText(Data.get().describeProxy());
+    }
 
+    private void buildUpdateCard(VBox page) {
         Ui.Card update = addCard(page, "TCL 检查更新");
         update.add(directCheck("进入下载页时自动检查启动器更新", "CheckUpdateOnStartup", true));
         update.add(directCheck("进入下载页时静默检查中文引擎更新", "AutoCheckZhEngine", true));
@@ -2294,7 +2349,9 @@ public class PageSetup implements Page {
             updateUrl.setDisable(chosenMode != 7);
         });
         update.add(Ui.hint("默认自动测速选最快节点；只影响版本号与更新日志的读取；点「前往下载」统一跳官网，由用户自己选节点下载。", 0));
+    }
 
+    private void buildEngineCard(VBox page) {
         Ui.Card engine = addCard(page, "中文引擎");
         boolean engineInstalled = ZhEngine.installed();
         Label engineState = Ui.label(engineInstalled
@@ -2330,7 +2387,9 @@ public class PageSetup implements Page {
                     }, true)));
         }
         engine.add(engineActions);
+    }
 
+    private void buildMirrorCard(VBox page) {
         Ui.Card mirror = addCard(page, "资源镜像");
         TextField mirrorUrl = textRow(mirror, "镜像地址", "https://mod.mcimirror.top",
                 data.get("SystemMirrorUrl", ""), s1 -> {
@@ -2352,7 +2411,9 @@ public class PageSetup implements Page {
                 + "内置镜像为第三方公益服务，也可以填自己的反代地址。", 12, Theme.gray3);
         mirrorHint.setWrapText(true);
         mirror.add(mirrorHint);
+    }
 
+    private void buildSpeedCard(VBox page) {
         Ui.Card speed = addCard(page, "下载源测速");
         Label speedNote = Ui.label("测速结果只代表当前网络到该源的连通质量，不影响已下载的内容。", 12, Theme.gray3);
         speedNote.setWrapText(true);
@@ -2484,7 +2545,9 @@ public class PageSetup implements Page {
         speed.add(speedActions);
     }
 
-    private String testProxy() {
+
+
+    private ProxyCheck testProxy() {
         Data d = Data.get();
         int mode = d.getInt("SystemHttpProxyType", 1);
         String host = d.get("SystemProxyHost", "");
@@ -2501,24 +2564,28 @@ public class PageSetup implements Page {
                         new java.net.InetSocketAddress(host, Integer.parseInt(port)));
             }
         } catch (Exception e) {
-            return Lang.tf("代理参数无效：%s", e.getMessage());
+            return new ProxyCheck(false, Lang.tf("代理参数无效：%s", e.getMessage()));
         }
         long start = System.currentTimeMillis();
+        java.net.HttpURLConnection conn = null;
         try {
             java.net.URL probe = java.net.URI
-                .create("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json").toURL();
-        java.net.HttpURLConnection conn = mode == 0
-                ? (java.net.HttpURLConnection) probe.openConnection(java.net.Proxy.NO_PROXY)
-                : mode == 1 ? (java.net.HttpURLConnection) probe.openConnection()
-                : (java.net.HttpURLConnection) probe.openConnection(proxy);
+                    .create("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json").toURL();
+            conn = mode == 0
+                    ? (java.net.HttpURLConnection) probe.openConnection(java.net.Proxy.NO_PROXY)
+                    : mode == 1 ? (java.net.HttpURLConnection) probe.openConnection()
+                    : (java.net.HttpURLConnection) probe.openConnection(proxy);
             conn.setConnectTimeout(5000);
             conn.setReadTimeout(5000);
             conn.setRequestMethod("HEAD");
             int code = conn.getResponseCode();
-            conn.disconnect();
-            return "连接成功，HTTP " + code + "，延迟 " + (System.currentTimeMillis() - start) + " ms";
+            long delay = System.currentTimeMillis() - start;
+            return new ProxyCheck(true, Lang.tf("连接成功，HTTP %d，延迟 %d ms", code, delay));
         } catch (Exception e) {
-            return "连接失败：" + (e.getMessage() == null ? "网络错误" : e.getMessage());
+            String msg = e.getMessage() == null ? Lang.t("网络错误") : e.getMessage();
+            return new ProxyCheck(false, Lang.t("连接失败：") + msg);
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 

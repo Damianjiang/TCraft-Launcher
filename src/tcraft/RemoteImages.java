@@ -44,13 +44,15 @@ public final class RemoteImages {
     }
 
     private static final long RETRY_AFTER_MS = 8_000;
-    private static final int MEMORY_LIMIT = 96;
-    private static final long CACHE_BUDGET_BYTES = 3L * 1024 * 1024;
-    private static final long CACHE_TARGET_BYTES = 2L * 1024 * 1024;
-    private static final int IDLE_LIMIT = 48;
-    private static final long IDLE_BUDGET_BYTES = 1536L * 1024;
-    private static final int MAX_DECODE_PX = 96;
-    private static long cacheBytes;
+    private static final int MEMORY_LIMIT = 160;
+    private static final long CACHE_BUDGET_BYTES = 14L * 1024 * 1024;
+    private static final long CACHE_TARGET_BYTES = 10L * 1024 * 1024;
+    private static final int IDLE_LIMIT = 64;
+    private static final long IDLE_BUDGET_BYTES = 6L * 1024 * 1024;
+    // Icons decode at 2x; large content images need their real pixels or they upscale into blur
+    private static final int MAX_DECODE_PX = 1600;
+    private static final java.util.concurrent.atomic.AtomicLong cacheBytes =
+            new java.util.concurrent.atomic.AtomicLong();
 
     public static Image cached(String url, double size) {
         if (url == null) return null;
@@ -60,6 +62,39 @@ public final class RemoteImages {
         return img;
     }
 
+    // A fixed-size icon box that swaps in a remote thumbnail when it arrives.
+    public static javafx.scene.Node imageNode(String url, double size, double radius) {
+        String u = url == null ? "" : url.trim();
+        javafx.scene.layout.StackPane box = new javafx.scene.layout.StackPane();
+        box.setMinSize(size, size);
+        box.setPrefSize(size, size);
+        box.setMaxSize(size, size);
+        box.setBackground(Ui.fill(Theme.halfWhite, radius));
+        if (!u.startsWith("http")) {
+            box.getChildren().add(Ui.image(u.isEmpty() ? "NoIcon.png" : u, size, size, true));
+            return box;
+        }
+        Image cached = cached(u, size);
+        if (cached != null) {
+            box.getChildren().add(view(cached, size));
+            return box;
+        }
+        box.getChildren().add(Ui.image("NoIcon.png", size, size, true));
+        load(u, size, img -> {
+            if (img != null) box.getChildren().setAll(view(img, size));
+        });
+        return box;
+    }
+
+    private static javafx.scene.image.ImageView view(Image img, double size) {
+        javafx.scene.image.ImageView iv = new javafx.scene.image.ImageView(img);
+        iv.setFitWidth(size);
+        iv.setFitHeight(size);
+        iv.setPreserveRatio(true);
+        iv.setSmooth(true);
+        return iv;
+    }
+
     // 切源后清失败记录
     public static void clearFailures() {
         FAILED.clear();
@@ -67,8 +102,9 @@ public final class RemoteImages {
 
     public static boolean failed(String url) {
         if (url == null) return false;
-        Long until = FAILED.get(url);
-        if (until == null) return false;
+        Long value = FAILED.get(url);
+        if (value == null) return false;
+        long until = value;
         if (until == Long.MAX_VALUE) return true;
         if (System.currentTimeMillis() >= until) {
             FAILED.remove(url);
@@ -89,8 +125,9 @@ public final class RemoteImages {
             fire(callback, cached);
             return;
         }
-        // 重建页面允许重试
-        if (failed(url)) FAILED.remove(url);
+        // page rebuild may retry, but permanent failures (404) do not
+        Long failedUntil = FAILED.get(url);
+        if (failedUntil != null && failedUntil != Long.MAX_VALUE) FAILED.remove(url);
         // compute 保证原子
         List<Consumer<Image>> waiters = WAITERS.compute(k, (kk, list) -> {
             if (list == null) list = new CopyOnWriteArrayList<>();
@@ -171,8 +208,8 @@ public final class RemoteImages {
                         FAILED.remove(url);
                         synchronized (CACHE) {
                             Image old = CACHE.put(key, img);
-                            if (old != null) cacheBytes -= imageBytes(old);
-                            cacheBytes += imageBytes(img);
+                            if (old != null) cacheBytes.addAndGet(-imageBytes(old));
+                            cacheBytes.addAndGet(imageBytes(img));
                             trimCacheLocked();
                         }
                         ACCESSED.put(key, System.currentTimeMillis());
@@ -229,18 +266,18 @@ public final class RemoteImages {
     }
 
     private static void trimCacheLocked() {
-        if (CACHE.size() <= MEMORY_LIMIT && cacheBytes <= CACHE_BUDGET_BYTES) return;
+        if (CACHE.size() <= MEMORY_LIMIT && cacheBytes.get() <= CACHE_BUDGET_BYTES) return;
         trimCacheToLocked(MEMORY_LIMIT * 3 / 4, CACHE_TARGET_BYTES);
     }
 
     private static void trimCacheToLocked(int maxCount, long maxBytes) {
-        if (CACHE.size() <= maxCount && cacheBytes <= maxBytes) return;
+        if (CACHE.size() <= maxCount && cacheBytes.get() <= maxBytes) return;
         List<String> keys = new java.util.ArrayList<>(CACHE.keySet());
         keys.sort(java.util.Comparator.comparingLong(k -> ACCESSED.getOrDefault(k, 0L)));
         for (String k : keys) {
-            if (CACHE.size() <= maxCount && cacheBytes <= maxBytes) break;
+            if (CACHE.size() <= maxCount && cacheBytes.get() <= maxBytes) break;
             Image old = CACHE.remove(k);
-            if (old != null) cacheBytes -= imageBytes(old);
+            if (old != null) cacheBytes.addAndGet(-imageBytes(old));
             ACCESSED.remove(k);
         }
     }
@@ -276,12 +313,21 @@ public final class RemoteImages {
         if (bytes == null || bytes.length == 0 || bytes.length > 2 * 1024 * 1024) return;
         Path f = fileOf(url);
         if (f == null) return;
+        Path tmp = null;
         try {
-            Path tmp = f.resolveSibling(f.getFileName() + ".tmp");
+            // Unique temp file: concurrent retries for one URL must not truncate each other
+            tmp = Files.createTempFile(f.getParent(), "img-", ".tmp");
             Files.write(tmp, bytes);
-            Files.move(tmp, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            Io.moveAtomic(tmp, f);
         } catch (Exception ignored) {
             // 缓存写失败不影响显示
+        } finally {
+            if (tmp != null) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (Exception ignored) {
+                }
+            }
         }
     }
 
@@ -328,7 +374,8 @@ public final class RemoteImages {
     }
 
     private static int decodePx(double size) {
-        return (int) Math.max(8, Math.min(MAX_DECODE_PX, Math.round(size * 2)));
+        double px = size <= 96 ? size * 2 : size * 1.25;
+        return (int) Math.max(8, Math.min(MAX_DECODE_PX, Math.round(px)));
     }
 
     private static Image decode(byte[] bytes, int px) {

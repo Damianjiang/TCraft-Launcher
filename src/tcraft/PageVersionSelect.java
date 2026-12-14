@@ -4,8 +4,8 @@ import javafx.scene.Node;
 
 public class PageVersionSelect implements Page {
 
-    private final MainWindow win;
     private final PageInstance inner;
+    private final MainWindow win;
 
     public PageVersionSelect(MainWindow win) {
         this.win = win;

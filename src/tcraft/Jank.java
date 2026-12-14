@@ -27,7 +27,7 @@ final class Jank {
     private static long frames;
     private static long slowFrames;
     private static int badWindows;
-    private static String report = "";
+    private static volatile String report = "";
 
     private Jank() {
     }

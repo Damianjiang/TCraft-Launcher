@@ -42,6 +42,7 @@ public final class Servers {
         List<Entry> result = new ArrayList<>();
         Path file = indie.resolve("servers.dat");
         if (!Files.isRegularFile(file)) return result;
+        if (Files.size(file) > 16L * 1024 * 1024) throw new Exception("servers.dat 过大");
         try (InputStream raw = new java.io.BufferedInputStream(Files.newInputStream(file))) {
             raw.mark(2);
             byte[] magic = raw.readNBytes(2);
@@ -128,24 +129,12 @@ public final class Servers {
             w.writeByte(0);
         }
         w.writeByte(0);
-        // tmp + 原子替换
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        try {
-            try (OutputStream fs = new GZIPOutputStream(Files.newOutputStream(tmp))) {
-                fs.write(buf.toByteArray());
-            }
-            try {
-                Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
-        } finally {
-            try {
-                Files.deleteIfExists(tmp);
-            } catch (Exception ignored) {
-            }
+        // Compress once, then let Io handle the unique temp + atomic replace
+        ByteArrayOutputStream gz = new ByteArrayOutputStream();
+        try (GZIPOutputStream out = new GZIPOutputStream(gz)) {
+            out.write(buf.toByteArray());
         }
+        Io.writeBytesAtomic(file, gz.toByteArray());
     }
 
     private static String str(Object o) {
@@ -192,6 +181,7 @@ public final class Servers {
             int len = readShort() & 0xffff;
             if (len <= 0) return "";
             byte[] buf = in.readNBytes(len);
+            if (buf.length != len) throw new java.io.EOFException("NBT 字符串长度不足");
             return new String(buf, StandardCharsets.UTF_8);
         }
 
@@ -238,7 +228,9 @@ public final class Servers {
                 case 7 -> {
                     int len = readInt();
                     if (len < 0 || len > 1024 * 1024) throw new java.io.EOFException(Lang.t("NBT 字节数组长度异常：") + len);
-                    return in.readNBytes(len);
+                    byte[] arr = in.readNBytes(len);
+                    if (arr.length != len) throw new java.io.EOFException("NBT 字节数组长度不足");
+                    return arr;
                 }
                 case 8 -> {
                     return readString();
@@ -572,6 +564,7 @@ public final class Servers {
             }
             return null;
         } catch (Exception e) {
+            Data.get().log("SRV 解析失败：" + Log.describe(e));
             return null;
         } finally {
             if (c != null) c.disconnect();
@@ -579,25 +572,25 @@ public final class Servers {
     }
 
     private static String friendly(Exception e) {
-        if (e instanceof java.net.ConnectException ce) {
-            return "连接被拒绝";
+        if (e instanceof java.net.ConnectException) {
+            return Lang.t("连接被拒绝");
         }
         if (e instanceof java.net.UnknownHostException) {
-            return "无法解析服务器地址";
+            return Lang.t("无法解析服务器地址");
         }
         if (e instanceof java.net.SocketTimeoutException) {
-            return "连接超时";
+            return Lang.t("连接超时");
         }
         if (e instanceof java.net.NoRouteToHostException || e instanceof java.net.SocketException se
                 && String.valueOf(se.getMessage()).contains("unreachable")) {
-            return "网络不可达";
+            return Lang.t("网络不可达");
         }
         if (e instanceof java.io.IOException && String.valueOf(e.getMessage()).contains("reset")) {
-            return "连接被重置";
+            return Lang.t("连接被重置");
         }
         if (e instanceof java.io.IOException) {
-            return "服务器没有按预期响应";
+            return Lang.t("服务器没有按预期响应");
         }
-        return e.getMessage() == null ? "未知错误" : e.getMessage();
+        return e.getMessage() == null ? Lang.t("未知错误") : e.getMessage();
     }
 }

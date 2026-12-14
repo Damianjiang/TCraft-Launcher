@@ -38,6 +38,13 @@ const teekConfig = defineTeekConfig({
   articleAnalyze: { enabled: false },
   breadcrumb: { enabled: false },
 
+  footerInfo: {
+    topMessage: [],
+    bottomMessage: [],
+    theme: { show: false },
+    copyright: { show: false }
+  },
+
   loading: false,
 
   vitePlugins: {
@@ -49,6 +56,275 @@ const teekConfig = defineTeekConfig({
 })
 
 const base = process.env.BASE_PATH || '/TCraft-Launcher/wiki/'
+
+const legalZh = [
+  { text: '用户协议', link: '/legal/terms' },
+  { text: '隐私政策', link: '/legal/privacy' }
+]
+const legalEn = [
+  { text: 'Terms', link: '/legal/terms' },
+  { text: 'Privacy', link: '/legal/privacy' }
+]
+const legalTw = [
+  { text: '使用者條款', link: '/legal/terms' },
+  { text: '隱私權政策', link: '/legal/privacy' }
+]
+
+const navZh = [
+  { text: '首页', link: '/' },
+  { text: '安卓版', link: '/android' },
+  { text: '快速开始', link: '/guide' },
+  { text: 'API', link: '/api' },
+  { text: '能力手册', link: '/capabilities' },
+  { text: '示例', link: '/examples' },
+  { text: '进阶参考', link: '/references' },
+  { text: '法律', items: legalZh },
+  { text: '官方网站', link: 'https://tcraft.pages.dev' },
+]
+
+const navEn = [
+  { text: 'Home', link: '/en/' },
+  { text: 'Android', link: '/en/android' },
+  { text: 'Quick start', link: '/en/guide' },
+  { text: 'API', link: '/en/api' },
+  { text: 'Capabilities', link: '/en/capabilities' },
+  { text: 'Examples', link: '/en/examples' },
+  { text: 'Reference', link: '/en/references' },
+  { text: 'Legal', items: legalEn },
+  { text: 'Website', link: 'https://tcraft.pages.dev' },
+]
+
+const navTw = [
+  { text: '首頁', link: '/zh-tw/' },
+  { text: 'Android 版', link: '/zh-tw/android' },
+  { text: '快速開始', link: '/zh-tw/guide' },
+  { text: 'API', link: '/zh-tw/api' },
+  { text: '能力手冊', link: '/zh-tw/capabilities' },
+  { text: '範例', link: '/zh-tw/examples' },
+  { text: '進階參考', link: '/zh-tw/references' },
+  { text: '法律', items: legalTw },
+  { text: '官方網站', link: 'https://tcraft.pages.dev' },
+]
+
+const sidebarZh = [
+  {
+    text: '开始',
+    items: [
+      { text: '插件系统概览', link: '/overview' },
+      { text: '五分钟写出第一个插件', link: '/guide' },
+      { text: '便携插件', link: '/portable' }
+    ]
+  },
+  {
+    text: '安卓版',
+    items: [
+      { text: '概览、构建与许可', link: '/android' }
+    ]
+  },
+  {
+    text: '参考',
+    items: [
+      { text: 'plugin.json 清单', link: '/manifest' },
+      { text: 'API 参考', link: '/api' },
+      { text: '网络、系统与桌面能力', link: '/capabilities' },
+      { text: '界面与布局扩展', link: '/ui' },
+      { text: '命令、弹窗与事件', link: '/commands' }
+    ]
+  },
+  {
+    text: '实践',
+    items: [
+      { text: '完整示例与模板', link: '/examples' },
+      { text: '进阶与参考资料', link: '/references' },
+      { text: '常见问题', link: '/faq' }
+    ]
+  },
+  {
+    text: '法律',
+    items: legalZh
+  },
+  {
+    text: '链接',
+    items: [
+      { text: 'TCraft 官方网站', link: 'https://tcraft.pages.dev' },
+      { text: 'TCWiki 服务器文档', link: 'https://tcwiki.pages.dev' },
+      { text: '下载启动器', link: 'https://github.com/Damianjiang/TCraft-Launcher/releases/latest' },
+      { text: '源码仓库', link: 'https://github.com/Damianjiang/TCraft-Launcher' }
+    ]
+  }
+]
+
+const sidebarEn = [
+  {
+    text: 'Start',
+    items: [
+      { text: 'Plugin system overview', link: '/en/overview' },
+      { text: 'First plugin', link: '/en/guide' },
+      { text: 'Portable plugins', link: '/en/portable' }
+    ]
+  },
+  {
+    text: 'Android',
+    items: [
+      { text: 'Overview, build and license', link: '/en/android' }
+    ]
+  },
+  {
+    text: 'Reference',
+    items: [
+      { text: 'plugin.json manifest', link: '/en/manifest' },
+      { text: 'API reference', link: '/en/api' },
+      { text: 'Network, system and desktop', link: '/en/capabilities' },
+      { text: 'UI and layout', link: '/en/ui' },
+      { text: 'Commands, dialogs and events', link: '/en/commands' }
+    ]
+  },
+  {
+    text: 'Practice',
+    items: [
+      { text: 'Examples and templates', link: '/en/examples' },
+      { text: 'Advanced reference', link: '/en/references' },
+      { text: 'FAQ', link: '/en/faq' }
+    ]
+  },
+  {
+    text: 'Legal',
+    items: legalEn
+  },
+  {
+    text: 'Links',
+    items: [
+      { text: 'TCraft website', link: 'https://tcraft.pages.dev' },
+      { text: 'TCWiki', link: 'https://tcwiki.pages.dev' },
+      { text: 'Download launcher', link: 'https://github.com/Damianjiang/TCraft-Launcher/releases/latest' },
+      { text: 'Source repository', link: 'https://github.com/Damianjiang/TCraft-Launcher' }
+    ]
+  }
+]
+
+const sidebarTw = [
+  {
+    text: '開始',
+    items: [
+      { text: '外掛系統概覽', link: '/zh-tw/overview' },
+      { text: '五分鐘寫出第一個外掛', link: '/zh-tw/guide' },
+      { text: '可攜外掛', link: '/zh-tw/portable' }
+    ]
+  },
+  {
+    text: 'Android 版',
+    items: [
+      { text: '概覽、建置與授權', link: '/zh-tw/android' }
+    ]
+  },
+  {
+    text: '參考',
+    items: [
+      { text: 'plugin.json 清單', link: '/zh-tw/manifest' },
+      { text: 'API 參考', link: '/zh-tw/api' },
+      { text: '網路、系統與桌面能力', link: '/zh-tw/capabilities' },
+      { text: '介面與版面配置', link: '/zh-tw/ui' },
+      { text: '指令、對話框與事件', link: '/zh-tw/commands' }
+    ]
+  },
+  {
+    text: '實作',
+    items: [
+      { text: '完整範例與範本', link: '/zh-tw/examples' },
+      { text: '進階與參考資料', link: '/zh-tw/references' },
+      { text: '常見問題', link: '/zh-tw/faq' }
+    ]
+  },
+  {
+    text: '法律',
+    items: legalTw
+  },
+  {
+    text: '連結',
+    items: [
+      { text: 'TCraft 官方網站', link: 'https://tcraft.pages.dev' },
+      { text: 'TCWiki 伺服器文件', link: 'https://tcwiki.pages.dev' },
+      { text: '下載啟動器', link: 'https://github.com/Damianjiang/TCraft-Launcher/releases/latest' },
+      { text: '原始碼儲存庫', link: 'https://github.com/Damianjiang/TCraft-Launcher' }
+    ]
+  }
+]
+
+const searchZh = {
+  provider: 'local',
+  options: {
+    translations: {
+      button: { buttonText: '搜索文档', buttonAriaLabel: '搜索文档' },
+      modal: {
+        displayDetails: '显示详情',
+        resetButtonTitle: '清除查询条件',
+        backButtonTitle: '返回',
+        noResultsText: '未找到相关内容',
+        footer: {
+          selectText: '选择',
+          navigateText: '切换',
+          closeText: '关闭'
+        }
+      }
+    }
+  }
+}
+
+const searchEn = {
+  provider: 'local',
+  options: {
+    translations: {
+      button: { buttonText: 'Search docs', buttonAriaLabel: 'Search docs' },
+      modal: {
+        displayDetails: 'Display details',
+        resetButtonTitle: 'Clear query',
+        backButtonTitle: 'Back',
+        noResultsText: 'No results found',
+        footer: {
+          selectText: 'to select',
+          navigateText: 'to navigate',
+          closeText: 'to close'
+        }
+      }
+    }
+  }
+}
+
+const searchTw = {
+  provider: 'local',
+  options: {
+    translations: {
+      button: { buttonText: '搜尋文件', buttonAriaLabel: '搜尋文件' },
+      modal: {
+        displayDetails: '顯示詳情',
+        resetButtonTitle: '清除查詢條件',
+        backButtonTitle: '返回',
+        noResultsText: '找不到相關內容',
+        footer: {
+          selectText: '選擇',
+          navigateText: '切換',
+          closeText: '關閉'
+        }
+      }
+    }
+  }
+}
+
+const localeTheme = (siteTitle, nav, sidebar, search, outlineLabel, prev, next, message, copyright, labels) => ({
+  siteTitle,
+  logo: '/logo.png',
+  nav,
+  sidebar,
+  search,
+  outline: { level: [2, 3], label: outlineLabel },
+  docFooter: { prev, next },
+  footer: { message, copyright },
+  returnToTopLabel: labels.returnTop,
+  darkModeSwitchLabel: labels.theme,
+  sidebarMenuLabel: labels.menu,
+  darkModeSwitchTitle: labels.darkTitle,
+  lightModeSwitchTitle: labels.lightTitle
+})
 
 export default defineConfig({
   extends: teekConfig,
@@ -62,8 +338,6 @@ export default defineConfig({
   head: [
     ['link', { rel: 'icon', href: base + 'logo.png' }],
     ['meta', { property: 'og:type', content: 'website' }],
-    ['meta', { property: 'og:title', content: 'TCraft Launcher 插件开发文档站' }],
-    ['meta', { property: 'og:description', content: '用 Java + JavaFX 扩展 TCraft Launcher：页面、命令、网络、文件、进程与桌面控制。' }],
     ['link', { rel: 'preconnect', href: 'https://tcraft.pages.dev' }],
     ['link', { rel: 'dns-prefetch', href: 'https://tcraft.pages.dev' }]
   ],
@@ -88,117 +362,90 @@ export default defineConfig({
     }
   },
 
-  themeConfig: {
-    siteTitle: 'TCL 插件开发文档站',
-    logo: '/logo.png',
-
-    nav: [
-      { text: '首页', link: '/' },
-      { text: '安卓版', link: '/android' },
-      { text: '快速开始', link: '/guide' },
-      { text: 'API', link: '/api' },
-      { text: '能力手册', link: '/capabilities' },
-      { text: '示例', link: '/examples' },
-      { text: '进阶参考', link: '/references' },
-      {
-        text: '法律',
-        items: [
-          { text: '用户协议', link: '/legal/terms' },
-          { text: '隐私政策', link: '/legal/privacy' }
-        ]
-      },
-      { text: '官方网站', link: 'https://tcraft.pages.dev' }
-    ],
-
-    sidebar: [
-      {
-        text: '开始',
-        items: [
-          { text: '插件系统概览', link: '/overview' },
-          { text: '五分钟写出第一个插件', link: '/guide' }
-        ]
-      },
-      {
-        text: '安卓版',
-        items: [
-          { text: '概览、构建与许可', link: '/android' }
-        ]
-      },
-      {
-        text: '参考',
-        items: [
-          { text: 'plugin.json 清单', link: '/manifest' },
-          { text: 'API 参考', link: '/api' },
-          { text: '网络、系统与桌面能力', link: '/capabilities' },
-          { text: '界面与布局扩展', link: '/ui' },
-          { text: '命令、弹窗与事件', link: '/commands' }
-        ]
-      },
-      {
-        text: '实践',
-        items: [
-          { text: '完整示例与模板', link: '/examples' },
-          { text: '进阶与参考资料', link: '/references' },
-          { text: '常见问题', link: '/faq' }
-        ]
-      },
-      {
-        text: '法律',
-        items: [
-          { text: '用户协议', link: '/legal/terms' },
-          { text: '隐私政策', link: '/legal/privacy' }
-        ]
-      },
-      {
-        text: '链接',
-        items: [
-          { text: 'TCraft 官方网站', link: 'https://tcraft.pages.dev' },
-          { text: 'TCWiki 服务器文档', link: 'https://tcwiki.pages.dev' },
-          { text: '下载启动器', link: 'https://github.com/Damianjiang/TCraft-Launcher/releases/latest' },
-          { text: '源码仓库', link: 'https://github.com/Damianjiang/TCraft-Launcher' }
-        ]
-      }
-    ],
-
-    search: {
-      provider: 'local',
-      options: {
-        translations: {
-          button: { buttonText: '搜索文档', buttonAriaLabel: '搜索文档' },
-          modal: {
-            displayDetails: '显示详情',
-            resetButtonTitle: '清除查询条件',
-            backButtonTitle: '返回',
-            noResultsText: '未找到相关内容',
-            footer: {
-              selectText: '选择',
-              navigateText: '切换',
-              closeText: '关闭'
-            }
-          }
+  locales: {
+    root: {
+      label: '简体中文',
+      lang: 'zh-CN',
+      title: 'TCraft Launcher 插件开发文档站',
+      description: 'TCraft Launcher 插件开发文档站：清单、完整 API、网络/系统/桌面能力与可运行示例。',
+      head: [
+        ['meta', { property: 'og:title', content: 'TCraft Launcher 插件开发文档站' }],
+        ['meta', { property: 'og:description', content: '用 Java + JavaFX 扩展 TCraft Launcher：页面、命令、网络、文件、进程与桌面控制。' }]
+      ],
+      themeConfig: localeTheme(
+        'TCL 插件开发文档站',
+        navZh,
+        sidebarZh,
+        searchZh,
+        '本页目录',
+        '上一篇',
+        '下一篇',
+        'TCraft Launcher 插件开发文档站 · API v1 / v2',
+        '© 2026 TCraftLauncher 开发组',
+        {
+          returnTop: '返回顶部',
+          theme: '主题',
+          menu: '菜单',
+          darkTitle: '切换深色模式',
+          lightTitle: '切换浅色模式'
         }
-      }
+      )
     },
-
-    outline: {
-      level: [2, 3],
-      label: '本页目录'
+    en: {
+      label: 'English',
+      lang: 'en-US',
+      title: 'TCraft Launcher Plugin Docs',
+      description: 'TCraft Launcher plugin documentation: manifest, full API, network, system, desktop and runnable examples.',
+      head: [
+        ['meta', { property: 'og:title', content: 'TCraft Launcher Plugin Docs' }],
+        ['meta', { property: 'og:description', content: 'Extend TCraft Launcher with Java + JavaFX: pages, commands, network, files, processes and desktop control.' }]
+      ],
+      themeConfig: localeTheme(
+        'TCL Plugin Docs',
+        navEn,
+        sidebarEn,
+        searchEn,
+        'On this page',
+        'Previous',
+        'Next',
+        'TCraft Launcher plugin documentation · API v1 / v2',
+        '© 2026 TCraftLauncher Development Group',
+        {
+          returnTop: 'Return to top',
+          theme: 'Theme',
+          menu: 'Menu',
+          darkTitle: 'Switch to dark mode',
+          lightTitle: 'Switch to light mode'
+        }
+      )
     },
-
-    docFooter: {
-      prev: '上一篇',
-      next: '下一篇'
-    },
-
-    footer: {
-      message: 'TCraft Launcher 插件开发文档站 · API v1 · 网络 / 系统 / 桌面',
-      copyright: '© 2026 TCraft Launcher'
-    },
-
-    returnToTopLabel: '返回顶部',
-    darkModeSwitchLabel: '主题',
-    sidebarMenuLabel: '菜单',
-    darkModeSwitchTitle: '切换深色模式',
-    lightModeSwitchTitle: '切换浅色模式'
+    'zh-tw': {
+      label: '繁體中文',
+      lang: 'zh-TW',
+      title: 'TCraft Launcher 外掛開發文件',
+      description: 'TCraft Launcher 外掛開發文件：清單、完整 API、網路/系統/桌面能力與可執行範例。',
+      head: [
+        ['meta', { property: 'og:title', content: 'TCraft Launcher 外掛開發文件' }],
+        ['meta', { property: 'og:description', content: '用 Java + JavaFX 擴展 TCraft Launcher：頁面、指令、網路、檔案、行程與桌面控制。' }]
+      ],
+      themeConfig: localeTheme(
+        'TCL 外掛開發文件',
+        navTw,
+        sidebarTw,
+        searchTw,
+        '本頁目錄',
+        '上一篇',
+        '下一篇',
+        'TCraft Launcher 外掛開發文件 · API v1 / v2',
+        '© 2026 TCraftLauncher 開發組',
+        {
+          returnTop: '返回頂部',
+          theme: '主題',
+          menu: '選單',
+          darkTitle: '切換深色模式',
+          lightTitle: '切換淺色模式'
+        }
+      )
+    }
   }
 })

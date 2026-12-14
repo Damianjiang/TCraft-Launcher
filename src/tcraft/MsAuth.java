@@ -137,10 +137,8 @@ public final class MsAuth {
         return refresh(refreshToken, null);
     }
 
-    /**
-     * onRotated receives the new refresh token before the Xbox/Minecraft steps run,
-     * so a rotated token is persisted even if those later calls fail.
-     */
+    // onRotated receives the new refresh token before the Xbox/Minecraft steps run,
+    // so a rotated token is persisted even if those later calls fail.
     public static Result refresh(String refreshToken,
                                  Consumer<String> onRotated) throws Exception {
         if (!available()) throw new Exception(Lang.t("这个版本没有内置微软登录凭据"));
@@ -452,34 +450,44 @@ public final class MsAuth {
 
     private static Resp post(String url, String body, String contentType, int timeout) throws Exception {
         if (!isHttpsUrl(url)) throw new java.io.IOException("认证地址必须是 HTTPS");
-        HttpURLConnection c = (HttpURLConnection) URI.create(url).toURL().openConnection();
-        c.setConnectTimeout(timeout);
-        c.setReadTimeout(timeout);
-        // 认证请求不跟随重定向 防 POST body/Bearer token 被带到别的 host
-        c.setInstanceFollowRedirects(false);
-        c.setRequestMethod("POST");
-        c.setDoOutput(true);
-        c.setRequestProperty("Accept", "application/json");
-        c.setRequestProperty("Content-Type", contentType);
-        c.setRequestProperty("User-Agent", AGENT);
-        try (OutputStream out = c.getOutputStream()) {
-            out.write(body.getBytes(StandardCharsets.UTF_8));
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) URI.create(url).toURL().openConnection();
+            c.setConnectTimeout(timeout);
+            c.setReadTimeout(timeout);
+            // 认证请求不跟随重定向 防 POST body/Bearer token 被带到别的 host
+            c.setInstanceFollowRedirects(false);
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setRequestProperty("Accept", "application/json");
+            c.setRequestProperty("Content-Type", contentType);
+            c.setRequestProperty("User-Agent", AGENT);
+            try (OutputStream out = c.getOutputStream()) {
+                out.write(body.getBytes(StandardCharsets.UTF_8));
+            }
+            int code = c.getResponseCode();
+            return new Resp(code, readAll(code >= 400 ? c.getErrorStream() : c.getInputStream()));
+        } finally {
+            if (c != null) c.disconnect();
         }
-        int code = c.getResponseCode();
-        return new Resp(code, readAll(code >= 400 ? c.getErrorStream() : c.getInputStream()));
     }
 
     private static Resp get(String url, String bearer, int timeout) throws Exception {
         if (!isHttpsUrl(url)) throw new java.io.IOException("认证地址必须是 HTTPS");
-        HttpURLConnection c = (HttpURLConnection) URI.create(url).toURL().openConnection();
-        c.setConnectTimeout(timeout);
-        c.setReadTimeout(timeout);
-        c.setInstanceFollowRedirects(false);
-        c.setRequestProperty("Accept", "application/json");
-        c.setRequestProperty("Authorization", "Bearer " + bearer);
-        c.setRequestProperty("User-Agent", AGENT);
-        int code = c.getResponseCode();
-        return new Resp(code, readAll(code >= 400 ? c.getErrorStream() : c.getInputStream()));
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) URI.create(url).toURL().openConnection();
+            c.setConnectTimeout(timeout);
+            c.setReadTimeout(timeout);
+            c.setInstanceFollowRedirects(false);
+            c.setRequestProperty("Accept", "application/json");
+            c.setRequestProperty("Authorization", "Bearer " + bearer);
+            c.setRequestProperty("User-Agent", AGENT);
+            int code = c.getResponseCode();
+            return new Resp(code, readAll(code >= 400 ? c.getErrorStream() : c.getInputStream()));
+        } finally {
+            if (c != null) c.disconnect();
+        }
     }
 
     private static String readAll(InputStream in) throws Exception {

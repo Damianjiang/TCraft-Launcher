@@ -1,8 +1,5 @@
 # 进阶与参考资料
 
-这一页集中放开发时最容易踩到的边界、性能建议和外部文档入口。第一次写插件只需要看
-[快速开始](/guide)，遇到问题再回来查。
-
 ## 生命周期与状态
 
 | 状态 | 何时出现 | 可以做什么 |
@@ -12,15 +9,13 @@
 | `failed` | 清单错误、入口类异常、API 版本过高、id 重复 | 看详情里的错误；修正后重载或重装 |
 | `removed` | 删除流程进行中 | 等待文件移入回收站，数据目录仍保留 |
 
-禁用会调用 `onDisable()` 并关闭该插件的类加载器；重新启用会新建类加载器并再次执行 `onLoad`。
-所以**不要把必须长期保存的状态放在静态字段里**，请写进 `ctx.storage()`。
+禁用会调用 `onDisable()` 并关闭类加载器；重新启用会新建类加载器并再次执行 `onLoad`。长期保存的状态写进 `ctx.storage()`，不要放在静态字段。
 
 ## 类加载与依赖
 
 - 每个插件有独立 `URLClassLoader`，父加载器是启动器，`tcraft.api` 与 JavaFX 由启动器提供。
-- 目录插件的根目录、`lib/*.jar` 都会进入同一个类加载器；单 jar 插件只加载自身。
-- 不要把自己的 `tcraft.api`、JavaFX 打进插件，重复类可能造成 `LinkageError`。
-- 第三方库建议放 `lib/`，不要和入口 jar 一起 shaded；升级库时只替换依赖文件即可。
+- 目录插件的根目录、`lib/*.jar` 进入同一个类加载器；单 jar 插件只加载自身。
+- 不要把 `tcraft.api`、JavaFX 打进插件，重复类可能造成 `LinkageError`；第三方库放 `lib/`，不要和入口 jar 一起 shaded。
 - 插件的静态单例只在本次加载期间有效，重载后是新的类与新的实例。
 
 ## 线程模型
@@ -43,9 +38,8 @@ ctx.scheduler().async(() -> {
 ```
 
 - 不要在 `onLoad` 里做耗时操作；启动器会等待它返回。
-- 后台线程不要直接改 JavaFX 节点，统一用 `ctx.scheduler().ui(...)`。
-- 需要周期任务时用 `ctx.scheduler().repeat(...)`，插件禁用/重载会自动关闭。
-- 插件自己创建的线程要在 `onDisable` 里停止，否则重载会累积。
+- 后台线程不要直接改 JavaFX 节点，改用 `ctx.scheduler().ui(...)`。
+- 周期任务用 `ctx.scheduler().repeat(...)`，插件禁用/重载自动关闭；插件自己创建的线程要在 `onDisable` 里停止。
 
 ## 存储与数据目录
 
@@ -61,17 +55,15 @@ long last = ctx.storage().getLong("lastLaunch", 0L);
 ```
 
 - 存储按插件 id 隔离；覆盖安装会保留，删除插件也不会自动清空。
-- 值按字符串保存，`getInt/getLong/getDouble/getBool` 会自动转换。
-- 不要把大文件塞进 properties；图片、缓存、数据库放插件自己的数据目录，并在清单或文档中说明。
-- 写入后调用 `save()`；高频写入建议合并，避免每次点击都落盘。
+- 值按字符串保存，`getInt/getLong/getDouble/getBool` 自动转换；写入后调用 `save()`，高频写入建议合并。
+- 不要把大文件塞进 properties；图片、缓存、数据库放插件自己的数据目录。
 
 ## 界面约定
 
-- 优先使用 `Widgets`（`Widgets.card`、`Widgets.label`、`Widgets.button`、`Widgets.row`）保持与启动器一致的圆角、间距和配色。
-- 页面根节点会被放进滚动容器；不要给根节点设置固定超大高度，列表多时使用分页或懒加载。
-- 主题色、字体、阴影会随浅色/深色模式变化；不要硬编码只适合一种背景的颜色。
-- 需要自定义 JavaFX 控件时，可以直接使用 `ctx.stage()` / `ctx.scene()`，但要避免替换启动器核心节点。
-- 插件页面按需构建：重页面在第一次打开时再创建内容，避免拖慢启动。
+- 优先使用 `Widgets`（`card`、`label`、`button`、`row`）保持与启动器一致的圆角、间距和配色。
+- 页面根节点放进滚动容器；不要给根节点设置固定超大高度，列表多时分页或懒加载。
+- 主题色、字体、阴影随浅色/深色模式变化；不要硬编码只适合一种背景的颜色。
+- 自定义控件可用 `ctx.stage()` / `ctx.scene()`，避免替换启动器核心节点；重页面在第一次打开时再创建内容。
 
 ## 打包与缩略图
 
@@ -96,17 +88,13 @@ plugins/com.example.stats/
 }
 ```
 
-也接受 `preview` 作为 `thumbnail` 的别名。没有声明时，启动器会依次寻找
-`icon.png`、`icon.jpg`、`logo.png` 作为小图标，以及 `thumbnail.png`、`preview.png`、
-`cover.png`、`icon.png`、`logo.png` 作为详情缩略图。支持 PNG / JPG / GIF / BMP / WebP；
-WebP 解码库由启动器首次启动时自动补齐。
+`preview` 是 `thumbnail` 的别名。未声明时，启动器依次寻找 `icon.png`、`icon.jpg`、`logo.png` 作为小图标，以及 `thumbnail.png`、`preview.png`、`cover.png`、`icon.png`、`logo.png` 作为详情缩略图。支持 PNG / JPG / GIF / BMP / WebP；WebP 解码库由启动器首次启动时自动补齐。
 
 导入限制：
 
 - 最多 4096 个文件，解压后不超过 512 MB。
 - 禁止 `../` 路径穿越；清单或图片路径不允许跳出插件目录。
-- 同一个 `id` 只允许一个插件；重复 id 会标记为加载失败。
-- `.zip` / `.jar` 导入后会展开为 `plugins/<id>/`，之后按目录插件加载。
+- 同一个 `id` 只允许一个插件；重复 id 标记为加载失败；`.zip` / `.jar` 导入后展开为 `plugins/<id>/`。
 
 ## 调试清单
 
@@ -119,17 +107,15 @@ WebP 解码库由启动器首次启动时自动补齐。
 | 命令找不到 | 命令名是否重复、是否在插件加载完成前调用 |
 | 图片不显示 | 路径是否相对插件根目录、格式是否受支持、文件是否超过 8 MB |
 
-日志位置：`.tcl/log/launcher.log`。开发时可以保留一个测试插件目录，修改后点「刷新」或
-在详情里「重新加载」，不必重启整个启动器。
+日志位置：`.tcl/log/launcher.log`。开发时保留一个测试插件目录，修改后点「刷新」或在详情里「重新加载」，不必重启启动器。
 
 ## 性能建议
 
 - 长列表每页 10–20 项，分页或懒加载；不要一次创建上千个 JavaFX 节点。
 - 图片按显示尺寸解码并缓存，列表小图不要加载原图。
 - 避免在 `onLoad`、页面构建、按钮回调里同步访问网络或磁盘。
-- 事件监听、线程池和定时任务在插件禁用时清理；`ctx.scheduler()` 会自动关闭。
-- 大量文本使用 `Label.setWrapText(true)` 并限制最大宽度，避免反复触发布局。
-- 需要动画时使用 `Timeline` / `Transition`，不要用忙循环。
+- 事件监听、线程池和定时任务在插件禁用时清理；`ctx.scheduler()` 自动关闭。
+- 大量文本用 `Label.setWrapText(true)` 并限制最大宽度；动画用 `Timeline` / `Transition`，不要忙循环。
 
 ## 兼容性基线
 
@@ -138,7 +124,7 @@ WebP 解码库由启动器首次启动时自动补齐。
 | Java | 17（`javac --release 17`） |
 | JavaFX | 17.0.x |
 | 插件 API | `PluginContext.API_VERSION = 1` |
-| 客户端 | TCraft Launcher 1.3.x |
+| 客户端 | TCraft Launcher 1.3.97 |
 
 API 只做向后兼容的增量时不会提升版本号；删除或改变已有签名会提升 `api`，旧插件会被拒绝加载。
 
@@ -154,6 +140,42 @@ API 只做向后兼容的增量时不会提升版本号；删除或改变已有�
 - [jwebp](https://github.com/Glavo/jwebp) —— JavaFX 的 WebP 解码支持。
 - [EasyTier](https://github.com/EasyTier/EasyTier) —— 启动器联机功能使用的网络组件。
 
+## 第三方许可与来源
+
+### Lucide 图标（ISC）
+
+启动器内置图标来自 [Lucide](https://lucide.dev/icons/)，打包的 SVG 位于 `res/icons/lucide/`。Lucide 以 ISC 许可证发布，文本如下：
+
+```text
+ISC License
+
+Copyright (c) 2022 Lucide contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION
+OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
+CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
+
+### jwebp（Apache-2.0）
+
+WebP 解码使用 [jwebp](https://github.com/Glavo/jwebp)，按 Apache License 2.0 发布，完整文本见 `res/licenses/jwebp-LICENSE.txt`。
+
+### EasyTier
+
+联机网络组件使用 [EasyTier](https://github.com/EasyTier/EasyTier)，许可证以其上游仓库所列为准。
+
+### 字体来源
+
+启动器与文档站均未内置打包字体，界面使用操作系统自带的系统字体栈（SF Pro Text、Segoe UI、PingFang SC、Microsoft YaHei、Noto Sans SC 等）；各字体权利归各自权利人所有。
+
 ## 文档站维护
 
 文档源码在仓库 `plugin-docs/`，使用 VitePress + Teek：
@@ -165,5 +187,4 @@ npm run docs:dev
 npm run docs:build
 ```
 
-`docs:build` 输出到项目里的 `website/wiki/`。部署到 GitHub Pages 时设置 `BASE_PATH=/TCraft-Launcher/wiki/`；
-如果独立部署到网站根路径，设置 `BASE_PATH=/wiki/`，然后正常构建即可。
+`docs:build` 输出到项目里的 `website/wiki/`。部署到 GitHub Pages 时设置 `BASE_PATH=/TCraft-Launcher/wiki/`；独立部署到网站根路径时设置 `BASE_PATH=/wiki/`，再正常构建。

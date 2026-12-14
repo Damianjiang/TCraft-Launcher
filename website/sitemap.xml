@@ -1,15 +1,282 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://damianjiang.github.io/TCraft-Launcher/</loc>
-    <lastmod>2026-11-20</lastmod>
+    <lastmod>2026-12-14</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://damianjiang.github.io/TCraft-Launcher/"/>
+    <xhtml:link rel="alternate" hreflang="zh-TW" href="https://damianjiang.github.io/TCraft-Launcher/zh-tw/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://damianjiang.github.io/TCraft-Launcher/en/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://damianjiang.github.io/TCraft-Launcher/"/>
   </url>
   <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/en/</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://damianjiang.github.io/TCraft-Launcher/"/>
+    <xhtml:link rel="alternate" hreflang="zh-TW" href="https://damianjiang.github.io/TCraft-Launcher/zh-tw/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://damianjiang.github.io/TCraft-Launcher/en/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://damianjiang.github.io/TCraft-Launcher/"/>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/zh-tw/</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://damianjiang.github.io/TCraft-Launcher/"/>
+    <xhtml:link rel="alternate" hreflang="zh-TW" href="https://damianjiang.github.io/TCraft-Launcher/zh-tw/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://damianjiang.github.io/TCraft-Launcher/en/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://damianjiang.github.io/TCraft-Launcher/"/>
+  </url>
+
+  <url>
     <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/</loc>
-    <lastmod>2026-11-23</lastmod>
+    <lastmod>2026-12-14</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/en/</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/overview.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/en/overview.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/overview.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/guide.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/en/guide.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/guide.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/portable.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/en/portable.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/portable.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/android.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/en/android.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/android.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/manifest.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/en/manifest.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/manifest.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/api.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/en/api.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/api.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/capabilities.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/en/capabilities.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/capabilities.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/ui.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/en/ui.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/ui.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/commands.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/en/commands.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/commands.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/examples.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/en/examples.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/examples.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/references.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/en/references.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/references.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/faq.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/en/faq.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/faq.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>
+
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/legal/terms.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/legal/privacy.html</loc>
+    <lastmod>2026-12-14</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
   </url>
 </urlset>

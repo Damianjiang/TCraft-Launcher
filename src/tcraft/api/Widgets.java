@@ -91,6 +91,7 @@ public final class Widgets {
     public static void grow(Node node) {
         if (node instanceof Region r) {
             HBox.setHgrow(r, Priority.ALWAYS);
+            VBox.setVgrow(r, Priority.ALWAYS);
         }
     }
 }

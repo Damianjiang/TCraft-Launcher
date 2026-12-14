@@ -41,19 +41,6 @@ public final class Isolation {
         return dir;
     }
 
-    public static void deleteTree(Path dir) {
-        if (dir == null || !java.nio.file.Files.exists(dir)) return;
-        try (java.util.stream.Stream<Path> walk = java.nio.file.Files.walk(dir)) {
-            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    java.nio.file.Files.deleteIfExists(p);
-                } catch (java.io.IOException ignored) {
-                }
-            });
-        } catch (java.io.IOException ignored) {
-        }
-    }
-
     public static boolean on(Data.Instance ins) {
         if (ins == null) return false;
         if (ins.isolation == ON) return true;
@@ -73,13 +60,18 @@ public final class Isolation {
 
     public static boolean isRelease(String version) {
         if (version == null || version.isEmpty()) return true;
-        for (Data.McVersion v : Data.get().versions) {
-            if (v.id.equals(version)) return "正式版".equals(v.group());
-        }
         String vanilla = vanillaOf(version);
+        Data.McVersion direct = null;
+        Data.McVersion vanillaMatch = null;
         for (Data.McVersion v : Data.get().versions) {
-            if (v.id.equals(vanilla)) return "正式版".equals(v.group());
+            if (v.id.equals(version)) {
+                direct = v;
+                break;
+            }
+            if (vanillaMatch == null && v.id.equals(vanilla)) vanillaMatch = v;
         }
+        if (direct != null) return "正式版".equals(direct.group());
+        if (vanillaMatch != null) return "正式版".equals(vanillaMatch.group());
         return VANILLA_P.matcher(vanilla).matches();
     }
 

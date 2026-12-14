@@ -18,7 +18,6 @@ import org.xml.sax.InputSource;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.StringReader;
 import java.net.URI;
 import java.net.URLDecoder;
@@ -27,9 +26,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -430,6 +427,8 @@ public final class Updates {
         body.getChildren().addAll(title, sub, logTitle, logScroll);
         card.getChildren().addAll(body, actions);
         win.showModal(card, false);
+        // cross-version notes can be long, keep the card inside the window
+        win.fitModal(card, logScroll, 520, 120, 300);
     }
 
     private static void showUpdate(MainWindow win, Release release) {
@@ -444,7 +443,7 @@ public final class Updates {
 
         VBox body = new VBox(8);
         body.setPadding(new Insets(14, 7, 0, 7));
-        Label latest = Ui.bold(Lang.tf("最新版本：v%s", clean(release.tag)), 14, Theme.accentDark);
+        Label latest = Ui.bold(Lang.tf("最新版本：v%s", clean(release.tag)), 14, Theme.accentText());
         Label now = Ui.label(Lang.tf("当前版本：v%s", clean(Build.VERSION)), 13, Theme.text);
         Label logTitle = Ui.semi(release.versions > 2
                 ? Lang.t("更新日志（仅显示最近 2 个版本）")
@@ -501,6 +500,7 @@ public final class Updates {
         body.getChildren().addAll(latest, now, logTitle, logScroll);
         card.getChildren().addAll(body, actions);
         win.showModal(card, false);
+        win.fitModal(card, logScroll, 520, 110, 220);
     }
 
     private static volatile boolean updating;
@@ -564,6 +564,10 @@ public final class Updates {
                     if (Files.isDirectory(updateDir)) {
                         try (var old = Files.list(updateDir)) {
                             for (Path p : old.toArray(Path[]::new)) {
+                                String name = p.getFileName().toString();
+                                // Only our own downloaded installers, never user files
+                                if (!name.startsWith("TCraftLauncher-")) continue;
+                                if (!name.endsWith(".jar") && !name.endsWith(".part")) continue;
                                 try {
                                     Files.deleteIfExists(p);
                                 } catch (IOException ignored) {
@@ -608,7 +612,7 @@ public final class Updates {
                 task.state = Tasks.State.DONE;
                 // 窗口关闭时在 worker 安装
                 if (!windowAlive(win)) {
-                    Data.get().save();
+                    Data.get().flushSave();
                     // Spawn the installer first so a spawn failure keeps the instance lock
                     SelfUpdate.spawn(SelfUpdate.buildCommand(file,
                             "--apply-to", target.toAbsolutePath().toString()));
@@ -621,7 +625,7 @@ public final class Updates {
                         if (task.canceled) return;
                         poller.stop();
                         win.closeModal();
-                        Data.get().save();
+                        Data.get().flushSave();
                         // 先构建命令再拉起进程 都成功后才放锁
                         java.util.List<String> installCmd;
                         try {
@@ -670,7 +674,7 @@ public final class Updates {
                         return;
                     }
                     task.state = Tasks.State.FAILED;
-                    task.error = String.valueOf(e);
+                    task.error = e.getMessage() == null ? Log.describe(e) : e.getMessage();
                     Data.get().log("更新下载失败：" + Log.describe(e));
                     // 窗口已被用户关掉时不弹失败框 日志里留痕
                     if (windowAlive(win)) {
@@ -729,24 +733,10 @@ public final class Updates {
             throw new IOException(Lang.t("未获取到更新包校验值，请到下载页手动更新。"));
         }
         if (canceled.getAsBoolean()) throw new IOException(Lang.t("已取消"));
-        String actual = sha256Hex(file);
+        String actual = Io.sha256Hex(file);
         if (!actual.equals(expect)) {
             Files.deleteIfExists(file);
             throw new IOException("SHA-256 校验失败");
-        }
-    }
-
-    private static String sha256Hex(Path file) throws IOException {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            try (InputStream in = Files.newInputStream(file)) {
-                byte[] buf = new byte[65536];
-                int n;
-                while ((n = in.read(buf)) >= 0) digest.update(buf, 0, n);
-            }
-            return HexFormat.of().formatHex(digest.digest());
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IOException("SHA-256 不可用", e);
         }
     }
 
@@ -935,11 +925,11 @@ public final class Updates {
                 .header("Accept", accept)
                 .GET()
                 .build();
-        HttpResponse<String> response;
+        HttpResponse<java.io.InputStream> response;
         try {
             // orTimeout 自带定时器 DNS 卡住也能断
             response = Http.client().sendAsync(request,
-                            HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+                            HttpResponse.BodyHandlers.ofInputStream())
                     .orTimeout(6, java.util.concurrent.TimeUnit.SECONDS)
                     .get();
         } catch (InterruptedException e) {
@@ -955,9 +945,17 @@ public final class Updates {
                     ? "请求失败" : cause.getMessage(), cause);
         }
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            try {
+                response.body().close();
+            } catch (IOException ignored) {
+            }
             throw new IOException("HTTP " + response.statusCode());
         }
-        return response.body();
+        // Custom mirrors are untrusted; cap the body before it reaches the heap
+        try (java.io.InputStream in = response.body()) {
+            return new String(Fetch.readAll(in, 20_000, 8L * 1024 * 1024),
+                    StandardCharsets.UTF_8);
+        }
     }
 
     private static String textOf(Element element, String name) {

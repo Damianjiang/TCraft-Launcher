@@ -1,6 +1,6 @@
 # 命令、弹窗与事件
 
-命令接入搜索与快捷执行，弹窗用于反馈，事件跟随启动器状态。
+命令接入搜索与快捷执行，弹窗反馈结果，事件跟随启动器状态。
 
 ## 命令
 
@@ -18,7 +18,7 @@ ctx.commands().register("demo.say", "弹出一个问候窗口", c -> {
 2. 「更多 → 插件 → 详情」里的命令列表。
 3. 插件自己的按钮：`ctx.commands().run("demo.say", "参数")`。
 
-命令名全局唯一，建议使用 `<插件id>.<动作>`。重复注册会覆盖同名的旧命令。
+命令名全局唯一，建议使用 `<插件id>.<动作>`；重复注册会覆盖同名旧命令。
 
 ### 参数
 
@@ -36,15 +36,13 @@ ctx.commands().register("demo.sum", "求和", c -> {
 
 ### 从清单触发
 
-`plugin.json` 的 `onInstall` 可以列出首次导入后自动执行的命令：
+`plugin.json` 的 `onInstall` 列出首次导入后自动执行的命令：
 
 ```json
 {
   "onInstall": ["demo.welcome"]
 }
 ```
-
-启动器会在插件加载成功后依次执行这些命令。
 
 ## 弹窗
 
@@ -66,7 +64,7 @@ if (name != null) { /* 用户点了确定 */ }
 
 ### 自定义弹窗
 
-`custom(Node)` 会把节点放进启动器的模态遮罩。节点需要自己设置背景、圆角和尺寸：
+`custom(Node)` 把节点放进启动器的模态遮罩，节点需自行设置背景、圆角和尺寸：
 
 ```java
 VBox card = new VBox(12);
@@ -80,7 +78,7 @@ card.setEffect(new javafx.scene.effect.DropShadow(18, 0, 4,
 
 card.getChildren().addAll(
         Widgets.title("自定义窗口"),
-        Widgets.text("这里可以放任意 JavaFX 内容。"),
+        Widgets.text("可放任意 JavaFX 内容。"),
         Widgets.primaryButton("关闭", ctx.dialogs()::close));
 
 ctx.dialogs().custom(card);
@@ -98,10 +96,8 @@ ctx.storage().set("count", count + 1);
 ctx.storage().save();
 ```
 
-- 位置：`.tcl/plugins/.data/<id>/storage.properties`
-- 类型：字符串键值；数字和布尔用 `getInt` / `getLong` / `getDouble` / `getBool` 转换
-- 自动保存：禁用、重载、卸载时启动器会调用 `save()`
-- 数据独立：删除插件不会删除数据目录，便于重新安装后恢复
+- 位置：`.tcl/plugins/.data/<id>/storage.properties`，字符串键值；数字和布尔用 `getInt` / `getLong` / `getDouble` / `getBool` 转换
+- 禁用、重载、卸载时启动器自动调用 `save()`；删除插件不会删除数据目录
 
 ## 事件
 
@@ -141,11 +137,11 @@ ctx.events().on("demo.status", e -> {
 });
 ```
 
-自定义事件会广播给所有启用插件，包括发送者自己。事件名建议加插件 id 前缀，避免冲突。
+自定义事件广播给所有启用插件（包括发送者自己）；事件名建议加插件 id 前缀。
 
 ## 后台任务
 
-生命周期与事件回调都在 JavaFX 线程。下载、解压、网络请求请用插件自己的调度器：
+生命周期与事件回调都在 JavaFX 线程，下载、解压、网络请求请用插件自己的调度器：
 
 ```java
 ctx.scheduler().async(() -> {
@@ -186,5 +182,4 @@ public void onUninstall(PluginContext ctx) {
 }
 ```
 
-`onInstall` 只在首次导入后调用；覆盖安装不会重复触发。
-`onUninstall` 在用户确认删除、文件被移入回收站前调用。
+`onInstall` 只在首次导入后调用，覆盖安装不会重复触发；`onUninstall` 在用户确认删除、文件被移入回收站前调用。

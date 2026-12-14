@@ -14,6 +14,7 @@ import java.util.List;
 
 public class PageOther implements Page {
 
+    private static volatile String windowsDownloadsCache;
     private final MainWindow win;
     private final Data data = Data.get();
 
@@ -49,7 +50,7 @@ public class PageOther implements Page {
     @Override
     public Node left() {
         VBox panel = new VBox(0);
-        panel.setPadding(new Insets(12, 0, 0, 0));
+        panel.setPadding(new Insets(14, 12, 10, 12));
         panel.setMaxWidth(Double.MAX_VALUE);
         panel.setMaxHeight(Double.MAX_VALUE);
         boolean hideAbout = data.getBool("UiHiddenOtherAbout", false);
@@ -63,7 +64,7 @@ public class PageOther implements Page {
         }
         for (Plugins.PageEntry entry : Plugins.get().pluginPages()) {
             Ui.ListItem item = new Ui.ListItem(
-                    Plugins.get().icon(entry.owner, entry.icon, 17, Theme.text), entry.title, null, 36);
+                    Plugins.get().icon(entry.owner, entry.icon, 17, Theme.text), entry.title, null, 34);
             String key = "plugin:" + entry.key;
             item.setUserData(key);
             item.setSelected(key.equals(data.otherSection));
@@ -76,7 +77,7 @@ public class PageOther implements Page {
         }
         panel.getChildren().add(nav("Minecraft 新闻", "newspaper", "news"));
         if (!data.getBool("UiHiddenPageSetup", false)) {
-            Ui.ListItem setup = new Ui.ListItem(Theme.icon("settings", 17, Theme.text), "设置", null, 36);
+            Ui.ListItem setup = new Ui.ListItem(Theme.icon("settings", 17, Theme.text), "设置", null, 34);
             VBox.setMargin(setup, new Insets(8, 0, 0, 0));
             setup.setOnMouseClicked(e -> win.openPage("setup", true));
             panel.getChildren().add(setup);
@@ -85,7 +86,7 @@ public class PageOther implements Page {
     }
 
     private Node nav(String title, String icon, String key) {
-        Ui.ListItem item = new Ui.ListItem(Theme.icon(icon, 17, Theme.text), title, null, 36);
+        Ui.ListItem item = new Ui.ListItem(Theme.icon(icon, 17, Theme.text), title, null, 34);
         item.setUserData(key);
         item.setSelected(key.equals(data.otherSection));
         if ("news".equals(key)) {
@@ -149,7 +150,7 @@ public class PageOther implements Page {
     public Node right() {
         ScrollPane scroll = Ui.scroll(new StackPane());
         VBox page = new VBox();
-        page.setPadding(new Insets(25, 28, 28, 28));
+        page.setPadding(new Insets(22, 28, 30, 28));
         page.setFillWidth(true);
         page.setMaxWidth(Double.MAX_VALUE);
         page.setMinWidth(0);
@@ -180,11 +181,7 @@ public class PageOther implements Page {
     }
 
     private HBox headerRow(String title, String subtitle, Node action) {
-        VBox head = new VBox(5);
-        head.setAlignment(Pos.TOP_LEFT);
-        Label sub = Ui.label(subtitle, 13, Theme.text);
-        sub.setOpacity(0.55);
-        head.getChildren().addAll(Ui.bold(title, 30, Theme.text), sub);
+        VBox head = Ui.pageHead(title, subtitle);
         HBox row = new HBox(12, head);
         row.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(head, Priority.ALWAYS);
@@ -194,15 +191,16 @@ public class PageOther implements Page {
     }
 
     private void buildAbout(VBox page) {
+        header(page, "关于", "TCraft Launcher · TCraftLauncher 开发组");
         Ui.Card legal = Ui.card("法律声明");
         Label en = Ui.label("NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.\n非 MINECRAFT 官方产品。未经 MOJANG 或 MICROSOFT 批准，也不与 MOJANG 或 MICROSOFT 关联。", 12.5, Theme.text);
         en.setWrapText(true);
         en.setStyle("-fx-font-weight: bold;");
-        Label copy = paragraph("Minecraft、Minecraft 徽标及相关名称、品牌、图像与音效的著作权和商标权，均归 Mojang Synergies AB 与 Microsoft 所有，本启动器不主张任何权利，也不将 Minecraft 名称用作自身的主标题或标识。\n\nTCraft Launcher（简称 TCL）由个人开发者 Damian2012 独立开发与维护，与 Mojang Studios、Microsoft、网易（Minecraft 中国代理）均无隶属、赞助、授权、合作或背书关系，也未获其审查或认可。\n\n本启动器不包含、不分发 Minecraft 游戏本体或任何游戏文件，不提供破解、盗版、绕过正版验证或规避付费的功能；游戏本体与更新始终来自官方渠道。TCL 不运营也不代理任何 Minecraft 服务器，联机功能只负责把你已连接的设备互相连通。\n\n使用本启动器前，请确认：你已通过官方渠道购买 Minecraft: Java Edition 并持有有效账户，已阅读并同意《Minecraft 最终用户许可协议》（EULA）与《Minecraft 使用准则》；未成年人须取得监护人同意。首次启动时还需阅读并同意本启动器的《用户协议》与《隐私政策》。使用本软件的风险由你自行承担。\n\n本启动器完全免费，不出售、不租赁、不设付费解锁，也不将 Minecraft 品牌用于商业推广。任何以 TCL 名义收费的行为均与本人无关，也不能作为获得 Minecraft 的途径。");
-        Label resp = paragraph("开发者、发布者与责任方均为个人开发者 Damian2012。本软件按「现状」提供，不对使用或无法使用本软件造成的直接、间接损失承担责任；对存档、配置等文件的操作请自行备份。\n\n侵权投诉、合规问题与功能反馈：orange38665@qq.com；GitHub Issues（https://github.com/Damianjiang/TCraft-Launcher/issues）。涉及 Minecraft 品牌的投诉，也可通过 https://help.minecraft.net/ 联系 Mojang。\n\nMinecraft EULA：https://www.minecraft.net/eula\nMinecraft 使用准则：https://www.minecraft.net/usage-guidelines\n本启动器使用了 Lucide 图标库（ISC 协议）等开源组件，相关权利归各自作者所有。");
+        Label copy = paragraph("Minecraft、Minecraft 徽标及相关名称、品牌、图像与音效的著作权和商标权，均归 Mojang Synergies AB 与 Microsoft 所有，本启动器不主张任何权利，也不将 Minecraft 名称用作自身的主标题或标识。\n\nTCraft Launcher（简称 TCL）由 TCraftLauncher 开发组开发与维护，与 Mojang Studios、Microsoft、网易（Minecraft 中国代理）均无隶属、赞助、授权、合作或背书关系，也未获其审查或认可。\n\n本启动器不包含、不分发 Minecraft 游戏本体或任何游戏文件，不提供破解、盗版、绕过正版验证或规避付费的功能；游戏本体与更新始终来自官方渠道。TCL 不运营也不代理任何 Minecraft 服务器，联机功能只负责把你已连接的设备互相连通。\n\n使用本启动器前，请确认：你已通过官方渠道购买 Minecraft: Java Edition 并持有有效账户，已阅读并同意《Minecraft 最终用户许可协议》（EULA）与《Minecraft 使用准则》；未成年人须取得监护人同意。首次启动时还需阅读并同意本启动器的《用户协议》与《隐私政策》。使用本软件的风险由你自行承担。\n\n本启动器完全免费，不出售、不租赁、不设付费解锁，也不将 Minecraft 品牌用于商业推广。任何以 TCL 名义收费的行为均与 TCraftLauncher 开发组无关，也不能作为获得 Minecraft 的途径。");
+        Label resp = paragraph("开发者、发布者与责任方均为 TCraftLauncher 开发组。本软件按「现状」提供，不对使用或无法使用本软件造成的直接、间接损失承担责任；对存档、配置等文件的操作请自行备份。\n\n侵权投诉、合规问题与功能反馈：orange38665@qq.com；GitHub Issues（https://github.com/Damianjiang/TCraft-Launcher/issues）。涉及 Minecraft 品牌的投诉，也可通过 https://help.minecraft.net/ 联系 Mojang。\n\nMinecraft EULA：https://www.minecraft.net/eula\nMinecraft 使用准则：https://www.minecraft.net/usage-guidelines\n本启动器使用了 Lucide 图标库（ISC 协议）等开源组件，相关权利归各自作者所有。");
         legal.add(en, copy, resp);
         legal.setCollapsed(true);
-        VBox.setMargin(legal, new Insets(0, 0, 15, 0));
+        VBox.setMargin(legal, new Insets(0, 0, 16, 0));
         page.getChildren().add(legal);
 
         Ui.Card legalLinks = Ui.card("法律与隐私");
@@ -212,7 +210,7 @@ public class PageOther implements Page {
                 legalLink("隐私政策", Legal.PRIVACY_URL));
         links.setAlignment(Pos.CENTER_LEFT);
         legalLinks.add(links);
-        VBox.setMargin(legalLinks, new Insets(0, 0, 15, 0));
+        VBox.setMargin(legalLinks, new Insets(0, 0, 16, 0));
         page.getChildren().add(legalLinks);
 
         Ui.Card about = Ui.card("关于");
@@ -238,7 +236,7 @@ public class PageOther implements Page {
         updateRow.getChildren().addAll(updateBtn, updateHint);
         VBox.setMargin(updateRow, new Insets(12, 0, 0, 0));
         about.add(updateRow);
-        VBox.setMargin(about, new Insets(0, 0, 15, 0));
+        VBox.setMargin(about, new Insets(0, 0, 16, 0));
         page.getChildren().add(about);
 
         String osName = System.getProperty("os.name", "");
@@ -251,13 +249,13 @@ public class PageOther implements Page {
         env.add(Ui.settingRow("Java", Ui.label(System.getProperty("java.version", "")
                 + " · " + System.getProperty("java.vendor", ""), 12.5, Theme.gray2)));
         env.add(Ui.settingRow("启动器", Ui.label("v" + Build.VERSION, 12.5, Theme.gray2)));
-        VBox.setMargin(env, new Insets(0, 0, 15, 0));
+        VBox.setMargin(env, new Insets(0, 0, 16, 0));
         page.getChildren().add(env);
 
         Ui.Card thanks = Ui.card("参考与致谢");
         thanks.add(paragraph("TCL 的功能规划与交互设计参考了社区启动器的通用做法，界面与代码均为独立编写，与其他启动器无隶属、赞助或背书关系。\n"
                 + "图标来自 Lucide（ISC），WebP 解码使用 jwebp（Apache-2.0），联机能力来自 EasyTier，在此一并致谢。"));
-        VBox.setMargin(thanks, new Insets(0, 0, 15, 0));
+        VBox.setMargin(thanks, new Insets(0, 0, 16, 0));
         page.getChildren().add(thanks);
 
         Ui.Card repo = Ui.card("开源地址");
@@ -285,7 +283,7 @@ public class PageOther implements Page {
     private Hyperlink legalLink(String text, String url) {
         Hyperlink link = new Hyperlink(Lang.t(text));
         link.setFont(Theme.font(13.5));
-        link.setTextFill(Theme.accentDark);
+        link.setTextFill(Theme.accentText());
         link.setStyle("-fx-padding: 0; -fx-border-color: transparent; -fx-underline: true;");
         link.setOnAction(e -> openUrl(url));
         return link;
@@ -384,7 +382,7 @@ public class PageOther implements Page {
                 open.setOnMouseClicked(e -> openUrl(link));
                 card.add(open);
             }
-            VBox.setMargin(card, new Insets(0, 0, 14, 0));
+            VBox.setMargin(card, new Insets(0, 0, 16, 0));
             page.getChildren().add(card);
             newsNodes.add(card);
         }
@@ -410,7 +408,7 @@ public class PageOther implements Page {
             VBox card = new VBox(10);
             card.setPadding(new Insets(16, 18, 18, 18));
             card.setBackground(Ui.fill(Theme.cardBg, 8));
-            VBox.setMargin(card, new Insets(0, 0, 14, 0));
+            VBox.setMargin(card, new Insets(0, 0, 16, 0));
 
             Region titleBar = skeletonBar(150, 14);
             StackPane img = new StackPane();
@@ -569,7 +567,7 @@ public class PageOther implements Page {
         }
         VBox.setMargin(actions, new Insets(14, 0, 0, 0));
         status.add(actions);
-        VBox.setMargin(status, new Insets(0, 0, 15, 0));
+        VBox.setMargin(status, new Insets(0, 0, 16, 0));
         page.getChildren().add(status);
 
         Ui.Card how = Ui.card("工作方式");
@@ -577,7 +575,7 @@ public class PageOther implements Page {
                 + "已收录的项目会直接定位并优先展示，结果中的中文名也来自本地词库。"));
         how.add(paragraph("引擎只在简体和繁体中文界面启用；英文或其他语言界面不会加载，也不会弹窗。"
                 + "词库只保存在启动器目录，不写入游戏目录。"));
-        VBox.setMargin(how, new Insets(0, 0, 15, 0));
+        VBox.setMargin(how, new Insets(0, 0, 16, 0));
         page.getChildren().add(how);
 
         Ui.Card update = Ui.card("独立更新");
@@ -597,10 +595,253 @@ public class PageOther implements Page {
                 Ui.button("清理垃圾", Ui.BTN_NORMAL, () -> Dialogs.confirm(win,
                         "清理垃圾", "将删除游戏目录与实例目录下的崩溃报告和日志文件。\n"
                                 + "此操作不可撤销，是否继续？", this::cleanJunk, true)),
+                Ui.button("自定义下载", Ui.BTN_NORMAL, this::customDownload),
                 Ui.button("今日人品", Ui.BTN_NORMAL, this::showLuck));
         flow.getChildren().addAll(Plugins.get().toolButtons());
         utilCard.add(flow);
         page.getChildren().add(utilCard);
+    }
+
+    // Direct link download, saved outside the game so it never mixes with installed files
+    private void customDownload() {
+        VBox card = Dialogs.msgCard("自定义下载");
+        VBox body = new VBox(9);
+        body.setPadding(new Insets(15, 0, 4, 0));
+
+        Label urlLabel = Ui.label("文件地址", 12.5, Theme.gray1);
+        javafx.scene.control.TextField url = Ui.field("以 http:// 或 https:// 开头的直链");
+        url.setMaxWidth(Double.MAX_VALUE);
+
+        Label dirLabel = Ui.label("保存目录", 12.5, Theme.gray1);
+        javafx.scene.control.TextField dir = Ui.field("保存到哪个文件夹");
+        dir.setText(customDownloadDir());
+        dir.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(dir, Priority.ALWAYS);
+        StackPane browse = Ui.button("浏览", Ui.BTN_NORMAL, () -> {
+            javafx.stage.DirectoryChooser chooser = new javafx.stage.DirectoryChooser();
+            chooser.setTitle(Lang.t("选择保存目录"));
+            File picked = chooser.showDialog(win.stage);
+            if (picked != null) dir.setText(picked.getAbsolutePath());
+        });
+        browse.setMaxWidth(Region.USE_PREF_SIZE);
+        HBox dirRow = new HBox(8, dir, browse);
+        dirRow.setAlignment(Pos.CENTER_LEFT);
+
+        Label nameLabel = Ui.label("", 11.5, Theme.gray2);
+        nameLabel.setMaxWidth(Double.MAX_VALUE);
+        Runnable syncName = () -> {
+            String name = fileNameOf(url.getText());
+            nameLabel.setTextFill(Theme.gray2);
+            nameLabel.setText(name.isEmpty() ? "" : Lang.tf("保存为 %s", name));
+        };
+        // Inline hint, a toast would sit behind the modal mask
+        java.util.function.Consumer<String> warn = message -> {
+            nameLabel.setTextFill(Theme.red);
+            nameLabel.setText(Lang.t(message));
+        };
+        url.textProperty().addListener((o, was, now) -> syncName.run());
+        dir.textProperty().addListener((o, was, now) -> syncName.run());
+        syncName.run();
+
+        body.getChildren().addAll(urlLabel, url, dirLabel, dirRow, nameLabel);
+        VBox.setMargin(dirLabel, new Insets(4, 0, 0, 0));
+
+        Runnable submit = () -> {
+            String link = url.getText() == null ? "" : url.getText().trim();
+            String lower = link.toLowerCase(java.util.Locale.ROOT);
+            if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+                warn.accept("只支持 http 或 https 开头的直链");
+                url.requestFocus();
+                return;
+            }
+            String path = dir.getText() == null ? "" : dir.getText().trim();
+            File folder = new File(path.isEmpty() ? customDownloadDir() : path);
+            if (!folder.isDirectory() && !folder.mkdirs()) {
+                warn.accept("保存目录无效，请换一个位置");
+                dir.requestFocus();
+                return;
+            }
+            win.closeModal();
+            String name = fileNameOf(link);
+            File target = new File(folder, name.isEmpty() ? "download" : name);
+            if (target.isFile()) {
+                Dialogs.confirm(win, "文件已存在", Lang.tf("%s 已存在，继续会覆盖它。", target.getName()),
+                        () -> startCustomDownload(link, folder), true);
+                return;
+            }
+            startCustomDownload(link, folder);
+        };
+
+        HBox actions = new HBox(12);
+        actions.setAlignment(Pos.CENTER_RIGHT);
+        actions.getChildren().addAll(
+                Ui.button("确定", Ui.BTN_HIGHLIGHT, submit),
+                Ui.button("取消", Ui.BTN_NORMAL, win::closeModal));
+        VBox.setMargin(actions, new Insets(15, 0, 0, 0));
+        card.getChildren().addAll(body, actions);
+        win.showModal(card);
+        url.requestFocus();
+    }
+
+    // Prefer the OS download folder, fall back to the portable game folder
+    private String customDownloadDir() {
+        File system = systemDownloadsDir();
+        if (system != null) return system.getAbsolutePath();
+        return new File(data.gameDir, "downloads").getAbsolutePath();
+    }
+
+    // Each platform has its own convention for the user download folder
+    private static File systemDownloadsDir() {
+        File home = new File(System.getProperty("user.home", ""));
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        List<File> candidates = new ArrayList<>();
+        if (os.contains("win")) {
+            String known = windowsDownloadsFolder();
+            if (known != null) candidates.add(new File(known));
+            String profile = System.getenv("USERPROFILE");
+            if (profile != null && !profile.isBlank()) candidates.add(new File(profile, "Downloads"));
+        } else if (os.contains("mac")) {
+            candidates.add(new File(home, "Downloads"));
+        } else {
+            String xdg = linuxDownloadsFolder(home);
+            if (xdg != null) candidates.add(new File(xdg));
+            candidates.add(new File(home, "Downloads"));
+        }
+        for (File dir : candidates) {
+            if (dir.isDirectory() && dir.canWrite()) return dir;
+        }
+        return null;
+    }
+
+    // Windows may redirect Downloads through the known-folder registry value
+    private static String windowsDownloadsFolder() {
+        if (windowsDownloadsCache != null) return windowsDownloadsCache.isEmpty() ? null : windowsDownloadsCache;
+        String result = null;
+        try {
+            Process process = new ProcessBuilder("reg.exe", "query",
+                    "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders",
+                    "/v", "{374DE290-123F-4565-9164-39C4925E467B}").redirectErrorStream(true).start();
+            if (process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) {
+                try (java.io.InputStream in = process.getInputStream()) {
+                    String text = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                    java.util.regex.Matcher m = java.util.regex.Pattern
+                            .compile("\\{374DE290-123F-4565-9164-39C4925E467B\\}\\s+REG_[A-Z_]+\\s+(.+)")
+                            .matcher(text);
+                    if (m.find()) result = expandEnv(m.group(1).trim());
+                }
+            } else {
+                process.destroyForcibly();
+            }
+        } catch (Exception ignored) {
+        }
+        windowsDownloadsCache = result == null ? "" : result;
+        return result;
+    }
+
+    private static String expandEnv(String value) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("%([^%]+)%").matcher(value);
+        StringBuilder out = new StringBuilder();
+        while (m.find()) {
+            String env = System.getenv(m.group(1));
+            m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(env == null ? m.group(0) : env));
+        }
+        m.appendTail(out);
+        return out.toString();
+    }
+
+    // XDG config wins over the default ~/Downloads
+    private static String linuxDownloadsFolder(File home) {
+        String env = System.getenv("XDG_DOWNLOAD_DIR");
+        if (env != null && !env.isBlank()) {
+            String path = expandHome(env.trim(), home);
+            if (new File(path).isAbsolute()) return path;
+        }
+        String configHome = System.getenv("XDG_CONFIG_HOME");
+        File configDir = configHome == null || configHome.isBlank()
+                ? new File(home, ".config") : new File(configHome);
+        File config = new File(configDir, "user-dirs.dirs");
+        if (config.isFile()) {
+            try {
+                for (String line : java.nio.file.Files.readAllLines(config.toPath(),
+                        java.nio.charset.StandardCharsets.UTF_8)) {
+                    String trimmed = line.trim();
+                    if (!trimmed.startsWith("XDG_DOWNLOAD_DIR=")) continue;
+                    String path = trimmed.substring("XDG_DOWNLOAD_DIR=".length()).trim();
+                    if (path.length() >= 2 && path.startsWith("\"") && path.endsWith("\"")) {
+                        path = path.substring(1, path.length() - 1);
+                    }
+                    path = expandHome(path, home);
+                    if (new File(path).isAbsolute()) return path;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static String expandHome(String value, File home) {
+        String path = value.replace("${HOME}", home.getAbsolutePath()).replace("$HOME", home.getAbsolutePath());
+        if (path.equals("~")) return home.getAbsolutePath();
+        if (path.startsWith("~/")) return home.getAbsolutePath() + path.substring(1);
+        return path;
+    }
+
+    private void startCustomDownload(String link, File folder) {
+        String name = fileNameOf(link);
+        File target = new File(folder, name.isEmpty() ? "download" : name);
+        Tasks.Task task = new Tasks.Task(Lang.t("自定义下载") + " " + target.getName());
+        task.stage = Lang.t("正在下载");
+        Tasks.INSTANCE.add(task);
+        Threads.start("TCL-CustomDownload", () -> {
+            String error = null;
+            try {
+                Fetch.file(task, link, target.toPath(), null, 0, 1);
+            } catch (java.io.IOException e) {
+                error = e.getMessage() == null ? Lang.t("网络错误") : e.getMessage();
+            }
+            final String failure = error;
+            javafx.application.Platform.runLater(() -> {
+                if (task.canceled) {
+                    task.state = Tasks.State.CANCELED;
+                    task.stage = Lang.t("已取消");
+                    return;
+                }
+                if (failure != null) {
+                    task.state = Tasks.State.FAILED;
+                    task.error = failure;
+                    win.toast("自定义下载失败", target.getName() + " · " + failure, 2);
+                    return;
+                }
+                task.progress = 1;
+                task.state = Tasks.State.DONE;
+                task.stage = Lang.t("已保存到 ") + folder.getAbsolutePath();
+                task.pendingText = "打开所在文件夹";
+                task.pendingAction = () -> Shell.openFolder(folder.getAbsolutePath());
+                win.toast("下载完成", target.getAbsolutePath(), 1);
+            });
+        });
+    }
+
+    // Last path segment of the link, without query or fragment, used as the saved name
+    private static String fileNameOf(String url) {
+        if (url == null) return "";
+        String link = url.trim();
+        if (link.isEmpty()) return "";
+        int cut = link.indexOf('?');
+        if (cut >= 0) link = link.substring(0, cut);
+        cut = link.indexOf('#');
+        if (cut >= 0) link = link.substring(0, cut);
+        int slash = link.lastIndexOf('/');
+        String name = slash >= 0 ? link.substring(slash + 1) : "";
+        try {
+            // Keep literal plus signs, URLDecoder only treats %XX escapes
+            name = java.net.URLDecoder.decode(name.replace("+", "%2B"), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+        }
+        // Windows refuses these characters in file names, control chars included
+        name = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim();
+        if (name.equals(".") || name.equals("..")) return "";
+        return name;
     }
 
     private void cleanJunk() {
@@ -621,7 +862,10 @@ public class PageOther implements Page {
                         File[] files = dir.listFiles();
                         if (files == null) continue;
                         for (File f : files) {
-                            if (f.isFile() && f.delete()) removed[0]++;
+                            if (!f.isFile()) continue;
+                            String n = f.getName().toLowerCase(java.util.Locale.ROOT);
+                            if (!n.endsWith(".log") && !n.endsWith(".log.gz") && !n.endsWith(".txt")) continue;
+                            if (f.delete()) removed[0]++;
                         }
                     }
                 }

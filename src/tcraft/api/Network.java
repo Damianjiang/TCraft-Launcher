@@ -207,6 +207,7 @@ public final class Network {
         } catch (Exception e) {
             throw new IOException("WebSocket connect failed: " + e.getMessage(), e);
         }
+        session.closeHook = () -> resources.remove(session);
         resources.add(session);
         return session;
     }
@@ -222,6 +223,7 @@ public final class Network {
         Socket socket = new Socket();
         socket.connect(new InetSocketAddress(host, port), Math.max(0, connectTimeoutMs));
         TcpConnection connection = new TcpConnection(socket);
+        connection.closeHook = () -> resources.remove(connection);
         resources.add(connection);
         return connection;
     }
@@ -236,6 +238,7 @@ public final class Network {
         checkOpen();
         DatagramSocket socket = new DatagramSocket(localPort);
         UdpSocket udp = new UdpSocket(socket);
+        udp.closeHook = () -> resources.remove(udp);
         resources.add(udp);
         return udp;
     }
@@ -263,29 +266,23 @@ public final class Network {
     }
 
     private static URI httpUri(String url) throws IOException {
-        URI uri;
-        try {
-            uri = URI.create(url);
-        } catch (Exception e) {
-            throw new IOException("invalid URL: " + url, e);
-        }
-        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-        if (!scheme.equals("http") && !scheme.equals("https")) {
-            throw new IOException("only http/https URLs are supported");
-        }
-        return uri;
+        return uri(url, "http", "https", "URL");
     }
 
     private static URI websocketUri(String url) throws IOException {
+        return uri(url, "ws", "wss", "WebSocket URL");
+    }
+
+    private static URI uri(String url, String first, String second, String label) throws IOException {
         URI uri;
         try {
             uri = URI.create(url);
         } catch (Exception e) {
-            throw new IOException("invalid WebSocket URL: " + url, e);
+            throw new IOException("invalid " + label + ": " + url, e);
         }
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-        if (!scheme.equals("ws") && !scheme.equals("wss")) {
-            throw new IOException("only ws/wss URLs are supported");
+        if (!scheme.equals(first) && !scheme.equals(second)) {
+            throw new IOException("only " + first + "/" + second + " URLs are supported");
         }
         return uri;
     }
@@ -305,13 +302,17 @@ public final class Network {
     }
 
     private static byte[] readBytes(InputStream in, long limit) throws IOException {
+        return readBytes(in, limit, "response");
+    }
+
+    private static byte[] readBytes(InputStream in, long limit, String label) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
         long total = 0;
         int n;
         while ((n = in.read(buffer)) > 0) {
             total += n;
-            if (total > limit) throw new IOException("response exceeds " + limit + " bytes");
+            if (total > limit) throw new IOException(label + " exceeds " + limit + " bytes");
             out.write(buffer, 0, n);
         }
         return out.toByteArray();
@@ -326,6 +327,7 @@ public final class Network {
         private final StringBuilder buffer = new StringBuilder();
         private volatile WebSocket socket;
         private volatile boolean closed;
+        Runnable closeHook;
 
         WebSocketSession(Consumer<String> onText, Consumer<Throwable> onError, Consumer<String> onClose) {
             this.onText = onText;
@@ -360,7 +362,17 @@ public final class Network {
 
         @Override
         public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
-            buffer.append(data);
+            int add = data == null ? 0 : data.length();
+            if (buffer.length() + (long) add > 4L * 1024 * 1024) {
+                buffer.setLength(0);
+                closed = true;
+                try {
+                    webSocket.sendClose(1009, "message too big");
+                } catch (Exception ignored) {
+                }
+                return null;
+            }
+            if (data != null) buffer.append(data);
             if (last) {
                 String message = buffer.toString();
                 buffer.setLength(0);
@@ -413,6 +425,7 @@ public final class Network {
                 } catch (Exception ignored) {
                 }
             }
+            if (closeHook != null) closeHook.run();
         }
     }
 
@@ -422,13 +435,26 @@ public final class Network {
         private final Socket socket;
         private final java.io.BufferedReader reader;
         private final java.io.BufferedWriter writer;
+        Runnable closeHook;
 
         TcpConnection(Socket socket) throws IOException {
             this.socket = socket;
-            this.reader = new java.io.BufferedReader(new java.io.InputStreamReader(
-                    socket.getInputStream(), StandardCharsets.UTF_8));
-            this.writer = new java.io.BufferedWriter(new java.io.OutputStreamWriter(
-                    socket.getOutputStream(), StandardCharsets.UTF_8));
+            java.io.BufferedReader r = null;
+            java.io.BufferedWriter w = null;
+            try {
+                r = new java.io.BufferedReader(new java.io.InputStreamReader(
+                        socket.getInputStream(), StandardCharsets.UTF_8));
+                w = new java.io.BufferedWriter(new java.io.OutputStreamWriter(
+                        socket.getOutputStream(), StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                try {
+                    socket.close();
+                } catch (IOException ignored) {
+                }
+                throw e;
+            }
+            this.reader = r;
+            this.writer = w;
         }
 
         /// Reads one line, or returns `null` when the peer closes the stream.
@@ -468,22 +494,22 @@ public final class Network {
         @Override
         public void close() {
             try {
+                if (writer != null) writer.close();
+            } catch (IOException ignored) {
+            }
+            try {
+                if (reader != null) reader.close();
+            } catch (IOException ignored) {
+            }
+            try {
                 socket.close();
             } catch (IOException ignored) {
             }
+            if (closeHook != null) closeHook.run();
         }
 
         private static byte[] readBytesToLimit(InputStream in, int maxBytes) throws IOException {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int total = 0;
-            int n;
-            while ((n = in.read(buffer)) > 0) {
-                total += n;
-                if (total > maxBytes) throw new IOException("TCP response exceeds " + maxBytes + " bytes");
-                out.write(buffer, 0, n);
-            }
-            return out.toByteArray();
+            return readBytes(in, maxBytes, "TCP response");
         }
     }
 
@@ -491,6 +517,7 @@ public final class Network {
     public static final class UdpSocket implements AutoCloseable {
 
         private final DatagramSocket socket;
+        Runnable closeHook;
 
         UdpSocket(DatagramSocket socket) {
             this.socket = socket;
@@ -525,6 +552,7 @@ public final class Network {
         @Override
         public void close() {
             socket.close();
+            if (closeHook != null) closeHook.run();
         }
     }
 

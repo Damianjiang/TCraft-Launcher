@@ -112,22 +112,7 @@ public final class Loaders {
     }
 
     private static List<String> optifine(String mc) throws Exception {
-        String json = get("https://bmclapi2.bangbang93.com/optifine/versionList");
-        List<Object> arr = Json.arr(Json.parse(json));
-        List<String> out = new ArrayList<>();
-        for (Object o : arr) {
-            Map<String, Object> m = Json.obj(o);
-            String mcversion = Json.str(m, "mcversion", "");
-            if (!mcversion.equals(mc)) continue;
-            String type = Json.str(m, "type", "").replace("HD_U", "").replace("_", " ");
-            String patch = Json.str(m, "patch", "");
-            String display = (mcversion + " " + type + " " + patch).replace(".0 ", " ").trim();
-            out.add(display.replaceFirst(java.util.regex.Pattern.quote(mc) + "\\s+", ""));
-        }
-        if (out.isEmpty()) {
-            throw new Exception(Lang.t("OptiFine 没有适用于 Minecraft ") + mc + Lang.t(" 的版本"));
-        }
-        return out;
+        return new ArrayList<>(optifineFiles(mc).keySet());
     }
 
     public static Map<String, String> optifineFiles(String mc) throws Exception {
@@ -279,30 +264,36 @@ public final class Loaders {
         try {
             String xml = get(Downloader.bmcl() + "/maven/net/neoforged/neoforge/maven-metadata.xml",
                     "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge");
-            Matcher m = Pattern.compile("<version>([^<]+)</version>").matcher(xml);
-            while (m.find()) {
-                String v = m.group(1);
-                if (v.startsWith(prefix)) out.add(v);
-            }
-            if (out.isEmpty()) {
-                // 官方 API 是 JSON
-                for (Object o : Json.arr(Json.obj(Json.parse(xml)), "versions")) {
-                    String v = String.valueOf(o);
-                    if (v.startsWith(prefix)) out.add(v);
-                }
-            }
-        } catch (Exception e) {
-            for (Object o : Json.arr(Json.obj(Json.parse(get(
-                    "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge"))), "versions")) {
-                String v = String.valueOf(o);
-                if (v.startsWith(prefix)) out.add(v);
-            }
+            collectNeoforgeXml(xml, prefix, out);
+            if (out.isEmpty()) collectNeoforgeJson(xml, prefix, out);
+        } catch (Exception primary) {
+            // primary source failed: retry the official JSON API once
+            String fallback = get(
+                    "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge");
+            collectNeoforgeJson(fallback, prefix, out);
         }
         if (out.isEmpty()) {
             throw new Exception(Lang.t("NeoForge 没有适用于 Minecraft ") + mc + Lang.t(" 的版本"));
         }
         out.sort(Loaders::compareVersions);
         return out;
+    }
+
+    private static void collectNeoforgeXml(String body, String prefix, List<String> out) throws java.io.IOException {
+        if (body == null || body.isEmpty()) throw new java.io.IOException("empty response");
+        Matcher m = Pattern.compile("<version>([^<]+)</version>").matcher(body);
+        while (m.find()) {
+            String v = m.group(1);
+            if (v.startsWith(prefix)) out.add(v);
+        }
+    }
+
+    private static void collectNeoforgeJson(String body, String prefix, List<String> out) throws java.io.IOException {
+        if (body == null || body.isEmpty()) throw new java.io.IOException("empty response");
+        for (Object o : Json.arr(Json.obj(Json.parse(body)), "versions")) {
+            String v = String.valueOf(o);
+            if (v.startsWith(prefix)) out.add(v);
+        }
     }
 
     static String neoforgePrefix(String mc) {

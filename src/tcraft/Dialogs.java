@@ -13,7 +13,6 @@ import javafx.scene.paint.Color;
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 public final class Dialogs {
 
@@ -31,22 +30,7 @@ public final class Dialogs {
     // onCancel 非空时禁用遮罩关闭
     public static void confirm(MainWindow win, String title, String message, Runnable onOk,
                                boolean warn, Runnable onCancel) {
-        VBox card = new VBox(0);
-        card.setPadding(new Insets(22, 22, 23, 22));
-        card.setPrefWidth(400);
-        card.setMinWidth(400);
-        card.setBackground(Ui.fill(Theme.dialogBg, 7));
-        card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
-        Label t = Ui.semi(title, 23, warn ? Theme.red : Theme.accentDark);
-        t.setPadding(new Insets(0, 70, 9, 7));
-        t.setWrapText(true);
-        Region line = Ui.line(warn ? Theme.red : Theme.accentDark, 2);
-        line.setMaxWidth(Double.MAX_VALUE);
-        Label body = Ui.label(message, 15, Theme.text);
-        body.setWrapText(true);
-        body.setMaxWidth(360);
-        body.setPadding(new Insets(0, 15, 0, 7));
-        VBox.setMargin(body, new Insets(13, 0, 17, 0));
+        VBox card = textCard(title, message, warn);
         HBox actions = new HBox(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         Runnable ok = onCancel == null
@@ -67,10 +51,31 @@ public final class Dialogs {
                     win.closeModal();
                     if (onCancel != null) onCancel.run();
                 }));
-        card.getChildren().addAll(t, line, body, actions);
+        card.getChildren().add(actions);
         win.showModal(card, onCancel == null, warn ? Theme.warnMask : null);
         // 被顶掉时放行等待方
         if (onCancel != null) win.setModalCloseHook(onCancel);
+    }
+
+    private static VBox textCard(String title, String message, boolean warn) {
+        VBox card = new VBox(0);
+        card.setPadding(new Insets(22, 22, 23, 22));
+        card.setPrefWidth(400);
+        card.setMinWidth(400);
+        card.setBackground(Ui.fill(Theme.dialogBg, 7));
+        card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
+        Label t = Ui.semi(title, 23, warn ? Theme.red : Theme.accentText());
+        t.setPadding(new Insets(0, 70, 9, 7));
+        t.setWrapText(true);
+        Region line = Ui.line(warn ? Theme.red : Theme.accentText(), 2);
+        line.setMaxWidth(Double.MAX_VALUE);
+        Label body = Ui.label(message, 15, Theme.text);
+        body.setWrapText(true);
+        body.setMaxWidth(360);
+        body.setPadding(new Insets(0, 15, 0, 7));
+        VBox.setMargin(body, new Insets(13, 0, 17, 0));
+        card.getChildren().addAll(t, line, body);
+        return card;
     }
 
     public static void message(MainWindow win, String title, String message) {
@@ -87,27 +92,12 @@ public final class Dialogs {
 
     private static void message(MainWindow win, String title, String message,
                                 boolean warn, String okText, boolean dismissable) {
-        VBox card = new VBox(0);
-        card.setPadding(new Insets(22, 22, 23, 22));
-        card.setPrefWidth(400);
-        card.setMinWidth(400);
-        card.setBackground(Ui.fill(Theme.dialogBg, 7));
-        card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
-        Label t = Ui.semi(title, 23, warn ? Theme.red : Theme.accentDark);
-        t.setPadding(new Insets(0, 70, 9, 7));
-        t.setWrapText(true);
-        Region line = Ui.line(warn ? Theme.red : Theme.accentDark, 2);
-        line.setMaxWidth(Double.MAX_VALUE);
-        Label body = Ui.label(message, 15, Theme.text);
-        body.setWrapText(true);
-        body.setMaxWidth(360);
-        body.setPadding(new Insets(0, 15, 0, 7));
-        VBox.setMargin(body, new Insets(13, 0, 17, 0));
+        VBox card = textCard(title, message, warn);
         HBox actions = new HBox(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.getChildren().add(Ui.button(okText == null || okText.isEmpty() ? "确定" : okText,
                 warn ? Ui.BTN_RED : Ui.BTN_HIGHLIGHT, win::closeModal));
-        card.getChildren().addAll(t, line, body, actions);
+        card.getChildren().add(actions);
         win.showModal(card, dismissable, warn ? Theme.warnMask : null);
     }
 
@@ -120,7 +110,7 @@ public final class Dialogs {
         card.setMinWidth(en ? 440 : 400);
         card.setBackground(Ui.fill(Theme.dialogBg, 7));
         card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
-        Label t = Ui.semi(title, 23, Theme.accentDark);
+        Label t = Ui.semi(title, 23, Theme.accentText());
         t.setPadding(new Insets(0, 70, 9, 7));
         Region line = Ui.line(Theme.accentDark, 2);
         line.setMaxWidth(Double.MAX_VALUE);
@@ -160,7 +150,7 @@ public final class Dialogs {
         card.setMinWidth(en ? 460 : 400);
         card.setBackground(Ui.fill(Theme.dialogBg, 7));
         card.setEffect(Theme.shadow(20, 4, 0.8, Theme.text));
-        Label t = Ui.semi(title, 23, Theme.accentDark);
+        Label t = Ui.semi(title, 23, Theme.accentText());
         t.setPadding(new Insets(0, 70, 9, 7));
         Region line = Ui.line(Theme.accentDark, 2);
         line.setMaxWidth(Double.MAX_VALUE);
@@ -214,7 +204,7 @@ public final class Dialogs {
                 change -> change.getControlNewText().length() <= 60 ? change : null));
         HBox.setHgrow(name, Priority.ALWAYS);
         VBox.setMargin(nameRow, new Insets(0, 0, 12, 0));
-        Label purchase = Ui.label("购买 Minecraft", 14, Theme.accentDark);
+        Label purchase = Ui.label("购买 Minecraft", 14, Theme.accentText());
         purchase.setCursor(javafx.scene.Cursor.HAND);
         purchase.setOnMouseClicked(e -> {
             try {
@@ -225,7 +215,6 @@ public final class Dialogs {
         });
         VBox.setMargin(purchase, new Insets(0, 0, 12, 2));
         Label error = Ui.label("", 13, Theme.red);
-        final StackPane[] btnRef = new StackPane[1];
         StackPane loginBtn = Ui.button("登录", Ui.BTN_HIGHLIGHT, () -> {
             String n = (name.getText() == null ? "" : name.getText().replace("¨", "").trim());
             Runnable doAdd = () -> {
@@ -245,7 +234,6 @@ public final class Dialogs {
             }
             doAdd.run();
         });
-        btnRef[0] = loginBtn;
         loginBtn.setDisable(true);
         name.textProperty().addListener((o, a, b) -> {
             boolean ok = b != null && !b.trim().isEmpty();
@@ -265,9 +253,9 @@ public final class Dialogs {
                               java.util.function.IntConsumer onOk) {
         VBox card = msgCard(title);
         Label t = (Label) card.getChildren().get(0);
-        t.setTextFill(isWarn ? Theme.red : Theme.accentDark);
+        t.setTextFill(isWarn ? Theme.red : Theme.accentText());
         Region line = (Region) card.getChildren().get(1);
-        line.setBackground(Ui.fill(isWarn ? Theme.red : Theme.accentDark, 0));
+        line.setBackground(Ui.fill(isWarn ? Theme.red : Theme.accentText(), 0));
         VBox rows = new VBox(2);
         rows.setPadding(new Insets(15, 0, 6, 0));
         final int[] selected = {-1};
@@ -332,7 +320,7 @@ public final class Dialogs {
                 + Lang.t("授权后启动器会自动继续。"), 13, Theme.gray2), wrapWidth);
         hint.setLineSpacing(3);
 
-        Label code = Ui.bold("获取中…", 24, Theme.accentDark);
+        Label code = Ui.bold("获取中…", 24, Theme.accentText());
         Label copyHint = Ui.label("点击复制代码", 12, Theme.gray2);
         copyHint.setOpacity(0.7);
         VBox codeBox = new VBox(2, code, copyHint);
@@ -693,7 +681,7 @@ public final class Dialogs {
         password.setPromptText(Lang.t("密码"));
         password.setFont(Theme.font(13));
         password.setPrefHeight(32);
-        Label link = Ui.label("注册账号", 12, Theme.accentDark);
+        Label link = Ui.label("注册账号", 12, Theme.accentText());
         link.setCursor(javafx.scene.Cursor.HAND);
         link.setOnMouseClicked(e -> {
             boolean hasName = email.getText() != null && !email.getText().trim().isEmpty();
@@ -703,9 +691,9 @@ public final class Dialogs {
                     win.toast("需要服务器码", "注册页地址由服务器码决定，请先填写服务器码（向服务器管理员索取）。", 3);
                     return;
                 }
-                Shell.openUrl("https://login.mc-user.com:233/" + c + "/register");
+                Shell.openUrl(Yggdrasil.MC_USER_LOGIN + c + "/register");
             } else {
-                Shell.openUrl("https://login.mc-user.com:233/account/login");
+                Shell.openUrl(Yggdrasil.MC_USER_LOGIN + "account/login");
             }
         });
         HBox linkRow = new HBox();
@@ -726,7 +714,7 @@ public final class Dialogs {
                 try {
                     if (cancelled.get()) return;
                     Yggdrasil.Server auth = new Yggdrasil.Server(
-                            "https://auth.mc-user.com:233/" + c + "/", "统一通行证");
+                            Yggdrasil.MC_USER_AUTH + c + "/", "统一通行证");
                     Yggdrasil.Session session = Yggdrasil.authenticate(auth, usr, pwd,
                             java.util.UUID.randomUUID().toString());
                     Yggdrasil.Profile profile = session.selected;
@@ -845,6 +833,11 @@ public final class Dialogs {
         TextField nameField = Ui.field(readonly ? "玩家名" : "玩家名 / 角色名");
         TextField apiField = Ui.field("皮肤站地址，例如 https://littleskin.cn/csl");
         hide(apiField);
+        Runnable dismiss = () -> {
+            ticket[0]++;
+            viewer.dispose();
+            win.closeModal();
+        };
         StackPane fetchBtn = Ui.button("获取皮肤", Ui.BTN_THEME, () -> fetchSource(win, type, nameField, apiField,
                 skinRes, ticket, viewer, account));
         VBox inputArea = new VBox(6);
@@ -890,16 +883,10 @@ public final class Dialogs {
                 actions.getChildren().add(Ui.button("打开平台", Ui.BTN_THEME,
                         () -> openPlatform(win, account.server)));
             }
-            actions.getChildren().add(Ui.button("关闭", Ui.BTN_NORMAL, () -> {
-                viewer.dispose();
-                win.closeModal();
-            }));
+            actions.getChildren().add(Ui.button("关闭", Ui.BTN_NORMAL, dismiss));
         } else {
             actions.getChildren().addAll(
-                    Ui.button("取消", Ui.BTN_NORMAL, () -> {
-                        viewer.dispose();
-                        win.closeModal();
-                    }),
+                    Ui.button("取消", Ui.BTN_NORMAL, dismiss),
                     Ui.button("确定", Ui.BTN_HIGHLIGHT, () -> {
                         if (skinRes[0].isEmpty()) {
                             Errors.error("还没有可用的皮肤预览",
@@ -910,6 +897,7 @@ public final class Dialogs {
                         account.skin = skinRes[0];
                         Data.get().save();
                         win.refreshAccountBadge();
+                        ticket[0]++;
                         viewer.dispose();
                         win.closeModal();
                         win.openPage(win.currentKey, false);
@@ -929,8 +917,11 @@ public final class Dialogs {
         for (int i = 0; i < items.length; i++) items[i].setSelected(i == type[0]);
 
         win.showModal(card);
-        // 关闭或顶掉时停自转 hook 在 showModal 后设
-        win.setModalCloseHook(viewer::dispose);
+        // Stop the auto-rotation hook once the modal is dismissed; invalidate pending fetches
+        win.setModalCloseHook(() -> {
+            ticket[0]++;
+            viewer.dispose();
+        });
     }
 
     public static void platformAccounts(MainWindow win, Data.Account source) {
@@ -961,7 +952,7 @@ public final class Dialogs {
         for (java.util.Map.Entry<String, java.util.List<Data.Account>> group : groups.entrySet()) {
             List<Data.Account> accounts = group.getValue();
             if (accounts.isEmpty()) continue;
-            Label header = Ui.semi(platformLabel(group.getKey()), 12, Theme.accentDark);
+            Label header = Ui.semi(platformLabel(group.getKey()), 12, Theme.accentText());
             header.setPadding(new Insets(count == 0 ? 0 : 8, 0, 2, 2));
             list.getChildren().add(header);
             for (Data.Account a : accounts) {

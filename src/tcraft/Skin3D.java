@@ -38,11 +38,14 @@ public final class Skin3D extends Region {
 
     private Image skin;
     private int[] pixels;
-    private Color[] palette;
     private int skinW, skinH;
 
     private double texScale = 1;
     private boolean legacySkin;
+    private boolean disposed;
+
+    private Image waitImage;
+    private javafx.beans.value.ChangeListener<Number> waitListener;
 
     private List<Face> faces = new ArrayList<>();
 
@@ -118,7 +121,8 @@ public final class Skin3D extends Region {
             clearSkin();
             return;
         }
-        // 图片未解码完时读像素全是白色
+        detachWait();
+        // Image not decoded yet, pixel reads would be blank
         if (image.getProgress() < 1) {
             javafx.beans.value.ChangeListener<Number> wait = new javafx.beans.value.ChangeListener<>() {
                 @Override
@@ -129,13 +133,24 @@ public final class Skin3D extends Region {
                     applySkin(image);
                 }
             };
+            waitImage = image;
+            waitListener = wait;
             image.progressProperty().addListener(wait);
             return;
         }
         applySkin(image);
     }
 
+    private void detachWait() {
+        if (waitImage != null && waitListener != null) {
+            waitImage.progressProperty().removeListener(waitListener);
+        }
+        waitImage = null;
+        waitListener = null;
+    }
+
     private void applySkin(Image image) {
+        if (disposed) return;
         double iw = image.getWidth(), ih = image.getHeight();
         boolean valid = !image.isError() && iw >= 64 && iw % 64 == 0 && (ih == iw || ih == iw / 2);
         // 贴图上限 512x512
@@ -190,9 +205,9 @@ public final class Skin3D extends Region {
     }
 
     public void clearSkin() {
+        detachWait();
         skin = null;
         pixels = null;
-        palette = null;
         legacySkin = false;
         faces = new ArrayList<>();
         GraphicsContext g = canvas.getGraphicsContext2D();
@@ -200,6 +215,7 @@ public final class Skin3D extends Region {
     }
 
     public void setSkinFile(String resName) {
+        if (disposed) return;
         try {
             Image img = Theme.loadImage(resName);
             if (img == null || img.isError()) {
@@ -217,6 +233,8 @@ public final class Skin3D extends Region {
     }
 
     public void dispose() {
+        disposed = true;
+        detachWait();
         wantRun = false;
         autoTimer.stop();
     }
@@ -224,21 +242,16 @@ public final class Skin3D extends Region {
     private void readPixels() {
         if (skin == null) {
             pixels = null;
-            palette = null;
             return;
         }
         skinW = (int) skin.getWidth();
         skinH = (int) skin.getHeight();
         pixels = new int[skinW * skinH];
-        palette = new Color[pixels.length];
         javafx.scene.image.PixelReader pr = skin.getPixelReader();
         for (int y = 0; y < skinH; y++) {
             for (int x = 0; x < skinW; x++) {
                 int i = y * skinW + x;
-                int argb = pr.getArgb(x, y);
-                pixels[i] = argb;
-                palette[i] = Color.rgb((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF,
-                        ((argb >>> 24) & 0xFF) / 255.0);
+                pixels[i] = pr.getArgb(x, y);
             }
         }
     }
@@ -487,7 +500,9 @@ public final class Skin3D extends Region {
                 }
                 if (!ok) continue;
                 outset(qx, qy, 0.5);
-                Color base = palette[texel];
+                int argb = pixels[texel];
+                Color base = Color.rgb((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF,
+                        ((argb >>> 24) & 0xFF) / 255.0);
                 g.setFill(Color.color(base.getRed() * shade, base.getGreen() * shade,
                         base.getBlue() * shade, base.getOpacity()));
                 g.fillPolygon(qx, qy, 4);

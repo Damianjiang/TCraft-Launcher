@@ -197,7 +197,7 @@ public class App extends Application {
                 }
             }
             if (target == null) {
-                window.toast("快捷方式启动失败", Lang.tf("未找到实例「%s」", wanted), 2);
+                window.toast(Lang.t("快捷方式启动失败"), Lang.tf("未找到实例「%s」", wanted), 2);
                 return;
             }
             final Data.Instance chosen = target;
@@ -206,7 +206,7 @@ public class App extends Application {
                 boolean ok = Data.usableJava(Data.get().javaPath);
                 Platform.runLater(() -> {
                     if (!ok) {
-                        window.toast("需要先设置 Java", "请在 设置 → Java 中选择运行时后再启动。", 2);
+                        window.toast(Lang.t("需要先设置 Java"), Lang.t("请在 设置 → Java 中选择运行时后再启动。"), 2);
                         return;
                     }
                     Data data = Data.get();
@@ -218,7 +218,7 @@ public class App extends Application {
                         try {
                             window.launchGame();
                         } catch (Exception ex) {
-                            Errors.error("快捷方式自动启动失败", ex);
+                            Errors.error(Lang.t("快捷方式自动启动失败"), ex);
                         }
                     });
                     delay.play();
@@ -287,7 +287,7 @@ public class App extends Application {
                 copy.setText(Lang.t("导出失败"));
             }
         });
-        String crashPath = crash == null ? null : crash.getParent().toString();
+        String crashPath = crash == null || crash.getParent() == null ? null : crash.getParent().toString();
         openDir.setOnAction(e -> {
             if (crashPath != null) {
                 try {
@@ -319,9 +319,13 @@ public class App extends Application {
         // 退出前同步保存 防最后一次改动丢失
         try {
             Data.get().flushSave();
+            Data.get().shutdown();
         } catch (Throwable ignored) {
         }
-        // 退出前回收联机子进程
+        // 退出前回收联机子进程、常驻启动前命令与静态线程池
         EasyTier.stop();
+        GameLauncher.reclaimPreCommands();
+        PageInstanceSetup.shutdownPools();
+        PageAccountManager.shutdownPools();
     }
 }

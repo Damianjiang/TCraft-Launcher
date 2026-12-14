@@ -506,7 +506,7 @@ public final class Errors {
     }
 
     public static String detailOf(Throwable ex) {
-        if (ex == null) return "无可用错误信息！";
+        if (ex == null) return Lang.t("无可用错误信息！");
         StringBuilder sb = new StringBuilder();
         boolean inner = false;
         int depth = 0;

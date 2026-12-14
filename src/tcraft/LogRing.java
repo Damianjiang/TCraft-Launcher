@@ -7,7 +7,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.function.Predicate;
 
-// 定长缓冲 满了丢最旧一条
+// Fixed-capacity ring; oldest entry is dropped when full. Indexed get(index) is O(n),
+// so consumers should iterate via iterator()/snapshot() instead of random-access reads.
 final class LogRing extends AbstractList<String> {
 
     private final int capacity;
