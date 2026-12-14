@@ -86,6 +86,11 @@ object VersionRepository {
     private var versionMemory: List<RemoteVersion>? = null
     private var versionMemoryAt = 0L
 
+    // bounded sha1 cache keyed by path + length + mtime, evicts oldest after 64 entries
+    private val sha1Cache = object : LinkedHashMap<String, String>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 64
+    }
+
     fun cachedVersions(): List<RemoteVersion>? = versionMemory
 
     fun clearMemoryCache() {
@@ -99,7 +104,9 @@ object VersionRepository {
         return list
     }
 
-    private val timeFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    private val timeFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    }
 
     fun downloadSource(): Int = LauncherPrefs.settingInt("SystemDownloadSource", 2)
 
@@ -252,7 +259,7 @@ object VersionRepository {
 
     fun formatTime(time: Long): String {
         if (time <= 0L) return "未知时间"
-        return timeFormat.format(Date(time))
+        return timeFormat.get()!!.format(Date(time))
     }
 
     suspend fun install(
@@ -669,7 +676,7 @@ object VersionRepository {
         val pending = jobs.filter { job ->
             if (!job.target.exists() || job.target.length() == 0L) true
             else if (job.sha1.isBlank()) false
-            else !job.sha1.equals(sha1Of(job.target), ignoreCase = true)
+            else !job.sha1.equals(cachedSha1(job.target), ignoreCase = true)
         }
         if (pending.isEmpty()) return
         val pool = Executors.newFixedThreadPool(threads.coerceIn(1, pending.size))
@@ -729,6 +736,14 @@ object VersionRepository {
             if (round < 2) runCatching { Thread.sleep(400L + round * 700L) }
         }
         throw lastError ?: IllegalStateException("下载失败")
+    }
+
+    private fun cachedSha1(file: File): String {
+        val key = "${file.absolutePath}|${file.length()}|${file.lastModified()}"
+        synchronized(sha1Cache) { sha1Cache[key]?.let { return it } }
+        val hash = sha1Of(file)
+        synchronized(sha1Cache) { sha1Cache[key] = hash }
+        return hash
     }
 
     private fun sha1Of(file: File): String {

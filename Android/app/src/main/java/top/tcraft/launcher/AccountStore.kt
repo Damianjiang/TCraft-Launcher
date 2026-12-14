@@ -176,7 +176,7 @@ object AccountStore {
 
     private fun load() {
         val raw = prefs?.getString("AccountsJson", null) ?: return
-        runCatching {
+        val parsed = runCatching {
             val array = JSONArray(raw)
             val list = ArrayList<AccountItem>(array.length())
             for (i in 0 until array.length()) {
@@ -198,10 +198,17 @@ object AccountStore {
                     )
                 )
             }
-            if (list.isNotEmpty()) {
-                accounts = list
-                selected = (prefs?.getInt("SelectedAccount", 0) ?: 0).coerceIn(0, list.lastIndex)
-            }
+            list
+        }
+        if (parsed.isFailure) {
+            AppLog.log("AccountStore", "账号数据解析失败，已备份为 AccountsJson.bak")
+            prefs?.edit()?.putString("AccountsJson.bak", raw)?.apply()
+            return
+        }
+        val list = parsed.getOrNull() ?: return
+        if (list.isNotEmpty()) {
+            accounts = list
+            selected = (prefs?.getInt("SelectedAccount", 0) ?: 0).coerceIn(0, list.lastIndex)
         }
     }
 

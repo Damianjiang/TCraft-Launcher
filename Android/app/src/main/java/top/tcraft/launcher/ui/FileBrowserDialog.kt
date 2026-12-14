@@ -16,12 +16,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.tcraft.launcher.InstanceFiles
 import top.tcraft.launcher.InstanceTools
 import top.tcraft.launcher.Lang
@@ -41,10 +45,20 @@ import java.io.File
 @Composable
 fun FileBrowserDialog(ui: UiController, dialog: TclDialog.FileBrowser) {
     val context = LocalContext.current
-    val root = remember(dialog.root) { File(dialog.root) }
+    val rootCanonical = remember(dialog.root) {
+        runCatching { File(dialog.root).canonicalPath }.getOrDefault(dialog.root)
+    }
+    val root = remember(rootCanonical) { File(rootCanonical) }
     var path by remember(dialog.root) { mutableStateOf(dialog.root) }
     var version by remember(dialog.root) { mutableIntStateOf(0) }
-    val current = remember(path, version) { File(path).takeIf { it.isDirectory } ?: root }
+    val current = remember(path, version) {
+        val candidate = File(path)
+        val inside = candidate.isDirectory && runCatching {
+            val c = candidate.canonicalPath
+            c == rootCanonical || c.startsWith(rootCanonical + File.separator)
+        }.getOrDefault(false)
+        if (inside) candidate else root
+    }
     val entries = remember(current.absolutePath, version) {
         current.listFiles()?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() })).orEmpty()
     }
@@ -58,10 +72,11 @@ fun FileBrowserDialog(ui: UiController, dialog: TclDialog.FileBrowser) {
     var renameText by remember(dialog.root) { mutableStateOf("") }
     var pendingDelete by remember(dialog.root) { mutableStateOf<List<File>>(emptyList()) }
     var error by remember(dialog.root) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     fun refresh() {
         version++
-        selected = selected.filter { File(path, it).exists() }.toSet()
+        selected = selected.filter { File(current.absolutePath, it).exists() }.toSet()
     }
 
     fun leaveSelection() {
@@ -79,35 +94,43 @@ fun FileBrowserDialog(ui: UiController, dialog: TclDialog.FileBrowser) {
             error = Lang.translate("不能把文件夹复制到它自己里面")
             return
         }
-        var done = 0
-        sources.forEach { source ->
-            val target = InstanceTools.uniqueFile(targetDir, source.name)
-            val ok = runCatching {
-                if (source.isDirectory) source.copyRecursively(target, overwrite = false)
-                else source.copyTo(target, overwrite = false)
-                true
-            }.getOrDefault(false)
-            if (ok) {
-                done++
-                if (cutting) source.deleteRecursively()
+        scope.launch {
+            var done = 0
+            withContext(Dispatchers.IO) {
+                sources.forEach { source ->
+                    val target = InstanceTools.uniqueFile(targetDir, source.name)
+                    val ok = runCatching {
+                        if (source.isDirectory) source.copyRecursively(target, overwrite = false)
+                        else source.copyTo(target, overwrite = false)
+                        true
+                    }.getOrDefault(false)
+                    if (ok) {
+                        done++
+                        if (cutting) source.deleteRecursively()
+                    }
+                }
             }
+            clipboard = emptyList()
+            cutting = false
+            refresh()
+            error = null
+            ui.toast(Lang.translate("粘贴完成"), Lang.translate("已处理 $done 项"), if (done > 0) 0 else 2)
         }
-        clipboard = emptyList()
-        cutting = false
-        refresh()
-        error = null
-        ui.toast(Lang.translate("粘贴完成"), Lang.translate("已处理 $done 项"), if (done > 0) 0 else 2)
     }
 
     fun deleteFiles(files: List<File>) {
-        var done = 0
-        files.forEach { file ->
-            if (runCatching { file.deleteRecursively() }.getOrDefault(false)) done++
+        scope.launch {
+            var done = 0
+            withContext(Dispatchers.IO) {
+                files.forEach { file ->
+                    if (runCatching { file.deleteRecursively() }.getOrDefault(false)) done++
+                }
+            }
+            pendingDelete = emptyList()
+            refresh()
+            leaveSelection()
+            ui.toast(Lang.translate("已删除"), "$done 项")
         }
-        pendingDelete = emptyList()
-        refresh()
-        leaveSelection()
-        ui.toast(Lang.translate("已删除"), "$done 项")
     }
 
     DialogTitle(dialog.title)
@@ -223,7 +246,15 @@ fun FileBrowserDialog(ui: UiController, dialog: TclDialog.FileBrowser) {
         if (current.absolutePath != root.absolutePath) {
             Row(
                 Modifier.fillMaxWidth().height(36.dp).clickNoRipple {
-                    path = current.parentFile?.absolutePath ?: root.absolutePath
+                    val parent = current.parentFile
+                    path = if (parent != null &&
+                        (parent.absolutePath == root.absolutePath ||
+                            parent.absolutePath.startsWith(root.absolutePath + File.separator))
+                    ) {
+                        parent.absolutePath
+                    } else {
+                        root.absolutePath
+                    }
                     leaveSelection()
                 },
                 verticalAlignment = Alignment.CenterVertically
@@ -247,13 +278,24 @@ fun FileBrowserDialog(ui: UiController, dialog: TclDialog.FileBrowser) {
                         val name = renameText.trim()
                         if (name.isBlank() || name.contains('/') || name.contains('\\')) {
                             error = Lang.translate("名称不能为空或包含斜杠")
-                        } else if (File(current, name).exists()) {
-                            error = Lang.translate("同名文件已存在")
-                        } else if (file.renameTo(File(current, name))) {
-                            renaming = null
-                            refresh()
                         } else {
-                            error = Lang.translate("重命名失败")
+                            scope.launch {
+                                val target = File(current, name)
+                                val exists = withContext(Dispatchers.IO) { target.exists() }
+                                if (exists) {
+                                    error = Lang.translate("同名文件已存在")
+                                } else {
+                                    val renamed = withContext(Dispatchers.IO) {
+                                        runCatching { file.renameTo(target) }.getOrDefault(false)
+                                    }
+                                    if (renamed) {
+                                        renaming = null
+                                        refresh()
+                                    } else {
+                                        error = Lang.translate("重命名失败")
+                                    }
+                                }
+                            }
                         }
                     }
                     Spacer(Modifier.width(4.dp))

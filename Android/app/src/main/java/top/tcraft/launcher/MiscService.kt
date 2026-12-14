@@ -166,12 +166,6 @@ object MiscService {
         true
     }.getOrDefault(false)
 
-    suspend fun latestRelease(): Pair<String, String>? {
-        val release = latestApk() ?: return null
-        val pageUrl = release.pageUrl.ifBlank { "https://github.com/$REPO/releases" }
-        return release.version to pageUrl
-    }
-
     suspend fun news(): List<NewsItem> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         runCatching {
             val root = JSONObject(get("https://launchercontent.mojang.com/v2/news.json"))

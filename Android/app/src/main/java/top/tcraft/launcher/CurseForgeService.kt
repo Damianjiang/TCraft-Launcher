@@ -239,15 +239,13 @@ object CurseForgeService {
                 }
             }
             val created = InstanceStore.selected?.takeIf { it.version == profileId }
-                ?: InstanceStore.instances.firstOrNull { it.version == profileId }
                 ?: throw IllegalStateException("整合包运行环境没有生成实例")
             var packName = project.title.ifBlank { project.slug }.trim().ifBlank { "CurseForge 整合包" }
             if (InstanceStore.instances.any { it.name == packName && it.version != profileId }) {
                 packName = "$packName · 整合包"
             }
             InstanceStore.rename(created, packName)
-            val instance = InstanceStore.selected?.takeIf { it.version == profileId }
-                ?: InstanceStore.instances.firstOrNull { it.version == profileId } ?: created
+            val instance = InstanceStore.selected?.takeIf { it.version == profileId } ?: created
             val base = InstancePaths.dataDir(instance).apply { mkdirs() }
             onProgress("释放 overrides")
             java.util.zip.ZipInputStream(temp.inputStream().buffered()).use { zip ->
@@ -358,7 +356,6 @@ object CurseForgeService {
         for (i in 0 until files.length()) {
             val item = files.optJSONObject(i) ?: continue
             if (item.optString("fileName").isBlank()) continue
-            if (fallback == null) fallback = item
             if (chosen != null && item.optString("fileName") == chosen.fileName) {
                 selected = item
                 break
@@ -374,6 +371,7 @@ object CurseForgeService {
             }
             if (!matchesGame) continue
             if (category == "Mod" && wantedLoader.isNotBlank() && !matchesLoader) continue
+            if (fallback == null) fallback = item
             if (selected == null || item.optInt("releaseType", 1) == 1) {
                 selected = item
                 if (item.optInt("releaseType", 1) == 1) break
@@ -384,7 +382,7 @@ object CurseForgeService {
                 .put("fileName", chosen.fileName)
                 .put("downloadUrl", chosen.downloadUrl)
         } else {
-            fallback ?: throw IllegalStateException("没有可下载文件")
+            fallback ?: throw IllegalStateException("没有适配当前版本/加载器的文件")
         }
         val originalName = file.optString("fileName")
         val fileName = DownloadNaming.preferred(

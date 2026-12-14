@@ -64,31 +64,32 @@ fun LauncherRoot(activity: ComponentActivity) {
         val started = SystemClock.elapsedRealtime()
         withContext(Dispatchers.IO) {
             coroutineScope {
-                val accounts = async { AccountStore.init(activity) }
-                val instances = async { InstanceStore.init(activity) }
-                val config = async { InstanceConfig.init(activity) }
-                val logs = async { AppLog.init(activity) }
+                val accounts = async { runCatching { AccountStore.init(activity) } }
+                val instances = async { runCatching { InstanceStore.init(activity) } }
+                val config = async { runCatching { InstanceConfig.init(activity) } }
+                val logs = async { runCatching { AppLog.init(activity) } }
 
-                accounts.await()
+                accounts.await().onFailure { AppLog.log("Startup", "AccountStore init failed: ${it.message}") }
                 withContext(Dispatchers.Main) {
                     progress = 0.34f
                     status = "正在载入账户…"
                     detail = AccountStore.accounts.size.toString() + " 个账户"
                 }
-                instances.await()
+                instances.await().onFailure { AppLog.log("Startup", "InstanceStore init failed: ${it.message}") }
                 withContext(Dispatchers.Main) {
                     progress = 0.52f
                     status = "正在载入实例…"
                     detail = InstanceStore.instances.size.toString() + " 个实例"
                 }
-                config.await()
-                logs.await()
+                config.await().onFailure { AppLog.log("Startup", "InstanceConfig init failed: ${it.message}") }
+                logs.await().onFailure { AppLog.log("Startup", "AppLog init failed: ${it.message}") }
                 withContext(Dispatchers.Main) {
                     progress = 0.68f
                     status = "正在检查游戏目录…"
                     detail = "文件夹列表 / 本地版本"
                 }
-                GameFolders.init(activity)
+                runCatching { GameFolders.init(activity) }
+                    .onFailure { AppLog.log("Startup", "GameFolders init failed: ${it.message}") }
             }
         }
         progress = 0.82f
@@ -100,13 +101,13 @@ fun LauncherRoot(activity: ComponentActivity) {
         AppLog.log("Startup", "Data ready in ${SystemClock.elapsedRealtime() - started}ms")
         withContext(Dispatchers.IO) {
             // Large custom fonts must not block the first frame; Compose refreshes when done.
-            TclFonts.refresh(activity)
-            FavoriteStore.init(activity)
-            HistoryStore.init(activity)
-            LinkStore.init(activity)
+            runCatching { TclFonts.refresh(activity) }
+            runCatching { FavoriteStore.init(activity) }
+            runCatching { HistoryStore.init(activity) }
+            runCatching { LinkStore.init(activity) }
         }
         delay(1800L)
-        withContext(Dispatchers.IO) { MusicPlayer.init(activity) }
+        withContext(Dispatchers.IO) { runCatching { MusicPlayer.init(activity) } }
     }
 
     LaunchedEffect(mainReady) {
@@ -170,7 +171,7 @@ private fun BootScreen(progress: Float, status: String, detail: String) {
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    "TCraft Launcher",
+                    Lang.translate("TCraft Launcher"),
                     color = Color(0xFF343D4A),
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
@@ -180,7 +181,7 @@ private fun BootScreen(progress: Float, status: String, detail: String) {
                 Spacer(Modifier.height(7.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        status,
+                        Lang.translate(status),
                         color = Color(0xFF737373),
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -189,14 +190,14 @@ private fun BootScreen(progress: Float, status: String, detail: String) {
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "${(shown * 100f).toInt()}%",
+                        Lang.translate("${(shown * 100f).toInt()}%"),
                         color = Color(0xFF737373),
                         fontSize = 11.sp
                     )
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    detail,
+                    Lang.translate(detail),
                     color = Color(0xFF8C8C8C),
                     fontSize = 10.5.sp,
                     maxLines = 1,
@@ -220,7 +221,7 @@ private fun BootScreen(progress: Float, status: String, detail: String) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "v${BuildConfig.VERSION_NAME}",
+                    Lang.translate("v${BuildConfig.VERSION_NAME}"),
                     color = Color(0xFF8C8C8C),
                     fontSize = 9.5.sp
                 )

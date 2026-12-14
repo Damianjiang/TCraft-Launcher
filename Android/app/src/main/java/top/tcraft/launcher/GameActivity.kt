@@ -63,17 +63,21 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     private val performanceTick = object : Runnable {
         override fun run() {
             if (!performanceVisible) return
-            val fps = runCatching { FCLBridge.getFps() }.getOrDefault(0)
-            val memory = runCatching {
-                val manager = getSystemService(ActivityManager::class.java)
-                val info = ActivityManager.MemoryInfo()
-                manager.getMemoryInfo(info)
-                val used = (info.totalMem - info.availMem) / 1024L / 1024L
-                val total = info.totalMem / 1024L / 1024L
-                "$used / $total MB"
-            }.getOrDefault("未知")
-            performanceView?.text = "FPS $fps  |  $memory"
-            overlayHandler.postDelayed(this, 1000L)
+            Thread {
+                val fps = runCatching { FCLBridge.getFps() }.getOrDefault(0)
+                val memory = runCatching {
+                    val manager = getSystemService(ActivityManager::class.java)
+                    val info = ActivityManager.MemoryInfo()
+                    manager.getMemoryInfo(info)
+                    val used = (info.totalMem - info.availMem) / 1024L / 1024L
+                    val total = info.totalMem / 1024L / 1024L
+                    "$used / $total MB"
+                }.getOrDefault("未知")
+                overlayHandler.post {
+                    performanceView?.text = "FPS $fps  |  $memory"
+                }
+                overlayHandler.postDelayed(this, 1000L)
+            }.apply { isDaemon = true; name = "tcraft-perf" }
         }
     }
     private val launchStageTick1 = Runnable {
@@ -99,9 +103,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     private lateinit var spec: NativeGameLauncher.Spec
     private lateinit var instance: Instance
     private var fullscreen = true
-    private var visibility = 5
+    private var launchVisibility = 5
     private var errorDialog: AlertDialog? = null
-    private var lastFailure: GameFailure? = null
+    private val dialogs = mutableListOf<AlertDialog>()
+    private val killRunnable = Runnable {
+        android.os.Process.killProcess(android.os.Process.myPid())
+    }
 
     private val menuListener = object : GameMenuView.Listener {
         override fun onResumeGame() {
@@ -194,7 +201,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             instance = payload.instance
             spec = payload.spec
             fullscreen = payload.fullscreen
-            visibility = payload.visibility
+            launchVisibility = payload.visibility
         } else {
             instance = Instance(
                 name = intent.getStringExtra(EXTRA_NAME).orEmpty(),
@@ -204,7 +211,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
                 lastPlayed = "",
                 gameDir = intent.getStringExtra(EXTRA_GAME_DIR).orEmpty()
             )
-            visibility = intent.getIntExtra(EXTRA_VISIBILITY, LauncherPrefs.settingInt("LaunchVisibility", 5))
+            launchVisibility = intent.getIntExtra(EXTRA_VISIBILITY, LauncherPrefs.settingInt("LaunchVisibility", 5))
             fullscreen = if (intent.hasExtra(EXTRA_FULLSCREEN)) {
                 intent.getBooleanExtra(EXTRA_FULLSCREEN, true)
             } else {
@@ -283,7 +290,6 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             NativeGameLauncher.attachSurface(holder.surface)
             return
         }
-        started = true
         launchOverlay.setStage(Lang.translate("正在加载游戏核心"), 0.08f)
         try {
             NativeGameLauncher.start(
@@ -327,7 +333,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
                     menuView.setGamepadConnected(gamepad.hasGamepad(this))
                 }
             )
+            started = true
         } catch (t: Throwable) {
+            started = false
             launchOverlay.hideNow()
             GameLauncher.nativeExited(this, instance, -1)
             GameRunState.clear(this)
@@ -375,12 +383,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             setBackgroundColor(android.graphics.Color.argb(220, 24, 24, 24))
             setPadding(24, 12, 24, 12)
         }
-        val dialog = android.app.AlertDialog.Builder(this)
+        val dialog = trackDialog(android.app.AlertDialog.Builder(this)
             .setTitle(Lang.translate("游戏内聊天"))
             .setView(input)
             .setPositiveButton(Lang.translate("发送")) { _, _ -> sendChat(input.text.toString()) }
             .setNegativeButton(Lang.translate("取消"), null)
-            .create()
+            .create())
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         dialog.show()
         input.requestFocus()
@@ -443,12 +451,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         bar.addView(barButton("缩小") { controlView.scaleSelected(0.9f) })
         bar.addView(barButton("放大") { controlView.scaleSelected(1.1f) })
         bar.addView(barButton("重置") {
-            AlertDialog.Builder(this)
+            trackDialog(AlertDialog.Builder(this)
                 .setTitle(Lang.translate("重置控件"))
                 .setMessage(Lang.translate("恢复默认控件布局？当前布局会被覆盖。"))
                 .setPositiveButton(Lang.translate("重置")) { _, _ -> controlView.resetLayout() }
                 .setNegativeButton(Lang.translate("取消"), null)
-                .show()
+                .create()).show()
         })
         bar.addView(barButton("删除") {
             if (controlView.selectedLabel().isBlank()) {
@@ -498,7 +506,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             Triple("左键", KeyEvent.KEYCODE_UNKNOWN, 0),
             Triple("右键", KeyEvent.KEYCODE_UNKNOWN, 1)
         )
-        AlertDialog.Builder(this)
+        trackDialog(AlertDialog.Builder(this)
             .setTitle(Lang.translate("添加控件"))
             .setItems(presets.map { Lang.translate(it.first) }.toTypedArray()) { _, index ->
                 val preset = presets.getOrElse(index) { presets.first() }
@@ -515,7 +523,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
                 )
             }
             .setNegativeButton(Lang.translate("取消"), null)
-            .show()
+            .create()).show()
     }
 
     private fun setPerformanceVisible(value: Boolean) {
@@ -569,7 +577,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             surfaceView,
             bitmap,
             { result ->
-                if (result == PixelCopy.SUCCESS) {
+                if (isFinishing || isDestroyed) {
+                    bitmap.recycle()
+                } else if (result == PixelCopy.SUCCESS) {
                     saveScreenshot(bitmap)
                 } else {
                     bitmap.recycle()
@@ -629,6 +639,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
                     overlayHandler.post { showToast("截图已保存到 ${local.absolutePath}") }
                 }
             }.onFailure {
+                AppLog.log("Screenshot", "save failed: ${it.stackTraceToString()}")
                 overlayHandler.post { showToast("截图保存失败：${it.message ?: it.javaClass.simpleName}") }
             }
         }
@@ -642,6 +653,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             if (controlView.editMode) controlView.save()
         }
         if (::gamepad.isInitialized) gamepad.releaseAll()
+        dismissDialogs()
         super.onPause()
     }
 
@@ -649,12 +661,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         super.onResume()
         if (::gamepad.isInitialized) {
             gamepad.refreshSettings()
+            gamepad.invalidateGamepadCache()
             if (::menuView.isInitialized) menuView.setGamepadConnected(gamepad.hasGamepad(this))
         }
     }
 
     override fun onDestroy() {
         errorDialog?.dismiss()
+        dismissDialogs()
+        if (::menuView.isInitialized) menuView.releaseDialogs()
         overlayHandler.removeCallbacks(performanceTick)
         if (::surfaceView.isInitialized) {
             surfaceView.removeCallbacks(launchStageTick1)
@@ -666,6 +681,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             controlView.save()
         }
         if (::gamepad.isInitialized) gamepad.releaseAll()
+        if (::launchOverlay.isInitialized) launchOverlay.release()
         screenshotThread.quitSafely()
         NativeGameLauncher.shutdown()
         super.onDestroy()
@@ -734,7 +750,6 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
 
     private fun showGameError(failure: GameFailure) {
         if (isFinishing || isDestroyed) return
-        lastFailure = failure
         menuView.visibility = View.GONE
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -797,16 +812,31 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         ).apply { topMargin = dp(2) }
     }
 
+    private fun trackDialog(dialog: AlertDialog): AlertDialog {
+        dialogs.add(dialog)
+        return dialog
+    }
+
+    private fun dismissDialogs() {
+        dialogs.forEach { runCatching { it.dismiss() } }
+        dialogs.clear()
+    }
+
     private fun showRuntimeLog() {
         val report = GameErrorReporter.latestReport(this, instance)
         val log = java.io.File(InstancePaths.dataDir(instance), "logs/latest.log")
         val file = report ?: log
-        val text = if (file.isFile) {
-            runCatching { file.readLines(Charsets.UTF_8).takeLast(500).joinToString("\n") }
-                .getOrDefault(Lang.translate("日志读取失败"))
-        } else {
-            Lang.translate("还没有生成日志。")
-        }
+        Thread {
+            val text = if (file.isFile) {
+                tailText(file, 500)
+            } else {
+                Lang.translate("还没有生成日志。")
+            }
+            overlayHandler.post { showRuntimeLogDialog(text, report != null) }
+        }.apply { isDaemon = true; name = "tcraft-log" }
+    }
+
+    private fun showRuntimeLogDialog(text: String, isReport: Boolean) {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), dp(6))
@@ -825,11 +855,27 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             showToast("日志已复制")
         })
         content.addView(dialogAction("关闭") { errorDialog?.dismiss() })
-        errorDialog = AlertDialog.Builder(this)
-            .setTitle(Lang.translate(if (report != null) "最近崩溃日志" else "运行日志"))
+        errorDialog = trackDialog(AlertDialog.Builder(this)
+            .setTitle(Lang.translate(if (isReport) "最近崩溃日志" else "运行日志"))
             .setView(content)
-            .create()
-            .also { it.show() }
+            .create())
+        errorDialog?.show()
+    }
+
+    private fun tailText(file: java.io.File, maxLines: Int): String {
+        return runCatching {
+            val raf = java.io.RandomAccessFile(file, "r")
+            raf.use {
+                val len = it.length()
+                val maxBytes = 256 * 1024
+                val start = (len - maxBytes).coerceAtLeast(0L)
+                it.seek(start)
+                val bytes = ByteArray((len - start).toInt())
+                it.readFully(bytes)
+                val lines = String(bytes, Charsets.UTF_8).lines()
+                lines.takeLast(maxLines).joinToString("\n")
+            }
+        }.getOrDefault(Lang.translate("日志读取失败"))
     }
 
     private fun returnToLauncher() {
@@ -851,9 +897,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     }
 
     private fun exitProcessSoon() {
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            android.os.Process.killProcess(android.os.Process.myPid())
-        }, 500)
+        overlayHandler.removeCallbacks(killRunnable)
+        overlayHandler.postDelayed(killRunnable, 500)
     }
 
     private fun finishGame() {
@@ -864,7 +909,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     }
 
     private fun reopenLauncherIfNeeded() {
-        if (visibility != 3 && visibility != 5) return
+        if (launchVisibility != 3 && launchVisibility != 5) return
         runCatching {
             startActivity(
                 Intent(this, MainActivity::class.java).apply {

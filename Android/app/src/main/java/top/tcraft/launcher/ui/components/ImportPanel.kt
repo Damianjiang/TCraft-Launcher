@@ -131,10 +131,6 @@ object ImportUI {
         }, 2200)
     }
 
-    fun close() {
-        generation++
-        state = null
-    }
 }
 
 @Composable

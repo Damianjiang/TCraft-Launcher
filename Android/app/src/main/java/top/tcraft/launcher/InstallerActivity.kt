@@ -9,6 +9,8 @@ import com.tungsten.fclauncher.bridge.FCLBridge
 import java.io.File
 
 class InstallerActivity : Activity() {
+    private var installerThread: Thread? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val java = intent.getStringExtra(EXTRA_JAVA).orEmpty()
@@ -22,7 +24,7 @@ class InstallerActivity : Activity() {
             finish()
             return
         }
-        Thread({
+        installerThread = Thread({
             val result = runCatching {
                 launch(java, root, installer, bridgeJar, mirror, logPath)
             }
@@ -30,9 +32,22 @@ class InstallerActivity : Activity() {
                 onSuccess = { "OK:$it" },
                 onFailure = { "ERR:${it.message ?: it.javaClass.simpleName}" }
             )
-            runCatching { File(resultPath).writeText(text) }
+            val writeResult = runCatching { File(resultPath).writeText(text) }
+            if (writeResult.isFailure) {
+                // Fall back to the install log so callers are not left waiting silently.
+                runCatching {
+                    File(logPath).appendText("\n[installer] result write failed: ${writeResult.exceptionOrNull()?.message}\n")
+                }
+            }
             runOnUiThread { finish() }
-        }, "tcl-forge-installer").start()
+        }, "tcl-forge-installer")
+        installerThread?.start()
+    }
+
+    override fun onDestroy() {
+        runCatching { installerThread?.interrupt() }
+        installerThread = null
+        super.onDestroy()
     }
 
     private fun launch(

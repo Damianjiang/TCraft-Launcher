@@ -11,6 +11,7 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
+import top.tcraft.launcher.Lang
 import top.tcraft.launcher.MainActivity
 import top.tcraft.launcher.R
 
@@ -29,7 +30,7 @@ class TerracottaVpnService : VpnService() {
     }
 
     private var vpnInterface: ParcelFileDescriptor? = null
-    private var lastState: String = "正在建立连接"
+    private var lastState: String = Lang.translate("正在建立连接")
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         running = true
@@ -44,20 +45,22 @@ class TerracottaVpnService : VpnService() {
         lastState = intent?.getStringExtra(EXTRA_STATE) ?: lastState
         startForegroundCompat()
         if (action == ACTION_UPDATE) return START_STICKY
+        if (vpnInterface != null) return START_STICKY
 
         val request = runCatching { TerracottaAndroidAPI.getPendingVpnServiceRequest() }.getOrNull()
         if (request == null) {
-            lastState = "没有待处理的 VPN 请求"
+            lastState = Lang.translate("没有待处理的 VPN 请求")
             updateNotification()
             return START_STICKY
         }
         val builder = Builder()
-            .setSession("TCraft Launcher 联机")
+            .setSession(Lang.translate("TCraft 联机"))
             .setMtu(1500)
         try {
             builder.addDisallowedApplication(packageName)
         } catch (_: PackageManager.NameNotFoundException) {
         }
+        closeTunnel()
         vpnInterface = request.startVpnService(builder)
         return START_STICKY
     }
@@ -86,10 +89,10 @@ class TerracottaVpnService : VpnService() {
         val manager = getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "TCraft 联机",
+            Lang.translate("TCraft 联机"),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "联机隧道运行状态"
+            description = Lang.translate("联机隧道运行状态")
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
@@ -105,7 +108,7 @@ class TerracottaVpnService : VpnService() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("TCraft 联机")
+            .setContentTitle(Lang.translate("TCraft 联机"))
             .setContentText(lastState)
             .setContentIntent(pending)
             .setOngoing(true)

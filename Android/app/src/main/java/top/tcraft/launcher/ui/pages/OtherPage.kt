@@ -67,6 +67,7 @@ import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.MiscService
 import top.tcraft.launcher.NetworkSettings
 import top.tcraft.launcher.NewsItem
+import top.tcraft.launcher.PortablePlugins
 import top.tcraft.launcher.ui.TclDialog
 import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.components.DividerLine
@@ -107,6 +108,7 @@ fun OtherPage(
     showDialog: (TclDialog) -> Unit = {},
     onToast: (String, String) -> Unit
 ) {
+    val context = LocalContext.current
     if (standalone) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val narrow = maxWidth < 760.dp
@@ -126,6 +128,9 @@ fun OtherPage(
         val narrow = maxWidth < 760.dp
         val sideWidth = if (maxWidth < 640.dp) 240.dp else 160.dp
         val edge = if (narrow) 14.dp else 28.dp
+        LaunchedEffect(Unit) {
+            withContext(Dispatchers.IO) { PortablePlugins.reload(context) }
+        }
         SidebarScaffold(sideWidth, compactLabel = "功能菜单", sidebar = {
                 Spacer(Modifier.height(12.dp))
                 SideNavItem("关于", TclIcons.info, selected = section == "about", height = 36.dp) {
@@ -139,6 +144,17 @@ fun OtherPage(
                 }
                 SideNavItem("Minecraft 新闻", TclIcons.newspaper, selected = section == "news", height = 36.dp) {
                     onSection("news")
+                }
+                SideNavItem("插件", TclIcons.puzzle, selected = section == "plugins" || section.startsWith("plugin:"), height = 36.dp) {
+                    onSection("plugins")
+                }
+                PortablePlugins.plugins.filter { !it.desktopOnly && PortablePlugins.isEnabled(it.id) }.forEach { plugin ->
+                    plugin.pages.forEach { page ->
+                        val key = "plugin:${plugin.id}:${page.id}"
+                        SideNavItem(page.title, TclIcons.puzzle, selected = section == key, height = 32.dp) {
+                            onSection(key)
+                        }
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 SideNavItem("设置", TclIcons.settings, height = 36.dp, onClick = onOpenSettings)
@@ -162,7 +178,19 @@ fun OtherPage(
                         }
                         "engine" -> AutoCascadeContent(current) { EngineContent(onToast) }
                         "news" -> AutoCascadeContent(current) { NewsContent(onToast) }
-                        else -> AutoCascadeContent(current) { AboutContent(showDialog, onToast) }
+                        "plugins" -> AutoCascadeContent(current) {
+                            PluginManagerPage(onSection, showDialog, onToast)
+                        }
+                        else -> if (current.startsWith("plugin:")) {
+                            val parts = current.split(':')
+                            if (parts.size == 3) {
+                                PluginRenderPage(parts[1], parts[2], onSection, showDialog, onToast)
+                            } else {
+                                AboutContent(showDialog, onToast)
+                            }
+                        } else {
+                            AboutContent(showDialog, onToast)
+                        }
                     }
                 }
             }
@@ -203,7 +231,7 @@ private fun AboutContent(
     val scope = rememberCoroutineScope()
     var updating by remember { mutableStateOf(false) }
     var updateText by remember { mutableStateOf("") }
-    PageHeader("关于", "TCraft Launcher · 个人开发者 Damian2012")
+    PageHeader("关于", "TCraft Launcher · TCraftLauncher 开发组")
     var legalOpen by remember { mutableStateOf(false) }
     GlassCard(title = "法律声明") {
         Row(
@@ -235,7 +263,7 @@ private fun AboutContent(
                 TclText(
                     "Minecraft、Minecraft 徽标及相关名称、品牌、图像与音效的著作权和商标权，均归 Mojang Synergies AB 与 Microsoft 所有，" +
                         "本启动器不主张任何权利，也不将 Minecraft 名称用作自身的主标题或标识。\n\n" +
-                        "TCraft Launcher（简称 TCL）由个人开发者 Damian2012 独立开发与维护，与 Mojang Studios、Microsoft、" +
+                        "TCraft Launcher（简称 TCL）由 TCraftLauncher 开发组开发与维护，与 Mojang Studios、Microsoft、" +
                         "网易（Minecraft 中国代理）均无隶属、赞助、授权、合作或背书关系，也未获其审查或认可。\n\n" +
                         "本启动器不包含、不分发 Minecraft 游戏本体或任何游戏文件，不提供破解、盗版、绕过正版验证或规避付费的功能；" +
                         "游戏本体与更新始终来自官方渠道。TCL 不运营也不代理任何 Minecraft 服务器，联机功能只负责把你已连接的设备互相连通。\n\n" +
@@ -243,14 +271,14 @@ private fun AboutContent(
                         "已阅读并同意《Minecraft 最终用户许可协议》（EULA）与《Minecraft 使用准则》；未成年人须取得监护人同意。" +
                         "首次启动时还需阅读并同意本启动器的《用户协议》与《隐私政策》。使用本软件的风险由你自行承担。\n\n" +
                         "本启动器完全免费，不出售、不租赁、不设付费解锁，也不将 Minecraft 品牌用于商业推广。" +
-                        "任何以 TCL 名义收费的行为均与本人无关，也不能作为获得 Minecraft 的途径。",
+                        "任何以 TCL 名义收费的行为均与 TCraftLauncher 开发组无关，也不能作为获得 Minecraft 的途径。",
                     11.5f,
                     TclColors.TextSecondary,
                     lineHeight = 18f
                 )
                 Spacer(Modifier.height(10.dp))
                 TclText(
-                    "开发者、发布者与责任方均为个人开发者 Damian2012。本软件按「现状」提供，不对使用或无法使用本软件造成的直接、" +
+                    "开发者、发布者与责任方均为 TCraftLauncher 开发组。本软件按「现状」提供，不对使用或无法使用本软件造成的直接、" +
                         "间接损失承担责任；对存档、配置等文件的操作请自行备份。\n\n" +
                         "侵权投诉、合规问题与功能反馈：orange38665@qq.com；GitHub Issues" +
                         "（https://github.com/Damianjiang/TCraft-Launcher/issues）。涉及 Minecraft 品牌的投诉，" +

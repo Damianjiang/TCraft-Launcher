@@ -35,6 +35,7 @@ class GameControlView(context: Context) : View(context) {
         }
     var selectedId: String? = null
         private set
+    // Reserved extension callback, assigned by future callers.
     var onEdited: (() -> Unit)? = null
 
     private var instanceName = ""
@@ -81,9 +82,14 @@ class GameControlView(context: Context) : View(context) {
     fun bind(name: String) {
         if (instanceName == name && items.isNotEmpty()) return
         instanceName = name
-        items = ControlLayoutStore.load(context, name)
-        selectedId = null
-        invalidate()
+        Thread {
+            val loaded = ControlLayoutStore.load(context, name)
+            post {
+                items = loaded
+                selectedId = null
+                invalidate()
+            }
+        }.apply { isDaemon = true; this.name = "tcraft-layout" }.start()
     }
 
     fun save() {
@@ -299,11 +305,17 @@ class GameControlView(context: Context) : View(context) {
     }
 
     private fun findItem(x: Float, y: Float): GameControlItem? {
-        return items.filter { it.visible }
-            .map { it to hypot(x - it.x * width, y - it.y * height) }
-            .filter { it.second <= radius(it.first) * 1.15f }
-            .minByOrNull { it.second }
-            ?.first
+        var best: GameControlItem? = null
+        var bestDist = Float.MAX_VALUE
+        for (item in items) {
+            if (!item.visible) continue
+            val dist = hypot(x - item.x * width, y - item.y * height)
+            if (dist <= radius(item) * 1.15f && dist < bestDist) {
+                best = item
+                bestDist = dist
+            }
+        }
+        return best
     }
 
     private fun press(item: GameControlItem, down: Boolean) {

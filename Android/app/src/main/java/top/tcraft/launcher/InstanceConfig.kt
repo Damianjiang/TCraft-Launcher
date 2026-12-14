@@ -12,9 +12,12 @@ object InstanceConfig {
         sp = context.getSharedPreferences("tcl_instance_config", Context.MODE_PRIVATE)
     }
 
-    private fun read(name: String): JSONObject = runCatching {
-        JSONObject(sp.getString(name, "{}") ?: "{}")
-    }.getOrDefault(JSONObject())
+    private fun read(name: String): JSONObject {
+        if (!::sp.isInitialized) return JSONObject()
+        return runCatching {
+            JSONObject(sp.getString(name, "{}") ?: "{}")
+        }.getOrDefault(JSONObject())
+    }
 
     private fun write(name: String, json: JSONObject) {
         if (::sp.isInitialized) sp.edit().putString(name, json.toString()).apply()

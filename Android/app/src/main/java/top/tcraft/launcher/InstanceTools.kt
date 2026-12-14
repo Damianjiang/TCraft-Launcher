@@ -88,12 +88,6 @@ data class CrashResult(val hits: List<CrashHit>, val fallback: List<String>) {
     val found: Boolean get() = hits.isNotEmpty()
 }
 
-data class LogFilterResult(
-    val lines: List<String>,
-    val selected: String,
-    val total: Int
-)
-
 data class ModMeta(
     val name: String,
     val version: String,
@@ -336,9 +330,6 @@ object InstanceTools {
         map[key] = value
         return writeOptions(instance, map)
     }
-
-    fun option(map: Map<String, String>, key: String, fallback: String = ""): String =
-        map[key] ?: fallback
 
     fun optionBool(map: Map<String, String>, key: String, fallback: Boolean): Boolean =
         when (map[key]?.lowercase(Locale.ROOT)) {
@@ -1434,6 +1425,10 @@ sealed class Nbt {
 }
 
 object NbtIo {
+    private const val MAX_BYTE_ARRAY = 50 * 1024 * 1024
+    private const val MAX_LIST_ENTRIES = 100_000
+    private const val MAX_INT_ARRAY = 100_000
+
     fun read(file: File): Nbt.Compound {
         if (!file.isFile) throw IllegalStateException("文件不存在")
         DataInputStream(GZIPInputStream(file.inputStream().buffered())).use { input ->
@@ -1461,7 +1456,9 @@ object NbtIo {
         5 -> Nbt.FloatTag(input.readFloat())
         6 -> Nbt.DoubleTag(input.readDouble())
         7 -> {
-            val array = ByteArray(input.readInt())
+            val length = input.readInt()
+            if (length < 0 || length > MAX_BYTE_ARRAY) throw IllegalStateException("NBT 字节数组长度超限")
+            val array = ByteArray(length)
             input.readFully(array)
             Nbt.ByteArrayTag(array)
         }
@@ -1469,6 +1466,7 @@ object NbtIo {
         9 -> {
             val childType = input.readUnsignedByte()
             val size = input.readInt()
+            if (size < 0 || size > MAX_LIST_ENTRIES) throw IllegalStateException("NBT 列表长度超限")
             Nbt.ListTag(childType, (0 until size).map { readPayload(input, childType) })
         }
         10 -> {
@@ -1482,12 +1480,16 @@ object NbtIo {
             Nbt.Compound(map)
         }
         11 -> {
-            val array = IntArray(input.readInt())
+            val length = input.readInt()
+            if (length < 0 || length > MAX_INT_ARRAY) throw IllegalStateException("NBT 整数数组长度超限")
+            val array = IntArray(length)
             for (i in array.indices) array[i] = input.readInt()
             Nbt.IntArrayTag(array)
         }
         12 -> {
-            val array = LongArray(input.readInt())
+            val length = input.readInt()
+            if (length < 0 || length > MAX_INT_ARRAY) throw IllegalStateException("NBT 长整数数组长度超限")
+            val array = LongArray(length)
             for (i in array.indices) array[i] = input.readLong()
             Nbt.LongArrayTag(array)
         }

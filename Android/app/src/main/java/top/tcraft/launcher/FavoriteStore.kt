@@ -42,6 +42,7 @@ object FavoriteStore {
         private set
 
     fun init(context: Context) {
+        if (::sp.isInitialized) return
         sp = context.getSharedPreferences("tcraft_launcher", Context.MODE_PRIVATE)
         items = runCatching {
             val array = JSONArray(sp.getString(KEY, "[]") ?: "[]")

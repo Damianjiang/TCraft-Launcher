@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path name="game" path="game/" />
+    <files-path name="tcl" path="TCL/" />
+    <files-path name="runtime" path="runtime/" />
+    <files-path name="java" path="java/" />
     <external-files-path name="game_external" path="game/" />
     <external-files-path name="game_external_minecraft" path=".minecraft/" />
+    <external-files-path name="external_root" path="." />
     <external-path name="shared_minecraft" path="FCL/.minecraft/" />
     <cache-path name="cache" path="." />
     <cache-path name="update" path="update/" />

@@ -14,8 +14,8 @@ public class CallbackBridge {
 
     public static volatile int windowWidth;
     public static volatile int windowHeight;
-    public static float mouseX;
-    public static float mouseY;
+    public static volatile float mouseX;
+    public static volatile float mouseY;
 
     private static volatile boolean isGrabbing;
     private static volatile boolean holdingShift;

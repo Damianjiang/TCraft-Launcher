@@ -33,8 +33,9 @@ object GamePaths {
         return defaultRoot(context)
     }
 
+    // Read-only check; directory creation stays at install/launch time
     private fun usable(file: File): Boolean =
-        runCatching { (file.isDirectory || file.mkdirs()) && file.canWrite() }.getOrDefault(false)
+        runCatching { file.isDirectory && file.canWrite() }.getOrDefault(false)
 
     private fun sharedStorageGranted(context: Context): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

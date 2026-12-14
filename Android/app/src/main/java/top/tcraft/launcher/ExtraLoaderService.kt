@@ -10,6 +10,11 @@ import java.net.URL
 data class ExtraInstaller(val label: String, val fileName: String, val url: String)
 
 object ExtraLoaderService {
+    private const val OPTIFINE_TTL = 5L * 60L * 1000L
+    private var optiFineCacheMc = ""
+    private var optiFineCacheAt = 0L
+    private var optiFineCacheEntries: List<ExtraInstaller> = emptyList()
+
     suspend fun versions(type: String, mc: String): List<String> = withContext(Dispatchers.IO) {
         when (type) {
             "OptiFine" -> optifineVersions(mc).map { it.label }
@@ -51,6 +56,10 @@ object ExtraLoaderService {
     }
 
     private fun optifineVersions(mc: String): List<ExtraInstaller> {
+        val now = System.currentTimeMillis()
+        if (mc == optiFineCacheMc && now - optiFineCacheAt < OPTIFINE_TTL) {
+            return optiFineCacheEntries
+        }
         val text = get("https://bmclapi2.bangbang93.com/optifine/versionList")
         val array = JSONArray(text)
         val out = ArrayList<ExtraInstaller>()
@@ -66,6 +75,9 @@ object ExtraLoaderService {
             out.add(ExtraInstaller(label, fileName, url))
         }
         if (out.isEmpty()) throw IllegalStateException("OptiFine 没有适用于 Minecraft $mc 的版本")
+        optiFineCacheMc = mc
+        optiFineCacheAt = now
+        optiFineCacheEntries = out
         return out
     }
 
@@ -82,8 +94,12 @@ object ExtraLoaderService {
 
     private fun get(url: String): String {
         val connection = NetworkSettings.connection(URL(url))
-        return try {
-            connection.inputStream.bufferedReader().use { it.readText() }
+        try {
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw IllegalStateException("HTTP $code")
+            return text
         } finally {
             connection.disconnect()
         }

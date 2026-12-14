@@ -198,7 +198,7 @@ object AuthService {
                     JSONObject().put("id", compact(account.uuid)).put("name", account.name)
                 )
             }
-            runCatching {
+            val result = runCatching {
                 val response = postJson("${server}authserver/refresh", body.toString())
                 parseSession(
                     server,
@@ -208,7 +208,9 @@ object AuthService {
                         AuthCharacter(it, account.uuid)
                     }
                 )
-            }.getOrNull()
+            }
+            result.onFailure { AppLog.log("AuthService", "refresh failed: ${it.message}") }
+            result.getOrNull()
         }
 
     suspend fun refreshAccount(account: top.tcraft.launcher.model.AccountItem): top.tcraft.launcher.model.AccountItem =

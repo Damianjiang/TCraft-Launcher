@@ -58,4 +58,9 @@ class MainActivity : ComponentActivity() {
         GameLauncher.refreshRunning(this)
         if (LauncherPrefs.isReady()) WindowMode.apply(this)
     }
+
+    override fun onDestroy() {
+        TerracottaController.clearPending()
+        super.onDestroy()
+    }
 }

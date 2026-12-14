@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.TCraft" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.TCraft.Base" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowBackground">@drawable/boot_background</item>
@@ -10,4 +10,5 @@
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
+    <style name="Theme.TCraft" parent="Theme.TCraft.Base" />
 </resources>

@@ -193,6 +193,11 @@ fun Skin3DView(uuid: String, modifier: Modifier = Modifier, skinFile: String? = 
             val faces = remember(bitmap, cape) {
                 buildFaces(bitmap) + buildCapeFace(cape)
             }
+            val mesh = 4
+            val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
+            val shadowPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+            val path = remember { Path() }
+            val verts = remember { FloatArray((mesh + 1) * (mesh + 1) * 2) }
             Canvas(
                 Modifier
                     .fillMaxSize()
@@ -259,15 +264,11 @@ fun Skin3DView(uuid: String, modifier: Modifier = Modifier, skinFile: String? = 
                     projected += ProjectedFace(face, sx, syArr, dist - sumZ / 4f)
                 }
                 projected.sortByDescending { it.depth }
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-                val path = Path()
                 drawIntoCanvas { canvas ->
                     val native = canvas.nativeCanvas
                     projected.forEach { pf ->
                         val f = pf.face
                         val crop = f.crop
-                        val mesh = 4
-                        val verts = FloatArray((mesh + 1) * (mesh + 1) * 2)
                         for (iy in 0..mesh) {
                             val t = iy.toFloat() / mesh
                             for (ix in 0..mesh) {
@@ -300,10 +301,8 @@ fun Skin3DView(uuid: String, modifier: Modifier = Modifier, skinFile: String? = 
                                 path.lineTo(pf.sx[2], pf.sy[2])
                                 path.lineTo(pf.sx[3], pf.sy[3])
                                 path.close()
-                                native.drawPath(path, Paint().apply {
-                                    color = android.graphics.Color.argb((shade * 255).toInt(), 0, 0, 0)
-                                    isAntiAlias = true
-                                })
+                                shadowPaint.color = android.graphics.Color.argb((shade * 255).toInt(), 0, 0, 0)
+                                native.drawPath(path, shadowPaint)
                             }
                         }
                     }

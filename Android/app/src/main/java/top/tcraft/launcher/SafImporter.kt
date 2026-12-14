@@ -27,7 +27,11 @@ object SafImporter {
         val rootId = DocumentsContract.getTreeDocumentId(treeUri)
         var count = 0
         onProgress("扫描游戏目录", 0, 0)
-        fun copyDirectory(documentId: String, target: File) {
+        val stack = ArrayDeque<Pair<String, File>>()
+        stack.addFirst(rootId to dest)
+        while (stack.isNotEmpty()) {
+            val (documentId, target) = stack.removeFirst()
+            target.mkdirs()
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
             resolver.query(
                 children,
@@ -48,7 +52,7 @@ object SafImporter {
                     val out = File(target, name)
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                         out.mkdirs()
-                        copyDirectory(id, out)
+                        stack.addFirst(id to out)
                     } else {
                         out.parentFile?.mkdirs()
                         runCatching {
@@ -62,8 +66,6 @@ object SafImporter {
                 }
             }
         }
-        dest.mkdirs()
-        copyDirectory(rootId, dest)
         onProgress("已复制 $count 个文件", count, 0)
         count
     }

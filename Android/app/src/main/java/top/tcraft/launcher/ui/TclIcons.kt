@@ -32,7 +32,6 @@ object TclIcons {
     val git_pull_request_arrow = R.drawable.ic_git_pull_request_arrow
     val globe = R.drawable.ic_globe
     val grid_2x2 = R.drawable.ic_grid_2x2
-    val heart_filled = R.drawable.ic_heart_filled
     val heart = R.drawable.ic_heart
     val history = R.drawable.ic_history
     val image = R.drawable.ic_image

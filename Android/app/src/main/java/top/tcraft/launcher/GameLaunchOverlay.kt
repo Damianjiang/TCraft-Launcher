@@ -203,6 +203,16 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
         progressAnimator?.cancel()
     }
 
+    fun release() {
+        progressAnimator?.cancel()
+        pickaxe.stop()
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        release()
+    }
+
     private fun startProgress() {
         progressAnimator?.cancel()
         progressAnimator = ValueAnimator.ofFloat(0.03f, 0.9f).apply {

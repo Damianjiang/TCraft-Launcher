@@ -61,11 +61,27 @@ object InstancePaths {
         val target = File(root, "instances/${safeName(newName)}")
         if (!source.exists()) return true
         if (target.exists()) return false
+        if (source.renameTo(target)) return true
+        val copied = runCatching { source.copyRecursively(target, overwrite = false) }.getOrDefault(false)
+        if (!copied || !sameTree(source, target)) {
+            runCatching { target.deleteRecursively() }
+            return false
+        }
+        val trash = File(root, "instances/.trash-${System.currentTimeMillis()}-${safeName(instance.name)}")
         return runCatching {
-            if (source.renameTo(target)) true else {
-                source.copyRecursively(target, overwrite = false)
-                source.deleteRecursively()
-            }
+            source.renameTo(trash)
+            trash.deleteRecursively()
+            true
         }.getOrDefault(false)
+    }
+
+    // Verify copied tree: every source file exists in target with the same size
+    private fun sameTree(source: File, target: File): Boolean {
+        val sourceFiles = source.walkTopDown().filter { it.isFile }.toList()
+        if (sourceFiles.isEmpty()) return target.listFiles().isNullOrEmpty()
+        return sourceFiles.all { src ->
+            val dst = File(target, src.relativeTo(source).invariantSeparatorsPath)
+            dst.isFile && dst.length() == src.length()
+        }
     }
 }

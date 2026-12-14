@@ -119,6 +119,8 @@ object MusicPlayer {
                 true
             }
             mp.setOnPreparedListener {
+                // Ignore callbacks after release or replacement by a newer player.
+                if (player !== mp) return@setOnPreparedListener
                 isPreparing = false
                 runCatching { it.start() }
                 player = mp
@@ -149,21 +151,6 @@ object MusicPlayer {
         if (!start(list, next)) stop()
     }
 
-    fun next(context: Context): Boolean {
-        val list = tracks(context)
-        if (list.isEmpty()) return false
-        val next = if (LauncherPrefs.settingBool("MusicRandom", false)) Random.nextInt(list.size)
-        else (index + 1) % list.size
-        return start(list, next)
-    }
-
-    fun previous(context: Context): Boolean {
-        val list = tracks(context)
-        if (list.isEmpty()) return false
-        val previous = if (index <= 0) list.lastIndex else index - 1
-        return start(list, previous)
-    }
-
     fun pause() {
         runCatching { player?.takeIf { it.isPlaying }?.pause() }
         playing = false
@@ -186,6 +173,11 @@ object MusicPlayer {
 
     private fun releasePlayer() {
         isPreparing = false
+        runCatching {
+            player?.setOnPreparedListener(null)
+            player?.setOnCompletionListener(null)
+            player?.setOnErrorListener(null)
+        }
         runCatching { player?.stop() }
         runCatching { player?.release() }
         player = null

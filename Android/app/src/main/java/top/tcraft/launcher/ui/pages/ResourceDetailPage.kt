@@ -46,6 +46,8 @@ import top.tcraft.launcher.ui.components.TclText
 import top.tcraft.launcher.ui.components.formatDownloads
 import top.tcraft.launcher.ui.components.clickNoRipple
 import top.tcraft.launcher.ui.theme.TclColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ResourceDetailPage(
@@ -65,21 +67,33 @@ fun ResourceDetailPage(
     var detailText by remember(project.id) { mutableStateOf("") }
     var descExpanded by remember(project.id) { mutableStateOf(false) }
     val favorite = FavoriteStore.isFavorite(project.id)
+    val pendingByProject = remember(InstallManager.tasks) {
+        InstallManager.tasks.filter { !it.finished }.associateBy { it.resourceProject?.id }
+    }
+    val doneByKey = remember(InstallManager.tasks) {
+        InstallManager.tasks.filter { it.state == InstallManager.STATE_DONE }
+            .associateBy { "${it.resourceProject?.id}|${it.resourceVersion?.fileName}" }
+    }
 
     LaunchedEffect(project.id) {
-        detailText = runCatching {
-            if (project.source == "curseforge") CurseForgeService.detail(project)
-            else ModrinthService.detail(project)
-        }.getOrDefault("").let(::plainDescription).take(12000)
+        detailText = withContext(Dispatchers.IO) {
+            runCatching {
+                if (project.source == "curseforge") CurseForgeService.detail(project)
+                else ModrinthService.detail(project)
+            }.getOrDefault("").let(::plainDescription).take(12000)
+        }
     }
 
     LaunchedEffect(project.id, reload) {
         loading = true
         error = null
-        runCatching {
-            if (project.source == "curseforge") CurseForgeService.versions(project)
-            else ModrinthService.versions(project)
-        }.onSuccess { versions = it; versionPage = 0 }
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                if (project.source == "curseforge") CurseForgeService.versions(project)
+                else ModrinthService.versions(project)
+            }
+        }
+        result.onSuccess { versions = it; versionPage = 0 }
             .onFailure {
                 if (it !is kotlinx.coroutines.CancellationException) error = it.message ?: "无法读取文件列表"
             }
@@ -177,7 +191,7 @@ fun ResourceDetailPage(
                         }.onFailure { onToast("无法打开网页", project.url) }
                     }
                 }
-                val headTask = InstallManager.tasks.lastOrNull { !it.finished && it.resourceProject?.id == project.id }
+                val headTask = pendingByProject[project.id]
                 if (headTask != null) {
                     TclText(
                         headTask.status.ifBlank { "正在安装" },
@@ -270,11 +284,8 @@ fun ResourceDetailPage(
                                 )
                             }
                             val rowTask = InstallManager.resourceTask(project.id, version.fileName)
-                            val rowDone = rowTask == null && InstallManager.tasks.any {
-                                it.resourceProject?.id == project.id &&
-                                    it.resourceVersion?.fileName == version.fileName &&
-                                    it.state == InstallManager.STATE_DONE
-                            }
+                            val rowDone = rowTask == null &&
+                                doneByKey.containsKey("${project.id}|${version.fileName}")
                             when {
                                 rowTask != null -> TclText("安装中", 10.5f, TclColors.AccentDark)
                                 rowDone -> TclText("已安装", 10.5f, TclColors.TextTertiary)

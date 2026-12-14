@@ -106,7 +106,16 @@ object GameErrorReporter {
     private fun tail(file: File, lines: Int): String {
         if (!file.isFile) return ""
         return runCatching {
-            file.readLines(Charsets.UTF_8).takeLast(lines).joinToString("\n")
+            val maxBytes = 256 * 1024
+            val raf = java.io.RandomAccessFile(file, "r")
+            raf.use {
+                val len = it.length()
+                val start = (len - maxBytes).coerceAtLeast(0L)
+                it.seek(start)
+                val bytes = ByteArray((len - start).toInt())
+                it.readFully(bytes)
+                String(bytes, Charsets.UTF_8).lines().takeLast(lines).joinToString("\n")
+            }
         }.getOrDefault("")
     }
 }

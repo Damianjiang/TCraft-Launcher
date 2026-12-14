@@ -65,7 +65,7 @@ PNG 图片	PNG image	PNG 圖片
 下载速度	Download Speed	下載速度
 原版游戏	Vanilla	原版遊戲
 Mod	Mod	Mod
-整合包	Modpacks	整合包
+整合包	Modpack	整合包
 资源包	Resource Packs	資源包
 光影包	Shaders	光影包
 数据包	Data Packs	資料包
@@ -549,7 +549,7 @@ LittleSkin 皮肤站	LittleSkin skin station	LittleSkin 皮膚站
 拖动模型可旋转查看；此窗口只做预览，不会修改皮肤。	Drag the model to rotate it; this window only previews and never changes the skin.	拖動模型可旋轉檢視；此視窗僅作預覽，不會修改皮膚。
 保存失败：	Save failed: 	儲存失敗：
 NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.\n非 MINECRAFT 官方产品。未经 MOJANG 或 MICROSOFT 批准，也不与 MOJANG 或 MICROSOFT 关联。	NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.	NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.\n非 MINECRAFT 官方產品。未經 MOJANG 或 MICROSOFT 批准，也不與 MOJANG 或 MICROSOFT 關聯。
-Minecraft、Minecraft 徽标及相关名称、品牌、图像与音效的著作权和商标权，均归 Mojang Synergies AB 与 Microsoft 所有，本启动器不主张任何权利，也不将 Minecraft 名称用作自身的主标题或标识。\n\nTCraft Launcher（简称 TCL）由个人开发者 Damian2012 独立开发与维护，与 Mojang Studios、Microsoft、网易（Minecraft 中国代理）均无隶属、赞助、授权、合作或背书关系，也未获其审查或认可。\n\n本启动器不包含、不分发 Minecraft 游戏本体或任何游戏文件，不提供破解、盗版、绕过正版验证或规避付费的功能；游戏本体与更新始终来自官方渠道。TCL 不运营也不代理任何 Minecraft 服务器，联机功能只负责把你已连接的设备互相连通。\n\n使用本启动器前，请确认：你已通过官方渠道购买 Minecraft: Java Edition 并持有有效账户，已阅读并同意《Minecraft 最终用户许可协议》（EULA）与《Minecraft 使用准则》；未成年人须取得监护人同意。首次启动时还需阅读并同意本启动器的《用户协议》与《隐私政策》。使用本软件的风险由你自行承担。\n\n本启动器完全免费，不出售、不租赁、不设付费解锁，也不将 Minecraft 品牌用于商业推广。任何以 TCL 名义收费的行为均与本人无关，也不能作为获得 Minecraft 的途径。	Minecraft, the Minecraft logo and all related names, brands, images and sounds are the copyright and trademark property of Mojang Synergies AB and Microsoft. This launcher claims no rights to them and does not use the Minecraft name as its own primary title or identifier.\n\nTCraft Launcher (TCL) is independently developed and maintained by Damian2012, an individual developer. It is not affiliated with, sponsored by, authorised by, partnered with or endorsed by Mojang Studios, Microsoft, or NetEase (the Minecraft China publisher), and has not been reviewed or approved by them.\n\nThis launcher does not contain or distribute the Minecraft game or any of its game files, and provides no cracking, piracy, authentication-bypass or paywall-evasion features; the game and its updates always come from official channels. TCL does not operate or proxy any Minecraft server; the online-play feature only connects devices you already control.\n\nBefore using this launcher, confirm that you have purchased Minecraft: Java Edition through official channels and hold a valid account, that you have read and agree to the Minecraft End User License Agreement (EULA) and the Minecraft Usage Guidelines, and that you are of legal age or have your guardian's consent. On first launch you must also read and accept the launcher's Terms of Service and Privacy Policy. You use this software at your own risk.\n\nThis launcher is completely free. It is not sold, rented or paywalled, and does not use the Minecraft brand for commercial promotion. Any charge made in the name of TCL is unrelated to the developer and does not grant access to Minecraft.	Minecraft、Minecraft 徽標及相關名稱、品牌、圖像與音效的著作權和商標權，均歸 Mojang Synergies AB 與 Microsoft 所有，本啟動器不主張任何權利，也不將 Minecraft 名稱用作自身的主標題或標識。\n\nTCraft Launcher（簡稱 TCL）由個人開發者 Damian2012 獨立開發與維護，與 Mojang Studios、Microsoft、網易（Minecraft 中國代理）均無隸屬、贊助、授權、合作或背書關係，也未獲其審查或認可。\n\n本啟動器不包含、不分發 Minecraft 遊戲本體或任何遊戲文件，不提供破解、盜版、繞過正版驗證或規避付費的功能；遊戲本體與更新始終來自官方渠道。TCL 不運營也不代理任何 Minecraft 服務器，聯機功能只負責把你已連接的設備互相連通。\n\n使用本啟動器前，請確認：你已通過官方渠道購買 Minecraft: Java Edition 並持有有效賬戶，已閱讀並同意《Minecraft 最終用戶許可協議》（EULA）與《Minecraft 使用準則》；未成年人須取得監護人同意。首次啟動時還需閱讀並同意本啟動器的《使用者條款》與《隱私政策》。使用本軟件的風險由你自行承擔。\n\n本啟動器完全免費，不出售、不租賃、不設付費解鎖，也不將 Minecraft 品牌用於商業推廣。任何以 TCL 名義收費的行爲均與本人無關，也不能作爲獲得 Minecraft 的途徑。
+Minecraft、Minecraft 徽标及相关名称、品牌、图像与音效的著作权和商标权，均归 Mojang Synergies AB 与 Microsoft 所有，本启动器不主张任何权利，也不将 Minecraft 名称用作自身的主标题或标识。\n\nTCraft Launcher（简称 TCL）由 TCraftLauncher 开发组开发与维护，与 Mojang Studios、Microsoft、网易（Minecraft 中国代理）均无隶属、赞助、授权、合作或背书关系，也未获其审查或认可。\n\n本启动器不包含、不分发 Minecraft 游戏本体或任何游戏文件，不提供破解、盗版、绕过正版验证或规避付费的功能；游戏本体与更新始终来自官方渠道。TCL 不运营也不代理任何 Minecraft 服务器，联机功能只负责把你已连接的设备互相连通。\n\n使用本启动器前，请确认：你已通过官方渠道购买 Minecraft: Java Edition 并持有有效账户，已阅读并同意《Minecraft 最终用户许可协议》（EULA）与《Minecraft 使用准则》；未成年人须取得监护人同意。首次启动时还需阅读并同意本启动器的《用户协议》与《隐私政策》。使用本软件的风险由你自行承担。\n\n本启动器完全免费，不出售、不租赁、不设付费解锁，也不将 Minecraft 品牌用于商业推广。任何以 TCL 名义收费的行为均与 TCraftLauncher 开发组无关，也不能作为获得 Minecraft 的途径。	Minecraft, the Minecraft logo and all related names, brands, images and sounds are the copyright and trademark property of Mojang Synergies AB and Microsoft. This launcher claims no rights to them and does not use the Minecraft name as its own primary title or identifier.\n\nTCraft Launcher (TCL) is developed and maintained by the TCraftLauncher Development Group. It is not affiliated with, sponsored by, authorised by, partnered with or endorsed by Mojang Studios, Microsoft, or NetEase (the Minecraft China publisher), and has not been reviewed or approved by them.\n\nThis launcher does not contain or distribute the Minecraft game or any of its game files, and provides no cracking, piracy, authentication-bypass or paywall-evasion features; the game and its updates always come from official channels. TCL does not operate or proxy any Minecraft server; the online-play feature only connects devices you already control.\n\nBefore using this launcher, confirm that you have purchased Minecraft: Java Edition through official channels and hold a valid account, that you have read and agree to the Minecraft End User License Agreement (EULA) and the Minecraft Usage Guidelines, and that you are of legal age or have your guardian's consent. On first launch you must also read and accept the launcher's Terms of Service and Privacy Policy. You use this software at your own risk.\n\nThis launcher is completely free. It is not sold, rented or paywalled, and does not use the Minecraft brand for commercial promotion. Any charge made in the name of TCL is unrelated to the TCraftLauncher Development Group and does not grant access to Minecraft.	Minecraft、Minecraft 徽標及相關名稱、品牌、圖像與音效的著作權和商標權，均歸 Mojang Synergies AB 與 Microsoft 所有，本啟動器不主張任何權利，也不將 Minecraft 名稱用作自身的主標題或標識。\n\nTCraft Launcher（簡稱 TCL）由 TCraftLauncher 開發組開發與維護，與 Mojang Studios、Microsoft、網易（Minecraft 中國代理）均無隸屬、贊助、授權、合作或背書關係，也未獲其審查或認可。\n\n本啟動器不包含、不分發 Minecraft 遊戲本體或任何遊戲文件，不提供破解、盜版、繞過正版驗證或規避付費的功能；遊戲本體與更新始終來自官方渠道。TCL 不運營也不代理任何 Minecraft 服務器，聯機功能只負責把你已連接的設備互相連通。\n\n使用本啟動器前，請確認：你已通過官方渠道購買 Minecraft: Java Edition 並持有有效賬戶，已閱讀並同意《Minecraft 最終用戶許可協議》（EULA）與《Minecraft 使用準則》；未成年人須取得監護人同意。首次啟動時還需閱讀並同意本啟動器的《使用者條款》與《隱私政策》。使用本軟件的風險由你自行承擔。\n\n本啟動器完全免費，不出售、不租賃、不設付費解鎖，也不將 Minecraft 品牌用於商業推廣。任何以 TCL 名義收費的行爲均與 TCraftLauncher 開發組無關，也不能作爲獲得 Minecraft 的途徑。
 使用 LittleSkin 账号登录并加载其皮肤，第三方 Yggdrasil 外置登录	Signs in with a LittleSkin account and loads its skin — third-party Yggdrasil external login	使用 LittleSkin 賬號登錄並加載其皮膚，第三方 Yggdrasil 外置登錄
 界面细节	Interface details	界面細節
 窗口圆角	Window corners	窗口圓角
@@ -679,7 +679,7 @@ SOCKS5 代理	SOCKS5 proxy	SOCKS5 代理
 这个来源还没有内容。	This source has no content yet.	這個來源還沒有內容。
 没有匹配当前筛选的日志。	No logs match the current filter.	沒有匹配當前篩選的日誌。
 没有可复制的日志。	No logs to copy.	沒有可複製的日誌。
-已复制	Copied 	已複製
+已复制	Copied	已複製
 没有可导出的日志。	No logs to export.	沒有可導出的日誌。
 导出日志	Export logs	導出日誌
 日志文件	Log files	日誌文件
@@ -752,7 +752,7 @@ options.txt 存在，但没有包含可编辑的常用选项。可以在游戏�
 薄荷绿	Mint Green	薄荷綠
 青柠绿	Lime Green	青檸綠
 版本	Version 	版本
-开发者、发布者与责任方均为个人开发者 Damian2012。本软件按「现状」提供，不对使用或无法使用本软件造成的直接、间接损失承担责任；对存档、配置等文件的操作请自行备份。\n\n侵权投诉、合规问题与功能反馈：orange38665@qq.com；GitHub Issues（https://github.com/Damianjiang/TCraft-Launcher/issues）。涉及 Minecraft 品牌的投诉，也可通过 https://help.minecraft.net/ 联系 Mojang。\n\nMinecraft EULA：https://www.minecraft.net/eula\nMinecraft 使用准则：https://www.minecraft.net/usage-guidelines\n本启动器使用了 Lucide 图标库（ISC 协议）等开源组件，相关权利归各自作者所有。	The developer, publisher and responsible party is Damian2012, an individual developer. This software is provided "as is"; no liability for direct or indirect losses arising from its use; back up saves and configs yourself.\n\nComplaints, compliance and feedback: orange38665@qq.com; GitHub Issues (https://github.com/Damianjiang/TCraft-Launcher/issues). For Minecraft-brand complaints you may also contact Mojang via https://help.minecraft.net/.\n\nMinecraft EULA: https://www.minecraft.net/eula\nMinecraft Usage Guidelines: https://www.minecraft.net/usage-guidelines\nThis launcher uses open-source components such as the Lucide icon library (ISC); their rights belong to their respective authors.	開發者、發布者與責任方均為個人開發者 Damian2012。本軟體按「現狀」提供，不對使用或無法使用本軟體造成的直接、間接損失承擔責任；對存檔、設定等檔案的操作請自行備份。\n\n侵權投訴、合規問題與功能回饋：orange38665@qq.com；GitHub Issues（https://github.com/Damianjiang/TCraft-Launcher/issues）。涉及 Minecraft 品牌的投訴，也可透過 https://help.minecraft.net/ 聯繫 Mojang。\n\nMinecraft EULA：https://www.minecraft.net/eula\nMinecraft 使用準則：https://www.minecraft.net/usage-guidelines\n本啟動器使用了 Lucide 圖示庫（ISC 授權）等開源元件，相關權利歸各自作者所有。
+开发者、发布者与责任方均为 TCraftLauncher 开发组。本软件按「现状」提供，不对使用或无法使用本软件造成的直接、间接损失承担责任；对存档、配置等文件的操作请自行备份。\n\n侵权投诉、合规问题与功能反馈：orange38665@qq.com；GitHub Issues（https://github.com/Damianjiang/TCraft-Launcher/issues）。涉及 Minecraft 品牌的投诉，也可通过 https://help.minecraft.net/ 联系 Mojang。\n\nMinecraft EULA：https://www.minecraft.net/eula\nMinecraft 使用准则：https://www.minecraft.net/usage-guidelines\n本启动器使用了 Lucide 图标库（ISC 协议）等开源组件，相关权利归各自作者所有。	The TCraftLauncher Development Group is the developer, publisher and responsible party. This software is provided "as is"; no liability for direct or indirect losses arising from its use; back up saves and configs yourself.\n\nComplaints, compliance and feedback: orange38665@qq.com; GitHub Issues (https://github.com/Damianjiang/TCraft-Launcher/issues). For Minecraft-brand complaints you may also contact Mojang via https://help.minecraft.net/.\n\nMinecraft EULA: https://www.minecraft.net/eula\nMinecraft Usage Guidelines: https://www.minecraft.net/usage-guidelines\nThis launcher uses open-source components such as the Lucide icon library (ISC); their rights belong to their respective authors.	開發者、發布者與責任方均為 TCraftLauncher 開發組。本軟體按「現狀」提供，不對使用或無法使用本軟體造成的直接、間接損失承擔責任；對存檔、設定等檔案的操作請自行備份。\n\n侵權投訴、合規問題與功能回饋：orange38665@qq.com；GitHub Issues（https://github.com/Damianjiang/TCraft-Launcher/issues）。涉及 Minecraft 品牌的投訴，也可透過 https://help.minecraft.net/ 聯繫 Mojang。\n\nMinecraft EULA：https://www.minecraft.net/eula\nMinecraft 使用準則：https://www.minecraft.net/usage-guidelines\n本啟動器使用了 Lucide 圖示庫（ISC 授權）等開源元件，相關權利歸各自作者所有。
 无法打开	Cannot open	無法開啟
 导出失败	Export failed	匯出失敗
 下载失败	Download failed	下載失敗
@@ -1089,11 +1089,8 @@ Java 已选择	Java selected	Java 已選擇
 安装完成	Install complete	安裝完成
  安装器	 installer	 安裝器
 客户端 	Client 	Client
-下载 	Download 	下載
-下载整合包内容 	Download modpack content 	下載整合包內容
 安装 OptiFine	Install OptiFine	安裝 OptiFine
 不限	Any	不限
-节点 	Node 	節點
 无可用错误信息！	No error information available!	無可用錯誤資訊！
 发生错误	An error occurred	發生錯誤
 依赖库 	Libraries 	依賴庫
@@ -1136,7 +1133,6 @@ CurseForge 整合包 · 版本 	CurseForge modpack · version 	CurseForge 整合
 已导出到 	Exported to 	已匯出到
 将删除：\n· 	Will delete:\n· 	將刪除：\n·
 已释放 	Freed 	已釋放
-安装 	Installing 	安裝
 已取消	Cancelled	已取消
 尚未填写 CurseForge API Key	CurseForge API key is not set	尚未填寫 CurseForge API Key
 请求被中断	Request was interrupted	請求被中斷
@@ -1255,8 +1251,6 @@ Mixin 注入失败	Mixin injection failed	Mixin 注入失敗
 常见于 Mod 与游戏版本不匹配，逐一停用最近添加的 Mod。	Usually a Mod/game version mismatch; disable the recently added Mods one by one.	常見於 Mod 與遊戲版本不符，逐一停用最近加入的 Mod。
 已存在同名实例。	An instance with that name already exists.	已存在同名實例。
 远古版本	Legacy	遠古版本
- 预览版	 Snapshot	 預覽版
-正式版 	Release 	正式版
 已安装版本	Installed versions	已安裝版本
 离线兜底数据 · 官方清单不可用	Offline fallback · official list unavailable	離線備援資料 · 官方清單不可用
 墨松绿	Dark pine green	墨松綠
@@ -1319,9 +1313,9 @@ Mixin 注入失败	Mixin injection failed	Mixin 注入失敗
 橄榄金	Olive gold	橄欖金
 橙色	Orange	橙色
 正使用社区节点进行中继。	Relaying through a community node.	正使用社群節點進行中繼。
-正在压缩 	Compressing 	正在壓縮
-正在备份 	Backing up 	正在備份
-正在复制 	Copying 	正在複製
+正在压缩	Compressing	正在壓縮
+正在备份	Backing up	正在備份
+正在复制	Copying	正在複製
 正在播放 · 	Now playing · 	正在播放 ·
 正在测试代理…	Testing the proxy…	正在測試代理…
 正在运行 	Running 	正在執行
@@ -1332,7 +1326,6 @@ Mixin 注入失败	Mixin injection failed	Mixin 注入失敗
 清单	Manifest	清單
 清除标签	Clear tags	清除標籤
 游戏崩溃	Game crash	遊戲崩潰
-游戏版本 	Game version 	遊戲版本
 灰色	Gray	灰色
 版本目录不存在：	Version folder not found: 	版本目錄不存在：
 界面线程未捕获异常	Uncaught exception on the UI thread	介面執行緒未捕獲異常
@@ -1356,7 +1349,7 @@ Mixin 注入失败	Mixin injection failed	Mixin 注入失敗
 落霞橙	Sunset orange	落霞橙
 蓝色	Blue	藍色
 藕荷紫	Lilac	藕荷紫
-补抓失败文件 	Re-fetching failed files 	補抓失敗檔案
+补抓失败文件	Re-fetching failed files	補抓失敗檔案
 补抓失败文件 0 / 	Re-fetching failed files 0 / 	補抓失敗檔案 0 /
 解压世界存档	Extract world save	解壓世界存檔
 解压整合包文件	Extract modpack files	解壓整合包檔案
@@ -1627,13 +1620,8 @@ CurseForge 的内容没有取到（%s），当前仅显示 Modrinth 的结果。
 %s 次下载	%s downloads	%s 次下載
 准备下载	Preparing download	準備下載
 下载整合包内容	Downloading modpack content	下載整合包內容
-正在压缩	Compressing	正在壓縮
-正在复制	Copying	正在複製
-正在备份	Backing up	正在備份
-补抓失败文件	Retrying failed files	重試失敗檔案
- 依赖	 dependencies	 依賴
 预下载 	Pre-downloading 	預先下載
-运行 	Running 	執行
+运行	Running	執行
 运行 %s 安装器：%s	Running %s installer: %s	執行 %s 安裝器：%s
 运行 %s 安装器（%d 秒，下载依赖较慢请稍候）	Running %s installer (%d s; dependencies may take a while)	執行 %s 安裝器（%d 秒，下載依賴較慢請稍候）
 %s下载：%s	%s download: %s	%s 下載：%s
@@ -1755,7 +1743,7 @@ Vulkan（zink）	Vulkan (zink)	Vulkan（zink）
 SHA-1 不可用	SHA-1 unavailable	SHA-1 無法使用
 下载被中断	Download interrupted	下載被中斷
  安装器下载源没有提供 .sha1 校验值，出于安全考虑已中止安装：	 installer source provides no .sha1 checksum — installation aborted for security reasons: 	 安裝器下載源沒有提供 .sha1 校驗值，出於安全考慮已中止安裝：
- 依赖 	 dependency 	 依賴
+依赖	dependency	依賴
 Fabric 加载器版本	Fabric loader version	Fabric 載入器版本
 安装 %s 失败	Installing %s failed	安裝 %s 失敗
 Java 8（旧版）	Java 8 (legacy)	Java 8（舊版）
@@ -2099,7 +2087,6 @@ TCL/Videos 里没有可用视频，请放入 mp4/m4v/mov。	No usable video in T
 插件「%s」没有注册命令。	Plugin "%s" has no registered commands.	外掛「%s」沒有註冊指令。
 插件命令 · 	Plugin commands · 	外掛指令 ·
 参数（可选）	Arguments (optional)	參數（選填）
-运行	Run	執行
 作者	Author	作者
 状态	Status	狀態
 路径	Path	路徑
@@ -2141,17 +2128,15 @@ Mod 镜像源	Mod mirror source	Mod 鏡像來源
 请求资源列表…	Requesting resource list…	請求資源清單…
 并发请求 Modrinth 与 CurseForge…	Querying Modrinth and CurseForge in parallel…	並行請求 Modrinth 與 CurseForge…
 请求 	Requesting 	請求
-更新 	Update 	更新
 这个实例的 mods 文件夹是空的。\n点击「安装 Mod」选择文件，或把 .jar 直接拖进来。	This instance's mods folder is empty.\nClick "Install Mod" to choose files, or drag .jar files here.	這個執行個體的 mods 資料夾是空的。\n點擊「安裝 Mod」選擇檔案，或把 .jar 直接拖進來。
 全部 (%d)	All (%d)	全部 (%d)
 启用 (%d)	Enabled (%d)	啟用 (%d)
 禁用 (%d)	Disabled (%d)	停用 (%d)
 正在导入 Mod	Importing Mods…	正在匯入 Mod
 更新 %s	Update %s	更新 %s
-导入 	Import 	匯入
+导入	Import	匯入
 这个文件夹是空的。把 %s 的 .zip 直接拖进来，或点「导入 %s」。	This folder is empty. Drag %s .zip files here, or click "Import %s".	這個資料夾是空的。把 %s 的 .zip 直接拖進來，或點「匯入 %s」。
 选择要导入的 	Select what to import: 	選擇要匯入的
-正在导入 	Importing 	正在匯入
 备份中缺少 level.dat	level.dat is missing from the backup	備份中缺少 level.dat
 无法设为背景	Cannot set as background	無法設為背景
 截图不存在或超过 32MB。	The screenshot does not exist or exceeds 32 MB.	截圖不存在或超過 32MB。
@@ -2438,13 +2423,7 @@ Mod 更新失败	Mod update failed	Mod 更新失敗
 背景已刷新	Background refreshed	背景已重新整理
 背景图片已重置	Background image reset	背景圖片已重設
 搜索完成	Search finished	搜尋完成
-搜索 	Search 	搜尋
- 失败	 failed	 失敗
-未找到 	Not found: 	未找到
-已复制 	Copied 	已複製
 存档 · 	World · 	存檔 ·
-无法下载 	Couldn't download the skin of 	無法下載
- 整合包未提供 Minecraft 版本信息	 the modpack has no Minecraft version info	 整合包未提供 Minecraft 版本資訊
 当前：不使用代理	Current: no proxy	目前：不使用代理
 当前：跟随系统代理	Current: system proxy	目前：跟隨系統代理
 当前：未找到 Java	Current: Java not found	目前：未找到 Java
@@ -2463,7 +2442,6 @@ TCL 需要 Java 才能启动游戏。列表中的第一个可用 Java 将被默�
 正在加载 %s 列表…	Loading %s list…	正在載入 %s 清單…
 把 .ttf / .otf 字体放进 游戏目录/TCL/Fonts 后点「重新加载字体」，即可在列表中选择；macOS / Linux 会自动使用系统自带的苹方 / Noto Sans CJK。	Put .ttf / .otf fonts into GameDir/TCL/Fonts, then click "Reload fonts" to pick them from the list; macOS / Linux automatically use the built-in PingFang / Noto Sans CJK.	把 .ttf / .otf 字型放進 遊戲目錄/TCL/Fonts 後點「重新載入字型」，即可在清單中選擇；macOS / Linux 會自動使用系統內建的蘋方 / Noto Sans CJK。
 \n\n请不要发送截图。点「导出日志」保存错误报告，再把文件发到 TCL 交流群（1131373915）。	\n\nPlease do not send screenshots. Click "Export log" to save the error report, then post the file in the TCL group (1131373915).	\n\n請不要傳送截圖。點「匯出日誌」儲存錯誤報告，再把檔案發到 TCL 交流群（1131373915）。
- 下载失败	 download failed	 下載失敗
 联网获取部分文件信息失败（%s），是否继续导出？\n\n若继续，无法获取信息的文件将被直接打包。由于二次分发可能违反使用协议，请尽量不要公开发布导出的整合包！	Failed to fetch info for some files online (%s). Continue exporting?\n\nIf you continue, files whose info could not be fetched will be packed as-is. Redistribution may violate their terms of use — avoid publishing the exported modpack publicly!	連網取得部分檔案資訊失敗（%s），是否繼續導出？\n\n若繼續，無法取得資訊的檔案將被直接打包。由於二次分發可能違反使用協議，請盡量不要公開發布導出的整合包！
 支持 mp4 / m4v / mov（H.264）。mkv、avi、wmv、webm 等 JavaFX 无法解码，需要先转成 mp4；多个视频循环播放。建议使用 720p 以内的素材，分辨率越高 CPU 占用越大。	Supports mp4 / m4v / mov (H.264). mkv, avi, wmv, webm etc. cannot be decoded by JavaFX and must be converted to mp4 first; multiple videos play in a loop. Use 720p-or-lower clips — the higher the resolution, the higher the CPU usage.	支援 mp4 / m4v / mov（H.264）。mkv、avi、wmv、webm 等 JavaFX 無法解碼，需要先轉成 mp4；多個影片循環播放。建議使用 720p 以內的素材，解析度越高 CPU 佔用越大。
 正在加载第 %d 页…	Loading page %d…	正在載入第 %d 頁…
@@ -2773,7 +2751,6 @@ Java 运行时链接创建失败：	Failed to create the Java runtime link: 	Jav
 右侧	Right Side	右側
 地址	Address	地址
 备份	Backup	備份
-导入	Import	匯入
 字幕	Subtitles	字幕
 多选	Multiple Selection	多選
 展开	Expand	展開
@@ -2856,7 +2833,6 @@ Java 运行时链接创建失败：	Failed to create the Java runtime link: 	Jav
 运行中	Running	執行中
 连通性	Connectivity	連通性
 运行时	Runtime	執行時
- 整合包	Modpack	整合包
 高品质	High Quality	高品質
 上传中…	Uploading...	上傳中…
 上传失败	Upload failed	上傳失敗
@@ -3535,10 +3511,9 @@ Minecraft 将在下次进入游戏时使用新皮肤。	Minecraft will use the n
 切换后立即生效，内置简体中文、繁體中文、English 与跟随系统	Takes effect immediately after switching. Built-in Simplified Chinese, Traditional Chinese, English, and Follow System.	切換後立即生效，內置簡體中文、繁體中文、English 與跟隨系統
 导出配置不包含代理密码、CurseForge Key 与账户令牌。	The exported configuration does not contain the proxy password, CurseForge key, and account token.	匯出設定不包含代理密碼、CurseForge Key 與帳號權杖。
 追加到全局游戏参数之后，例如 --server 127.0.0.1	Appended after global game parameters, e.g., --server 127.0.0.1	追加到全局遊戲參數之後，例如 --server 127.0.0.1
-TCraft Launcher · 个人开发者 Damian2012	TCraft Launcher · Individual Developer Damian2012	TCraft Launcher · 個人開發者 Damian2012
+TCraft Launcher · TCraftLauncher 开发组	TCraft Launcher · TCraftLauncher Development Group	TCraft Launcher · TCraftLauncher 開發組
 多个路径用 : 或 ; 分隔，追加到游戏 Classpath 最前面	Separate multiple paths with : or ; and append them to the beginning of the game classpath.	多個路徑用 : 或 ; 分隔，追加到遊戲 Classpath 最前面
 安装任务按顺序执行，可以同时排队多个版本；游戏运行状态也集中在这里。	Installation tasks are executed sequentially, and multiple versions can be queued simultaneously. The game's running status is also centralized here.	安裝任務按順序執行，可以同時排隊多個版本；遊戲執行狀態也集中在這裏。
-Microsoft、网易均无隶属、赞助、授权、合作或背书关系。\n\n	Neither Microsoft nor NetEase is affiliated with, sponsored by, authorized by, partnered with, or endorsed by the other.\n\n	Microsoft、網易均無隸屬、贊助、授權、合作或背書關係。\n\n
 当前设备不支持 arm64 原生启动，仍可使用下载、实例和设置功能。	The current device does not support native arm64 launching. The download, instance, and settings features are still available.	當前裝置不支援 arm64 原生啟動，仍可使用下載、實例和設定功能。
 当前使用系统默认字体。导入 TTF / OTF 后会应用到整个启动器。	The system's default font is currently in use. After importing TTF / OTF, it will be applied to the entire launcher.	當前使用系統預設字型。匯入 TTF / OTF 後會套用到整個啟動器。
 还没有截图，游戏内按 F2 后会保存在 screenshots 目录。	No screenshots yet. Press F2 in-game to save them to the "screenshots" directory.	還沒有截圖，遊戲內按 F2 後會儲存在 screenshots 目錄。
@@ -3567,7 +3542,7 @@ TCraft Launcher 是开源的 Minecraft 启动器，Android 版与桌面版共用
 选择要打包的内容，生成可分发的 zip、Modrinth mrpack、MCBBS、CurseForge 或服务端包。	Select what to pack and generate a distributable zip, Modrinth mrpack, MCBBS, CurseForge, or server pack.	選擇要打包的內容，生成可分發的 zip、Modrinth mrpack、MCBBS、CurseForge 或服務端包。
 房间内只有 Minecraft 流量会被转发，不影响其他应用。房主需要在单人游戏中对局域网开放。房主与访客需使用相同的节点。	Only Minecraft traffic will be forwarded within the room, and other applications will not be affected. The host needs to open the local area network in single-player mode. The host and guests must use the same node.	房間內只有 Minecraft 流量會被轉發，不影響其他套用。房主需要在單人遊戲中對局域網開放。房主與訪客需使用相同的節點。
 把音乐放进 TCL/Music，或点击下方导入。支持 MP3 / WAV / OGG / M4A / FLAC / AAC。	Put the music in TCL/Music, or click below to import. Supports MP3 / WAV / OGG / M4A / FLAC / AAC.	把音樂放進 TCL/Music，或點擊下方匯入。支援 MP3 / WAV / OGG / M4A / FLAC / AAC。
-TCraft Launcher（简称 TCL）由个人开发者 Damian2012 独立开发与维护，与 Mojang Studios、	TCraft Launcher (TCL for short) is independently developed and maintained by individual developer Damian2012, and is not affiliated with Mojang Studios,	TCraft Launcher（簡稱 TCL）由個人開發者 Damian2012 獨立開發與維護，與 Mojang Studios、
+TCraft Launcher（简称 TCL）由 TCraftLauncher 开发组开发与维护，与 Mojang Studios、	TCraft Launcher (TCL for short) is developed and maintained by the TCraftLauncher Development Group, and is not affiliated with Mojang Studios,	TCraft Launcher（簡稱 TCL）由 TCraftLauncher 開發組開發與維護，與 Mojang Studios、
 Modrinth 整合包会读取 files 列表并核对本地是否已有对应文件；CurseForge 整合包会列出工程与文件编号。	Modrinth modpacks will read the list of files and check whether the corresponding files already exist locally; CurseForge modpacks will list the project and file numbers.	Modrinth 整合包會讀取 files 列表並覈對本地是否已有對應檔案；CurseForge 整合包會列出工程與檔案編號。
 联机由 Terracotta + EasyTier 提供真实虚拟局域网，仅转发 Minecraft 流量；请保持 VPN 通知常驻。	Online play is powered by Terracotta + EasyTier, which provides a true virtual LAN and only forwards Minecraft traffic. Please keep the VPN notification visible.	連線由 Terracotta + EasyTier 提供真實虛擬局域網，僅轉發 Minecraft 流量；請保持 VPN 通知常駐。
 会用备份中的设置、实例配置、控制布局、皮肤、背景、字体与音乐覆盖当前数据。游戏文件、Java 与存档不在备份内，导入完成后启动器会自动重启。	The settings, instance configurations, control layouts, skins, backgrounds, fonts, and music from the backup will overwrite the current data. Game files, Java, and saves are not included in the backup. The launcher will automatically restart after the import is complete.	會用備份中的設定、實例配置、控制佈局、皮膚、背景、字型與音樂覆蓋當前資料。遊戲檔案、Java 與存檔不在備份內，匯入完成後啟動器會自動重啓。
@@ -4364,3 +4339,84 @@ TCL 的功能规划与交互设计参考了社区启动器的通用做法，界�
 支持 .zip / .mrpack	Supports .zip / .mrpack	支援 .zip / .mrpack
 安装完成前请勿退出应用。	Do not exit the app until installation finishes.	安裝完成前請勿退出應用程式。
 任务队列	Task queue	任務佇列
+载入账户与实例…	Loading accounts and instances…	載入帳戶與實例…
+账户列表 / 实例列表	Account list / Instance list	帳戶清單 / 實例清單
+正在载入账户…	Loading accounts…	正在載入帳戶…
+正在载入实例…	Loading instances…	正在載入實例…
+正在检查游戏目录…	Checking game directory…	正在檢查遊戲目錄…
+文件夹列表 / 本地版本	Folder list / Local versions	資料夾清單 / 本機版本
+正在打开主界面…	Opening main interface…	正在開啟主介面…
+# 个账户	# accounts	# 個帳戶
+# 个实例	# instances	# 個實例
+插件格式	Plugin format	外掛格式
+便携	Portable	可攜
+仅桌面	Desktop only	僅桌面
+未声明权限	Undeclared permission	未宣告權限
+插件包超过 2MB 上限	Plugin package exceeds the 2 MB limit	外掛包超過 2MB 上限
+解压后超过 2MB 上限	Unpacked size exceeds the 2 MB limit	解壓後超過 2MB 上限
+插件包文件过多	Too many files in the package	外掛包檔案過多
+插件包包含不允许的文件类型	Package contains a disallowed file type	外掛包包含不允許的檔案類型
+无法读取插件包	Cannot read the plugin package	無法讀取外掛套件
+便携插件可在电脑版和安卓版运行，只使用声明过的权限。	Portable plugins run on desktop and Android and use only the declared permissions.	可攜外掛可在電腦版和安卓版執行，只使用已宣告的權限。
+该插件仅支持电脑版	This plugin supports desktop only	此外掛僅支援電腦版
+页面文件缺失	Page file is missing	頁面檔案缺失
+页面格式无效	Invalid page format	頁面格式無效
+数据源	Data source	資料來源
+刷新间隔	Refresh interval	重新整理間隔
+未声明权限：	Missing permission: 	未宣告權限：
+不允许的动作：	Unsupported action: 	不允許的動作：
+插件存储已满	Plugin storage is full	外掛儲存已滿
+每次最多导入一个插件包	Import one plugin package at a time	每次最多匯入一個外掛包
+不允许的地址	Blocked address	不允許的位址
+便携插件包	Portable plugin package	可攜外掛包
+插件包大小	Package size	外掛包大小
+查看插件页面	Open plugin page	開啟外掛頁面
+覆盖	Replace	覆蓋
+提交	Submit	提交
+还没有安装任何插件。	No plugins installed yet.	尚未安裝任何外掛。
+页面	Pages	頁面
+标识	ID	識別碼
+插件运行失败	Plugin failed to run	外掛執行失敗
+插件未启用	Plugin is disabled	外掛未啟用
+下载分类	Download categories	下載分類
+下载更新失败	Failed to download update	下載更新失敗
+下载未完成	Download incomplete	下載未完成
+保存到哪个文件夹	Choose a folder to save to	選擇要儲存的資料夾
+保存目录	Save folder	儲存目錄
+保存目录无效	Invalid save folder	儲存目錄無效
+内存不足，无法截图	Out of memory, cannot capture screenshot	記憶體不足，無法截圖
+分享失败	Share failed	分享失敗
+功能菜单	Features menu	功能選單
+安装包下载失败	Failed to download the package	安裝包下載失敗
+安装失败，请查看下方错误	Installation failed; see the error below	安裝失敗，請查看下方錯誤
+已准备完成	Ready	已準備完成
+已取消备份	Backup cancelled	已取消備份
+已取消恢复	Restore cancelled	已取消還原
+已打开更新页面	Update page opened	已開啟更新頁面
+开始恢复	Start restore	開始還原
+总速度	Total speed	總速度
+截图保存失败：内存不足	Screenshot save failed: out of memory	截圖儲存失敗：記憶體不足
+文件地址	File address	檔案位址
+无法下载该文件	Cannot download this file	無法下載此檔案
+无法写入剪贴板	Cannot write to clipboard	無法寫入剪貼簿
+设置分类	Settings categories	設定分類
+无法拉起安装	Cannot launch the installer	無法啟動安裝程式
+正在安装更新	Installing update	正在安裝更新
+正在解压并安装，请稍候	Extracting and installing, please wait	正在解壓並安裝，請稍候
+正在连接	Connecting	正在連線
+浏览	Browse	瀏覽
+游戏文件夹	Game folder	遊戲資料夾
+版本设置菜单	Version settings menu	版本設定選單
+环境准备进度	Environment setup progress	環境準備進度
+目录未删除	Folder not deleted	目錄未刪除
+等待继续	Waiting to continue	等待繼續
+菜单	Menu	選單
+请换一个可写的目录	Please choose a writable folder	請更換為可寫入的目錄
+读写共享游戏目录时需要	Required to read and write the shared game folder	讀寫共用遊戲目錄時需要
+读取本地配置	Reading local configuration	讀取本機設定
+选择保存目录	Choose save folder	選擇儲存目錄
+链接无效	Invalid link	連結無效
+权限状态已刷新	Permission state refreshed	權限狀態已刷新
+应用目录可直接使用；自定义目录需要所有文件访问	The app-private folder is ready to use; a custom folder requires All files access	應用目錄可直接使用；自訂目錄需要所有檔案存取
+下载中 0%	Downloading 0%	下載中 0%
+0 B/秒	0 B/s	0 B/秒

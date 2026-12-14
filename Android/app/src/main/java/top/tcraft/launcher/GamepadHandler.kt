@@ -19,6 +19,7 @@ class GamepadHandler {
     private val keys = HashSet<Int>()
     private val mouse = HashSet<Int>()
     private var sensitivity = 1f
+    private var cachedGamepad: Boolean? = null
 
     init {
         refreshSettings()
@@ -29,13 +30,20 @@ class GamepadHandler {
     }
 
     fun hasGamepad(context: Context): Boolean {
+        cachedGamepad?.let { return it }
         val manager = context.getSystemService(Context.INPUT_SERVICE) as? android.hardware.input.InputManager
             ?: return false
-        return manager.inputDeviceIds.any { id ->
+        val result = manager.inputDeviceIds.any { id ->
             val device = manager.getInputDevice(id) ?: return@any false
             val sources = device.sources
             sources and (InputDevice.SOURCE_GAMEPAD or InputDevice.SOURCE_JOYSTICK) != 0
         }
+        cachedGamepad = result
+        return result
+    }
+
+    fun invalidateGamepadCache() {
+        cachedGamepad = null
     }
 
     fun onMotion(event: MotionEvent): Boolean {
@@ -43,6 +51,7 @@ class GamepadHandler {
         if (!event.isFromSource(InputDevice.SOURCE_JOYSTICK) &&
             !event.isFromSource(InputDevice.SOURCE_GAMEPAD)
         ) return false
+        cachedGamepad = true
 
         val dead = 0.18f
         val lx = axis(event, MotionEvent.AXIS_X)
@@ -80,6 +89,7 @@ class GamepadHandler {
         if (!event.isFromSource(InputDevice.SOURCE_GAMEPAD) &&
             !event.isFromSource(InputDevice.SOURCE_JOYSTICK)
         ) return false
+        cachedGamepad = true
         val key = when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_A -> FCLKeycodes.KEY_SPACE
             KeyEvent.KEYCODE_BUTTON_B -> FCLKeycodes.KEY_LEFTSHIFT

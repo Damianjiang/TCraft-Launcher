@@ -7,14 +7,33 @@ import android.net.Uri
 import top.tcraft.launcher.model.AccountItem
 import java.io.File
 import java.net.URL
+import java.util.LinkedHashMap
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.min
 
+private const val HEAD_CACHE_MAX = 24
+private const val FULL_CACHE_MAX = 12
+
+private class BitmapLru(private val max: Int) {
+    private val map = object : LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean {
+            if (size <= max) return false
+            eldest?.value?.let { if (!it.isRecycled) it.recycle() }
+            return true
+        }
+    }
+
+    operator fun get(key: String): Bitmap? = synchronized(map) { map[key] }
+
+    operator fun set(key: String, value: Bitmap) = synchronized(map) { map[key] = value }
+
+    fun clear() = synchronized(map) { map.clear() }
+}
+
 object Skins {
-    private val headCache = ConcurrentHashMap<String, Bitmap>()
-    private val fullCache = ConcurrentHashMap<String, Bitmap>()
+    private val headCache = BitmapLru(HEAD_CACHE_MAX)
+    private val fullCache = BitmapLru(FULL_CACHE_MAX)
 
     fun dir(context: Context): File = File(context.filesDir, "TCL/Skins").apply { mkdirs() }
 

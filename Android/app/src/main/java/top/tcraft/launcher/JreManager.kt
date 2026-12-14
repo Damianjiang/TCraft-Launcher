@@ -111,27 +111,30 @@ object JreManager {
         root.deleteRecursively()
         root.mkdirs()
         val arch = abiTag()
+        // The platform volume is small and independent from the universal tree. Fetch it
+        // while the big modules image is being unpacked instead of waiting for it afterwards.
+        val platformFuture = CompletableFuture<File?>()
+        val platformThread = Thread {
+            platformFuture.complete(
+                runCatching {
+                    downloadRemote(
+                        context, version, "bin-$arch.tar.xz", 0.30f, 0.30f,
+                        { _, _ -> }, isCancelled
+                    )
+                }.onFailure { AppLog.log("JreManager", "平台库下载失败：${it.message}") }
+                    .getOrNull()
+            )
+        }.apply {
+            name = "tcraft-jre-platform"
+            setUncaughtExceptionHandler { _, e ->
+                AppLog.log("JreManager", "平台库线程异常：${e.message}")
+            }
+            start()
+        }
         val ok = runCatching {
             onProgress("下载 Java $major（1/2）", 0.01f)
             val universal = downloadRemote(context, version, "universal.tar.xz", 0.01f, 0.30f, onProgress, isCancelled)
                 ?: throw IllegalStateException("Java $major 下载失败，请检查网络")
-
-            // The platform volume is small and independent from the universal tree. Fetch it
-            // while the big modules image is being unpacked instead of waiting for it afterwards.
-            val platformFuture = CompletableFuture<File?>()
-            val platformThread = Thread {
-                platformFuture.complete(
-                    runCatching {
-                        downloadRemote(
-                            context, version, "bin-$arch.tar.xz", 0.30f, 0.30f,
-                            { _, _ -> }, isCancelled
-                        )
-                    }.getOrNull()
-                )
-            }.apply {
-                name = "tcraft-jre-platform"
-                start()
-            }
 
             onProgress("解压 Java $major", 0.30f)
             extractFile(universal, root) { name, done, total ->
@@ -142,9 +145,14 @@ object JreManager {
             universal.delete()
 
             onProgress("下载 Java $major 平台库（2/2）", 0.78f)
-            val platform = runCatching { platformFuture.get() }.getOrNull()
-                ?: throw IllegalStateException("Java $major 平台库下载失败")
+            val platform = try {
+                platformFuture.get()
+            } catch (e: Exception) {
+                platformThread.join()
+                throw IllegalStateException("Java $major 平台库下载失败")
+            }
             platformThread.join()
+            if (platform == null) throw IllegalStateException("Java $major 平台库下载失败")
 
             onProgress("解压 $arch 平台文件", 0.88f)
             extractFile(platform, root) { name, done, total ->
@@ -158,6 +166,7 @@ object JreManager {
             onProgress("Java $major 已就绪", 1f)
             true
         }.getOrElse { error ->
+            runCatching { platformThread.join() }
             if (error is CancellationException) throw error
             root.deleteRecursively()
             false
@@ -231,7 +240,9 @@ object JreManager {
                 }
                 if (readTotal <= 0L) throw IllegalStateException("下载内容为空")
                 val expected = KNOWN_HASHES["$version/$name"]
-                if (expected != null && !expected.equals(MiscService.sha256(target), ignoreCase = true)) {
+                if (expected == null) {
+                    AppLog.log("JreManager", "$version/$name 未配置完整性摘要，跳过校验")
+                } else if (!expected.equals(MiscService.sha256(target), ignoreCase = true)) {
                     throw IllegalStateException("运行时校验失败")
                 }
                 DownloadMonitor.finish(monitorId)
@@ -239,6 +250,7 @@ object JreManager {
             } catch (e: Exception) {
                 target.delete()
                 if (e is CancellationException) throw e
+                AppLog.log("JreManager", "下载 $version/$name 失败：${e.message}")
             } finally {
                 DownloadMonitor.finish(monitorId)
                 connection?.disconnect()

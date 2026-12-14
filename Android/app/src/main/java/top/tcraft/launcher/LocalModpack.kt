@@ -157,7 +157,6 @@ object LocalModpack {
                 }
             }
             val created = InstanceStore.selected?.takeIf { it.version == profileId }
-                ?: InstanceStore.instances.firstOrNull { it.version == profileId }
                 ?: throw IllegalStateException("整合包运行环境没有生成实例")
             val instance = created.copy(name = name)
             if (created.name != name && !InstanceStore.rename(created, name)) {

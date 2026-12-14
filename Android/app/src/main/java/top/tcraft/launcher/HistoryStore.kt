@@ -4,32 +4,48 @@ import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class HistoryItem(
     val time: String,
     val action: String,
-    val detail: String
+    val detail: String,
+    val instanceId: String = ""
 )
 
 object HistoryStore {
     private const val KEY = "InstanceHistory"
     private lateinit var sp: SharedPreferences
 
+    private val stamp = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.CHINA)
+    }
+
     fun init(context: Context) {
         if (::sp.isInitialized) return
         sp = context.getSharedPreferences("tcl_history", Context.MODE_PRIVATE)
     }
 
+    fun stableId(instance: top.tcraft.launcher.model.Instance): String {
+        val raw = "${instance.gameDir}|${instance.version}"
+        val digest = MessageDigest.getInstance("SHA-1")
+        return digest.digest(raw.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+
     fun add(instance: top.tcraft.launcher.model.Instance, action: String, detail: String) {
         if (!::sp.isInitialized) return
+        val id = stableId(instance)
         val list = read().toMutableList()
         list.add(
             0,
             HistoryItem(
-                time = java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.CHINA)
-                    .format(java.util.Date()),
+                time = stamp.get()!!.format(Date()),
                 action = action,
-                detail = detail
+                detail = "${instance.name} · $detail",
+                instanceId = id
             )
         )
         val array = JSONArray()
@@ -38,7 +54,8 @@ object HistoryStore {
                 JSONObject()
                     .put("time", it.time)
                     .put("action", it.action)
-                    .put("detail", "${instance.name} · ${it.detail}")
+                    .put("detail", it.detail)
+                    .put("instanceId", it.instanceId)
             )
         }
         sp.edit().putString(KEY, array.toString()).apply()
@@ -46,14 +63,18 @@ object HistoryStore {
 
     fun clearFor(instance: top.tcraft.launcher.model.Instance) {
         if (!::sp.isInitialized) return
+        val id = stableId(instance)
         val prefix = "${instance.name} · "
         val array = JSONArray()
-        read().filterNot { it.detail.startsWith(prefix) }.forEach {
+        read().filterNot {
+            it.instanceId == id || (it.instanceId.isBlank() && it.detail.startsWith(prefix))
+        }.forEach {
             array.put(
                 JSONObject()
                     .put("time", it.time)
                     .put("action", it.action)
                     .put("detail", it.detail)
+                    .put("instanceId", it.instanceId)
             )
         }
         sp.edit().putString(KEY, array.toString()).apply()
@@ -70,7 +91,8 @@ object HistoryStore {
                         HistoryItem(
                             time = item.optString("time"),
                             action = item.optString("action"),
-                            detail = item.optString("detail")
+                            detail = item.optString("detail"),
+                            instanceId = item.optString("instanceId")
                         )
                     )
                 }

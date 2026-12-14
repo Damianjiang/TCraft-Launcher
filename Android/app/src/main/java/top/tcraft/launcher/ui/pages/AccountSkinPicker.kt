@@ -89,7 +89,8 @@ fun SkinPickerDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val readonly = account.online
+    // Online accounts cannot change their skin here; the dialog stays read-only.
+    val isOnlineAccount = account.online
     val initialType = Skins.sourceOf(account.skin)
     var type by remember(account.uuid) { mutableIntStateOf(initialType) }
     var preview by remember(account.uuid) { mutableStateOf(initialSkin(account, initialType)) }
@@ -116,7 +117,7 @@ fun SkinPickerDialog(
     }
 
     val localPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri == null || readonly) return@rememberLauncherForActivityResult
+        if (uri == null || isOnlineAccount) return@rememberLauncherForActivityResult
         scope.launch {
             busy = true
             runCatching {
@@ -132,7 +133,7 @@ fun SkinPickerDialog(
     }
 
     fun fetch() {
-        if (readonly || busy) return
+        if (isOnlineAccount || busy) return
         val who = nameInput.trim()
         if (who.isEmpty()) {
             onToast("缺少玩家名", "请先填写玩家名 / 角色名再获取皮肤。")
@@ -179,7 +180,7 @@ fun SkinPickerDialog(
                     .padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 18.dp)
             ) {
                 TclText(
-                    "${if (readonly) "查看皮肤" else "编辑皮肤"} - ${account.name}",
+                    "${if (isOnlineAccount) "查看皮肤" else "编辑皮肤"} - ${account.name}",
                     23f,
                     TclColors.AccentDark,
                     FontWeight.SemiBold,
@@ -208,10 +209,10 @@ fun SkinPickerDialog(
                             )
                             Column(Modifier.weight(1f)) {
                                 SourceList(account, type) { index ->
-                                    if (index == 4 && !readonly) localPicker.launch("image/png") else pick(index)
+                                    if (index == 4 && !isOnlineAccount) localPicker.launch("image/png") else pick(index)
                                 }
                                 Spacer(Modifier.height(8.dp))
-                                InputArea(type, readonly, nameInput, apiInput, busy, { nameInput = it }, { apiInput = it }, ::fetch)
+                                InputArea(type, isOnlineAccount, nameInput, apiInput, busy, { nameInput = it }, { apiInput = it }, ::fetch)
                             }
                         }
                     } else {
@@ -221,10 +222,10 @@ fun SkinPickerDialog(
                             }
                             Spacer(Modifier.height(10.dp))
                             SourceList(account, type) { index ->
-                                if (index == 4 && !readonly) localPicker.launch("image/png") else pick(index)
+                                if (index == 4 && !isOnlineAccount) localPicker.launch("image/png") else pick(index)
                             }
                             Spacer(Modifier.height(8.dp))
-                            InputArea(type, readonly, nameInput, apiInput, busy, { nameInput = it }, { apiInput = it }, ::fetch)
+                            InputArea(type, isOnlineAccount, nameInput, apiInput, busy, { nameInput = it }, { apiInput = it }, ::fetch)
                         }
                     }
                 }
@@ -234,7 +235,7 @@ fun SkinPickerDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TclText(
-                        if (readonly) "拖动模型可旋转查看；此窗口只做预览，不会修改皮肤。"
+                        if (isOnlineAccount) "拖动模型可旋转查看；此窗口只做预览，不会修改皮肤。"
                         else "拖动模型可旋转查看，选好来源后点「确定」生效。",
                         13f,
                         TclColors.Text.copy(alpha = 0.72f),
@@ -242,7 +243,7 @@ fun SkinPickerDialog(
                         lineHeight = 18f,
                         maxLines = 2
                     )
-                    if (readonly) {
+                    if (isOnlineAccount) {
                         if (account.userType == "legacy") {
                             Spacer(Modifier.width(10.dp))
                             TclButton("打开平台", TclButtonType.Theme, Modifier.height(32.dp)) {
@@ -307,7 +308,7 @@ private fun SourceList(account: AccountItem, type: Int, onClick: (Int) -> Unit) 
 @Composable
 private fun InputArea(
     type: Int,
-    readonly: Boolean,
+    isOnlineAccount: Boolean,
     nameInput: String,
     apiInput: String,
     busy: Boolean,
@@ -316,7 +317,7 @@ private fun InputArea(
     fetch: () -> Unit
 ) {
     AnimatedVisibility(
-        visible = (type == 3 || type == 5 || type == 6) && !readonly,
+        visible = (type == 3 || type == 5 || type == 6) && !isOnlineAccount,
         enter = fadeIn(tween(160)) + expandVertically(tween(200)),
         exit = fadeOut(tween(120)) + shrinkVertically(tween(160))
     ) {

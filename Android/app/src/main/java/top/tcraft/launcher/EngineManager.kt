@@ -116,7 +116,13 @@ object EngineManager {
             temp.copyTo(target, overwrite = true)
             temp.delete()
         }
-        File(folder, META_FILE).writeText(manifest.raw, Charsets.UTF_8)
+        val metaTemp = File(folder, "$META_FILE.part")
+        metaTemp.writeText(manifest.raw, Charsets.UTF_8)
+        val metaTarget = File(folder, META_FILE)
+        if (!metaTemp.renameTo(metaTarget)) {
+            metaTemp.copyTo(metaTarget, overwrite = true)
+            metaTemp.delete()
+        }
         manifest.version
     }
 

@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,6 +36,8 @@ import top.tcraft.launcher.Lang
 import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.theme.TclColors
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 // Directory picker shared by first-run setup and settings; uses the real filesystem, not SAF.
 @Composable
@@ -62,20 +65,24 @@ fun DirectoryPickerDialog(
     var error by remember { mutableStateOf<String?>(null) }
     var granted by remember { mutableStateOf(StorageAccess.hasStorage(context)) }
 
-    val canWrite = remember(current, granted) {
-        granted && runCatching {
-            current.mkdirs()
-            val probe = File(current, ".tcraft_dir_probe")
-            probe.writeText("ok")
-            probe.delete()
-            true
-        }.getOrDefault(false)
+    val canWrite by produceState(initialValue = false, current, granted) {
+        value = granted && withContext(Dispatchers.IO) {
+            runCatching {
+                current.mkdirs()
+                val probe = File(current, ".tcraft_dir_probe")
+                probe.writeText("ok")
+                probe.delete()
+                true
+            }.getOrDefault(false)
+        }
     }
-    val folders = remember(current) {
-        current.listFiles()
-            ?.filter { it.isDirectory && !it.isHidden }
-            ?.sortedBy { it.name.lowercase() }
-            .orEmpty()
+    val folders by produceState(initialValue = emptyList<File>(), current) {
+        value = withContext(Dispatchers.IO) {
+            current.listFiles()
+                ?.filter { it.isDirectory && !it.isHidden }
+                ?.sortedBy { it.name.lowercase() }
+                .orEmpty()
+        }
     }
     val up = runCatching {
         current.canonicalPath != File(rootPath).canonicalPath && current.parentFile != null

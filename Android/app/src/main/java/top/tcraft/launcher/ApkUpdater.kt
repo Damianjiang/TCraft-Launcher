@@ -165,7 +165,16 @@ object ApkUpdater {
 
     private fun verifySha256(file: File, apkUrl: String, isCancelled: () -> Boolean) {
         val shaUrl = sha256Url(apkUrl) ?: return
-        val expected = runCatching { fetchSha256(shaUrl) }.getOrNull() ?: return
+        val expected = try {
+            fetchSha256(shaUrl)
+        } catch (e: Exception) {
+            val code = Regex("HTTP (\\d+)").find(e.message.orEmpty())?.groupValues?.getOrNull(1)
+            if (code == "404" || code == "410") {
+                AppLog.log("ApkUpdater", "未提供 SHA-256 摘要，安装包未校验")
+                return
+            }
+            throw IllegalStateException("校验摘要获取失败，已中止安装：${e.message}")
+        }
         if (isCancelled()) throw IllegalStateException("已取消")
         val actual = MiscService.sha256(file)
         if (!actual.equals(expected, ignoreCase = true)) {

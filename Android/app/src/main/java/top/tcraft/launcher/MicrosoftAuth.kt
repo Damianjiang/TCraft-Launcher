@@ -173,10 +173,15 @@ object MicrosoftAuth {
         }
         try {
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (connection.responseCode !in 200..299 && text.isBlank()) {
-                throw IllegalStateException("HTTP ${connection.responseCode}")
+            if (code !in 200..299) {
+                val detail = runCatching {
+                    val json = JSONObject(text)
+                    json.optString("error_description").ifBlank { json.optString("error") }
+                }.getOrNull()
+                throw IllegalStateException("HTTP $code${detail?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}")
             }
             return text
         } finally {

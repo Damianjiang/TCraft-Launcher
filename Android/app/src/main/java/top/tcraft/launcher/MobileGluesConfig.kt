@@ -68,10 +68,6 @@ object MobileGluesConfig {
         update(context, key, value)
     }
 
-    fun putBoolean(context: Context, key: String, value: Boolean) {
-        update(context, key, if (value) 1 else 0)
-    }
-
     private fun update(context: Context, key: String, value: Any) {
         runCatching {
             val file = File(prepare(context), "config.json")

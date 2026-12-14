@@ -6,28 +6,6 @@ import androidx.core.content.FileProvider
 import java.io.File
 
 object InstanceFiles {
-    fun logText(instance: top.tcraft.launcher.model.Instance): String {
-        val data = InstancePaths.dataDir(instance)
-        val root = InstancePaths.root(instance)
-        val candidates = listOf(
-            File(data, "logs/latest.log"),
-            File(root, "logs/latest.log"),
-            File(root, "versions/${instance.version}/logs/latest.log")
-        )
-        val file = candidates.firstOrNull { it.isFile }
-            ?: return "暂无日志。启动一次游戏后这里会显示输出。"
-        return runCatching {
-            val text = file.readText()
-            if (text.length > 24000) text.takeLast(24000) else text
-        }.getOrElse { "日志读取失败：${it.message}" }
-    }
-
-    fun mods(instance: top.tcraft.launcher.model.Instance): List<File> {
-        val dir = File(InstancePaths.dataDir(instance), "mods")
-        return dir.listFiles()?.filter { it.isFile && (it.name.endsWith(".jar") || it.name.endsWith(".jar.disabled")) }
-            ?.sortedBy { it.name.lowercase() }.orEmpty()
-    }
-
     fun toggleMod(file: File): Boolean {
         if (file.name.endsWith(".disabled")) {
             val target = File(file.parentFile, file.name.removeSuffix(".disabled"))
@@ -35,27 +13,6 @@ object InstanceFiles {
         }
         val target = File(file.parentFile, file.name + ".disabled")
         return file.renameTo(target)
-    }
-
-    fun saves(instance: top.tcraft.launcher.model.Instance): List<File> {
-        val dir = File(InstancePaths.dataDir(instance), "saves")
-        return dir.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name.lowercase() }.orEmpty()
-    }
-
-    fun resourcePacks(instance: top.tcraft.launcher.model.Instance): List<File> = packs(instance, "resourcepacks")
-
-    private fun packs(instance: top.tcraft.launcher.model.Instance, folder: String): List<File> {
-        val dir = File(InstancePaths.dataDir(instance), folder)
-        return dir.listFiles()
-            ?.filter { it.isFile && (it.name.endsWith(".zip") || it.name.endsWith(".zip.disabled")) }
-            ?.sortedBy { it.name.lowercase() }.orEmpty()
-    }
-
-    fun screenshots(instance: top.tcraft.launcher.model.Instance): List<File> {
-        val dir = File(InstancePaths.dataDir(instance), "screenshots")
-        return dir.listFiles()
-            ?.filter { it.isFile && it.name.lowercase().let { name -> name.endsWith(".png") || name.endsWith(".jpg") } }
-            ?.sortedByDescending { it.lastModified() }.orEmpty()
     }
 
     fun readOption(instance: top.tcraft.launcher.model.Instance, key: String, fallback: String = ""): String {
@@ -83,45 +40,6 @@ object InstanceFiles {
         if (language.startsWith("en_", true)) {
             writeOption(instance, "lang", "zh_cn")
         }
-    }
-
-    fun exportZip(context: Context, instance: top.tcraft.launcher.model.Instance, includeSaves: Boolean): File {
-        val root = InstancePaths.dataDir(instance)
-        require(root.isDirectory) { "实例目录不存在" }
-        val safeName = instance.name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-        val output = File(context.cacheDir, "$safeName-${System.currentTimeMillis()}.zip")
-        val entries = ArrayList<String>().apply {
-            add("mods")
-            add("config")
-            add("resourcepacks")
-            add("shaderpacks")
-            add("defaultconfigs")
-            if (includeSaves) add("saves")
-            add("options.txt")
-            add("servers.dat")
-            add("instance.cfg")
-        }
-        java.util.zip.ZipOutputStream(output.outputStream().buffered()).use { zip ->
-            entries.forEach { entry ->
-                val file = File(root, entry)
-                if (!file.exists()) return@forEach
-                if (file.isFile) {
-                    addZipEntry(zip, file, entry)
-                } else {
-                    file.walkTopDown().filter { it.isFile }.forEach { child ->
-                        val relative = child.relativeTo(root).invariantSeparatorsPath
-                        addZipEntry(zip, child, relative)
-                    }
-                }
-            }
-        }
-        return output
-    }
-
-    private fun addZipEntry(zip: java.util.zip.ZipOutputStream, file: File, path: String) {
-        zip.putNextEntry(java.util.zip.ZipEntry(path))
-        file.inputStream().buffered().use { it.copyTo(zip) }
-        zip.closeEntry()
     }
 
     fun share(context: Context, file: File, mime: String = "application/octet-stream"): Boolean {

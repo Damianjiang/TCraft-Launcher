@@ -2,25 +2,21 @@ package com.tungsten.fclauncher.keycodes;
 
 import android.view.KeyEvent;
 
-import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 
 public class AndroidKeycodeMap {
 
-    private static final int[] ANDROID_KEYCODES = new int[99];
-    private static final int[] FCL_KEYCODES = new int[99];
-
-    private static int count = 0;
+    private static final Map<Integer, Integer> KEY_MAP = new HashMap<>();
 
     private static void add(int androidKeycode, int fclKeycode) {
-        ANDROID_KEYCODES[count] = androidKeycode;
-        FCL_KEYCODES[count] = fclKeycode;
-        count++;
+        KEY_MAP.put(androidKeycode, fclKeycode);
     }
 
     public static int convertKeycode(int androidKeycode) {
-        int index = Arrays.binarySearch(ANDROID_KEYCODES, androidKeycode);
-        if (index >= 0)
-            return FCL_KEYCODES[index];
+        Integer value = KEY_MAP.get(androidKeycode);
+        if (value != null)
+            return value;
         return FCLKeycodes.KEY_UNKNOWN;
     }
 

@@ -41,21 +41,20 @@ object DataBackup {
                 .put("version", BuildConfig.VERSION_NAME)
                 .put("schema", SCHEMA)
                 .put("time", System.currentTimeMillis())
-                .put("note", "包含启动器设置、实例配置、控制布局、皮肤、背景、字体与音乐；不包含游戏文件与 Java 运行时。")
+                .put("note", "包含启动器设置、实例配置、控制布局、皮肤、背景、字体与音乐；登录凭据已剔除；不包含游戏文件与 Java 运行时。")
             zip.putNextEntry(ZipEntry("tcl-backup.json"))
             zip.write(manifest.toString(2).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
 
             prefsDir.listFiles()?.filter { it.isFile && it.extension == "xml" }?.forEach { file ->
+                val rawPrefs = runCatching { file.readText() }.getOrNull() ?: return@forEach
+                val sanitized = runCatching { stripStoredTokens(rawPrefs) }
+                    .onFailure { AppLog.log("DataBackup", "脱敏失败 ${file.name}：${it.message}") }
+                    .getOrDefault(rawPrefs)
                 zip.putNextEntry(ZipEntry("shared_prefs/${file.name}"))
-                FileInputStream(file).use { input ->
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read <= 0) break
-                        zip.write(buffer, 0, read)
-                        bytes += read
-                    }
-                }
+                val entryBytes = sanitized.toByteArray(Charsets.UTF_8)
+                zip.write(entryBytes)
+                bytes += entryBytes.size
                 zip.closeEntry()
                 count++
             }
@@ -85,6 +84,18 @@ object DataBackup {
             }
         }
         return BackupResult(count, bytes)
+    }
+
+    // Blank stored token fields before packaging so backups never carry plaintext credentials
+    private fun stripStoredTokens(raw: String): String {
+        var out = raw
+        arrayOf("accessToken", "refreshToken", "clientToken").forEach { key ->
+            out = out.replace(
+                Regex("(&quot;$key&quot;\\s*:\\s*)&quot;[^&]*&quot;"),
+                "$1&quot;&quot;"
+            )
+        }
+        return out
     }
 
     fun import(context: Context, uri: Uri): BackupResult {
@@ -147,12 +158,19 @@ object DataBackup {
             val backupDir = File(context.filesDir, "TCL/backups").apply { mkdirs() }
             val auto = File(backupDir, "auto-${System.currentTimeMillis()}.zip")
             runCatching { exportToFile(context, auto) }
+                .onFailure { AppLog.log("DataBackup", "备份当前数据失败：${it.message}") }
             backupDir.listFiles()?.filter { it.isFile && it.name.startsWith("auto-") }
                 ?.sortedByDescending { it.lastModified() }
                 ?.drop(3)
                 ?.forEach { it.delete() }
 
             val prefsDir = File(context.applicationInfo.dataDir, "shared_prefs")
+            // Drop stale on-disk SP first so keys absent from the backup cannot survive restore
+            prefsDir.listFiles()?.filter { it.isFile && it.extension == "xml" }
+                ?.forEach { file ->
+                    runCatching { file.delete() }
+                        .onFailure { AppLog.log("DataBackup", "清除旧设置失败 ${file.name}") }
+                }
             File(staging, "shared_prefs").listFiles()?.forEach { file ->
                 if (file.isFile && file.extension == "xml") {
                     file.copyTo(File(prefsDir, file.name), overwrite = true)

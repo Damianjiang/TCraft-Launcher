@@ -431,6 +431,10 @@ object InstallManager {
     }
 
     private fun updateTask(id: Long, block: (Task) -> Task) {
-        tasks = tasks.map { if (it.id == id) block(it) else it }
+        val index = tasks.indexOfFirst { it.id == id }
+        if (index < 0) return
+        val next = tasks.toMutableList()
+        next[index] = block(next[index])
+        tasks = next
     }
 }

@@ -43,9 +43,7 @@ object NetThrottle {
         }
     }
 
-    fun copy(input: InputStream, output: OutputStream): Long = copy(input, output, null)
-
-    fun copy(input: InputStream, output: OutputStream, onBytes: ((Long) -> Unit)?): Long {
+    fun copy(input: InputStream, output: OutputStream, onBytes: ((Long) -> Unit)? = null): Long {
         val buffer = ByteArray(64 * 1024)
         var total = 0L
         while (true) {

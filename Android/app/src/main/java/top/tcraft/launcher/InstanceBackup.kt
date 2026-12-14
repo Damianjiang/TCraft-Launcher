@@ -20,6 +20,8 @@ object InstanceBackup {
 
     private const val COPY_BUFFER = 64 * 1024
     private const val STREAM_BUFFER = 256 * 1024
+    private const val MAX_ENTRIES = 20000
+    private const val MAX_TOTAL_BYTES = 512L * 1024 * 1024
 
     fun backup(
         context: Context,
@@ -74,6 +76,7 @@ object InstanceBackup {
         val base = root.canonicalFile
         var done = 0
         var cancelled = false
+        var totalBytes = 0L
         ZipInputStream(input.buffered()).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
@@ -81,6 +84,7 @@ object InstanceBackup {
                     cancelled = true
                     break
                 }
+                if (done >= MAX_ENTRIES) throw IllegalStateException("备份条目过多")
                 val name = entry.name.replace('\\', '/').removePrefix("/")
                 if (name.isBlank()) {
                     zip.closeEntry()
@@ -95,7 +99,10 @@ object InstanceBackup {
                     target.mkdirs()
                 } else {
                     target.parentFile?.mkdirs()
-                    target.outputStream().use { zip.copyTo(it, COPY_BUFFER) }
+                    target.outputStream().use { output ->
+                        totalBytes += zip.copyTo(output, COPY_BUFFER)
+                    }
+                    if (totalBytes > MAX_TOTAL_BYTES) throw IllegalStateException("备份解压体积过大")
                     done++
                     // Zip streams carry no upfront entry count, total stays 0 (unknown).
                     onProgress(done, 0)

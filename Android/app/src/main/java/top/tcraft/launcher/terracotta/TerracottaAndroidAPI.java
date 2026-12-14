@@ -148,6 +148,8 @@ public final class TerracottaAndroidAPI {
 
     private static volatile RuntimeContext runtimeContext = null;
 
+    private static final Object logExportLock = new Object();
+
     /**
      * <p>Get current pending VpnService Request.</p>
      *
@@ -193,8 +195,15 @@ public final class TerracottaAndroidAPI {
             throw new RuntimeException(e);
         }
 
-        int code = start0(base.getAbsolutePath(), fd);
+        int code;
+        try {
+            code = start0(base.getAbsolutePath(), fd);
+        } catch (RuntimeException e) {
+            closeQuietly(logging);
+            throw e;
+        }
         if (code != 0) {
+            closeQuietly(logging);
             throw new RuntimeException("Cannot start Terracotta Android: " + code);
         }
 
@@ -313,15 +322,16 @@ public final class TerracottaAndroidAPI {
     public static Reader collectLogs() throws IOException {
         assertStarted();
 
-        long ptr = prepareExportLogs0();
-        if (ptr == 0) {
-            throw new RuntimeException("Cannot export logs from Terracotta Android.");
-        }
+        synchronized (logExportLock) {
+            long ptr = prepareExportLogs0();
+            if (ptr == 0) {
+                throw new RuntimeException("Cannot export logs from Terracotta Android.");
+            }
 
-        RandomAccessFile file = runtimeContext.logging;
-        file.seek(0);
+            RandomAccessFile file = runtimeContext.logging;
+            file.seek(0);
 
-        return new BufferedReader(new InputStreamReader(new InputStream() {
+            return new BufferedReader(new InputStreamReader(new InputStream() {
             private final AtomicBoolean closed = new AtomicBoolean(false);
 
             @Override
@@ -372,6 +382,7 @@ public final class TerracottaAndroidAPI {
                 }
             }
         }, StandardCharsets.UTF_8));
+        }
     }
 
     /**
@@ -455,6 +466,15 @@ public final class TerracottaAndroidAPI {
     private static void assertStarted() {
         if (runtimeContext == null) {
             throw new IllegalStateException("Terracotta Android hasn't started yet.");
+        }
+    }
+
+    private static void closeQuietly(RandomAccessFile file) {
+        if (file != null) {
+            try {
+                file.close();
+            } catch (IOException ignored) {
+            }
         }
     }
 

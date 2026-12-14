@@ -31,7 +31,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -1523,7 +1522,7 @@ private fun DetailSectionContent(
                 var windowTitle by remember(instance.name) { mutableStateOf(InstanceConfig.windowTitle(instance.name)) }
                 var customInfo by remember(instance.name) { mutableStateOf(InstanceConfig.customInfo(instance.name)) }
                 var serverEnter by remember(instance.name) { mutableStateOf(InstanceConfig.serverEnter(instance.name)) }
-                var loginRequire by remember(instance.name) { mutableIntStateOf(InstanceConfig.loginRequire(instance.name)) }
+                var loginRequire by remember(instance.name) { mutableIntStateOf(InstanceConfig.loginRequire(instance.name).coerceIn(0, 3)) }
                 var optimizeRam by remember(instance.name) { mutableStateOf(InstanceConfig.optimizeRam(instance.name)) }
                 val globalRenderer = LauncherPrefs.settingInt("LaunchAdvanceRenderer", RendererPolicy.MOBILE_GLUES)
                 val resolvedRenderer = RendererPolicy.resolve(
@@ -1618,7 +1617,7 @@ private fun DetailSectionContent(
                             )
                         }
                     }
-                    SettingRow("登录要求", listOf("不要求", "必须正版登录", "必须第三方登录", "不允许离线登录")[loginRequire]) {
+                    SettingRow("登录要求", listOf("不要求", "必须正版登录", "必须第三方登录", "不允许离线登录")[loginRequire.coerceIn(0, 3)]) {
                         TclDropdown(
                             listOf("不要求", "必须正版登录", "必须第三方登录", "不允许离线登录"),
                             loginRequire,

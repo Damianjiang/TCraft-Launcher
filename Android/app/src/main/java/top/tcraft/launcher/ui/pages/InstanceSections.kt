@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.tcraft.launcher.AppLog
@@ -1802,6 +1804,9 @@ private fun ExportSection(
                 onToast(if (ok) "导出完成" else "导出失败", if (ok) "压缩包已保存" else "无法写入所选位置")
             }
         } else {
+            if (file != null) {
+                scope.launch { withContext(Dispatchers.IO) { runCatching { file.delete() } } }
+            }
             exporting = false
         }
     }
@@ -1822,6 +1827,9 @@ private fun ExportSection(
                 onToast(if (ok) "导出完成" else "导出失败", if (ok) "整合包已保存" else "无法写入所选位置")
             }
         } else {
+            if (file != null) {
+                scope.launch { withContext(Dispatchers.IO) { runCatching { file.delete() } } }
+            }
             exporting = false
         }
     }
@@ -1925,10 +1933,17 @@ private fun OptionsSection(
         presets = withContext(Dispatchers.IO) { InstanceTools.presets(context, instance) }
     }
     var rawQuery by remember(instance.name) { mutableStateOf("") }
+    var pendingPersist by remember(instance.name) { mutableStateOf<Job?>(null) }
     fun value(key: String, fallback: String = "") = options[key] ?: fallback
     fun set(key: String, value: String) {
         options = LinkedHashMap(options).apply { put(key, value) }
-        if (!InstanceTools.writeOptions(instance, options)) onToast("写入失败", "无法修改 options.txt")
+        // Debounce disk writes while a slider is dragged; persist after a quiet window.
+        pendingPersist?.cancel()
+        pendingPersist = scope.launch {
+            delay(400L)
+            val ok = withContext(Dispatchers.IO) { InstanceTools.writeOptions(instance, options) }
+            if (!ok) onToast("写入失败", "无法修改 options.txt")
+        }
     }
     fun bool(key: String, fallback: Boolean) = InstanceTools.optionBool(options, key, fallback)
     fun int(key: String, fallback: Int) = InstanceTools.optionInt(options, key, fallback)
@@ -2199,7 +2214,7 @@ private fun DiagnosticsSection(
                     } else {
                         shown.forEach { line ->
                             Text(
-                                text = line,
+                                text = Lang.translate(line),
                                 style = androidx.compose.ui.text.TextStyle(
                                     fontSize = 8.5.sp,
                                     color = TclColors.TextSecondary,
@@ -2293,7 +2308,10 @@ private fun HistorySection(
     var history by remember(instance.name, refresh) { mutableStateOf<List<HistoryItem>>(emptyList()) }
     LaunchedEffect(instance.name, refresh) {
         history = withContext(Dispatchers.IO) {
-            HistoryStore.read().filter { it.detail.startsWith("${instance.name} ·") }
+            val id = HistoryStore.stableId(instance)
+            HistoryStore.read().filter {
+                it.instanceId == id || it.detail.startsWith("${instance.name} ·")
+            }
         }
     }
     SectionHeader(

@@ -43,7 +43,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.tcraft.launcher.InstanceStore
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.CurseForgeService
@@ -744,6 +746,9 @@ private fun ResourceContent(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val isFavorites = category == "收藏夹"
+    val favoriteCategory = remember(FavoriteStore.items) {
+        FavoriteStore.items.associate { it.id to it.category }
+    }
     var source by remember(category) {
         mutableStateOf(defaultResourceSource(category))
     }
@@ -793,24 +798,26 @@ private fun ResourceContent(
         val collected = ArrayList<ModrinthProject>()
         val failures = ArrayList<String>()
         var attempted = 0
-        if (source != "curseforge") {
-            attempted++
-            runCatching {
-                ModrinthService.search(
-                    category, query, gameVersion, loader, selectedTag.modrinthSlug, offset, pageSize
-                )
-            }.onSuccess { collected.addAll(it) }.onFailure {
-                if (it !is kotlinx.coroutines.CancellationException) failures.add("Modrinth")
+        withContext(Dispatchers.IO) {
+            if (source != "curseforge") {
+                attempted++
+                runCatching {
+                    ModrinthService.search(
+                        category, query, gameVersion, loader, selectedTag.modrinthSlug, offset, pageSize
+                    )
+                }.onSuccess { collected.addAll(it) }.onFailure {
+                    if (it !is kotlinx.coroutines.CancellationException) failures.add("Modrinth")
+                }
             }
-        }
-        if (source != "modrinth") {
-            attempted++
-            runCatching {
-                CurseForgeService.search(
-                    category, query, gameVersion, loader, selectedTag.curseForgeId, offset, pageSize
-                )
-            }.onSuccess { collected.addAll(it) }.onFailure {
-                if (it !is kotlinx.coroutines.CancellationException) failures.add("CurseForge")
+            if (source != "modrinth") {
+                attempted++
+                runCatching {
+                    CurseForgeService.search(
+                        category, query, gameVersion, loader, selectedTag.curseForgeId, offset, pageSize
+                    )
+                }.onSuccess { collected.addAll(it) }.onFailure {
+                    if (it !is kotlinx.coroutines.CancellationException) failures.add("CurseForge")
+                }
             }
         }
         if (collected.isEmpty() && attempted > 0 && failures.size >= attempted) {
@@ -973,7 +980,7 @@ private fun ResourceContent(
                 } else {
                     items.forEachIndexed { index, item ->
                         val type = if (isFavorites) {
-                            FavoriteStore.items.firstOrNull { it.id == item.id }?.category ?: "Mod"
+                            favoriteCategory[item.id] ?: "Mod"
                         } else category
                         ResourceRow(
                             item = item,

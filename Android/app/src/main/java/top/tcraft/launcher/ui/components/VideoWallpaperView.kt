@@ -12,9 +12,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import top.tcraft.launcher.AppLog
 import java.io.File
 
-private class VideoLoop(context: Context, file: File) {
+private class VideoLoop(
+    context: Context,
+    file: File,
+    private val onError: (what: Int, extra: Int) -> Unit
+) {
     val player = MediaPlayer()
     private var surface: Surface? = null
     private var prepared = false
@@ -27,7 +32,11 @@ private class VideoLoop(context: Context, file: File) {
             prepared = true
             if (surface != null) runCatching { player.start() }
         }
-        player.setOnErrorListener { _, _, _ -> true }
+        player.setOnErrorListener { _, what, extra ->
+            AppLog.log("Wallpaper", "video playback error what=$what extra=$extra")
+            onError(what, extra)
+            true
+        }
         player.prepareAsync()
     }
 
@@ -65,9 +74,11 @@ private class VideoLoop(context: Context, file: File) {
 
 @Suppress("DEPRECATION")
 @Composable
-fun VideoWallpaperView(file: File, alpha: Float, modifier: Modifier = Modifier) {
+fun VideoWallpaperView(file: File, alpha: Float, modifier: Modifier = Modifier, onError: () -> Unit = {}) {
     val context = LocalContext.current
-    val loop = remember(file.absolutePath) { VideoLoop(context, file) }
+    val loop = remember(file.absolutePath) {
+        VideoLoop(context, file) { _, _ -> onError() }
+    }
     val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, loop) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->

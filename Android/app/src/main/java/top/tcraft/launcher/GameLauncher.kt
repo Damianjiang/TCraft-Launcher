@@ -16,8 +16,12 @@ object GameLauncher {
     @Volatile
     var runningInstance: String? = null
         private set
+    @Volatile
     var lastStatus: String = ""
         private set
+
+    @Volatile
+    private var runningProcess: Process? = null
 
     fun requiredJavaMajor(context: Context, instance: top.tcraft.launcher.model.Instance): Int =
         runCatching {
@@ -107,8 +111,9 @@ object GameLauncher {
         onResult: (String?, String) -> Unit
     ) {
         Thread {
+            val appContext = context.applicationContext
             val root = File(instance.gameDir)
-            val major = requiredJavaMajor(context, instance)
+            val major = requiredJavaMajor(appContext, instance)
             val account = AccountStore.current
             if (account != null && account.online) {
                 val index = AccountStore.selected
@@ -140,13 +145,13 @@ object GameLauncher {
                     onResult("指定的 Java 路径不可用或文件不完整：$manualPath", "")
                 }
             } else {
-                val ready = (manualPath.isNotBlank() && manual.isFile) || ensureJavaForLaunch(context, major)
+                val ready = (manualPath.isNotBlank() && manual.isFile) || ensureJavaForLaunch(appContext, major)
                 if (!ready) {
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
                         onResult("Java $major 还没下载好，请到设置 → Java 重新下载", "")
                     }
                 } else {
-                    launchInternal(context, instance, major, extraArgs) { error, log ->
+                    launchInternal(appContext, instance, major, extraArgs) { error, log ->
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
                             onResult(error, log)
                         }
@@ -266,7 +271,12 @@ object GameLauncher {
         val clientJar = clientJarFile.absolutePath
         libraries.add(clientJar)
         val classpath = libraries.joinToString(File.pathSeparator)
-        runCatching { extractNatives(instance) }
+        val nativesError = runCatching { extractNatives(instance) }.exceptionOrNull()
+        if (nativesError != null) {
+            AppLog.log("Launcher", "extract natives failed: ${nativesError.stackTraceToString()}")
+            onResult("原生运行库解压失败：${nativesError.message ?: nativesError.javaClass.simpleName}", "")
+            return
+        }
         val nativesDir = File(versionDir, "natives").absolutePath
 
         val assetIndex = json.optJSONObject("assetIndex")?.optString("id").orEmpty()
@@ -545,6 +555,7 @@ object GameLauncher {
                 ).joinToString(":")
             }
             val process = processBuilder.start()
+            runningProcess = process
             Thread {
                 runCatching {
                     FileOutputStream(logFile, false).use { output ->
@@ -560,6 +571,7 @@ object GameLauncher {
                     }
                 }
                 val exit = runCatching { process.waitFor() }.getOrDefault(-1)
+                runningProcess = null
                 runningInstance = null
                 lastStatus = if (exit == 0) "游戏已退出" else "游戏异常退出（$exit）"
                 HistoryStore.add(instance, if (exit == 0) "游戏退出" else "异常退出", "退出码 $exit")
@@ -578,32 +590,53 @@ object GameLauncher {
 
     fun nativeExited(context: Context, instance: top.tcraft.launcher.model.Instance, code: Int) {
         runningInstance = null
+        runningProcess?.destroy()
+        runningProcess = null
         GameRunState.clear(context)
         lastStatus = if (code == 0) "游戏已退出" else "游戏异常退出（$code）"
         if (code != 0 && LauncherPrefs.settingBool("LaunchCrashAnalysis", true)) {
-            runCatching {
-                val dataRoot = InstancePaths.dataDir(instance)
-                val logFile = File(dataRoot, "logs/latest.log")
-                if (logFile.isFile) {
-                    val lines = logFile.readLines().takeLast(200)
-                    val reason = when {
-                        lines.any { it.contains("UnsupportedClassVersionError") } -> "Java 版本与游戏不匹配"
-                        lines.any { it.contains("OutOfMemoryError", true) } -> "内存不足，请降低内存分配或关闭后台应用"
-                        lines.any { it.contains("NoSuchMethodError") || it.contains("ClassNotFoundException") } ->
-                            "模组或加载器依赖不完整"
-                        lines.any { it.contains("GLFW error", true) || it.contains("EGL", true) } ->
-                            "图形渲染初始化失败，可尝试切换渲染器"
-                        else -> "请查看 latest.log 末尾日志"
+            Thread {
+                runCatching {
+                    val dataRoot = InstancePaths.dataDir(instance)
+                    val logFile = File(dataRoot, "logs/latest.log")
+                    if (logFile.isFile) {
+                        val lines = tailLines(logFile, 200)
+                        val reason = when {
+                            lines.any { it.contains("UnsupportedClassVersionError") } -> "Java 版本与游戏不匹配"
+                            lines.any { it.contains("OutOfMemoryError", true) } -> "内存不足，请降低内存分配或关闭后台应用"
+                            lines.any { it.contains("NoSuchMethodError") || it.contains("ClassNotFoundException") } ->
+                                "模组或加载器依赖不完整"
+                            lines.any { it.contains("GLFW error", true) || it.contains("EGL", true) } ->
+                                "图形渲染初始化失败，可尝试切换渲染器"
+                            else -> "请查看 latest.log 末尾日志"
+                        }
+                        lastStatus = "游戏异常退出（$code）· $reason"
+                        File(dataRoot, "logs/crash-analysis.txt").writeText(
+                            "退出码：$code\n原因：$reason\n\n" + lines.takeLast(80).joinToString("\n"),
+                            Charsets.UTF_8
+                        )
                     }
-                    lastStatus = "游戏异常退出（$code）· $reason"
-                    File(dataRoot, "logs/crash-analysis.txt").writeText(
-                        "退出码：$code\n原因：$reason\n\n" + lines.takeLast(80).joinToString("\n"),
-                        Charsets.UTF_8
-                    )
+                }.onFailure {
+                    AppLog.log("Launcher", "crash analysis failed: ${it.stackTraceToString()}")
                 }
-            }
+            }.apply { isDaemon = true; name = "tcl-crash-analyze" }
         }
         HistoryStore.add(instance, if (code == 0) "游戏退出" else "异常退出", if (code == 0) "退出码 0" else lastStatus)
+    }
+
+    private fun tailLines(file: File, maxLines: Int): List<String> {
+        return runCatching {
+            val maxBytes = 256 * 1024
+            val raf = java.io.RandomAccessFile(file, "r")
+            raf.use {
+                val len = it.length()
+                val start = (len - maxBytes).coerceAtLeast(0L)
+                it.seek(start)
+                val bytes = ByteArray((len - start).toInt())
+                it.readFully(bytes)
+                String(bytes, Charsets.UTF_8).lines().takeLast(maxLines)
+            }
+        }.getOrDefault(emptyList())
     }
 
     fun onGameExit(instanceName: String) {

@@ -11,6 +11,8 @@ object LinkStore {
         private set
     var host by mutableStateOf(false)
         private set
+    var connecting by mutableStateOf(false)
+        private set
     var connected by mutableStateOf(false)
         private set
     var peers by mutableStateOf<List<String>>(emptyList())
@@ -29,7 +31,8 @@ object LinkStore {
 
     fun prepare(isHost: Boolean) {
         host = isHost
-        connected = true
+        connecting = true
+        connected = false
         roomCode = ""
         peers = if (isHost) listOf("你") else listOf("你", "房主")
         memberCount = 1
@@ -39,6 +42,7 @@ object LinkStore {
     fun updateRoom(code: String, isHost: Boolean, members: Int) {
         roomCode = code
         host = isHost
+        connecting = false
         connected = true
         memberCount = members.coerceAtLeast(1)
         peers = if (isHost) {
@@ -66,6 +70,7 @@ object LinkStore {
     fun leave() {
         roomCode = ""
         host = false
+        connecting = false
         connected = false
         peers = emptyList()
         memberCount = 0

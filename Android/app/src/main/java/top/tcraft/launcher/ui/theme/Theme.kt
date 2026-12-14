@@ -69,13 +69,9 @@ class TclPalette(
     val cardBrush: Brush,
     val cardBg: Color,
     val fieldBg: Color,
-    val CardTop: Color,
-    val CardBottom: Color,
     val CardBorder: Color,
-    val Hover: Color,
     val Sidebar: Color,
     val DialogBg: Color,
-    val WallpaperVeil: Color,
     val dark: Boolean = false
 ) {
     val Text = if (dark) Color(0xFFE6E8EB) else Color(0xFF343D4A)
@@ -128,6 +124,29 @@ fun hsl(hue: Float, satPercent: Float, lightPercent: Float): Color {
         else -> { r1 = c; g1 = 0f; b1 = x }
     }
     val m = l - c / 2f
+    return Color(
+        (r1 + m).coerceIn(0f, 1f),
+        (g1 + m).coerceIn(0f, 1f),
+        (b1 + m).coerceIn(0f, 1f)
+    )
+}
+
+private fun hsb(hue: Float, saturation: Float, brightness: Float): Color {
+    val h = (((hue % 360f) + 360f) % 360f) / 60f
+    val c = brightness * saturation
+    val x = c * (1f - abs(h % 2f - 1f))
+    val m = brightness - c
+    val r1: Float
+    val g1: Float
+    val b1: Float
+    when {
+        h < 1f -> { r1 = c; g1 = x; b1 = 0f }
+        h < 2f -> { r1 = x; g1 = c; b1 = 0f }
+        h < 3f -> { r1 = 0f; g1 = c; b1 = x }
+        h < 4f -> { r1 = 0f; g1 = x; b1 = c }
+        h < 5f -> { r1 = x; g1 = 0f; b1 = c }
+        else -> { r1 = c; g1 = 0f; b1 = x }
+    }
     return Color(
         (r1 + m).coerceIn(0f, 1f),
         (g1 + m).coerceIn(0f, 1f),
@@ -252,13 +271,9 @@ fun buildPalette(
         else Color.White.copy(alpha = cardAlpha),
         fieldBg = if (dark) hsl(hsl.hue, (hsb * 20f).coerceAtMost(22f), 23f).copy(alpha = min(1f, fieldAlpha + 0.10f))
         else Color.White.copy(alpha = fieldAlpha),
-        CardTop = cardTop,
-        CardBottom = cardBottom,
         CardBorder = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.55f),
-        Hover = if (dark) accentPale.copy(alpha = 200f * op / 255f) else accentPale3.copy(alpha = 190f * op / 255f),
         Sidebar = if (dark) Color(0xFF16181C).copy(alpha = 210f / 255f) else Color.White.copy(alpha = 150f / 255f),
         DialogBg = if (dark) Color(0xFF1E2126) else Color(0xFFFBFBFB),
-        WallpaperVeil = if (dark) Color(0x66000000) else Color.Transparent,
         dark = dark
     )
 }
@@ -302,8 +317,9 @@ fun applyThemePreset(index: Int) {
     var color = ThemePresets[safe].color
     if (safe == 12) {
         val hue = (hslOf(currentThemeColor).hue + 7f) % 360f
+        // HSB brightness is the channel max (0..1); keep it on the HSB scale like desktop.
         val max = max(color.red, max(color.green, color.blue))
-        color = hsl(hue, 85f, (max * 50f))
+        color = hsb(hue, 0.85f, max)
     } else if (safe == 13) {
         color = hsl((Math.random() * 360).toFloat(), 75f, 58f)
     }

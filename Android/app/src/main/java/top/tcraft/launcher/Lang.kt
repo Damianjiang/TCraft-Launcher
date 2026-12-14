@@ -31,7 +31,9 @@ object Lang {
 
     private fun effectiveMode(): Int {
         if (mode != 3) return mode
-        val locale = android.content.res.Resources.getSystem().configuration.locales.get(0)
+        val locale = runCatching {
+            android.content.res.Resources.getSystem().configuration.locales.get(0)
+        }.getOrNull() ?: return 0
         return when {
             locale.language == "zh" && (locale.country == "TW" || locale.country == "HK") -> 2
             locale.language == "zh" -> 0

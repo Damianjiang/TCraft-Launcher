@@ -10,6 +10,10 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicLong
 
 object AppLog {
+    private const val MAX_LOG_BYTES = 1L * 1024 * 1024
+    private const val KEEP_BACKUPS = 2
+    private const val MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
+
     private var logDir: File? = null
     private var appContext: Context? = null
     private val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
@@ -44,8 +48,30 @@ object AppLog {
         val dir = File(context.filesDir, "logs")
         if (!dir.exists()) dir.mkdirs()
         logDir = dir
+        pruneOldLogs()
         log("App", "TCraft Launcher ${BuildConfig.VERSION_NAME} started")
         log("App", "Android ${android.os.Build.VERSION.RELEASE} (${android.os.Build.VERSION.SDK_INT})")
+    }
+
+    private fun pruneOldLogs() {
+        val dir = logDir ?: return
+        val cutoff = System.currentTimeMillis() - MAX_AGE_MS
+        dir.listFiles()?.filter { it.isFile && it.name.startsWith("launcher.log") }?.forEach { file ->
+            if (file.lastModified() < cutoff) runCatching { file.delete() }
+        }
+    }
+
+    private fun rotateIfNeeded() {
+        val dir = logDir ?: return
+        val current = File(dir, "launcher.log")
+        if (!current.exists() || current.length() < MAX_LOG_BYTES) return
+        for (index in KEEP_BACKUPS downTo 2) {
+            val older = File(dir, "launcher.log.$index")
+            if (older.exists()) older.delete()
+        }
+        val previous = File(dir, "launcher.log.1")
+        if (previous.exists()) previous.renameTo(File(dir, "launcher.log.2"))
+        current.renameTo(previous)
     }
 
     fun file(): File {
@@ -92,6 +118,7 @@ object AppLog {
         runCatching {
             val file = file()
             file.parentFile?.mkdirs()
+            rotateIfNeeded()
             file.appendText(builder.toString())
         }
     }
@@ -141,14 +168,4 @@ object AppLog {
     }
 
     fun sizeBytes(): Long = runCatching { file().length() }.getOrDefault(0L)
-
-    fun listFiles(): List<File> {
-        val dir = logDir ?: return emptyList()
-        return runCatching {
-            dir.listFiles()
-                ?.filter { it.isFile && (it.name.endsWith(".log") || it.name.endsWith(".txt")) }
-                ?.sortedBy { it.name }
-                ?: emptyList()
-        }.getOrDefault(emptyList())
-    }
 }

@@ -44,8 +44,13 @@ object LogUploader {
     private fun sanitize(text: String): String {
         var result = text
         result = result.replace(Regex("(?i)(accessToken\\s*[:=]\\s*)\\S+"), "$1<hidden>")
+        result = result.replace(Regex("(?i)(refreshToken\\s*[:=]\\s*)\\S+"), "$1<hidden>")
+        result = result.replace(Regex("(?i)(clientToken\\s*[:=]\\s*)\\S+"), "$1<hidden>")
         result = result.replace(Regex("(?i)(--accessToken\\s+)\\S+"), "$1<hidden>")
         result = result.replace(Regex("(?i)(sessionId\\s*[:=]\\s*)\\S+"), "$1<hidden>")
+        result = result.replace(Regex("(?i)(Authorization\\s*[:=]\\s*Bearer\\s+)\\S+"), "$1<hidden>")
+        result = result.replace(Regex("XBL3\\.0\\s*x=[^\\s;]*;\\S+"), "XBL3.0 x=<hidden>")
+        result = result.replace(Regex("eyJ[A-Za-z0-9_.-]{10,}"), "<jwt>")
         result = result.replace(Regex("/data/user/\\d+/[^\\s:]+"), "<app-data>")
         result = result.replace(Regex("/storage/emulated/\\d+/[^\\s:]+"), "<storage>")
         result = result.replace(Regex("(?i)[A-Z]:\\\\Users\\\\[^\\\\\\s]+"), "<user>")

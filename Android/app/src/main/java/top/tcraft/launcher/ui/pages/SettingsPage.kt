@@ -72,6 +72,7 @@ import top.tcraft.launcher.GamePaths
 import top.tcraft.launcher.InstanceStore
 import top.tcraft.launcher.InstallManager
 import top.tcraft.launcher.JreManager
+import top.tcraft.launcher.Lang
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.MiscService
 import top.tcraft.launcher.MobileGluesConfig
@@ -1868,7 +1869,7 @@ private fun LogSettings(
                 ) {
                     visibleLines.forEach { line ->
                         Text(
-                            text = line,
+                            text = Lang.translate(line),
                             style = TextStyle(
                                 fontSize = 8.5.sp,
                                 color = when {

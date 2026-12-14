@@ -39,6 +39,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
     var listener: Listener? = null
 
     private val prefs = context.getSharedPreferences("game_overlay", Context.MODE_PRIVATE)
+    private val dialogs = mutableListOf<AlertDialog>()
     private val accent = Color.rgb(214, 190, 134)
     private val textColor = Color.rgb(255, 248, 230)
     private val muted = Color.rgb(180, 176, 166)
@@ -218,21 +219,21 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         })
         content.addView(menuRow("返回启动器") {
             hideMenu()
-            AlertDialog.Builder(context)
+            trackDialog(AlertDialog.Builder(context)
                 .setTitle(Lang.translate("返回启动器"))
                 .setMessage(Lang.translate("游戏会退出，未保存的世界进度可能丢失。确定返回吗？"))
                 .setPositiveButton(Lang.translate("返回")) { _, _ -> listener?.onReturnLauncher() }
                 .setNegativeButton(Lang.translate("取消"), null)
-                .show()
+                .create()).show()
         })
         content.addView(menuRow("退出游戏") {
             hideMenu()
-            AlertDialog.Builder(context)
+            trackDialog(AlertDialog.Builder(context)
                 .setTitle(Lang.translate("退出游戏"))
                 .setMessage(Lang.translate("确定退出当前游戏吗？未保存的世界进度可能丢失。"))
                 .setPositiveButton(Lang.translate("退出")) { _, _ -> listener?.onExitGame() }
                 .setNegativeButton(Lang.translate("取消"), null)
-                .show()
+                .create()).show()
         })
     }
 
@@ -410,6 +411,16 @@ class GameMenuView(context: Context) : FrameLayout(context) {
     }
 
     fun isMenuOpen(): Boolean = menuOpen
+
+    private fun trackDialog(dialog: AlertDialog): AlertDialog {
+        dialogs.add(dialog)
+        return dialog
+    }
+
+    fun releaseDialogs() {
+        dialogs.forEach { runCatching { it.dismiss() } }
+        dialogs.clear()
+    }
 
     private fun handleBallTouch(view: View, event: MotionEvent): Boolean {
         when (event.actionMasked) {

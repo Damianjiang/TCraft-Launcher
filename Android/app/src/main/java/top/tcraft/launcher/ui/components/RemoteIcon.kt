@@ -90,6 +90,12 @@ object RemoteIcons {
         if (failed.size > FAILED_LIMIT) {
             val now = System.currentTimeMillis()
             failed.keys.removeAll { (failed[it] ?: 0L) <= now }
+            if (failed.size > FAILED_LIMIT) {
+                val oldest = failed.entries.sortedBy { it.value }
+                    .take(failed.size - FAILED_LIMIT)
+                    .map { it.key }
+                oldest.forEach { failed.remove(it) }
+            }
         }
     }
 

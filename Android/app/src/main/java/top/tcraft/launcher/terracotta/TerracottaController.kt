@@ -183,6 +183,11 @@ object TerracottaController {
         runCatching { TerracottaAndroidAPI.setWaiting() }
     }
 
+    fun clearPending() {
+        pendingAction = null
+        vpnPending = false
+    }
+
     private fun requestOrRun(activity: Activity, action: () -> Unit) {
         val intent = VpnService.prepare(activity)
         if (intent != null) {

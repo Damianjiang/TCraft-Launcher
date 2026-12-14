@@ -300,9 +300,10 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
     }
     val videoVersion = top.tcraft.launcher.VideoWallpaperStore.version
     val videoFile = remember(videoVersion) { top.tcraft.launcher.VideoWallpaperStore.current(context) }
+    var videoFailed by remember(videoVersion) { mutableStateOf(false) }
     val lowMemory = remember { top.tcraft.launcher.LauncherPerformance.lowMemory(context) }
-    val rotateMinutes = top.tcraft.launcher.WallpaperStore.rotateMinutes()
-    val wallpaperCount = top.tcraft.launcher.WallpaperStore.list(context).size
+    val rotateMinutes = remember(wallpaperVersion) { top.tcraft.launcher.WallpaperStore.rotateMinutes() }
+    val wallpaperCount = remember(wallpaperVersion) { top.tcraft.launcher.WallpaperStore.list(context).size }
     LaunchedEffect(rotateMinutes, wallpaperCount) {
         if (rotateMinutes > 0 && wallpaperCount > 1) {
             while (true) {
@@ -375,17 +376,28 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                         scaleY = introScale
                     }
             ) {
-            Image(
-                painter = painterResource(R.drawable.wallpaper),
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-            if (videoFile != null) {
+            val builtinWallpaper = remember { runCatching { decodeBuiltinWallpaper(context) }.getOrNull() }
+            if (builtinWallpaper != null) {
+                Image(
+                    bitmap = builtinWallpaper,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Image(
+                    painter = painterResource(R.drawable.wallpaper),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            }
+            if (videoFile != null && !videoFailed) {
                 top.tcraft.launcher.ui.components.VideoWallpaperView(
                     file = videoFile,
                     alpha = top.tcraft.launcher.WallpaperStore.opacity() / 100f,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    onError = { videoFailed = true }
                 )
                 val dim = top.tcraft.launcher.WallpaperStore.dim() / 100f
                 if (dim > 0f) {
@@ -404,14 +416,14 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            alpha = if (videoFile == null) top.tcraft.launcher.WallpaperStore.opacity() / 100f else 0f
+                            alpha = if (videoFile == null || videoFailed) top.tcraft.launcher.WallpaperStore.opacity() / 100f else 0f
                         }
                         .blur(if (lowMemory) 0.dp else top.tcraft.launcher.WallpaperStore.blur().dp),
                     contentScale = wallpaperScale,
                     alignment = wallpaperAlign
                 )
                 val dim = top.tcraft.launcher.WallpaperStore.dim() / 100f
-                if (videoFile == null && dim > 0f) {
+                if ((videoFile == null || videoFailed) && dim > 0f) {
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -1149,7 +1161,8 @@ private fun SearchOverlay(
         }
     }
 
-    val entries = buildList {
+    val entries = remember(instances) {
+        buildList {
         add(SearchHit("启动", "主页", TclIcons.play) { onOpenMain("launch") })
         add(SearchHit("版本选择", "启动 → 版本选择", TclIcons.layers) { onOpenVersions() })
         add(SearchHit("实例", "实例管理", TclIcons.box) { onOpenMain("instance") })
@@ -1167,6 +1180,7 @@ private fun SearchOverlay(
         add(SearchHit("新闻", "更多 → Minecraft 新闻", TclIcons.newspaper) { onOpenOtherSection("news") })
         add(SearchHit("实用工具", "更多 → 实用工具", TclIcons.tool_case) { onOpenOtherSection("tools") })
         add(SearchHit("中文引擎", "更多 → 中文引擎", TclIcons.languages) { onOpenOtherSection("engine") })
+        add(SearchHit("插件", "更多 → 插件", TclIcons.puzzle) { onOpenOtherSection("plugins") })
         add(SearchHit("今日人品", "实用工具", TclIcons.coffee) { onOpenOtherSection("tools") })
         add(SearchHit("关于", "更多 → 关于", TclIcons.info) { onOpenOtherSection("about") })
         add(SearchHit("法律声明", "关于", TclIcons.scroll) { onOpenOtherSection("about") })
@@ -1222,13 +1236,16 @@ private fun SearchOverlay(
                 })
             }
         }
+        }
     }
 
     if (!rendered) return
-    val q = query.trim()
-    val filtered = entries.filter {
-        q.isEmpty() || it.title.contains(q, ignoreCase = true) || it.sub.contains(q, ignoreCase = true)
-    }.take(30)
+    val filtered = remember(query, entries) {
+        val q = query.trim()
+        entries.filter {
+            q.isEmpty() || it.title.contains(q, ignoreCase = true) || it.sub.contains(q, ignoreCase = true)
+        }.take(30)
+    }
 
     Box(
         Modifier
@@ -1830,4 +1847,20 @@ private fun decodeWallpaperBitmap(context: Context, file: java.io.File): android
         inSampleSize = sample
     }
     return BitmapFactory.decodeFile(file.absolutePath, options)?.asImageBitmap()
+}
+
+private fun decodeBuiltinWallpaper(context: Context): androidx.compose.ui.graphics.ImageBitmap? {
+    val res = context.resources
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeResource(res, R.drawable.wallpaper, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val metrics = res.displayMetrics
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= metrics.widthPixels && bounds.outHeight / (sample * 2) >= metrics.heightPixels) {
+        sample *= 2
+    }
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sample
+    }
+    return BitmapFactory.decodeResource(res, R.drawable.wallpaper, options)?.asImageBitmap()
 }

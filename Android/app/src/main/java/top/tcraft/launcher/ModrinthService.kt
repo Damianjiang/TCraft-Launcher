@@ -52,6 +52,8 @@ data class ModUpdate(
 )
 
 object ModrinthService {
+    private const val KEEP_BACKUPS = 3
+    private const val BACKUP_MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
     private const val MIRROR_API = "https://mod.mcimirror.top/modrinth/v2"
     private const val OFFICIAL_API = "https://api.modrinth.com/v2"
     private val API: String
@@ -402,6 +404,7 @@ object ModrinthService {
         if (target.absolutePath != update.file.absolutePath && target.isFile) {
             runCatching { target.copyTo(File(backupDir, target.name), overwrite = true) }
         }
+        pruneBackups(parent)
         if (target.exists()) target.delete()
         if (!temp.renameTo(target)) {
             temp.copyTo(target, overwrite = true)
@@ -411,6 +414,19 @@ object ModrinthService {
             update.file.delete()
         }
         target
+    }
+
+    // Keep only the newest backups per parent and drop entries past the age cap
+    private fun pruneBackups(parent: File?) {
+        val backupRoot = File(parent ?: return, ".tcl-backup")
+        val dirs = backupRoot.listFiles()?.filter { it.isDirectory }?.sortedByDescending { it.lastModified() }
+            ?: return
+        val cutoff = System.currentTimeMillis() - BACKUP_MAX_AGE_MS
+        dirs.forEachIndexed { index, dir ->
+            if (index >= KEEP_BACKUPS || dir.lastModified() < cutoff) {
+                runCatching { dir.deleteRecursively() }
+            }
+        }
     }
 
     suspend fun downloadFile(url: String, target: File) = withContext(Dispatchers.IO) {
@@ -580,7 +596,6 @@ object ModrinthService {
                 }
             }
             val created = InstanceStore.selected?.takeIf { it.version == profileId }
-                ?: InstanceStore.instances.firstOrNull { it.version == profileId }
                 ?: throw IllegalStateException("整合包运行环境没有生成实例")
             var packName = project.title.ifBlank { project.slug }.trim()
             if (packName.isBlank()) packName = "整合包 $profileId"
@@ -588,43 +603,13 @@ object ModrinthService {
                 packName = "$packName · 整合包"
             }
             InstanceStore.rename(created, packName)
-            val instance = InstanceStore.selected?.takeIf { it.version == profileId }
-                ?: InstanceStore.instances.firstOrNull { it.version == profileId } ?: created
+            val instance = InstanceStore.selected?.takeIf { it.version == profileId } ?: created
             val base = InstancePaths.dataDir(instance).apply { mkdirs() }
             onProgress("释放整合包文件")
             unpackMrpack(temp, base, onProgress)
             temp.copyTo(File(base, "原始整合包.mrpack"), overwrite = true)
             onProgress("整合包安装完成")
             InstalledResource(packName, fileName)
-        } finally {
-            temp.delete()
-        }
-    }
-
-    suspend fun importArchive(
-        context: android.content.Context,
-        uri: android.net.Uri,
-        instance: top.tcraft.launcher.model.Instance,
-        onProgress: (String, Int, Int) -> Unit
-    ) = withContext(Dispatchers.IO) {
-        val name = runCatching {
-            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-        }.getOrNull().orEmpty()
-        val temp = File(context.cacheDir, "import-${System.currentTimeMillis()}.${if (name.endsWith(".mrpack", true)) "mrpack" else "zip"}")
-        onProgress("读取压缩包", 0, 0)
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(temp).use { output -> input.copyTo(output) }
-        } ?: throw IllegalStateException("无法读取所选文件")
-        try {
-            val base = InstancePaths.dataDir(instance)
-            if (name.endsWith(".mrpack", true) || temp.extension.equals("mrpack", true)) {
-                unpackMrpack(temp, base, onProgress)
-                temp.copyTo(File(base, "原始整合包.mrpack"), overwrite = true)
-            } else {
-                unzipArchive(temp, base, onProgress)
-                temp.copyTo(File(base, "原始整合包.zip"), overwrite = true)
-            }
         } finally {
             temp.delete()
         }

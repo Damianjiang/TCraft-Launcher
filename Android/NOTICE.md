@@ -11,10 +11,10 @@ TCraft Launcher 安卓版包含以下第三方代码与二进制，相关版权�
 
 ## PojavLauncher
 
-- 组件：`org.lwjgl.glfw.CallbackBridge`、`com.oracle.dalvik.VMLauncher`
+- 组件：`org.lwjgl.glfw.CallbackBridge`、`com.oracle.dalvik.VMLauncher`，以及原生库 `jniLibs/arm64-v8a/libpojavexec.so`、`jniLibs/arm64-v8a/libpojavexec_awt.so`
 - 上游：https://github.com/PojavLauncherTeam/PojavLauncher
 - 许可证：GNU GPLv3
-- 说明：安卓版的 GLFW 回调与 Dalvik 启动入口来自该项目及其衍生项目
+- 说明：安卓版的 GLFW 回调、Dalvik 启动入口与 pojavexec 原生运行时来自该项目及其衍生项目
 
 ## 其他运行库
 
