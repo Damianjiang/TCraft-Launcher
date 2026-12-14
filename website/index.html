@@ -32,7 +32,7 @@
             if (meta) meta.content = dark ? '#121410' : '#f3efe5';
         })();
     </script>
-    <link rel="stylesheet" href="style.css?v=20261214a">
+    <link rel="stylesheet" href="style.css?v=20261214b">
 </head>
 <body>
 
@@ -47,8 +47,18 @@
             <a href="#download">下载</a>
             <a class="nav-extra" href="wiki/">文档</a>
             <a class="nav-extra" href="https://github.com/Damianjiang/TCraft-Launcher" target="_blank" rel="noopener">GitHub</a>
-            <a class="nav-lang" href="en/index.html" hreflang="en">English</a>
-            <a class="nav-lang" href="zh-tw/index.html" hreflang="zh-Hant">繁體中文</a>
+            <div class="lang" id="langMenu">
+                <button class="lang-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="选择语言，当前简体中文">
+                    <svg class="lang-globe" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18"></path><path d="M12 3c2.5 2.7 3.8 5.8 3.8 9S14.5 18.3 12 21c-2.5-2.7-3.8-5.8-3.8-9S9.5 5.7 12 3Z"></path></svg>
+                    <span class="lang-label">简体中文</span>
+                    <svg class="lang-caret" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+                </button>
+                <div class="lang-pop" role="listbox" aria-label="选择语言">
+                    <span class="lang-opt is-current" role="option" aria-selected="true">简体中文<svg class="lang-check" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 8.5 3.5 3.5L13 5"></path></svg></span>
+                    <a class="lang-opt" role="option" aria-selected="false" href="en/index.html" hreflang="en" lang="en">English</a>
+                    <a class="lang-opt" role="option" aria-selected="false" href="zh-tw/index.html" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a>
+                </div>
+            </div>
             <button class="theme-toggle" id="themeToggle" type="button" aria-label="切换到暗色模式" aria-pressed="false" title="切换主题">
                 <svg class="theme-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
                     <circle cx="12" cy="12" r="4"></circle>
@@ -254,7 +264,7 @@
     <script src="markdown.js?v=20261209r" defer></script>
     <script src="download.js?v=20261214a" defer></script>
     <script src="glass.js?v=20261209r" defer></script>
-    <script src="app.js?v=20261214a" defer></script>
+    <script src="app.js?v=20261214b" defer></script>
 
 </body>
 </html>

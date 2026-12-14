@@ -68,6 +68,73 @@
         darkMedia.addListener(followSystem);
     }
 
+    const langMenu = document.getElementById('langMenu');
+    if (langMenu) {
+        const langButton = langMenu.querySelector('.lang-btn');
+        const langPop = langMenu.querySelector('.lang-pop');
+        const langLinks = langPop ? [...langPop.querySelectorAll('a.lang-opt')] : [];
+        let langOpen = false;
+
+        const setLangOpen = open => {
+            langOpen = open;
+            langMenu.classList.toggle('is-open', open);
+            if (langButton) langButton.setAttribute('aria-expanded', String(open));
+        };
+
+        const closeLang = focusButton => {
+            if (!langOpen) return;
+            setLangOpen(false);
+            if (focusButton && langButton) langButton.focus();
+        };
+
+        if (langButton) {
+            langButton.addEventListener('click', event => {
+                event.stopPropagation();
+                setLangOpen(!langOpen);
+                if (langOpen && langLinks.length) langLinks[0].focus({ preventScroll: true });
+            });
+
+            langButton.addEventListener('keydown', event => {
+                if (event.key === 'ArrowDown' && !langOpen) {
+                    event.preventDefault();
+                    setLangOpen(true);
+                    if (langLinks.length) langLinks[0].focus({ preventScroll: true });
+                }
+            });
+        }
+
+        if (langPop) {
+            langPop.addEventListener('keydown', event => {
+                const index = langLinks.indexOf(document.activeElement);
+                if (event.key === 'Escape') {
+                    event.preventDefault();
+                    closeLang(true);
+                    return;
+                }
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    if (!langLinks.length) return;
+                    const step = event.key === 'ArrowDown' ? 1 : -1;
+                    const next = index < 0 ? 0 : (index + step + langLinks.length) % langLinks.length;
+                    langLinks[next].focus({ preventScroll: true });
+                }
+                if (event.key === 'Tab') closeLang(false);
+            });
+        }
+
+        document.addEventListener('click', event => {
+            if (!langMenu.contains(event.target)) closeLang(false);
+        });
+
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape') closeLang(true);
+        });
+
+        langMenu.addEventListener('focusout', event => {
+            if (!langMenu.contains(event.relatedTarget)) closeLang(false);
+        });
+    }
+
     const lines = [...document.querySelectorAll('.hero-title .type-line')];
     if (lines.length) {
         const copy = lines.map(line => line.dataset.text || line.textContent);

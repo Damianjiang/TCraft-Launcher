@@ -189,6 +189,119 @@ section[id] { scroll-margin-top: 96px; }
 :root[data-theme="dark"] .theme-toggle .theme-sun { display: none; }
 :root[data-theme="dark"] .theme-toggle .theme-moon { display: block; }
 
+.lang {
+    position: relative;
+    display: flex;
+    flex: none;
+}
+
+.lang-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 10px 0 11px;
+    border: 1px solid rgba(255, 255, 255, .55);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .2);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7);
+    color: var(--ink);
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background .2s ease, border-color .2s ease, transform .15s var(--ease);
+}
+
+.lang-btn:hover { background: rgba(255, 255, 255, .34); }
+.lang-btn:active { transform: scale(.97); }
+.lang-btn .lang-globe { opacity: .72; }
+.lang-btn .lang-caret { opacity: .5; transition: transform .2s var(--ease); }
+.lang.is-open .lang-btn { background: rgba(255, 255, 255, .42); }
+.lang.is-open .lang-caret { transform: rotate(180deg); }
+
+.lang-pop {
+    position: absolute;
+    top: calc(100% + 9px);
+    right: 0;
+    z-index: 60;
+    display: grid;
+    gap: 2px;
+    min-width: 172px;
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: rgba(250, 248, 240, .97);
+    box-shadow: 0 22px 44px -22px rgba(36, 37, 31, .45), 0 2px 10px rgba(36, 37, 31, .08);
+    -webkit-backdrop-filter: blur(14px) saturate(1.1);
+    backdrop-filter: blur(14px) saturate(1.1);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-6px) scale(.97);
+    transform-origin: top right;
+    pointer-events: none;
+    transition: opacity .16s ease, transform .2s var(--ease), visibility .16s;
+}
+
+.lang.is-open .lang-pop {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    pointer-events: auto;
+}
+
+.nav .lang-pop .lang-opt {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    color: var(--text);
+    font-size: 13.5px;
+    line-height: 1.5;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background .16s ease, color .16s ease;
+}
+
+.nav .lang-pop .lang-opt::after { content: none; }
+.nav .lang-pop a.lang-opt:hover { background: rgba(30, 107, 107, .1); color: var(--ink); }
+.nav .lang-pop .lang-opt.is-current {
+    background: rgba(30, 107, 107, .08);
+    color: var(--accent);
+    font-weight: 600;
+    cursor: default;
+}
+
+.lang-opt .lang-check { flex: none; opacity: .9; }
+
+:root[data-theme="dark"] .lang-btn {
+    border-color: rgba(255, 255, 255, .18);
+    background: rgba(255, 255, 255, .08);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12);
+    color: #f1ede1;
+}
+
+:root[data-theme="dark"] .lang-btn:hover,
+:root[data-theme="dark"] .lang.is-open .lang-btn { background: rgba(255, 255, 255, .16); }
+
+:root[data-theme="dark"] .lang-pop {
+    border-color: rgba(255, 255, 255, .12);
+    background: rgba(26, 28, 24, .97);
+    box-shadow: 0 24px 48px -22px rgba(0, 0, 0, .8), 0 2px 10px rgba(0, 0, 0, .3);
+}
+
+:root[data-theme="dark"] .nav .lang-pop .lang-opt { color: rgba(241, 237, 225, .74); }
+:root[data-theme="dark"] .nav .lang-pop a.lang-opt:hover { background: rgba(255, 255, 255, .09); color: #fff; }
+:root[data-theme="dark"] .nav .lang-pop .lang-opt.is-current { background: rgba(143, 208, 200, .1); color: #8fd0c8; }
+
+@media (max-width: 560px) {
+    .lang-btn { gap: 4px; padding: 0 8px; }
+    .lang-label { display: none; }
+}
+
 .hero {
     display: flex;
     flex-direction: column;
@@ -1304,7 +1417,7 @@ html.js .copy[data-reveal].in > :nth-child(3) { transition-delay: .14s; }
     .nav { gap: 9px; }
     .nav a { padding: 7px 0; font-size: 13px; }
     .nav .nav-extra { display: none; }
-    .nav .nav-lang { display: inline-flex; font-size: 12px; padding: 5px 0; }
+    .lang-btn { height: 30px; padding: 0 8px; gap: 5px; font-size: 12px; }
     .theme-toggle { width: 30px; height: 30px; }
 
     .hero { width: calc(100% - 36px); padding: 118px 0 0; }
