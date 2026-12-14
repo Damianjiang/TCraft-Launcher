@@ -885,7 +885,7 @@ Minecraft 启动失败	Minecraft failed to start	Minecraft 啟動失敗
 重命名合集…	Rename group…	重新命名合集…
 合集已重命名	Group renamed	合集已重新命名
 合集已删除	Group deleted	合集已刪除
-未找到任何版本的游戏，请先下载任意版本的游戏。\n若有已存在的游戏，请在左边的列表中选择「添加文件夹」。	No game version found. Download a version first.\nIf you already have a game, choose Add folder in the list on the left.	未找到任何版本的遊戲，請先下載任意版本的遊戲。\n若有已存在的遊戲，請在左邊的清單中選擇「新增資料夾」。
+未找到任何版本的游戏，请先下载任意版本的游戏。\n若有已存在的游戏，请在左边的列表中选择「添加游戏目录」。	No game version found. Download a version first.\nIf you already have a game, choose Add game folder in the list on the left.	未找到任何版本的遊戲，請先下載任意版本的遊戲。\n若有已存在的遊戲，請在左邊的清單中選擇「新增遊戲目錄」。
 重命名	Rename	重新命名
 导出整合包	Export modpack	匯出整合包
 更换图标	Change icon	更換圖示
@@ -4420,3 +4420,21 @@ TCL 的功能规划与交互设计参考了社区启动器的通用做法，界�
 应用目录可直接使用；自定义目录需要所有文件访问	The app-private folder is ready to use; a custom folder requires All files access	應用目錄可直接使用；自訂目錄需要所有檔案存取
 下载中 0%	Downloading 0%	下載中 0%
 0 B/秒	0 B/s	0 B/秒
+默认目录	Default folder	預設資料夾
+解压完成	Extraction complete	解壓完成
+准备解压	Preparing extraction	準備解壓
+准备整合包	Preparing modpack	準備整合包
+应用覆盖文件	Applying override files	套用覆蓋檔案
+运行库	Runtime	執行環境
+已打开 Releases 页面	Releases page opened	已開啟 Releases 頁面
+该版本未提供安装包，请前往 Releases 页面下载。	No installer is available for this version; download it from the Releases page.	此版本未提供安裝包，請前往 Releases 頁面下載。
+删除 Java	Remove Java	刪除 Java
+实例数据清理失败，可稍后手动删除	Failed to clean instance data; you can delete it manually later.	實例資料清理失敗，可稍後手動刪除
+请选择包含 versions、mods 或 saves 的文件夹。	Select a folder containing versions, mods, or saves.	請選擇包含 versions、mods 或 saves 的資料夾。
+确认 TCraft 能读写游戏目录	Confirm TCraft can read and write the game folder	確認 TCraft 能讀寫遊戲目錄
+检查设备架构、Java 与图形后端	Check device architecture, Java, and graphics backend	檢查裝置架構、Java 與圖形後端
+正在安装 Java 与原生运行库…	Installing Java and native runtime…	正在安裝 Java 與原生執行環境…
+更多 → 插件	More → Plugins	更多 → 外掛
+默认目录（FCL/.minecraft）	Default folder (FCL/.minecraft)	預設資料夾（FCL/.minecraft）
+以 http:// 或 https:// 开头的直链	A direct link starting with http:// or https://	以 http:// 或 https:// 開頭的直鏈
+只支持 http 或 https 开头的直链	Only direct links starting with http or https are supported	僅支援以 http 或 https 開頭的直鏈
