@@ -56,7 +56,7 @@ Unknown fields are ignored for future extension.
   "icon": "assets/icon.png",
   "thumbnail": "assets/cover.png",
   "main": "com.example.stats.StatsPlugin",
-  "website": "https://example.com/tcl-stats",
+  "website": "https://example.com/stats",
   "api": 1,
   "onInstall": ["stats.welcome"]
 }
@@ -64,24 +64,21 @@ Unknown fields are ignored for future extension.
 
 ## Validation (API v1)
 
-The launcher checks before loading:
+Checked before loading:
 
 - `id` is non-empty and follows the naming rule; one plugin per `id`, later duplicates are marked Load failed.
 - `name`, `version` and `main` are non-empty.
 - `api` does not exceed the client version (currently `1`).
 - The `main` class can be instantiated and implements `TcraftPlugin`.
 
-Any failure still shows the plugin under More → Plugins as Load failed, with the reason in details.
-
-For `api = 2`, see [Portable plugins (API v2)](/en/portable) and [Permissions and actions](/en/portable#permissions-and-actions).
+Any failure still shows the plugin under More → Plugins as Load failed, with the reason in details. For `api = 2`, see [Portable plugins (API v2)](/en/portable) and [Permissions and actions](/en/portable#permissions-and-actions).
 
 ## Icons and thumbnails
 
 `icon` accepts two forms:
 
 1. **Built-in name**: `puzzle`, `star`, `package`, `folder-open`, `power`, `info`, `refresh-cw`, `trash-2`, `triangle-alert`, and more.
-2. **Relative image path**: relative to the plugin root, such as `icon.png` or `assets/logo.jpg`; supported in directory and single-jar plugins.
-   `.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp` and `.webp` are supported, up to 8 MB per image.
+2. **Relative image path**: relative to the plugin root, such as `icon.png` or `assets/logo.jpg`; supported in directory and single-jar plugins. `.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp` and `.webp` are supported, up to 8 MB per image.
 
 ```json
 {

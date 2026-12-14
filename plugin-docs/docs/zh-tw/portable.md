@@ -5,7 +5,7 @@ description: TCraft Launcher 電腦版與 Android 版共用的宣告式外掛套
 
 # 可攜外掛（API v2）
 
-可攜外掛是純宣告式套件，不含可執行程式碼。電腦版與 Android 版依同一份欄位、限額與文案渲染。
+可攜外掛是純宣告式套件，不含可執行程式碼，電腦版與 Android 版依同一份欄位、限額與文案渲染。
 
 ## 兩種 API
 
@@ -180,7 +180,7 @@ plugins/.data/<id>/store.properties   # 鍵值儲存
 | 儲存 | `.data/<id>/store.properties` | 同路徑（Properties 格式） |
 | 語言 | `Lang.mode` 0/1/2 | `Lang.activeMode()` 0/1/2 |
 
-頁面鍵統一為 `plugin:<pluginId>:<pageId>`。
+頁面鍵為 `plugin:<pluginId>:<pageId>`。
 
 ## 匯入、啟用、停用、刪除
 

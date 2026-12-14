@@ -5,9 +5,7 @@ description: Plugin formats, capabilities, directory layout, loading flow and th
 
 # Plugin system overview
 
-A plugin is a Java directory or jar with a `plugin.json` manifest. It can add pages, buttons, commands, dialogs and events, or operate directly on the JavaFX scene graph.
-
-Besides `api = 1` code plugins, `api = 2` portable plugins are declarative packages with no executable code. Desktop and Android render the same pages and commands natively. See [Portable plugins (API v2)](/en/portable).
+A plugin is a Java directory or jar with a `plugin.json` manifest. It can add pages, buttons, commands, dialogs and events, or operate directly on the JavaFX scene graph. `api = 2` portable plugins are declarative packages with no executable code; desktop and Android render the same pages and commands natively. See [Portable plugins (API v2)](/en/portable).
 
 ## Capabilities
 
@@ -86,10 +84,3 @@ The plugin loaded successfully when `.tcl/log/launcher.log` contains:
 ```
 
 The plugin page appears in the left column of More, and More → Plugins shows Enabled. Failures are reported as exceptions.
-
-## Next steps
-
-- [First plugin](/en/guide)
-- [plugin.json](/en/manifest)
-- [Portable plugins (API v2)](/en/portable)
-- [Advanced reference](/en/references)

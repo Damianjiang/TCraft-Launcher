@@ -9,14 +9,7 @@ description: Importable TCraft Launcher plugin examples, portable plugin sample 
 
 [Download hello-plugin.zip](https://damianjiang.github.io/TCraft-Launcher/wiki/examples/hello-plugin.zip){target="_blank"}
 
-The package contains `plugin.json` and `hello.jar`. After import you get:
-
-- A Hello Page under More
-- A star button in the title bar
-- A Hello button under More → Utilities
-- A plugin-extension card on Home
-- A floating button at the bottom-right
-- The `hello.say` command in global search and plugin details
+The package contains `plugin.json` and `hello.jar`. After import you get a Hello Page under More, a title-bar star button, the Utilities and Home plugin-extension cards, a bottom-right floating button, and the `hello.say` command in global search and plugin details.
 
 Source: [HelloPlugin.java](https://damianjiang.github.io/TCraft-Launcher/wiki/examples/HelloPlugin.java){target="_blank"} ·
 Manifest: [plugin.json](https://damianjiang.github.io/TCraft-Launcher/wiki/examples/plugin.json){target="_blank"}
@@ -34,8 +27,7 @@ portable/
 └── assets/icon.png
 ```
 
-The package contains the `demo.hello` command (toast); the page writes a counter to storage, copies text, opens a website,
-shows a toast and saves an input value. Fields, limits and actions are in [Portable plugins (API v2)](/en/portable).
+The package contains the `demo.hello` command (toast); the page writes a counter to storage, copies text, opens a website, shows a toast and saves an input value. Fields, limits and actions are in [Portable plugins (API v2)](/en/portable).
 
 ## Template 1: Hello plugin (minimal runnable)
 
@@ -216,7 +208,7 @@ public void onLoad(PluginContext ctx) {
     ctx.ui().toolButton("Open custom window", () -> {
         var card = Widgets.card("Custom window");
         card.setPrefWidth(420);
-        card.add(Widgets.text("Any JavaFX content can go here."));
+        card.add(Widgets.text("Any JavaFX content."));
         card.add(Widgets.row(10,
                 Widgets.primaryButton("Close", ctx.dialogs()::close)));
         ctx.dialogs().custom(card);
@@ -232,10 +224,7 @@ my-plugin/
 └── my-plugin.jar
 ```
 
-Compress to a zip, then choose it under More → Plugins → Import plugin.
-You can also copy the whole directory to `.tcl/plugins/<id>/` and click Refresh on the plugin page.
-
-Compilation commands are in [Write your first plugin](/en/guide).
+Compress to a zip and choose it under More → Plugins → Import plugin, or copy the directory to `.tcl/plugins/<id>/` and click Refresh. Compilation commands are in [Write your first plugin](/en/guide).
 
 ## Debug checklist
 

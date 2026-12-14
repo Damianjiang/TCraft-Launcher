@@ -175,7 +175,7 @@ plugins/.data/<id>/store.properties   # 键值存储
 | 存储 | `.data/<id>/store.properties` | 同路径（Properties 格式） |
 | 语言 | `Lang.mode` 0/1/2 | `Lang.activeMode()` 0/1/2 |
 
-页面键统一为 `plugin:<pluginId>:<pageId>`。
+页面键为 `plugin:<pluginId>:<pageId>`。
 
 ## 导入、启用、停用、删除
 

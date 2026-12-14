@@ -1,6 +1,6 @@
 # 安卓版
 
-TCraft Launcher 安卓版使用 Kotlin 与 Jetpack Compose 编写，面向 Android 8.0 及以上、arm64 设备。源码位于仓库的 `android` 分支。
+TCraft Launcher 安卓版使用 Kotlin 与 Jetpack Compose 编写，面向 Android 8.0 及以上、arm64 设备，源码位于仓库 `android` 分支。
 
 ## 当前状态
 
@@ -23,7 +23,7 @@ TCraft Launcher 安卓版使用 Kotlin 与 Jetpack Compose 编写，面向 Andro
 - `api = 2` 便携插件：电脑版与安卓版均可导入、启用、停用、删除，页面与命令由原生渲染，只使用声明过的权限。
 - `api = 1` 代码插件：仅桌面版，安卓端识别为「仅桌面」，不可启用。
 
-便携插件的字段、限额与动作见 [便携插件（API v2）](/portable)。接口与限制以客户端实际版本为准。
+字段、限额与动作见 [便携插件（API v2）](/portable)，接口与限制以客户端实际版本为准。
 
 ## 分支
 
@@ -45,10 +45,8 @@ TCraft Launcher 安卓版使用 Kotlin 与 Jetpack Compose 编写，面向 Andro
 
 Windows 使用 `gradlew.bat`。产物位于 `app/build/outputs/apk/debug/app-debug.apk`。
 
-- 只打包 `arm64-v8a`，x86 模拟器无法安装
-- `app/src/main/assets` 内含 JRE 与渲染运行库，体积较大，属于运行必需资源
-- 测试版使用调试签名，正式签名在发布正式版时单独配置
-- 本机 SDK 路径写在 `local.properties`，该文件不入库
+- 只打包 `arm64-v8a`，x86 模拟器无法安装；`app/src/main/assets` 内含 JRE 与渲染运行库，属运行必需资源。
+- 测试版使用调试签名，正式签名在发布正式版时单独配置；本机 SDK 路径写在 `local.properties`，该文件不入库。
 
 ## 请求标识与分端说明
 
@@ -57,23 +55,18 @@ Windows 使用 `gradlew.bat`。产物位于 `app/build/outputs/apk/debug/app-deb
 - 桌面版：`TCraft-Launcher/<version>`
 - 安卓版：`TCraft-Launcher-Android/<version>`
 
-其中 `<version>` 为当前客户端版本号。
+`<version>` 为当前客户端版本号。
 
 ## 版本与发布
 
-- 安卓版使用独立版本号，测试版标签为 `vX.Y.Z-android`，在 Release 中标记为预发布
-- Release 资产为 APK 与对应 `.sha256`
-- 首个测试版为 `v1.0.0-android`，桌面版的 `v1.0.0` 标签不受影响
+- 安卓版使用独立版本号，测试版标签为 `vX.Y.Z-android`，在 Release 中标记为预发布；Release 资产为 APK 与对应 `.sha256`。
+- 首个测试版为 `v1.0.0-android`，桌面版的 `v1.0.0` 标签不受影响。
 
 ## 许可证
 
-安卓客户端整体按 GNU GPLv3 发布，完整文本见 `Android/LICENSE`，第三方组件与来源见 `Android/NOTICE.md`。
-
-仓库根目录的桌面版、文档站与官网仍按 MIT 许可证发布。
+安卓客户端整体按 GNU GPLv3 发布，完整文本见 `Android/LICENSE`，第三方组件与来源见 `Android/NOTICE.md`。仓库根目录的桌面版、文档站与官网仍按 MIT 许可证发布。
 
 ## 参与开发
 
-- 提交信息使用 `模块：中文短句`，例如 `安卓：补齐实例名称输入`
-- 不提交构建产物、日志、截图、`local.properties`、签名文件和 APK
-- 新增或修改的注释使用精简英文 `//` 单行
-- 完整规则见 [贡献指南](https://github.com/Damianjiang/TCraft-Launcher/blob/android/CONTRIBUTING.md)，下载见 [Releases](https://github.com/Damianjiang/TCraft-Launcher/releases)
+- 提交信息使用 `模块：中文短句`，例如 `安卓：补齐实例名称输入`；不提交构建产物、日志、截图、`local.properties`、签名文件和 APK。
+- 新增或修改的注释使用精简英文 `//` 单行；完整规则见 [贡献指南](https://github.com/Damianjiang/TCraft-Launcher/blob/android/CONTRIBUTING.md)，下载见 [Releases](https://github.com/Damianjiang/TCraft-Launcher/releases)。

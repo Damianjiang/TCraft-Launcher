@@ -5,7 +5,7 @@ description: Add pages, title-bar buttons, home cards, tool buttons, floating bu
 
 # UI and layout
 
-Plugins can place UI in five launcher locations, or draw a whole page. For more freedom, access the `Stage` / `Scene` and modify any node.
+UI elements go into five launcher locations, or a whole self-drawn page; for more freedom, access the `Stage` / `Scene` and modify nodes.
 
 ## Five locations
 
@@ -32,8 +32,7 @@ ctx.ui().page("dashboard", "Dashboard", "chart-column", view -> {
 });
 ```
 
-- The page appears in the More left column with `title` as its label.
-- `icon` can be a built-in name, or a relative image path such as `icon.png` in a directory plugin.
+- The page appears in the More left column with `title` as its label; `icon` can be a built-in name or a relative image path such as `icon.png`.
 - The builder runs on every open; do not cache nodes that have a parent outside the builder.
 
 ### Title-bar button
@@ -44,8 +43,7 @@ ctx.ui().titleButton("star", "Open favourites", () -> {
 });
 ```
 
-Built-in icon names include `star`, `puzzle`, `package`, `download`, `folder-open`, `power`, `info`,
-`refresh-cw`, `trash-2`, `triangle-alert`, `settings`, `music` and `play`.
+Built-in icon names include `star`, `puzzle`, `package`, `download`, `folder-open`, `power`, `info`, `refresh-cw`, `trash-2`, `triangle-alert`, `settings`, `music` and `play`.
 
 ### Home button
 
@@ -55,7 +53,7 @@ ctx.ui().launchButton("Daily check-in", () -> {
 });
 ```
 
-Home buttons collect into a card titled Plugin extensions. The card is hidden when no plugin adds a button.
+Home buttons collect into a card titled Plugin extensions; the card is hidden when no plugin adds a button.
 
 ### Tool button
 
@@ -165,8 +163,7 @@ view.add(card);
 The launcher loads JavaFX 17 `javafx.controls`, `javafx.graphics` and `javafx.media`. These work directly:
 
 - Layouts: `VBox`, `HBox`, `GridPane`, `BorderPane`, `FlowPane`, `TilePane`, `StackPane`, `ScrollPane`
-- Controls: `Label`, `Button`, `TextField`, `TextArea`, `CheckBox`, `ComboBox`, `Slider`, `ProgressBar`,
-  `TableView`, `ListView`, `TreeView`, `TabPane`, `Accordion`, `DatePicker`, `ColorPicker`
+- Controls: `Label`, `Button`, `TextField`, `TextArea`, `CheckBox`, `ComboBox`, `Slider`, `ProgressBar`, `TableView`, `ListView`, `TreeView`, `TabPane`, `Accordion`, `DatePicker`, `ColorPicker`
 - Graphics: `Canvas`, `ImageView`, `WebView` (requires `javafx.web`, not loaded by default)
 - Animation: `Timeline`, `Transition`, `FadeTransition`, `TranslateTransition`
 
@@ -206,9 +203,7 @@ and never clear or replace launcher nodes.
 
 ## Layout tips
 
-- Start a page with `view.header(...)` and keep heading levels consistent.
-- Put main content in `Widgets.card(...)` to match built-in pages.
+- Start a page with `view.header(...)` and keep heading levels consistent; put main content in `Widgets.card(...)`.
 - The page is already inside a `ScrollPane`; keep adding nodes when content grows.
-- Use `Widgets.row` / `column` for spacing instead of hard-coded pixel widths.
-- Prefer `Widgets.primaryButton` for theme colours; consider dark mode when choosing custom colours.
+- Use `Widgets.row` / `column` for spacing instead of hard-coded pixel widths; prefer `Widgets.primaryButton` for theme colours, consider dark mode for custom colours.
 - Do not run long tasks on the JavaFX thread; use a background thread + `Platform.runLater`.

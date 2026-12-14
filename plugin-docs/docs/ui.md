@@ -1,7 +1,6 @@
 # 界面与布局扩展
 
-插件可以把界面元素放到启动器的五个位置，也可以完全自己画一整页。
-如果想要更自由的效果，还能直接拿到 `Stage` / `Scene` 修改任意节点。
+界面元素可放到启动器五个位置，也可整页自绘；更自由的效果可直接拿到 `Stage` / `Scene` 修改节点。
 
 ## 五个放置位置
 
@@ -28,8 +27,7 @@ ctx.ui().page("dashboard", "数据看板", "chart-column", view -> {
 });
 ```
 
-- 页面会自动出现在「更多」左栏，标题就是 `title`。
-- `icon` 可以是内置图标名；目录插件也可以写 `icon.png` 这样的相对图片路径。
+- 页面自动出现在「更多」左栏，标题就是 `title`；`icon` 可为内置图标名或 `icon.png` 这样的相对路径。
 - 每次打开页面都会重新调用 builder，不要在 builder 外缓存带父节点的 Node。
 
 ### 标题栏按钮
@@ -40,8 +38,7 @@ ctx.ui().titleButton("star", "打开收藏", () -> {
 });
 ```
 
-图标名来自启动器内置图标集，常用：`star`、`puzzle`、`package`、`download`、`folder-open`、
-`power`、`info`、`refresh-cw`、`trash-2`、`triangle-alert`、`settings`、`music`、`play`。
+图标名来自内置图标集，常用：`star`、`puzzle`、`package`、`download`、`folder-open`、`power`、`info`、`refresh-cw`、`trash-2`、`triangle-alert`、`settings`、`music`、`play`。
 
 ### 首页按钮
 
@@ -51,7 +48,7 @@ ctx.ui().launchButton("一键签到", () -> {
 });
 ```
 
-首页的按钮会收进一张标题为「插件扩展」的卡片。没有插件按钮时这张卡片不会显示。
+首页按钮收进标题为「插件扩展」的卡片；没有插件按钮时卡片不显示。
 
 ### 工具按钮
 
@@ -63,7 +60,7 @@ ctx.ui().toolButton("清理插件缓存", () -> {
 });
 ```
 
-它会和「清理垃圾」「今日人品」并排出现在「更多 → 实用工具」。
+与「清理垃圾」「今日人品」并排出现在「更多 → 实用工具」。
 
 ### 悬浮按钮
 
@@ -126,13 +123,13 @@ ctx.ui().page("servers", "服务器列表", "globe", view -> {
 ```
 
 ::: tip 宽度
-页面根节点已经填满可用宽度。卡片、表格默认会拉伸；如果不想拉伸，给节点设置
+页面根节点已经填满可用宽度。卡片、表格默认会拉伸；不想拉伸时给节点设置
 `setMaxWidth(Region.USE_PREF_SIZE)`。
 :::
 
 ## 用 Widgets 保持启动器风格
 
-推荐优先使用 `Widgets`，它会跟随启动器主题、圆角和字号：
+推荐优先使用 `Widgets`，跟随启动器主题、圆角和字号：
 
 ```java
 var card = Widgets.card("示例卡片");
@@ -158,12 +155,10 @@ view.add(card);
 
 ## 使用任意 JavaFX 控件
 
-启动器已经加载 JavaFX 17 的 `javafx.controls`、`javafx.graphics`、`javafx.media`。
-下面这些都能直接用：
+启动器已加载 JavaFX 17 的 `javafx.controls`、`javafx.graphics`、`javafx.media`，下面这些都能直接用：
 
 - 布局：`VBox`、`HBox`、`GridPane`、`BorderPane`、`FlowPane`、`TilePane`、`StackPane`、`ScrollPane`
-- 控件：`Label`、`Button`、`TextField`、`TextArea`、`CheckBox`、`ComboBox`、`Slider`、`ProgressBar`、
-  `TableView`、`ListView`、`TreeView`、`TabPane`、`Accordion`、`DatePicker`、`ColorPicker`
+- 控件：`Label`、`Button`、`TextField`、`TextArea`、`CheckBox`、`ComboBox`、`Slider`、`ProgressBar`、`TableView`、`ListView`、`TreeView`、`TabPane`、`Accordion`、`DatePicker`、`ColorPicker`
 - 图形：`Canvas`、`ImageView`、`WebView`（需要 `javafx.web`，默认未加载）
 - 动画：`Timeline`、`Transition`、`FadeTransition`、`TranslateTransition`
 
@@ -203,9 +198,7 @@ root.getChildren().removeIf(n -> "demo-badge".equals(n.getId()));
 
 ## 布局建议
 
-- 页面从 `view.header(...)` 开始，保持标题层级一致。
-- 主要内容放进 `Widgets.card(...)`，视觉上和内置页面一致。
-- 一屏内容过多时，页面外层已经是 `ScrollPane`，直接继续添加节点即可。
-- 使用 `Widgets.row` / `column` 控制间距，不要写死像素宽度。
-- 需要主题色时优先用 `Widgets.primaryButton`；自定义颜色请考虑深色模式。
+- 页面从 `view.header(...)` 开始，保持标题层级一致；主要内容放进 `Widgets.card(...)`。
+- 一屏内容过多时，页面外层已是 `ScrollPane`，直接继续添加节点即可。
+- 用 `Widgets.row` / `column` 控制间距，不要写死像素宽度；主题色优先用 `Widgets.primaryButton`，自定义颜色考虑深色模式。
 - 不要在 JavaFX 线程里做长任务；用后台线程 + `Platform.runLater`。

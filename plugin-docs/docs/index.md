@@ -40,12 +40,15 @@ features:
     details: 声明式页面与命令，电脑版与安卓版共用，按声明权限运行。
 ---
 
+## 是什么
+
+插件分两类：API v1 是桌面 JavaFX 代码插件，仅电脑版；API v2 是便携声明式插件，电脑版与安卓版共用。
+
 ## 最短路径
 
-1. 写 `plugin.json`，声明 `id`、`name`、`version`、`main`、`api`。
-2. 实现 `TcraftPlugin.onLoad(PluginContext ctx)`，注册页面、按钮或命令。
-3. 编译成 jar，和清单一起打成 zip，在「更多 → 插件」导入。
-4. 日志出现 `[插件][id] 已加载` 即完成。
+1. 写 `plugin.json`，声明 `id`、`name`、`version` 与 `main`/`api`。
+2. v1 实现 `TcraftPlugin.onLoad(PluginContext ctx)`；v2 编写页面 JSON 与命令声明。
+3. 打成 zip 在「更多 → 插件」导入；日志出现 `[插件][id] 已加载` 即完成。
 
 ## 能力速查
 

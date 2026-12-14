@@ -5,9 +5,7 @@ description: TCraft Launcher 外掛格式、能力、目錄結構、載入流程
 
 # 外掛系統概覽
 
-外掛是帶 `plugin.json` 的 Java 目錄或 jar。可加入頁面、按鈕、指令、對話框、事件，也可直接操作 JavaFX 場景樹。
-
-除 `api = 1` 程式外掛外，`api = 2` 可攜外掛是純宣告式套件，不含可執行程式碼，電腦版與 Android 版依同一份頁面與指令原生渲染，見 [可攜外掛（API v2）](/zh-tw/portable)。
+外掛是帶 `plugin.json` 的 Java 目錄或 jar，可加入頁面、按鈕、指令、對話框、事件，也可直接操作 JavaFX 場景樹。`api = 2` 可攜外掛為純宣告式套件，不含可執行程式碼，電腦版與 Android 版依同一份頁面與指令原生渲染，見 [可攜外掛（API v2）](/zh-tw/portable)。
 
 ## 能力
 
@@ -38,7 +36,7 @@ description: TCraft Launcher 外掛格式、能力、目錄結構、載入流程
 
 ## 外掛目錄
 
-外掛位於 `.tcl/plugins/`，支援兩種形態。
+外掛位於 `.tcl/plugins/`，兩種形態：
 
 ### 目錄外掛
 
@@ -85,11 +83,4 @@ demo-hello.jar
 [09:19:51] [外掛][demo.hello] 已載入 Hello 外掛 1.0.0
 ```
 
-「更多」左欄出現外掛頁面，「更多 → 外掛」顯示「已啟用」。失敗會顯示異常。
-
-## 下一步
-
-- [第一個外掛](/zh-tw/guide)
-- [plugin.json](/zh-tw/manifest)
-- [可攜外掛（API v2）](/zh-tw/portable)
-- [進階參考](/zh-tw/references)
+「更多」左欄出現外掛頁面，「更多 → 外掛」顯示「已啟用」；失敗會顯示異常。

@@ -209,9 +209,7 @@ ws.send("hello");
 | `run(command, timeout)` | `Result` | Command-list variant |
 | `close()` | `void` | Kill all processes started by this plugin |
 
-`Processes.Result` fields: `exitCode`, `stdout`, `stderr`, `timedOut`, `durationMs`;
-`success()` means not timed out and exit code 0. `stdout`/`stderr` decode as UTF-8 on macOS/Linux and
-`native.encoding` on Windows to avoid garbled `cmd.exe` output.
+`Processes.Result` fields: `exitCode`, `stdout`, `stderr`, `timedOut`, `durationMs`; `success()` means not timed out and exit code 0. `stdout`/`stderr` decode as UTF-8 on macOS/Linux and `native.encoding` on Windows.
 
 ```java
 ctx.scheduler().async(() -> {
@@ -226,10 +224,7 @@ ctx.scheduler().async(() -> {
 
 ## Desktop
 
-`ctx.desktop()` uses `java.awt.Robot` on the real desktop. Mouse and keyboard methods can affect the user,
-so call `ctx.dialogs().confirmDanger(...)` first. Desktop control is not available everywhere: headless servers,
-some Linux X11 sessions without XTEST and restricted Wayland sessions may throw on the first call. Plugins must
-allow failure and tell the user.
+`ctx.desktop()` uses `java.awt.Robot` on the real desktop. Mouse and keyboard methods can affect the user; call `ctx.dialogs().confirmDanger(...)` first. Headless servers, some Linux X11 sessions without XTEST and restricted Wayland sessions may throw on the first call; plugins must allow failure and tell the user.
 
 | Method | Description |
 | --- | --- |
@@ -399,7 +394,4 @@ style classes or IDs and remove them in `onDisable()`.
 
 ## Security boundary
 
-Plugins share the launcher process and have the same file, network, process and desktop permissions; the launcher
-isolates class loaders only and provides no sandbox. Verify the source before installing. For deleting files,
-running commands, controlling mouse/keyboard or uploading data, the plugin must show its own confirmation and keep
-dangerous operations within what the user explicitly chose.
+Plugins share the launcher process and have the same file, network, process and desktop permissions; the launcher isolates class loaders only and provides no sandbox. Verify the source before installing. For deleting files, running commands, controlling mouse/keyboard or uploading data, the plugin must show its own confirmation and keep dangerous operations within what the user explicitly chose.

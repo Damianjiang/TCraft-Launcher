@@ -56,7 +56,7 @@ description: TCraft Launcher 外掛清單的欄位、校驗規則、圖示與封
   "icon": "assets/icon.png",
   "thumbnail": "assets/cover.png",
   "main": "com.example.stats.StatsPlugin",
-  "website": "https://example.com/tcl-stats",
+  "website": "https://example.com/stats",
   "api": 1,
   "onInstall": ["stats.welcome"]
 }
@@ -64,24 +64,21 @@ description: TCraft Launcher 外掛清單的欄位、校驗規則、圖示與封
 
 ## 校驗規則（API v1）
 
-啟動器會在載入前檢查：
+載入前檢查：
 
-- `id` 非空且符合命名規則；同一個 `id` 只允許一個外掛，重複時後發現的會標記為「載入失敗」。
+- `id` 非空且符合命名規則；同一個 `id` 只允許一個外掛，重複時後發現的標記為「載入失敗」。
 - `name`、`version`、`main` 不能為空。
 - `api` 不得超過用戶端支援版本（目前為 `1`）。
 - `main` 類別必須能被實例化，並實作 `TcraftPlugin`。
 
-任一項失敗，外掛會出現在「更多 → 外掛」並標記為「載入失敗」，詳情中給出具體原因。
-
-`api = 2` 可攜外掛的校驗規則見 [可攜外掛（API v2）](/zh-tw/portable) 與 [權限與動作](/zh-tw/portable#權限與動作)。
+任何一項失敗，外掛在「更多 → 外掛」裡標記為「載入失敗」，詳情給出具體原因。`api = 2` 可攜外掛的校驗規則見 [可攜外掛（API v2）](/zh-tw/portable#限額) 與 [權限與動作](/zh-tw/portable#權限與動作)。
 
 ## 圖示與縮圖
 
 `icon` 支援兩種寫法：
 
 1. **內建圖示名**：`puzzle`、`star`、`package`、`folder-open`、`power`、`info`、`refresh-cw`、`trash-2`、`triangle-alert` 等。
-2. **相對圖片路徑**：相對於外掛根目錄，例如 `icon.png`、`assets/logo.jpg`；目錄外掛與單一 jar 外掛都支援。
-   支援 `.png`、`.jpg`、`.jpeg`、`.gif`、`.bmp`、`.webp`，單張圖片不超過 8 MB。
+2. **相對圖片路徑**：相對於外掛根目錄，例如 `icon.png`、`assets/logo.jpg`；目錄外掛與單一 jar 外掛都支援。支援 `.png`、`.jpg`、`.jpeg`、`.gif`、`.bmp`、`.webp`，單張圖片不超過 8 MB。
 
 ```json
 {
@@ -97,8 +94,7 @@ description: TCraft Launcher 外掛清單的欄位、校驗規則、圖示與封
 | 清單小圖示 | `icon.png`、`icon.jpg`、`icon.jpeg`、`icon.gif`、`icon.webp`、`logo.png` |
 | 詳情縮圖 | `thumbnail.png`、`preview.png`、`cover.png`、`icon.png`、`logo.png` |
 
-`thumbnail` 也接受別名 `preview`。圖片路徑不能以 `/` 開頭，也不能包含 `..`；
-縮圖只在詳情中展示，不佔用清單列高度。
+`thumbnail` 也接受別名 `preview`。圖片路徑不能以 `/` 開頭，也不能包含 `..`；縮圖只在詳情裡展示，不佔用清單列高度。
 
 ## 目錄外掛與單一 jar（API v1）
 
@@ -120,7 +116,7 @@ API v2 可攜外掛：zip 壓縮後 ≤ 2 MiB，解壓後 ≤ 2 MiB，檔案數 
 
 ## 依賴 jar
 
-目錄外掛可把依賴放在外掛根目錄或 `lib/`，啟動器會把它們全部加入同一個類別載入器：
+目錄外掛可把依賴放在外掛根目錄或 `lib/`，啟動器把它們全部加入同一個類別載入器：
 
 ```text
 plugins/com.example.stats/
@@ -132,11 +128,9 @@ plugins/com.example.stats/
 ```
 
 ::: warning
-不要把啟動器自帶的 `tcraft.api` 或 JavaFX 打包進外掛，類別載入器會優先使用啟動器提供的版本。
-若外掛自帶同名類別，可能產生衝突。依賴第三方函式庫時建議放到 `lib/`，不要 shaded 進入入口 jar。
+不要把啟動器自帶的 `tcraft.api` 或 JavaFX 打包進外掛，類別載入器會優先使用啟動器提供的版本；外掛自帶同名類別可能產生衝突。第三方庫建議放到 `lib/`，不要 shaded 進入口 jar。
 :::
 
 ## 清單版本與更新
 
-外掛更新時遞增 `version`；啟動器按 `id` 判斷是否為同一個外掛。覆蓋安裝後，`.tcl/plugins/.data/<id>/`
-中的設定與儲存會保留，卸載外掛時資料目錄也不會自動刪除。
+外掛更新時遞增 `version`；啟動器按 `id` 判斷是否為同一個外掛。覆蓋安裝後，`.tcl/plugins/.data/<id>/` 中的設定與儲存會保留，卸載外掛時資料目錄也不會自動刪除。

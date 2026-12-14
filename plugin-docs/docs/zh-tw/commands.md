@@ -23,7 +23,7 @@ ctx.commands().register("demo.say", "彈出一個問候視窗", c -> {
 2. 「更多 → 外掛 → 詳情」裡的指令列表。
 3. 外掛自己的按鈕：`ctx.commands().run("demo.say", "引數")`。
 
-指令名全域性唯一，建議使用 `<外掛id>.<動作>`。重複註冊會覆蓋同名的舊指令。
+指令名全域唯一，建議使用 `<外掛id>.<動作>`；重複註冊會覆蓋同名舊指令。
 
 ### 引數
 
@@ -48,8 +48,6 @@ ctx.commands().register("demo.sum", "求和", c -> {
   "onInstall": ["demo.welcome"]
 }
 ```
-
-啟動器會在外掛載入成功後依次執行這些指令。
 
 ## 對話框
 
@@ -85,7 +83,7 @@ card.setEffect(new javafx.scene.effect.DropShadow(18, 0, 4,
 
 card.getChildren().addAll(
         Widgets.title("自訂視窗"),
-        Widgets.text("這裡可以放任意 JavaFX 內容。"),
+        Widgets.text("可放任意 JavaFX 內容。"),
         Widgets.primaryButton("關閉", ctx.dialogs()::close));
 
 ctx.dialogs().custom(card);
@@ -103,10 +101,8 @@ ctx.storage().set("count", count + 1);
 ctx.storage().save();
 ```
 
-- 位置：`.tcl/plugins/.data/<id>/storage.properties`
-- 型別：字串鍵值；數字和布林用 `getInt` / `getLong` / `getDouble` / `getBool` 轉換
-- 自動儲存：停用、重新載入、解除安裝時啟動器會呼叫 `save()`
-- 資料獨立：刪除外掛不會刪除資料目錄，便於重新安裝後恢復
+- 位置：`.tcl/plugins/.data/<id>/storage.properties`，字串鍵值；數字和布林用 `getInt` / `getLong` / `getDouble` / `getBool` 轉換
+- 停用、重新載入、解除安裝時啟動器自動呼叫 `save()`；刪除外掛不會刪除資料目錄
 
 ## 事件
 
@@ -146,7 +142,7 @@ ctx.events().on("demo.status", e -> {
 });
 ```
 
-自訂事件會廣播給所有啟用外掛，包括髮送者自己。事件名建議加外掛 id 字首，避免衝突。
+自訂事件廣播給所有啟用外掛（包括髮送者自己）；事件名建議加外掛 id 字首。
 
 ## 背景任務
 

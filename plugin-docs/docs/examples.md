@@ -4,14 +4,7 @@
 
 [下载 hello-plugin.zip](https://damianjiang.github.io/TCraft-Launcher/wiki/examples/hello-plugin.zip){target="_blank"}
 
-这个包包含 `plugin.json` 和一个 `hello.jar`，导入后可以立即看到：
-
-- 「更多」里新增「Hello 页面」
-- 标题栏多一个星形按钮
-- 「更多 → 实用工具」多一个「Hello 按钮」
-- 首页出现「插件扩展」卡片
-- 右下角出现悬浮按钮
-- 命令 `hello.say` 出现在全局搜索和插件详情中
+包内含 `plugin.json` 和一个 `hello.jar`，导入后可以看到：「更多」新增「Hello 页面」，标题栏星形按钮，「实用工具」「首页插件扩展」卡片、右下角悬浮按钮，命令 `hello.say` 出现在全局搜索和插件详情中。
 
 源码：[HelloPlugin.java](https://damianjiang.github.io/TCraft-Launcher/wiki/examples/HelloPlugin.java){target="_blank"} ·
 清单：[plugin.json](https://damianjiang.github.io/TCraft-Launcher/wiki/examples/plugin.json){target="_blank"}
@@ -29,7 +22,7 @@ portable/
 └── assets/icon.png
 ```
 
-包内包含：命令 `demo.hello`（toast）；页面有计数写入存储、复制文案、打开官网、提示、输入框提交写存储。字段、限额与动作见 [便携插件（API v2）](/portable)。
+包内包含命令 `demo.hello`（toast）；页面有计数写入存储、复制文案、打开官网、提示、输入框提交写存储。字段、限额与动作见 [便携插件（API v2）](/portable)。
 
 ## 模板一：Hello 插件（最小可运行）
 
@@ -127,7 +120,7 @@ public void onLoad(PluginContext ctx) {
 }
 ```
 
-四个按钮都调用同一个动作，可以按需替换成打开页面、执行命令或启动实例。
+四个按钮调用同一个动作，可按需替换成打开页面、执行命令或启动实例。
 
 ## 模板三：带实时数据的页面
 
@@ -210,7 +203,7 @@ public void onLoad(PluginContext ctx) {
     ctx.ui().toolButton("打开自定义窗口", () -> {
         var card = Widgets.card("自定义窗口");
         card.setPrefWidth(420);
-        card.add(Widgets.text("这里可以放任意 JavaFX 内容。"));
+        card.add(Widgets.text("可放任意 JavaFX 内容。"));
         card.add(Widgets.row(10,
                 Widgets.primaryButton("关闭", ctx.dialogs()::close)));
         ctx.dialogs().custom(card);
@@ -226,10 +219,7 @@ my-plugin/
 └── my-plugin.jar
 ```
 
-压缩成 zip 后，在「更多 → 插件 → 导入插件」选择它。
-也可以把整个目录复制到 `.tcl/plugins/<id>/`，然后在插件页点「刷新」。
-
-编译命令见[五分钟写出第一个插件](/guide#_3-编译)。
+压缩成 zip 后在「更多 → 插件 → 导入插件」选择，或把目录复制到 `.tcl/plugins/<id>/` 后点「刷新」。编译命令见[五分钟写出第一个插件](/guide#_3-编译)。
 
 ## 调试清单
 

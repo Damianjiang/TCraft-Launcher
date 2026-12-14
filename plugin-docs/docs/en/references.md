@@ -5,9 +5,6 @@ description: Lifecycle states, class loading, threading, storage, performance an
 
 # Advanced reference
 
-This page collects the boundaries, performance advice and external links developers hit most. For a first plugin,
-read [Quick start](/en/guide) and come back when needed.
-
 ## Lifecycle and states
 
 | State | When | What works |
@@ -17,15 +14,13 @@ read [Quick start](/en/guide) and come back when needed.
 | `failed` | Manifest error, entry class exception, API too high, duplicate id | Read details; fix and reload or reinstall |
 | `removed` | Deletion in progress | Files move to the recycle bin; the data directory is kept |
 
-Disabling calls `onDisable()` and closes the plugin class loader; enabling creates a new loader and runs `onLoad` again.
-**Do not keep long-lived state in static fields**; use `ctx.storage()`.
+Disabling calls `onDisable()` and closes the plugin class loader; enabling creates a new loader and runs `onLoad` again. Long-lived state goes into `ctx.storage()`, not static fields.
 
 ## Class loading and dependencies
 
 - Each plugin has its own `URLClassLoader` with the launcher as parent; `tcraft.api` and JavaFX come from the launcher.
 - A directory plugin's root and `lib/*.jar` join one class loader; a single-jar plugin loads only itself.
-- Do not bundle `tcraft.api` or JavaFX; duplicate classes can cause `LinkageError`.
-- Put third-party libraries in `lib/` instead of shading them into the entry jar; upgrades replace only the dependency files.
+- Do not bundle `tcraft.api` or JavaFX; duplicate classes can cause `LinkageError`; third-party libraries go in `lib/`, not shaded into the entry jar.
 - Static singletons last for one load; reload produces new classes and instances.
 
 ## Thread model
@@ -49,8 +44,7 @@ ctx.scheduler().async(() -> {
 
 - Do not block in `onLoad`; the launcher waits for it to return.
 - Background threads must not modify JavaFX nodes; use `ctx.scheduler().ui(...)`.
-- Use `ctx.scheduler().repeat(...)` for periodic work; disable/reload closes it automatically.
-- Threads created by the plugin must stop in `onDisable`, or reloads accumulate them.
+- Periodic work uses `ctx.scheduler().repeat(...)`, closed automatically on disable/reload; threads created by the plugin must stop in `onDisable`.
 
 ## Storage and data directory
 
@@ -66,17 +60,15 @@ long last = ctx.storage().getLong("lastLaunch", 0L);
 ```
 
 - Storage is isolated by plugin id; overwrite installs keep it, and uninstall does not clear it automatically.
-- Values are strings; `getInt/getLong/getDouble/getBool` convert automatically.
-- Do not put large files in properties; keep images, caches and databases in the plugin data directory and document them.
-- Call `save()` after writes; batch high-frequency writes instead of writing on every click.
+- Values are strings; `getInt/getLong/getDouble/getBool` convert automatically; call `save()` after writes, batch high-frequency writes.
+- Do not put large files in properties; images, caches and databases go in the plugin data directory.
 
 ## UI conventions
 
-- Prefer `Widgets` (`Widgets.card`, `Widgets.label`, `Widgets.button`, `Widgets.row`) for launcher-consistent radius, spacing and colours.
-- The page root sits in a scroll container; do not set a huge fixed height. Paginate or lazy-load long lists.
+- Prefer `Widgets` (`card`, `label`, `button`, `row`) for launcher-consistent radius, spacing and colours.
+- The page root sits in a scroll container; do not set a huge fixed height; paginate or lazy-load long lists.
 - Theme colours, fonts and shadows follow light/dark mode; do not hard-code a colour that only works on one background.
-- For custom JavaFX controls, use `ctx.stage()` / `ctx.scene()`, but never replace core launcher nodes.
-- Build pages on demand: create heavy content on first open to keep startup fast.
+- Custom controls can use `ctx.stage()` / `ctx.scene()`, but never replace core launcher nodes; create heavy content on first open.
 
 ## Packaging and thumbnails
 
@@ -101,16 +93,13 @@ Declare explicitly if needed:
 }
 ```
 
-`preview` is accepted as an alias for `thumbnail`. Without declarations, the launcher tries
-`icon.png`, `icon.jpg`, `logo.png` for the list icon and `thumbnail.png`, `preview.png`, `cover.png`, `icon.png`,
-`logo.png` for the details image. PNG / JPG / GIF / BMP / WebP are supported; the WebP decoder is installed on first launch.
+`preview` is accepted as an alias for `thumbnail`. Without declarations, the launcher tries `icon.png`, `icon.jpg`, `logo.png` for the list icon and `thumbnail.png`, `preview.png`, `cover.png`, `icon.png`, `logo.png` for the details image. PNG / JPG / GIF / BMP / WebP are supported; the WebP decoder is installed on first launch.
 
 Import limits:
 
 - Up to 4096 files and 512 MB uncompressed.
 - `../` traversal is rejected; manifest and image paths cannot escape the plugin directory.
-- One plugin per `id`; duplicates are marked Load failed.
-- `.zip` / `.jar` imports expand to `plugins/<id>/` and then load as directory plugins.
+- One plugin per `id`; duplicates are marked Load failed; `.zip` / `.jar` imports expand to `plugins/<id>/` and then load as directory plugins.
 
 ## Debug checklist
 
@@ -131,8 +120,7 @@ Log: `.tcl/log/launcher.log`. During development keep one test plugin directory 
 - Decode images at display size and cache them; do not load originals for list icons.
 - Avoid synchronous network or disk access in `onLoad`, page builders and button callbacks.
 - Clean event listeners, thread pools and timers on disable; `ctx.scheduler()` closes automatically.
-- Use `Label.setWrapText(true)` with a max width for large text to avoid repeated layout passes.
-- Animate with `Timeline` / `Transition`, never a busy loop.
+- Large text uses `Label.setWrapText(true)` with a max width; animate with `Timeline` / `Transition`, never a busy loop.
 
 ## Compatibility baseline
 
@@ -149,7 +137,7 @@ API stays at the same version for backward-compatible additions; removing or cha
 
 - [JavaFX 17 API documentation](https://openjfx.io/javadoc/17/) — controls, layout, animation, properties and events.
 - [JavaFX CSS Reference](https://openjfx.io/javadoc/17/javafx.graphics/javafx/scene/doc-files/cssref.html) — selectors, colours, backgrounds and fonts.
-- [VitePress documentation](https://vitepress.dev/) — the static documentation framework used here.
+- [VitePress documentation](https://vitepress.dev/) — the static documentation framework.
 - [Minecraft Wiki: version manifest](https://minecraft.wiki/w/Version_manifest.json) — vanilla version JSON and asset index.
 - [Fabric documentation](https://docs.fabricmc.net/) — Fabric Loader / API developer docs.
 - [NeoForge documentation](https://docs.neoforged.net/) — NeoForge modding and versions.
@@ -183,7 +171,7 @@ CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### jwebp (Apache-2.0)
 
-WebP decoding uses [jwebp](https://github.com/Glavo/jwebp), licensed under Apache License 2.0; the full text is in `res/licenses/jwebp-LICENSE.txt`. The Apache appendix provides a template placeholder for applying the license: keep the copyright and license notices on redistribution, and mark changed files.
+WebP decoding uses [jwebp](https://github.com/Glavo/jwebp), licensed under Apache License 2.0; the full text is in `res/licenses/jwebp-LICENSE.txt`.
 
 ### EasyTier
 
@@ -204,5 +192,4 @@ npm run docs:dev
 npm run docs:build
 ```
 
-`docs:build` outputs to `website/wiki/`. For GitHub Pages set `BASE_PATH=/TCraft-Launcher/wiki/`;
-for a standalone site root set `BASE_PATH=/wiki/`, then build normally.
+`docs:build` outputs to `website/wiki/`. For GitHub Pages set `BASE_PATH=/TCraft-Launcher/wiki/`; for a standalone site root set `BASE_PATH=/wiki/`, then build normally.

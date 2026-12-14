@@ -424,7 +424,7 @@ public final class Modpacks {
             task.stage = "已取消";
         } else {
             task.state = Tasks.State.FAILED;
-            task.error = e.getMessage() == null ? "安装失败" : e.getMessage();
+            task.error = e.getMessage() == null ? Lang.t("安装失败") : e.getMessage();
             task.stage = "整合包安装失败";
             data.log("整合包安装失败：" + task.error);
             Platform.runLater(() -> win.toast("整合包安装失败", task.error, 3));
@@ -594,7 +594,7 @@ public final class Modpacks {
                 }
             }
 
-            String desc = info.typeName + Lang.t(" · MC ") + info.mcVersion
+            String desc = Lang.t(info.typeName) + Lang.t(" · MC ") + info.mcVersion
                     + (info.loader.isEmpty() ? "" : Lang.t("，") + info.loader + " " + info.loaderVersion);
             Data.Instance instance = new Data.Instance(instanceName, instanceName,
                     info.loader.isEmpty() ? "原版" : info.loader, info.loaderVersion, desc,
@@ -652,7 +652,7 @@ public final class Modpacks {
                     Platform.runLater(win::refreshRight);
                     data.log("整合包版本已就绪：" + instanceName + " → " + actual);
                 } catch (Exception e) {
-                    String detail = "整合包版本文件写入失败：" + Log.describe(e);
+                    String detail = Lang.t("整合包版本文件写入失败") + "：" + Log.describe(e);
                     data.log(detail);
                     task.state = Tasks.State.FAILED;
                     task.error = detail;
@@ -1358,7 +1358,7 @@ public final class Modpacks {
         if (!failed.isEmpty()) {
             Throwable first = finalError.get() != null ? finalError.get() : firstError.get();
             throw new java.io.IOException(Lang.tf("%d 个文件下载失败：%s", failed.size(),
-                    first == null || first.getMessage() == null ? "网络异常" : first.getMessage()));
+                    first == null || first.getMessage() == null ? Lang.t("网络错误") : first.getMessage()));
         }
     }
 

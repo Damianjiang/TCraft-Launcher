@@ -40,12 +40,15 @@ features:
     details: Declarative pages and commands shared by desktop and Android, limited to declared permissions.
 ---
 
+## What it is
+
+Plugins come in two kinds: API v1 is a desktop JavaFX code plugin, desktop only; API v2 is a portable declarative plugin shared by desktop and Android.
+
 ## Shortest path
 
-1. Write `plugin.json` with `id`, `name`, `version`, `main` and `api`.
-2. Implement `TcraftPlugin.onLoad(PluginContext ctx)` and register pages, buttons or commands.
-3. Compile a jar, pack it with the manifest into a zip, then import it under More → Plugins.
-4. When the log contains `[plugin][id] loaded`, the plugin is loaded.
+1. Write `plugin.json` with `id`, `name`, `version` and `main`/`api`.
+2. v1 implements `TcraftPlugin.onLoad(PluginContext ctx)`; v2 writes page JSON and command declarations.
+3. Pack a zip and import under More → Plugins; when the log contains `[plugin][id] loaded`, the plugin is loaded.
 
 ## Capability overview
 

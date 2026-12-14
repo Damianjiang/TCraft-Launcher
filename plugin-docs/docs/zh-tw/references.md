@@ -5,9 +5,6 @@ description: TCraft Launcher 外掛的生命週期、類別載入、執行緒、
 
 # 進階與參考資料
 
-這一頁集中放開發時最容易踩到的邊界、效能建議和外部文件入口。第一次寫外掛只需要看
-[快速開始](/zh-tw/guide)，遇到問題再回來查。
-
 ## 生命週期與狀態
 
 | 狀態 | 何時出現 | 可以做什麼 |
@@ -17,15 +14,13 @@ description: TCraft Launcher 外掛的生命週期、類別載入、執行緒、
 | `failed` | 清單錯誤、入口類異常、API 版本過高、id 重複 | 看詳情裡的錯誤；修正後重新載入或重灌 |
 | `removed` | 刪除流程進行中 | 等待檔案移入回收站，資料目錄仍保留 |
 
-停用會呼叫 `onDisable()` 並關閉該外掛的類載入器；重新啟用會新建類載入器並再次執行 `onLoad`。
-所以**不要把必須長期儲存的狀態放在靜態欄位裡**，請寫進 `ctx.storage()`。
+停用會呼叫 `onDisable()` 並關閉類載入器；重新啟用會新建類載入器並再次執行 `onLoad`。長期儲存的狀態寫進 `ctx.storage()`，不要放在靜態欄位。
 
 ## 類載入與依賴
 
 - 每個外掛有獨立 `URLClassLoader`，父載入器是啟動器，`tcraft.api` 與 JavaFX 由啟動器提供。
 - 目錄外掛的根目錄、`lib/*.jar` 都會進入同一個類載入器；單 jar 外掛只載入自身。
-- 不要把自己的 `tcraft.api`、JavaFX 打進外掛，重複類可能造成 `LinkageError`。
-- 第三方庫建議放 `lib/`，不要和入口 jar 一起 shaded；升級庫時只替換依賴檔案即可。
+- 不要把 `tcraft.api`、JavaFX 打進外掛，重複類可能造成 `LinkageError`；第三方庫放 `lib/`，不要和入口 jar 一起 shaded。
 - 外掛的靜態單例只在本次載入期間有效，重新載入後是新的類與新的實例。
 
 ## 執行緒模型
@@ -49,8 +44,7 @@ ctx.scheduler().async(() -> {
 
 - 不要在 `onLoad` 裡做耗時操作；啟動器會等待它傳回。
 - 背景執行緒不要直接改 JavaFX 節點，統一用 `ctx.scheduler().ui(...)`。
-- 需要週期任務時用 `ctx.scheduler().repeat(...)`，外掛停用/重新載入會自動關閉。
-- 外掛自己建立的執行緒要在 `onDisable` 裡停止，否則重新載入會累積。
+- 週期任務用 `ctx.scheduler().repeat(...)`，外掛停用/重新載入自動關閉；外掛自己建立的執行緒要在 `onDisable` 裡停止。
 
 ## 儲存與資料目錄
 
@@ -66,17 +60,15 @@ long last = ctx.storage().getLong("lastLaunch", 0L);
 ```
 
 - 儲存按外掛 id 隔離；覆蓋安裝會保留，刪除外掛也不會自動清空。
-- 值按字串儲存，`getInt/getLong/getDouble/getBool` 會自動轉換。
-- 不要把大檔案塞進 properties；圖片、快取、資料庫放外掛自己的資料目錄，並在清單或文件中說明。
-- 寫入後呼叫 `save()`；高頻寫入建議合併，避免每次點選都落盤。
+- 值按字串儲存，`getInt/getLong/getDouble/getBool` 自動轉換；寫入後呼叫 `save()`，高頻寫入建議合併。
+- 不要把大檔案塞進 properties；圖片、快取、資料庫放外掛自己的資料目錄。
 
 ## 介面約定
 
 - 優先使用 `Widgets`（`Widgets.card`、`Widgets.label`、`Widgets.button`、`Widgets.row`）保持與啟動器一致的圓角、間距和配色。
 - 頁面根節點會被放進滾動容器；不要給根節點設定固定超大高度，列表多時使用分頁或懶載入。
 - 主題色、字型、陰影會隨淺色/深色模式變化；不要硬編碼只適合一種背景的顏色。
-- 需要自訂 JavaFX 控制項時，可以直接使用 `ctx.stage()` / `ctx.scene()`，但要避免替換啟動器核心節點。
-- 外掛頁面按需構建：重頁面在第一次開啟時再建立內容，避免拖慢啟動。
+- 自訂控制項可用 `ctx.stage()` / `ctx.scene()`，避免替換啟動器核心節點；重頁面在第一次開啟時再建立內容。
 
 ## 打包與縮圖
 
@@ -110,8 +102,7 @@ WebP 解碼庫由啟動器首次啟動時自動補齊。
 
 - 最多 4096 個檔案，解壓後不超過 512 MB。
 - 禁止 `../` 路徑穿越；清單或圖片路徑不允許跳出外掛目錄。
-- 同一個 `id` 只允許一個外掛；重複 id 會標記為載入失敗。
-- `.zip` / `.jar` 匯入後會展開為 `plugins/<id>/`，之後按目錄外掛載入。
+- 同一個 `id` 只允許一個外掛；重複 id 標記為載入失敗；`.zip` / `.jar` 匯入後展開為 `plugins/<id>/`。
 
 ## 除錯清單
 
@@ -124,8 +115,7 @@ WebP 解碼庫由啟動器首次啟動時自動補齊。
 | 指令找不到 | 指令名是否重複、是否在外掛載入完成前呼叫 |
 | 圖片不顯示 | 路徑是否相對外掛根目錄、格式是否受支援、檔案是否超過 8 MB |
 
-日誌位置：`.tcl/log/launcher.log`。開發時可以保留一個測試外掛目錄，修改後點「重新整理」或
-在詳情裡「重新載入」，不必重啟整個啟動器。
+日誌位置：`.tcl/log/launcher.log`。開發時保留一個測試外掛目錄，修改後點「重新整理」或在詳情裡「重新載入」，不必重啟啟動器。
 
 ## 效能建議
 
@@ -133,8 +123,7 @@ WebP 解碼庫由啟動器首次啟動時自動補齊。
 - 圖片按顯示尺寸解碼並快取，列表小圖不要載入原圖。
 - 避免在 `onLoad`、頁面構建、按鈕回呼裡同步訪問網路或磁碟。
 - 事件監聽、執行緒池和定時任務在外掛停用時清理；`ctx.scheduler()` 會自動關閉。
-- 大量文字使用 `Label.setWrapText(true)` 並限制最大寬度，避免反覆觸釋出局。
-- 需要動畫時使用 `Timeline` / `Transition`，不要用忙迴圈。
+- 大量文字用 `Label.setWrapText(true)` 並限制最大寬度；動畫用 `Timeline` / `Transition`，不要忙迴圈。
 
 ## 相容性基線
 
@@ -185,7 +174,7 @@ CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### jwebp（Apache-2.0）
 
-WebP 解碼使用 [jwebp](https://github.com/Glavo/jwebp)，依 Apache License 2.0 發布，完整文本見 `res/licenses/jwebp-LICENSE.txt`。Apache 授權附錄提供了套用授權條款的範本占位說明：再發布時保留版權與授權聲明；修改過的檔案需標註變更內容。
+WebP 解碼使用 [jwebp](https://github.com/Glavo/jwebp)，依 Apache License 2.0 發布，完整文本見 `res/licenses/jwebp-LICENSE.txt`。
 
 ### EasyTier
 
@@ -206,5 +195,4 @@ npm run docs:dev
 npm run docs:build
 ```
 
-`docs:build` 輸出到專案裡的 `website/wiki/`。部署到 GitHub Pages 時設定 `BASE_PATH=/TCraft-Launcher/wiki/`；
-如果獨立部署到網站根路徑，設定 `BASE_PATH=/wiki/`，然後正常構建即可。
+`docs:build` 輸出到專案裡的 `website/wiki/`。部署到 GitHub Pages 時設定 `BASE_PATH=/TCraft-Launcher/wiki/`；獨立部署到網站根路徑時設定 `BASE_PATH=/wiki/`，再正常構建。

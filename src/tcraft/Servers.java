@@ -573,24 +573,24 @@ public final class Servers {
 
     private static String friendly(Exception e) {
         if (e instanceof java.net.ConnectException) {
-            return "连接被拒绝";
+            return Lang.t("连接被拒绝");
         }
         if (e instanceof java.net.UnknownHostException) {
-            return "无法解析服务器地址";
+            return Lang.t("无法解析服务器地址");
         }
         if (e instanceof java.net.SocketTimeoutException) {
-            return "连接超时";
+            return Lang.t("连接超时");
         }
         if (e instanceof java.net.NoRouteToHostException || e instanceof java.net.SocketException se
                 && String.valueOf(se.getMessage()).contains("unreachable")) {
-            return "网络不可达";
+            return Lang.t("网络不可达");
         }
         if (e instanceof java.io.IOException && String.valueOf(e.getMessage()).contains("reset")) {
-            return "连接被重置";
+            return Lang.t("连接被重置");
         }
         if (e instanceof java.io.IOException) {
-            return "服务器没有按预期响应";
+            return Lang.t("服务器没有按预期响应");
         }
-        return e.getMessage() == null ? "未知错误" : e.getMessage();
+        return e.getMessage() == null ? Lang.t("未知错误") : e.getMessage();
     }
 }

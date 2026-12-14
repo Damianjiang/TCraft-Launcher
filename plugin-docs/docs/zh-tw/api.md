@@ -212,9 +212,7 @@ ws.send("hello");
 | `run(command, timeout)` | `Result` | 指令列表版本 |
 | `close()` | `void` | 終止該外掛啟動的全部程序 |
 
-`Processes.Result` 欄位：`exitCode`、`stdout`、`stderr`、`timedOut`、`durationMs`；
-`success()` 表示未逾時且退出碼為 0。`stdout`/`stderr` 在 macOS/Linux 按 UTF-8 解碼，
-Windows 按 `native.encoding` 解碼，避免 `cmd.exe` 的中文輸出亂碼。
+`Processes.Result` 欄位：`exitCode`、`stdout`、`stderr`、`timedOut`、`durationMs`；`success()` 表示未逾時且退出碼為 0。`stdout`/`stderr` 在 macOS/Linux 按 UTF-8 解碼，Windows 按 `native.encoding` 解碼。
 
 ```java
 ctx.scheduler().async(() -> {
@@ -229,10 +227,7 @@ ctx.scheduler().async(() -> {
 
 ## Desktop
 
-`ctx.desktop()` 透過 `java.awt.Robot` 操作真實桌面。所有滑鼠/鍵盤方法都可能影響使用者目前操作，
-執行前應先 `ctx.dialogs().confirmDanger(...)`。桌面能力不是所有機器都可用：無圖形環境的
-伺服器、部分未啟用 XTEST 的 Linux X11、Wayland 受限會話都可能讓第一次呼叫丟擲異常，
-外掛必須允許失敗並提示使用者。
+`ctx.desktop()` 透過 `java.awt.Robot` 操作真實桌面。滑鼠/鍵盤方法都可能影響使用者，執行前先 `ctx.dialogs().confirmDanger(...)`。無圖形環境的伺服器、部分未啟用 XTEST 的 Linux X11、Wayland 受限會話都可能讓第一次呼叫丟擲異常，外掛必須允許失敗並提示使用者。
 
 | 方法 | 說明 |
 | --- | --- |
@@ -399,11 +394,8 @@ StackPane.setAlignment(badge, Pos.BOTTOM_LEFT);
 root.getChildren().add(badge);
 ```
 
-這種方式可以改任何佈局、樣式和互動，但也可能影響啟動器內建介面。請給節點設定唯一的
-style class 或 id，並在 `onDisable()` 中清理自己新增的節點。
+這種方式可以改任何佈局、樣式和互動，但也可能影響啟動器內建介面。請給節點設定唯一的 style class 或 id，並在 `onDisable()` 中清理自己新增的節點。
 
 ## 安全邊界
 
-外掛與啟動器同程序，擁有和啟動器相同的檔案、網路、程序和桌面權限；啟動器只隔離類載入器，
-不提供安全沙箱。安裝前確認來源可信。涉及刪除檔案、執行指令、控制滑鼠鍵盤、上傳資料時，
-外掛必須自己彈出確認，並把危險操作限制在使用者明確選擇的範圍內。
+外掛與啟動器同程序，擁有和啟動器相同的檔案、網路、程序和桌面權限；啟動器只隔離類載入器，不提供安全沙箱。安裝前確認來源可信。涉及刪除檔案、執行指令、控制滑鼠鍵盤、上傳資料時，外掛必須自己彈出確認，並把危險操作限制在使用者明確選擇的範圍內。

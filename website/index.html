@@ -32,7 +32,7 @@
             if (meta) meta.content = dark ? '#121410' : '#f3efe5';
         })();
     </script>
-    <link rel="stylesheet" href="style.css?v=20261214b">
+    <link rel="stylesheet" href="style.css?v=20261214c">
 </head>
 <body>
 
@@ -45,7 +45,7 @@
             <a href="#features">功能</a>
             <a href="#platforms">平台</a>
             <a href="#download">下载</a>
-            <a class="nav-extra" href="wiki/">文档</a>
+            <a href="wiki/">文档</a>
             <a class="nav-extra" href="https://github.com/Damianjiang/TCraft-Launcher" target="_blank" rel="noopener">GitHub</a>
             <div class="lang" id="langMenu">
                 <button class="lang-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="选择语言，当前简体中文">
@@ -153,6 +153,10 @@
 
         <section class="platforms" id="platforms" data-reveal="up">
             <h2>支持平台</h2>
+            <figure class="platform-photo">
+                <img src="assets/platforms.webp" alt="Windows 电脑与 macOS 笔记本同时运行 TCraft Launcher" loading="lazy" width="1400" height="1050">
+                <figcaption>三台设备，同一个启动器。</figcaption>
+            </figure>
             <ul class="platform-list">
                 <li><img src="assets/Windows.png" alt="" width="26" height="26"><span>Windows</span></li>
                 <li><img class="platform-macos" src="assets/macos.png" alt="" width="26" height="26"><span>macOS</span></li>
@@ -171,6 +175,11 @@
                     <button class="btn btn-glass" type="button" data-channel="android">下载安卓版</button>
                 </div>
                 <p class="download-note">下载慢可以换线路。</p>
+                <a class="docs-entry" href="wiki/">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5V6a2 2 0 0 1 2-2h11a1 1 0 0 1 1 1v13"></path><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H18"></path><path d="M18 17v4H6.5A2.5 2.5 0 0 1 4 18.5"></path></svg>
+                    <span class="docs-entry-text"><strong>插件文档</strong><span>格式、接口、示例与上架</span></span>
+                    <span class="docs-entry-arrow" aria-hidden="true">→</span>
+                </a>
             </div>
         </section>
 

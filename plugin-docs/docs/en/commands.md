@@ -23,7 +23,7 @@ Run a command in three ways:
 2. Use the command list under More → Plugins → Details.
 3. Call it from a plugin button: `ctx.commands().run("demo.say", "argument")`.
 
-Command names are globally unique; `<plugin id>.<action>` is recommended. Registering the same name replaces the old command.
+Command names are globally unique; `<plugin id>.<action>` is recommended; registering the same name replaces the old command.
 
 ### Arguments
 
@@ -41,15 +41,13 @@ ctx.commands().register("demo.sum", "Sum numbers", c -> {
 
 ### Trigger from the manifest
 
-`onInstall` in `plugin.json` can list commands to run after the first import:
+`onInstall` in `plugin.json` lists commands to run after the first import:
 
 ```json
 {
   "onInstall": ["demo.welcome"]
 }
 ```
-
-The launcher runs them in order after the plugin loads successfully.
 
 ## Dialogs
 
@@ -71,7 +69,7 @@ if (name != null) { /* the user confirmed */ }
 
 ### Custom dialogs
 
-`custom(Node)` places a node inside the launcher's modal overlay. The node must set its own background, radius and size:
+`custom(Node)` places a node inside the launcher's modal overlay; the node sets its own background, radius and size:
 
 ```java
 VBox card = new VBox(12);
@@ -85,7 +83,7 @@ card.setEffect(new javafx.scene.effect.DropShadow(18, 0, 4,
 
 card.getChildren().addAll(
         Widgets.title("Custom window"),
-        Widgets.text("Any JavaFX content can go here."),
+        Widgets.text("Any JavaFX content."),
         Widgets.primaryButton("Close", ctx.dialogs()::close));
 
 ctx.dialogs().custom(card);
@@ -103,10 +101,8 @@ ctx.storage().set("count", count + 1);
 ctx.storage().save();
 ```
 
-- Location: `.tcl/plugins/.data/<id>/storage.properties`
-- Type: string keys and values; convert numbers and booleans with `getInt` / `getLong` / `getDouble` / `getBool`
-- Auto-save: the launcher calls `save()` on disable, reload and uninstall
-- Independent data: deleting a plugin keeps the data directory so reinstalling restores it
+- Location: `.tcl/plugins/.data/<id>/storage.properties`, string keys and values; convert numbers and booleans with `getInt` / `getLong` / `getDouble` / `getBool`
+- The launcher calls `save()` on disable, reload and uninstall; deleting a plugin keeps the data directory
 
 ## Events
 
@@ -146,11 +142,11 @@ ctx.events().on("demo.status", e -> {
 });
 ```
 
-Custom events broadcast to every enabled plugin, including the sender. Prefix names with the plugin id to avoid collisions.
+Custom events broadcast to every enabled plugin (including the sender); prefix names with the plugin id.
 
 ## Background tasks
 
-Lifecycle and event callbacks run on the JavaFX thread. For downloads, extraction and network requests, use the plugin scheduler:
+Lifecycle and event callbacks run on the JavaFX thread; downloads, extraction and network requests use the plugin scheduler:
 
 ```java
 ctx.scheduler().async(() -> {
@@ -191,5 +187,4 @@ public void onUninstall(PluginContext ctx) {
 }
 ```
 
-`onInstall` runs only after the first import; overwrite installs do not trigger it again.
-`onUninstall` runs after the user confirms deletion and before files move to the recycle bin.
+`onInstall` runs only after the first import; overwrite installs do not trigger it again. `onUninstall` runs after the user confirms deletion and before files move to the recycle bin.

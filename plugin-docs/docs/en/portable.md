@@ -180,7 +180,7 @@ Static validation: any action type used by `source`, widgets or commands must ha
 | Storage | `.data/<id>/store.properties` | Same path (Properties format) |
 | Language | `Lang.mode` 0/1/2 | `Lang.activeMode()` 0/1/2 |
 
-Page keys always use `plugin:<pluginId>:<pageId>`.
+Page keys use `plugin:<pluginId>:<pageId>`.
 
 ## Import, enable, disable and delete
 

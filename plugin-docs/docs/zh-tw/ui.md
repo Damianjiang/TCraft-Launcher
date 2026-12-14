@@ -5,8 +5,7 @@ description: 在 TCraft Launcher 加入頁面、標題列按鈕、首頁卡片�
 
 # 介面與佈局擴充套件
 
-外掛可以把介面元素放到啟動器的五個位置，也可以完全自己畫一整頁。
-如果想要更自由的效果，還能直接拿到 `Stage` / `Scene` 修改任意節點。
+外掛介面元素可放到啟動器五個位置，也可整頁自繪；更自由的效果可直接拿到 `Stage` / `Scene` 修改節點。
 
 ## 五個放置位置
 
@@ -33,8 +32,7 @@ ctx.ui().page("dashboard", "資料看板", "chart-column", view -> {
 });
 ```
 
-- 頁面會自動出現在「更多」左欄，標題就是 `title`。
-- `icon` 可以是內建圖示名；目錄外掛也可以寫 `icon.png` 這樣的相對圖片路徑。
+- 頁面自動出現在「更多」左欄，標題就是 `title`；`icon` 可為內建圖示名或 `icon.png` 這樣的相對路徑。
 - 每次開啟頁面都會重新呼叫 builder，不要在 builder 外快取帶父節點的 Node。
 
 ### 標題欄按鈕
@@ -56,7 +54,7 @@ ctx.ui().launchButton("一鍵簽到", () -> {
 });
 ```
 
-首頁的按鈕會收進一張標題為「外掛擴充套件」的卡片。沒有外掛按鈕時這張卡片不會顯示。
+首頁按鈕收進標題為「外掛擴充」的卡片；沒有外掛按鈕時卡片不顯示。
 
 ### 工具按鈕
 
@@ -68,7 +66,7 @@ ctx.ui().toolButton("清理外掛快取", () -> {
 });
 ```
 
-它會和「清理垃圾」「今日人品」並排出現在「更多 → 實用工具」。
+與「清理垃圾」「今日人品」並排出現在「更多 → 實用工具」。
 
 ### 懸浮按鈕
 
@@ -137,7 +135,7 @@ ctx.ui().page("servers", "伺服器列表", "globe", view -> {
 
 ## 用 Widgets 保持啟動器風格
 
-推薦優先使用 `Widgets`，它會跟隨啟動器主題、圓角和字號：
+推薦優先使用 `Widgets`，跟隨啟動器主題、圓角和字號：
 
 ```java
 var card = Widgets.card("示例卡片");
@@ -163,8 +161,7 @@ view.add(card);
 
 ## 使用任意 JavaFX 控制項
 
-啟動器已經載入 JavaFX 17 的 `javafx.controls`、`javafx.graphics`、`javafx.media`。
-下面這些都能直接用：
+啟動器已載入 JavaFX 17 的 `javafx.controls`、`javafx.graphics`、`javafx.media`，下面這些都能直接用：
 
 - 佈局：`VBox`、`HBox`、`GridPane`、`BorderPane`、`FlowPane`、`TilePane`、`StackPane`、`ScrollPane`
 - 控制項：`Label`、`Button`、`TextField`、`TextArea`、`CheckBox`、`ComboBox`、`Slider`、`ProgressBar`、
@@ -208,9 +205,7 @@ root.getChildren().removeIf(n -> "demo-badge".equals(n.getId()));
 
 ## 佈局建議
 
-- 頁面從 `view.header(...)` 開始，保持標題層級一致。
-- 主要內容放進 `Widgets.card(...)`，視覺上和內建頁面一致。
-- 一屏內容過多時，頁面外層已經是 `ScrollPane`，直接繼續新增節點即可。
-- 使用 `Widgets.row` / `column` 控制間距，不要寫死畫素寬度。
-- 需要主題色時優先用 `Widgets.primaryButton`；自訂顏色請考慮深色模式。
+- 頁面從 `view.header(...)` 開始，保持標題層級一致；主要內容放進 `Widgets.card(...)`。
+- 一屏內容過多時，頁面外層已是 `ScrollPane`，直接繼續新增節點即可。
+- 用 `Widgets.row` / `column` 控制間距，不要寫死畫素寬度；主題色優先用 `Widgets.primaryButton`，自訂顏色考慮深色模式。
 - 不要在 JavaFX 執行緒裡做長任務；用背景執行緒 + `Platform.runLater`。

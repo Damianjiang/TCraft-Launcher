@@ -10,8 +10,7 @@ The example adds a page, a title-bar button and a command.
 ## Prepare
 
 - JDK 17 or newer (`javac -version`).
-- JavaFX 17 SDK, needed to compile against JavaFX types: [openjfx.io](https://openjfx.io/).
-  You can also use the JavaFX jars that the launcher downloads to `.tcl/dependencies/` on first launch.
+- JavaFX 17 SDK: [openjfx.io](https://openjfx.io/), or the JavaFX jars the launcher downloads to `.tcl/dependencies/` on first launch.
 - A `TCraftLauncher.jar` (the jar from Releases, or a local `dist/TCraftLauncher.jar`).
 
 ## 1. Write plugin.json
@@ -29,7 +28,7 @@ The example adds a page, a title-bar button and a command.
 }
 ```
 
-`main` is the fully qualified entry class. Omit the package prefix when there is no package.
+`main` is the fully qualified entry class; omit the package prefix when there is no package.
 
 ## 2. Write the entry class
 
@@ -50,7 +49,7 @@ public class HelloPlugin implements TcraftPlugin {
 
         ctx.ui().page("main", "Hello Page", "puzzle", view -> {
             view.header("Hello Plugin", "This page is drawn entirely by the plugin.");
-            Label text = Widgets.text("Put any JavaFX control here, or use Widgets to keep the launcher style.");
+            Label text = Widgets.text("Use any JavaFX control, or Widgets to keep the launcher style.");
             text.setWrapText(true);
             view.add(text);
 
@@ -79,8 +78,7 @@ The builder may return a node, or return `null` and call `view.add(...)` itself.
 
 ## 3. Compile
 
-Put `TCraftLauncher.jar` and the JavaFX SDK `lib` directory on the classpath.
-**Use a semicolon on Windows and a colon on macOS / Linux.**
+Put `TCraftLauncher.jar` and the JavaFX SDK `lib` directory on the classpath. **Use a semicolon on Windows and a colon on macOS / Linux.**
 
 ### Windows PowerShell
 
@@ -109,13 +107,10 @@ jar --create --file hello.jar -C out .
 ```
 
 ::: tip Do not want to download the JavaFX SDK?
-After the launcher's first run, JavaFX is downloaded to `.tcl/dependencies/<platform>/openjfx/`:
-`win` on Windows, `mac` on Intel macOS, `mac-aarch64` on Apple Silicon,
-`linux` on Linux x64 and `linux-aarch64` on Linux ARM64.
-Adding every `javafx-*.jar` in that directory to the classpath works the same way.
+After the launcher's first run, JavaFX is downloaded to `.tcl/dependencies/<platform>/openjfx/` (`win` / `mac` / `mac-aarch64` / `linux` / `linux-aarch64`); add the `javafx-*.jar` files there to the classpath.
 :::
 
-## 4. Pack an importable plugin
+## 4. Pack, import and verify
 
 Create a directory and put the manifest and jar inside:
 
@@ -127,12 +122,9 @@ demo-hello/
 
 Compress it as `demo-hello.zip`, or copy the directory to `.tcl/plugins/demo.hello/`.
 
-## 5. Import and verify
-
-1. Open More → Plugins. For a manually copied plugin, click Refresh.
-2. Click Import plugin, choose `demo-hello.zip` and confirm the security prompt. A successful import shows Plugin imported.
-3. The Hello Page entry appears in the left column of More; open it to see the plugin UI.
-4. A star button appears in the top-right; click it to open the greeting dialog.
+1. Open More → Plugins; for a manually copied plugin, click Refresh.
+2. Click Import plugin, choose `demo-hello.zip` and confirm the security prompt.
+3. The Hello Page entry appears in the left column of More; the star button in the top-right opens the greeting dialog.
 
 The log `.tcl/log/launcher.log` should contain:
 
@@ -140,7 +132,7 @@ The log `.tcl/log/launcher.log` should contain:
 [plugin][demo.hello] loaded Hello Plugin 1.0.0
 ```
 
-## Three package forms
+## Package forms
 
 See [plugin.json manifest](/en/manifest) for the differences between a directory plugin, a single jar and a zip import.
 

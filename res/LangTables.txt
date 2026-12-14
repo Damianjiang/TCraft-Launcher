@@ -1895,6 +1895,8 @@ OpenJFX 17 没有 32 位 Linux 原生包。请安装 64 位 Java 后重新启动
 游戏版本安装失败	Game version install failed	遊戲版本安裝失敗
 整合包内容已就绪，游戏版本未装完	Modpack content is ready, but the game version is not fully installed	整合包內容已就緒，遊戲版本未裝完
 整合包安装完成	Modpack installed	整合包安裝完成
+整合包版本文件写入失败	Failed to write the modpack version file	整合包版本檔案寫入失敗
+整合包安装未完成	Modpack installation incomplete	整合包安裝未完成
 项目分类获取失败（id=%s）：%s	Failed to fetch project categories (id=%s): %s	專案分類取得失敗（id=%s）：%s
 整合包清单文件过大：%s（%d 字节）	The modpack manifest is too large: %s (%d bytes)	整合包清單檔案過大：%s（%d 位元組）
 整合包清单 JSON 损坏：%s，%s	The modpack manifest JSON is corrupt: %s, %s	整合包清單 JSON 損壞：%s，%s

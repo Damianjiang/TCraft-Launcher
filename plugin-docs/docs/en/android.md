@@ -28,7 +28,7 @@ The beta may have issues. Include the version, device model, Android version and
 - `api = 2` portable plugins: import, enable, disable and delete on desktop and Android; pages and commands render natively and only use declared permissions.
 - `api = 1` code plugins: desktop only; Android marks them Desktop only and cannot enable them.
 
-Fields, limits and actions are in [Portable plugins (API v2)](/en/portable). Interfaces and limits follow the actual client version.
+Fields, limits and actions are in [Portable plugins (API v2)](/en/portable); interfaces and limits follow the actual client version.
 
 ## Branches
 
@@ -50,10 +50,8 @@ Requires JDK 17+ and Android SDK 35. Run in the repository `Android/` directory:
 
 Use `gradlew.bat` on Windows. Output: `app/build/outputs/apk/debug/app-debug.apk`.
 
-- Only `arm64-v8a` is packaged; x86 emulators cannot install it
-- `app/src/main/assets` contains the JRE and renderer libraries and is large; these are required at runtime
-- The beta uses a debug signature; the release signature is configured separately for a stable release
-- The local SDK path goes in `local.properties`, which is not committed
+- Only `arm64-v8a` is packaged; x86 emulators cannot install it. `app/src/main/assets` contains the JRE and renderer libraries and is large; these are required at runtime.
+- The beta uses a debug signature; the release signature is configured separately for a stable release. The local SDK path goes in `local.properties`, which is not committed.
 
 ## Request identifiers and per-platform UA
 
@@ -66,19 +64,14 @@ Requests made by plugin `http` actions carry a User-Agent that differs by platfo
 
 ## Versions and releases
 
-- Android uses its own version numbers; beta tags are `vX.Y.Z-android` and marked pre-release
-- Release assets are the APK and its `.sha256`
-- The first beta is `v1.0.0-android`; desktop `v1.0.0` is unaffected
+- Android uses its own version numbers; beta tags are `vX.Y.Z-android` and marked pre-release. Release assets are the APK and its `.sha256`.
+- The first beta is `v1.0.0-android`; desktop `v1.0.0` is unaffected.
 
 ## License
 
-The Android client is licensed under GNU GPLv3; see `Android/LICENSE`, and `Android/NOTICE.md` for third-party components.
-
-Desktop, documentation and website at the repository root remain MIT.
+The Android client is licensed under GNU GPLv3; see `Android/LICENSE`, and `Android/NOTICE.md` for third-party components. Desktop, documentation and website at the repository root remain MIT.
 
 ## Contributing
 
-- Commit messages use `module: short Chinese sentence`, for example `安卓：补齐实例名称输入`
-- Do not commit build output, logs, screenshots, `local.properties`, signing files or APKs
-- New or changed comments use concise English single-line `//`
-- Full rules: [CONTRIBUTING](https://github.com/Damianjiang/TCraft-Launcher/blob/android/CONTRIBUTING.md); downloads: [Releases](https://github.com/Damianjiang/TCraft-Launcher/releases)
+- Commit messages use `module: short Chinese sentence`, for example `安卓：补齐实例名称输入`; do not commit build output, logs, screenshots, `local.properties`, signing files or APKs.
+- New or changed comments use concise English single-line `//`. Full rules: [CONTRIBUTING](https://github.com/Damianjiang/TCraft-Launcher/blob/android/CONTRIBUTING.md); downloads: [Releases](https://github.com/Damianjiang/TCraft-Launcher/releases).

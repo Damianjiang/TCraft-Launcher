@@ -40,12 +40,15 @@ features:
     details: 宣告式頁面與指令，電腦版與 Android 版共用，依宣告權限執行。
 ---
 
+## 是什麼
+
+外掛分兩類：API v1 是桌面 JavaFX 程式碼外掛，僅電腦版；API v2 是可攜宣告式外掛，電腦版與 Android 版共用。
+
 ## 最短路徑
 
-1. 撰寫 `plugin.json`，宣告 `id`、`name`、`version`、`main`、`api`。
-2. 實作 `TcraftPlugin.onLoad(PluginContext ctx)`，註冊頁面、按鈕或指令。
-3. 編譯成 jar，與清單一起打包成 zip，在「更多 → 外掛」匯入。
-4. 日誌出現 `[外掛][id] 已載入` 即完成。
+1. 撰寫 `plugin.json`，宣告 `id`、`name`、`version` 與 `main`/`api`。
+2. v1 實作 `TcraftPlugin.onLoad(PluginContext ctx)`；v2 撰寫頁面 JSON 與指令宣告。
+3. 打成 zip 在「更多 → 外掛」匯入；日誌出現 `[外掛][id] 已載入` 即完成。
 
 ## 能力速查
 

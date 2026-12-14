@@ -12,8 +12,7 @@ import tcraft.api.*;
 ```
 
 ::: tip 稳定性
-`tcraft.api` 下的类是稳定接口。`tcraft` 包下的其他类属于启动器内部实现，插件可以读取但不保证长期不变；
-长期功能请优先使用 `ctx` 暴露的方法。
+`tcraft.api` 下的类是稳定接口；`tcraft` 包下的其他类属于启动器内部实现，不保证长期不变，长期功能优先使用 `ctx` 暴露的方法。
 :::
 
 ::: warning 线程模型
@@ -195,7 +194,7 @@ ws.send("hello");
 
 ## Processes
 
-`ctx.processes()` 用于执行外部程序。`run` 会阻塞，放在 `ctx.scheduler().async(...)` 里。
+`ctx.processes()` 执行外部程序。`run` 会阻塞，放在 `ctx.scheduler().async(...)` 里。
 
 | 方法 | 返回 | 说明 |
 | --- | --- | --- |
@@ -207,9 +206,7 @@ ws.send("hello");
 | `run(command, timeout)` | `Result` | 命令列表版本 |
 | `close()` | `void` | 终止该插件启动的全部进程 |
 
-`Processes.Result` 字段：`exitCode`、`stdout`、`stderr`、`timedOut`、`durationMs`；
-`success()` 表示未超时且退出码为 0。`stdout`/`stderr` 在 macOS/Linux 按 UTF-8 解码，
-Windows 按 `native.encoding` 解码，避免 `cmd.exe` 的中文输出乱码。
+`Processes.Result` 字段：`exitCode`、`stdout`、`stderr`、`timedOut`、`durationMs`；`success()` 表示未超时且退出码为 0。`stdout`/`stderr` 在 macOS/Linux 按 UTF-8 解码，Windows 按 `native.encoding` 解码。
 
 ```java
 ctx.scheduler().async(() -> {
@@ -224,10 +221,7 @@ ctx.scheduler().async(() -> {
 
 ## Desktop
 
-`ctx.desktop()` 通过 `java.awt.Robot` 操作真实桌面。所有鼠标/键盘方法都可能影响用户当前操作，
-执行前应先 `ctx.dialogs().confirmDanger(...)`。桌面能力不是所有机器都可用：无图形环境的
-服务器、部分未启用 XTEST 的 Linux X11、Wayland 受限会话都可能让第一次调用抛出异常，
-插件必须允许失败并提示用户。
+`ctx.desktop()` 通过 `java.awt.Robot` 操作真实桌面。鼠标/键盘方法可能影响用户当前操作，执行前先 `ctx.dialogs().confirmDanger(...)`。无图形环境的服务器、部分未启用 XTEST 的 Linux X11、Wayland 受限会话都可能让第一次调用抛出异常，插件必须允许失败并提示用户。
 
 | 方法 | 说明 |
 | --- | --- |
@@ -394,11 +388,8 @@ StackPane.setAlignment(badge, Pos.BOTTOM_LEFT);
 root.getChildren().add(badge);
 ```
 
-这种方式可以改任何布局、样式和交互，但也可能影响启动器内置界面。请给节点设置唯一的
-style class 或 id，并在 `onDisable()` 中清理自己添加的节点。
+这种方式可以改任何布局、样式和交互，但也可能影响启动器内置界面。给节点设置唯一的 style class 或 id，并在 `onDisable()` 中清理自己添加的节点。
 
 ## 安全边界
 
-插件与启动器同进程，拥有和启动器相同的文件、网络、进程和桌面权限；启动器只隔离类加载器，
-不提供安全沙箱。安装前确认来源可信。涉及删除文件、执行命令、控制鼠标键盘、上传数据时，
-插件必须自己弹出确认，并把危险操作限制在用户明确选择的范围内。
+插件与启动器同进程，拥有和启动器相同的文件、网络、进程和桌面权限；启动器只隔离类加载器，不提供安全沙箱。安装前确认来源可信。涉及删除文件、执行命令、控制鼠标键盘、上传数据时，插件必须自行弹出确认，并把危险操作限制在用户明确选择的范围内。

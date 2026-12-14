@@ -10,8 +10,7 @@ description: 用 TCraft Launcher 的 JavaFX 外掛 API 建立頁面、標題列�
 ## 準備
 
 - JDK 17 以上（`javac -version`）。
-- JavaFX 17 SDK，編譯需要 JavaFX 型別：[openjfx.io](https://openjfx.io/)。
-  也可直接用啟動器首次啟動後下載到 `.tcl/dependencies/` 的 JavaFX jar。
+- JavaFX 17 SDK：[openjfx.io](https://openjfx.io/)，也可用啟動器首次啟動後下載到 `.tcl/dependencies/` 的 JavaFX jar。
 - `TCraftLauncher.jar`（Releases 的 jar，或本地 `dist/TCraftLauncher.jar`）。
 
 ## 一、寫 plugin.json
@@ -79,8 +78,7 @@ builder 可回傳節點，也可回傳 `null` 後自行 `view.add(...)`。
 
 ## 三、編譯
 
-把 `TCraftLauncher.jar` 和 JavaFX SDK 的 `lib` 目錄放進 classpath。
-**Windows 用分號，macOS / Linux 用冒號。**
+把 `TCraftLauncher.jar` 和 JavaFX SDK 的 `lib` 目錄放進 classpath。**Windows 用分號，macOS / Linux 用冒號。**
 
 ### Windows PowerShell
 
@@ -109,13 +107,10 @@ jar --create --file hello.jar -C out .
 ```
 
 ::: tip 不想下載 JavaFX SDK
-啟動器首次啟動後會把 JavaFX 下載到 `.tcl/dependencies/<平臺>/openjfx/`：
-Windows 為 `win`、Intel macOS 為 `mac`、Apple Silicon 為 `mac-aarch64`、
-Linux x64 為 `linux`、Linux ARM64 為 `linux-aarch64`。
-把該目錄所有 `javafx-*.jar` 加入 classpath 即可。
+啟動器首次啟動後，JavaFX 下載到 `.tcl/dependencies/<平臺>/openjfx/`（`win` / `mac` / `mac-aarch64` / `linux` / `linux-aarch64`），把其中的 `javafx-*.jar` 加入 classpath 即可。
 :::
 
-## 四、打包成可匯入外掛
+## 四、打包、匯入並確認
 
 建立目錄，放入清單和 jar：
 
@@ -127,12 +122,9 @@ demo-hello/
 
 壓縮成 `demo-hello.zip`，或把目錄複製到 `.tcl/plugins/demo.hello/`。
 
-## 五、匯入並確認
-
-1. 開啟「更多 → 外掛」。手動複製的外掛先按「重新整理」。
-2. 按「匯入外掛」，選 `demo-hello.zip`，確認安全提示。成功會顯示「外掛已匯入」。
-3. 「更多」左欄出現「Hello 頁面」，點開即可看到外掛介面。
-4. 右上角出現星形按鈕，點擊會開啟招呼對話框。
+1. 開啟「更多 → 外掛」；手動複製的外掛先按「重新整理」。
+2. 按「匯入外掛」，選 `demo-hello.zip`，確認安全提示。
+3. 「更多」左欄出現「Hello 頁面」，右上角星形按鈕點擊開啟招呼對話框。
 
 日誌 `.tcl/log/launcher.log` 應出現：
 
@@ -140,7 +132,7 @@ demo-hello/
 [外掛][demo.hello] 已載入 Hello 外掛 1.0.0
 ```
 
-## 三種封裝形態
+## 封裝形態
 
 目錄外掛、單一 jar、zip 匯入的差異見 [plugin.json 清單](/zh-tw/manifest)。
 

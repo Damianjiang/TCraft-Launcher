@@ -28,7 +28,7 @@ TCraft Launcher 安卓版使用 Kotlin 與 Jetpack Compose 編寫，面向 Andro
 - `api = 2` 可攜外掛：電腦版與安卓版均可匯入、啟用、停用、刪除，頁面與指令由原生渲染，只使用宣告過的權限。
 - `api = 1` 程式碼外掛：僅桌面版，安卓端辨識為「僅桌面」，不可啟用。
 
-可攜外掛的欄位、限額與動作見 [可攜外掛（API v2）](/zh-tw/portable)。介面與限制以客戶端實際版本為準。
+欄位、限額與動作見 [可攜外掛（API v2）](/zh-tw/portable)，介面與限制以客戶端實際版本為準。
 
 ## 分支
 
@@ -50,35 +50,28 @@ TCraft Launcher 安卓版使用 Kotlin 與 Jetpack Compose 編寫，面向 Andro
 
 Windows 使用 `gradlew.bat`。產物位於 `app/build/outputs/apk/debug/app-debug.apk`。
 
-- 只打包 `arm64-v8a`，x86 模擬器無法安裝
-- `app/src/main/assets` 內含 JRE 與渲染執行庫，體積較大，屬於執行必需資源
-- 測試版使用除錯簽名，正式簽名在釋出正式版時單獨設定
-- 本機 SDK 路徑寫在 `local.properties`，該檔案不入庫
+- 只打包 `arm64-v8a`，x86 模擬器無法安裝；`app/src/main/assets` 內含 JRE 與渲染執行庫，屬執行必需資源。
+- 測試版使用除錯簽名，正式簽名在釋出正式版時單獨設定；本機 SDK 路徑寫在 `local.properties`，該檔案不入庫。
 
 ## 請求標識與分端說明
 
-外掛 `http` 動作發出的請求，依端別使用不同的 User-Agent：
+外掛 `http` 動作發出的請求按端區分 User-Agent：
 
 - 電腦版：`TCraft-Launcher/<version>`
 - Android 版：`TCraft-Launcher-Android/<version>`
 
-其中 `<version>` 為目前用戶端版本號。
+`<version>` 為目前客戶端版本號。
 
 ## 版本與釋出
 
-- 安卓版使用獨立版本號，測試版標籤為 `vX.Y.Z-android`，在 Release 中標記為預釋出
-- Release 資產為 APK 與對應 `.sha256`
-- 首個測試版為 `v1.0.0-android`，桌面版的 `v1.0.0` 標籤不受影響
+- 安卓版使用獨立版本號，測試版標籤為 `vX.Y.Z-android`，在 Release 中標記為預釋出；Release 資產為 APK 與對應 `.sha256`。
+- 首個測試版為 `v1.0.0-android`，桌面版的 `v1.0.0` 標籤不受影響。
 
 ## 許可證
 
-安卓客戶端整體按 GNU GPLv3 釋出，完整文字見 `Android/LICENSE`，第三方元件與來源見 `Android/NOTICE.md`。
-
-倉庫根目錄的桌面版、文件站與官網仍按 MIT 許可證釋出。
+安卓客戶端整體按 GNU GPLv3 釋出，完整文字見 `Android/LICENSE`，第三方元件與來源見 `Android/NOTICE.md`。倉庫根目錄的桌面版、文件站與官網仍按 MIT 許可證釋出。
 
 ## 參與開發
 
-- 提交資訊使用 `模組：中文短句`，例如 `安卓：補齊實例名稱輸入`
-- 不提交構建產物、日誌、截圖、`local.properties`、簽名檔案和 APK
-- 新增或修改的註釋使用精簡英文 `//` 單行
-- 完整規則見 [貢獻指南](https://github.com/Damianjiang/TCraft-Launcher/blob/android/CONTRIBUTING.md)，下載見 [Releases](https://github.com/Damianjiang/TCraft-Launcher/releases)
+- 提交資訊使用 `模組：中文短句`，例如 `安卓：補齊實例名稱輸入`；不提交構建產物、日誌、截圖、`local.properties`、簽名檔案和 APK。
+- 新增或修改的註釋使用精簡英文 `//` 單行；完整規則見 [貢獻指南](https://github.com/Damianjiang/TCraft-Launcher/blob/android/CONTRIBUTING.md)，下載見 [Releases](https://github.com/Damianjiang/TCraft-Launcher/releases)。

@@ -9,14 +9,7 @@ description: 可匯入的 TCraft Launcher 外掛範例、可攜外掛範本與�
 
 [下載 hello-plugin.zip](https://damianjiang.github.io/TCraft-Launcher/wiki/examples/hello-plugin.zip){target="_blank"}
 
-這個包包含 `plugin.json` 和一個 `hello.jar`，匯入後可以立即看到：
-
-- 「更多」裡新增「Hello 頁面」
-- 標題欄多一個星形按鈕
-- 「更多 → 實用工具」多一個「Hello 按鈕」
-- 首頁出現「外掛擴充套件」卡片
-- 右下角出現懸浮按鈕
-- 指令 `hello.say` 出現在全域性搜尋和外掛詳情中
+包內含 `plugin.json` 和一個 `hello.jar`，匯入後可以看到：「更多」新增「Hello 頁面」，標題欄星形按鈕，「實用工具」「首頁外掛擴充」卡片、右下角懸浮按鈕，指令 `hello.say` 出現在全域搜尋和外掛詳情中。
 
 原始碼：[HelloPlugin.java](https://damianjiang.github.io/TCraft-Launcher/wiki/examples/HelloPlugin.java){target="_blank"} ·
 清單：[plugin.json](https://damianjiang.github.io/TCraft-Launcher/wiki/examples/plugin.json){target="_blank"}
@@ -215,7 +208,7 @@ public void onLoad(PluginContext ctx) {
     ctx.ui().toolButton("開啟自訂視窗", () -> {
         var card = Widgets.card("自訂視窗");
         card.setPrefWidth(420);
-        card.add(Widgets.text("這裡可以放任意 JavaFX 內容。"));
+        card.add(Widgets.text("可放任意 JavaFX 內容。"));
         card.add(Widgets.row(10,
                 Widgets.primaryButton("關閉", ctx.dialogs()::close)));
         ctx.dialogs().custom(card);
@@ -231,10 +224,7 @@ my-plugin/
 └── my-plugin.jar
 ```
 
-壓縮成 zip 後，在「更多 → 外掛 → 匯入外掛」選擇它。
-也可以把整個目錄複製到 `.tcl/plugins/<id>/`，然後在外掛頁點「重新整理」。
-
-編譯指令見[五分鐘寫出第一個外掛](/zh-tw/guide)。
+壓縮成 zip 後在「更多 → 外掛 → 匯入外掛」選擇，或把目錄複製到 `.tcl/plugins/<id>/` 後點「重新整理」。編譯指令見[五分鐘寫出第一個外掛](/zh-tw/guide)。
 
 ## 除錯清單
 

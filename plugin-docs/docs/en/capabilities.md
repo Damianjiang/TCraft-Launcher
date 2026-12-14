@@ -5,7 +5,7 @@ description: Map plugin tasks to the TCraft Launcher API, with network, process,
 
 # Network, system and desktop
 
-A lookup table for "what should I call to do this?" All signatures are in the [API reference](/en/api).
+Map tasks to the API; method signatures are in the [API reference](/en/api).
 
 ::: danger Permission boundary
 Plugins run inside the launcher process with the same file, network, process and desktop permissions; there is no sandbox.
@@ -58,8 +58,7 @@ ctx.scheduler().async(() -> {
 });
 ```
 
-`post` times out after 30 s by default; downloads after 5 minutes. `request` supports any HTTP method, but URLs must be `http/https`.
-WebSocket allows only `ws/wss`.
+`post` times out after 30 s by default, downloads after 5 minutes; `request` supports any HTTP method, URLs only `http/https`, WebSocket only `ws/wss`.
 
 ## Run a command and capture output
 
@@ -72,9 +71,7 @@ ctx.scheduler().async(() -> {
 });
 ```
 
-`run(String)` uses `cmd.exe /c` on Windows and `/bin/sh -c` on macOS/Linux; `run(List<String>)` skips the shell.
-`Result` exposes `exitCode`, `stdout`, `stderr`, `timedOut`, `durationMs` and `success()`.
-Output decodes as UTF-8 on macOS/Linux and `native.encoding` on Windows.
+`run(String)` uses `cmd.exe /c` on Windows and `/bin/sh -c` on macOS/Linux; `run(List<String>)` skips the shell. `Result` exposes `exitCode`, `stdout`, `stderr`, `timedOut`, `durationMs` and `success()`; output decodes as UTF-8 on macOS/Linux and `native.encoding` on Windows.
 
 ::: warning
 Never concatenate user input into a shell command. Use command lists such as `start(List.of("git", "status"))`,
@@ -90,11 +87,7 @@ ctx.files().writeText(data.resolve("config.json"), json);
 String saved = ctx.files().readText(data.resolve("config.json"));
 ```
 
-`ctx.files().deleteRecursive(path)` deletes a whole tree without following symlinks; before calling it, make sure
-the path is inside `ctx.dataDir()` or a location the user explicitly chose.
-
-`ctx.dialogs().chooseFile(...)`, `chooseFiles(...)`, `saveFile(...)` and `chooseFolder(...)`
-open native pickers; cancel returns `null` or an empty list.
+`deleteRecursive(path)` deletes a whole tree without following symlinks; before calling it, make sure the path is inside `ctx.dataDir()` or a location the user explicitly chose. `chooseFile(...)`, `chooseFiles(...)`, `saveFile(...)` and `chooseFolder(...)` open native pickers; cancel returns `null` or an empty list.
 
 ## System information and clipboard
 
@@ -106,13 +99,11 @@ ctx.system().clipboard(info);
 ctx.system().notify("System info", "Copied to clipboard");
 ```
 
-`SystemInfo` also provides `env()`, `property()`, `home()`, `workingDir()`, `tempDir()`, `maxMemory()`,
-`freeMemory()`, `openUrl()`, `open()`, `openFolder()` and `beep()`.
+`SystemInfo` also provides `env()`, `property()`, `home()`, `workingDir()`, `tempDir()`, `maxMemory()`, `freeMemory()`, `openUrl()`, `open()`, `openFolder()` and `beep()`.
 
 ## Screenshots, mouse and keyboard
 
-Desktop control depends on a graphical session; headless machines, some Linux X11 sessions without XTEST and
-restricted Wayland sessions may fail immediately. Wrap calls in `try/catch` and tell the user to use a desktop session.
+Desktop control depends on a graphical session; headless machines, some Linux X11 sessions without XTEST and restricted Wayland sessions may fail immediately. Wrap calls in `try/catch` and tell the user to use a desktop session.
 
 ```java
 ctx.dialogs().confirmDanger("Desktop control", "The mouse will move and text will be typed. Continue?", () -> {
@@ -126,11 +117,7 @@ ctx.dialogs().confirmDanger("Desktop control", "The mouse will move and text wil
 });
 ```
 
-Key names include `ENTER`, `TAB`, `ESC`, `SPACE`, `BACKSPACE`, `DELETE`, arrow keys, `HOME`, `END`,
-`PAGEUP`, `PAGEDOWN`, `CTRL`, `SHIFT`, `ALT`, `META`, `F1`–`F12`, and single characters.
-Use `META` for Command on macOS; do not hard-code `CTRL` for copy/paste shortcuts.
-`typeText` presses lowercase letters, digits, space, Tab and newline directly; uppercase, punctuation and CJK
-use clipboard paste and restore the previous clipboard text afterwards.
+Key names include `ENTER`, `TAB`, `ESC`, `SPACE`, `BACKSPACE`, `DELETE`, arrow keys, `HOME`, `END`, `PAGEUP`, `PAGEDOWN`, `CTRL`, `SHIFT`, `ALT`, `META`, `F1`–`F12`, and single characters. Use `META` for Command on macOS; `typeText` presses lowercase letters, digits, space, Tab and newline directly, uppercase, punctuation and CJK use clipboard paste and restore the previous clipboard.
 
 ## Background tasks and polling
 
@@ -165,11 +152,4 @@ ctx.events().on("aidesk.status", event -> {
 });
 ```
 
-Custom events broadcast to every enabled plugin, including the sender. Prefix event names with the plugin id.
-
-## Not available
-
-- No sandbox, permission prompt or network domain allow-list; plugins share the launcher's permissions.
-- No FXML or WebView modules; only `javafx.controls`, `javafx.graphics` and `javafx.media` load by default.
-- No privilege escalation API; a plugin must start its own system process for administrator operations.
-- No online plugin marketplace protocol; installs use zip import or directory copy.
+Custom events broadcast to every enabled plugin (including the sender); prefix event names with the plugin id.

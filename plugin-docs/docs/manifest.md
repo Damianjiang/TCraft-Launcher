@@ -51,7 +51,7 @@
   "icon": "assets/icon.png",
   "thumbnail": "assets/cover.png",
   "main": "com.example.stats.StatsPlugin",
-  "website": "https://example.com/tcl-stats",
+  "website": "https://example.com/stats",
   "api": 1,
   "onInstall": ["stats.welcome"]
 }
@@ -59,24 +59,21 @@
 
 ## 校验规则（API v1）
 
-启动器会在加载前检查：
+加载前检查：
 
-- `id` 非空且符合命名规则；同一个 `id` 只允许一个插件，重复时后发现的会标记为「加载失败」。
+- `id` 非空且符合命名规则；同一个 `id` 只允许一个插件，重复时后发现的标记为「加载失败」。
 - `name`、`version`、`main` 不能为空。
 - `api` 不得超过客户端支持版本（当前为 `1`）。
 - `main` 类必须能被实例化，并且实现 `TcraftPlugin`。
 
-任何一项失败，插件会出现在「更多 → 插件」里并标记为「加载失败」，详情中给出具体原因。
-
-`api = 2` 便携插件的校验规则见 [便携插件（API v2）](/portable#限额) 与 [权限与动作](/portable#权限与动作)。
+任何一项失败，插件在「更多 → 插件」里标记为「加载失败」，详情给出具体原因。`api = 2` 便携插件的校验规则见 [便携插件（API v2）](/portable#限额) 与 [权限与动作](/portable#权限与动作)。
 
 ## 图标与缩略图
 
 `icon` 支持两种写法：
 
 1. **内置图标名**：`puzzle`、`star`、`package`、`folder-open`、`power`、`info`、`refresh-cw`、`trash-2`、`triangle-alert` 等。
-2. **相对图片路径**：相对于插件根目录，例如 `icon.png`、`assets/logo.jpg`；目录插件和单 jar 插件都支持。
-   支持 `.png`、`.jpg`、`.jpeg`、`.gif`、`.bmp`、`.webp`，单张图片不超过 8 MB。
+2. **相对图片路径**：相对于插件根目录，例如 `icon.png`、`assets/logo.jpg`；目录插件和单 jar 插件都支持。支持 `.png`、`.jpg`、`.jpeg`、`.gif`、`.bmp`、`.webp`，单张图片不超过 8 MB。
 
 ```json
 {
@@ -92,8 +89,7 @@
 | 列表小图标 | `icon.png`、`icon.jpg`、`icon.jpeg`、`icon.gif`、`icon.webp`、`logo.png` |
 | 详情缩略图 | `thumbnail.png`、`preview.png`、`cover.png`、`icon.png`、`logo.png` |
 
-`thumbnail` 也接受别名 `preview`。图片路径不能以 `/` 开头，也不能包含 `..`；
-缩略图只在插件详情里展示，不占用列表行的高度。
+`thumbnail` 也接受别名 `preview`。图片路径不能以 `/` 开头，也不能包含 `..`；缩略图只在详情里展示，不占用列表行高度。
 
 ## 目录插件与单 jar（API v1）
 
@@ -109,13 +105,13 @@ API v1 代码插件：
 
 - 最多 4096 个文件，解压后不超过 512 MB。
 - 禁止 `../` 路径穿越。
-- 同 `id` 已存在时会提示覆盖；覆盖安装会先卸载旧插件再删除旧目录。
+- 同 `id` 已存在时提示覆盖；覆盖安装先卸载旧插件再删除旧目录。
 
 API v2 便携插件：zip 压缩后 ≤ 2 MiB，解压后 ≤ 2 MiB，文件数 ≤ 256；禁止可执行文件与路径穿越。完整规则见 [便携插件（API v2）](/portable#包结构与安装位置)。
 
 ## 依赖 jar
 
-目录插件可以把依赖放在插件根目录或 `lib/`，启动器会把它们全部加入同一个类加载器：
+目录插件可以把依赖放在插件根目录或 `lib/`，启动器把它们全部加入同一个类加载器：
 
 ```text
 plugins/com.example.stats/
@@ -128,10 +124,9 @@ plugins/com.example.stats/
 
 ::: warning
 不要把启动器自带的 `tcraft.api` 或 JavaFX 打包进插件，类加载器会优先使用启动器提供的版本。
-如果插件自带同名类，可能产生冲突。依赖第三方库时建议放到 `lib/`，不要 shaded 进入口 jar。
+如果插件自带同名类，可能产生冲突。第三方库建议放到 `lib/`，不要 shaded 进入口 jar。
 :::
 
 ## 清单版本与更新
 
-插件更新时递增 `version`；启动器按 `id` 判断是否为同一个插件。覆盖安装后，`.tcl/plugins/.data/<id>/`
-中的配置与存储会保留，卸载插件时数据目录也不会自动删除。
+插件更新时递增 `version`；启动器按 `id` 判断是否为同一个插件。覆盖安装后，`.tcl/plugins/.data/<id>/` 中的配置与存储会保留，卸载插件时数据目录也不会自动删除。
