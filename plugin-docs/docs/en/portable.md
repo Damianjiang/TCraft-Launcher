@@ -173,7 +173,7 @@ Static validation: any action type used by `source`, widgets or commands must ha
 | `api=1` | Loaded as a JavaFX plugin | Shows Desktop only, cannot enable |
 | `api=2` | Parses pages and registers sidebar pages and commands | Same |
 | Import zip | File picker / drag and drop | System file picker (`application/zip`, `application/octet-stream`) |
-| Import preview | Name, version, ID, format, permissions, overwrite warning | Same |
+| Import preview | Name, version, ID, format, permissions, overwrite warning | Asks to overwrite when the `id` exists, without a detail preview |
 | Management | Enable / disable / delete / view commands | Same |
 | Page entry | More, left column, key `plugin:<pluginId>:<pageId>` | Plugins section, same key format |
 | Commands | Global command table, run from details | Listed in details, Run executes the action |
@@ -184,7 +184,7 @@ Page keys always use `plugin:<pluginId>:<pageId>`.
 
 ## Import, enable, disable and delete
 
-- Import: one package at a time; preview name, version, ID, format and permissions; an existing `id` asks to overwrite, and overwrite uninstalls the old plugin and removes its directory first.
+- Import: one package at a time; on desktop the name, version, ID, format and permissions are previewed; an existing `id` asks to overwrite. Overwrite uninstalls the old plugin, then replaces its directory.
 - Enable: toggle in plugin details; pages and commands are registered.
 - Disable: unregister pages and commands, keep storage.
 - Delete: remove `plugins/<id>`, keep storage under `.data/<id>`.
