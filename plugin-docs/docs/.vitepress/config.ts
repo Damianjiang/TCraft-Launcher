@@ -338,8 +338,6 @@ export default defineConfig({
   head: [
     ['link', { rel: 'icon', href: base + 'logo.png' }],
     ['meta', { property: 'og:type', content: 'website' }],
-    ['meta', { property: 'og:title', content: 'TCraft Launcher 插件开发文档站' }],
-    ['meta', { property: 'og:description', content: '用 Java + JavaFX 扩展 TCraft Launcher：页面、命令、网络、文件、进程与桌面控制。' }],
     ['link', { rel: 'preconnect', href: 'https://tcraft.pages.dev' }],
     ['link', { rel: 'dns-prefetch', href: 'https://tcraft.pages.dev' }]
   ],
@@ -370,6 +368,10 @@ export default defineConfig({
       lang: 'zh-CN',
       title: 'TCraft Launcher 插件开发文档站',
       description: 'TCraft Launcher 插件开发文档站：清单、完整 API、网络/系统/桌面能力与可运行示例。',
+      head: [
+        ['meta', { property: 'og:title', content: 'TCraft Launcher 插件开发文档站' }],
+        ['meta', { property: 'og:description', content: '用 Java + JavaFX 扩展 TCraft Launcher：页面、命令、网络、文件、进程与桌面控制。' }]
+      ],
       themeConfig: localeTheme(
         'TCL 插件开发文档站',
         navZh,
@@ -394,6 +396,10 @@ export default defineConfig({
       lang: 'en-US',
       title: 'TCraft Launcher Plugin Docs',
       description: 'TCraft Launcher plugin documentation: manifest, full API, network, system, desktop and runnable examples.',
+      head: [
+        ['meta', { property: 'og:title', content: 'TCraft Launcher Plugin Docs' }],
+        ['meta', { property: 'og:description', content: 'Extend TCraft Launcher with Java + JavaFX: pages, commands, network, files, processes and desktop control.' }]
+      ],
       themeConfig: localeTheme(
         'TCL Plugin Docs',
         navEn,
@@ -418,6 +424,10 @@ export default defineConfig({
       lang: 'zh-TW',
       title: 'TCraft Launcher 外掛開發文件',
       description: 'TCraft Launcher 外掛開發文件：清單、完整 API、網路/系統/桌面能力與可執行範例。',
+      head: [
+        ['meta', { property: 'og:title', content: 'TCraft Launcher 外掛開發文件' }],
+        ['meta', { property: 'og:description', content: '用 Java + JavaFX 擴展 TCraft Launcher：頁面、指令、網路、檔案、行程與桌面控制。' }]
+      ],
       themeConfig: localeTheme(
         'TCL 外掛開發文件',
         navTw,
