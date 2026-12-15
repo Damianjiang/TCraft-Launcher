@@ -71,7 +71,7 @@ Requests made by plugin `http` actions carry a User-Agent that differs by platfo
 
 The Android client is licensed under GNU GPLv3; see `Android/LICENSE`, and `Android/NOTICE.md` for third-party components. Desktop, documentation and website at the repository root remain MIT.
 
-## Contributing
+## Development
 
 - Commit messages use `module: short Chinese sentence`, for example `安卓：补齐实例名称输入`; do not commit build output, logs, screenshots, `local.properties`, signing files or APKs.
-- New or changed comments use concise English single-line `//`. Full rules: [CONTRIBUTING](https://github.com/Damianjiang/TCraft-Launcher/blob/main/CONTRIBUTING.en.md); downloads: [Releases](https://github.com/Damianjiang/TCraft-Launcher/releases).
+- New or changed comments use concise English single-line `//`. downloads: [Releases](https://github.com/Damianjiang/TCraft-Launcher/releases).
