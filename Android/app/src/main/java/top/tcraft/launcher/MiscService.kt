@@ -25,8 +25,6 @@ object MiscService {
         val pageUrl: String = ""
     )
 
-    private var startupChecked = false
-
     fun isNewer(remote: String, current: String): Boolean = compareVersion(remote, current) > 0
 
     private fun compareVersion(remote: String, current: String): Int {
@@ -41,14 +39,6 @@ object MiscService {
             if (left != right) return left.compareTo(right)
         }
         return 0
-    }
-
-    suspend fun startupUpdate(): ApkRelease? {
-        if (startupChecked) return null
-        startupChecked = true
-        if (!LauncherPrefs.settingBool("CheckUpdateOnStartup", true)) return null
-        val release = latestApk() ?: return null
-        return release.takeIf { isNewer(it.version, BuildConfig.VERSION_NAME) }
     }
 
     private fun directorySize(dir: File?): Long {
@@ -118,53 +108,6 @@ object MiscService {
             null
         }.getOrNull()
     }
-
-    suspend fun downloadApk(context: Context, release: ApkRelease, onProgress: (Int) -> Unit): File =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val target = File(context.cacheDir, "update-${release.version}.apk")
-            val connection = NetworkSettings.connection(URL(release.url)).apply {
-                connectTimeout = NetworkSettings.timeoutMs()
-                readTimeout = NetworkSettings.timeoutMs()
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
-                setRequestProperty("Accept", "application/octet-stream")
-            }
-            try {
-                val code = connection.responseCode
-                if (code !in 200..299) throw IllegalStateException("下载失败 HTTP $code")
-                val total = connection.contentLengthLong
-                var read = 0L
-                connection.inputStream.use { input ->
-                    FileOutputStream(target).use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            output.write(buffer, 0, count)
-                            read += count
-                            NetThrottle.throttle(count)
-                            if (total > 0) onProgress(((read * 100) / total).toInt().coerceIn(0, 100))
-                        }
-                    }
-                }
-                if (target.length() < 1024 * 1024) throw IllegalStateException("安装包下载不完整")
-                target
-            } finally {
-                connection.disconnect()
-            }
-        }
-
-    fun installApk(context: Context, file: File): Boolean = runCatching {
-        val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-        )
-        true
-    }.getOrDefault(false)
 
     suspend fun news(): List<NewsItem> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         runCatching {

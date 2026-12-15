@@ -25,6 +25,18 @@ object MusicPlayer {
 
     fun dir(context: Context): File = File(context.filesDir, "TCL/Music")
 
+    // Remote music entries are fetched through the shared Downloader;
+    // files under 6 MB stay on a single connection.
+    suspend fun downloadRemote(url: String, target: File, isCancelled: () -> Boolean = { false }) {
+        target.parentFile?.mkdirs()
+        Downloader.fetch(
+            url = url,
+            target = target,
+            mirrors = emptyList(),
+            isCancelled = isCancelled
+        )
+    }
+
     fun import(context: Context, uris: List<android.net.Uri>): Int {
         var count = 0
         uris.forEach { uri ->

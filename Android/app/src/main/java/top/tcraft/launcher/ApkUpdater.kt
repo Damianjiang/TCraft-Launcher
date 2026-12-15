@@ -6,8 +6,8 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 import java.net.URL
 
 object ApkUpdater {
@@ -16,6 +16,7 @@ object ApkUpdater {
     private const val API_RELEASES = "https://api.github.com/repos/$REPO/releases?per_page=30"
     private const val MIME_APK = "application/vnd.android.package-archive"
     private const val PROVIDER_SUFFIX = ".fileprovider"
+    private const val CACHE_META = "cache.json"
 
     data class Info(
         val versionName: String,
@@ -79,51 +80,67 @@ object ApkUpdater {
         }
     }
 
+    fun cacheDir(context: Context): File = File(context.cacheDir, "update")
+
+    /** Cached APK for this exact release, or null when absent/stale. */
+    fun cachedApk(context: Context, info: Info): File? {
+        val apkUrl = info.apkUrl ?: return null
+        val dir = cacheDir(context)
+        val file = File(dir, "TCraftLauncher-${info.versionName}.apk")
+        if (!file.isFile || file.length() < 256 * 1024) return null
+        val meta = runCatching {
+            JSONObject(File(dir, CACHE_META).readText(Charsets.UTF_8))
+        }.getOrNull() ?: return null
+        if (meta.optString("version") != info.versionName) return null
+        if (meta.optString("url") != apkUrl) return null
+        if (meta.optLong("length", 0L) != file.length()) return null
+        return file
+    }
+
+    fun deleteCached(context: Context) {
+        runCatching { cacheDir(context).deleteRecursively() }
+    }
+
     suspend fun download(
         context: Context,
         info: Info,
-        onProgress: (Float) -> Unit,
+        onProgress: (Float, Long, Int) -> Unit = { _, _, _ -> },
         isCancelled: () -> Boolean = { false }
     ): Result<java.io.File> = withContext(Dispatchers.IO) {
         runCatching {
             val apkUrl = info.apkUrl ?: throw IllegalStateException("该版本未提供安装包")
-            val dir = File(context.cacheDir, "update").apply { mkdirs() }
-            dir.listFiles()?.forEach { runCatching { it.delete() } }
+            val dir = cacheDir(context).apply { mkdirs() }
+            dir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
             val fileName = "TCraftLauncher-${info.versionName}.apk"
             val target = File(dir, fileName)
-            val part = File(dir, "$fileName.part")
-
-            val connection = NetworkSettings.connection(URL(apkUrl)).apply {
-                setRequestProperty("Accept", "application/octet-stream")
-            }
-            try {
-                val code = connection.responseCode
-                if (code !in 200..299) throw IllegalStateException("下载失败 HTTP $code")
-                val total = connection.contentLengthLong
-                var read = 0L
-                FileOutputStream(part).use { output ->
-                    connection.inputStream.use { input ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            if (isCancelled()) throw IllegalStateException("已取消")
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            output.write(buffer, 0, count)
-                            read += count
-                            NetThrottle.throttle(count)
-                            if (total > 0) onProgress((read.toFloat() / total).coerceIn(0f, 1f))
-                        }
-                    }
+            val expectedSha = fetchExpectedSha256(apkUrl, isCancelled)
+            Downloader.fetch(
+                url = apkUrl,
+                target = target,
+                expectedSha256 = expectedSha,
+                mirrors = emptyList(),
+                isCancelled = isCancelled
+            ) { progress ->
+                val fraction = if (progress.total > 0L) {
+                    (progress.bytes.toFloat() / progress.total.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
                 }
-                if (part.length() < 256 * 1024) throw IllegalStateException("安装包下载不完整")
-                verifySha256(part, apkUrl, isCancelled)
-                if (target.exists()) target.delete()
-                if (!part.renameTo(target)) throw IllegalStateException("安装包就位失败")
-                onProgress(1f)
-                target
-            } finally {
-                connection.disconnect()
+                onProgress(fraction, progress.speed, progress.connections)
             }
+            if (target.length() < 256 * 1024) throw IllegalStateException("安装包下载不完整")
+            runCatching {
+                File(dir, CACHE_META).writeText(
+                    JSONObject()
+                        .put("version", info.versionName)
+                        .put("url", apkUrl)
+                        .put("length", target.length())
+                        .toString(),
+                    Charsets.UTF_8
+                )
+            }
+            onProgress(1f, 0L, 0)
+            target
         }.onFailure {
             AppLog.log("ApkUpdater", "download failed: ${it.message}")
             runCatching { File(context.cacheDir, "update").listFiles()?.forEach { it.delete() } }
@@ -163,24 +180,20 @@ object ApkUpdater {
         return 0
     }
 
-    private fun verifySha256(file: File, apkUrl: String, isCancelled: () -> Boolean) {
-        val shaUrl = sha256Url(apkUrl) ?: return
+    private fun fetchExpectedSha256(apkUrl: String, isCancelled: () -> Boolean): String? {
+        val shaUrl = sha256Url(apkUrl) ?: return null
         val expected = try {
             fetchSha256(shaUrl)
         } catch (e: Exception) {
             val code = Regex("HTTP (\\d+)").find(e.message.orEmpty())?.groupValues?.getOrNull(1)
             if (code == "404" || code == "410") {
                 AppLog.log("ApkUpdater", "未提供 SHA-256 摘要，安装包未校验")
-                return
+                return null
             }
             throw IllegalStateException("校验摘要获取失败，已中止安装：${e.message}")
         }
         if (isCancelled()) throw IllegalStateException("已取消")
-        val actual = MiscService.sha256(file)
-        if (!actual.equals(expected, ignoreCase = true)) {
-            runCatching { file.delete() }
-            throw IllegalStateException("SHA-256 校验失败")
-        }
+        return expected
     }
 
     private fun sha256Url(apkUrl: String): String? {

@@ -12,6 +12,18 @@ object WallpaperStore {
     var version by mutableIntStateOf(0)
         private set
 
+    // Remote wallpaper entries are fetched through the shared Downloader;
+    // files under 6 MB stay on a single connection.
+    suspend fun downloadRemote(url: String, target: File, isCancelled: () -> Boolean = { false }) {
+        target.parentFile?.mkdirs()
+        Downloader.fetch(
+            url = url,
+            target = target,
+            mirrors = emptyList(),
+            isCancelled = isCancelled
+        )
+    }
+
     fun dir(context: Context): File = File(context.filesDir, "TCL/Pictures").apply { mkdirs() }
 
     fun list(context: Context): List<File> = dir(context).listFiles()

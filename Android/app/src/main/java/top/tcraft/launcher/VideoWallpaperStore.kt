@@ -11,6 +11,18 @@ object VideoWallpaperStore {
     var version by mutableIntStateOf(0)
         private set
 
+    // Remote video entries are fetched through the shared Downloader;
+    // only files at or above 6 MB split into ranges.
+    suspend fun downloadRemote(url: String, target: File, isCancelled: () -> Boolean = { false }) {
+        target.parentFile?.mkdirs()
+        Downloader.fetch(
+            url = url,
+            target = target,
+            mirrors = emptyList(),
+            isCancelled = isCancelled
+        )
+    }
+
     fun dir(context: Context): File = File(context.filesDir, "TCL/Videos").apply { mkdirs() }
 
     fun list(context: Context): List<File> = dir(context).listFiles()

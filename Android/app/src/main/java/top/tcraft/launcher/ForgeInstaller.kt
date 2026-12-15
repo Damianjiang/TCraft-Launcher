@@ -7,7 +7,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import java.net.URL
 import java.util.zip.ZipFile
 
 object ForgeInstaller {
@@ -245,49 +244,25 @@ object ForgeInstaller {
         return a.compareTo(b)
     }
 
-    private fun download(url: String, target: File) {
+    private suspend fun download(url: String, target: File) {
         val mirror = when {
             url.startsWith(FORGE_MAVEN) -> "https://bmclapi2.bangbang93.com/maven" + url.substring(FORGE_MAVEN.length)
             url.startsWith(NEOFORGE_MAVEN) -> "https://bmclapi2.bangbang93.com/maven" + url.substring(NEOFORGE_MAVEN.length)
             else -> ""
         }
-        val candidates = listOf(mirror, url).filter { it.isNotBlank() }.distinct()
-        var last: Throwable? = null
-        for (candidate in candidates) {
-            try {
-                val connection = NetworkSettings.connection(URL(candidate)).apply {
-                    connectTimeout = NetworkSettings.timeoutMs()
-                    readTimeout = NetworkSettings.timeoutMs()
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
-                }
-                try {
-                    val code = connection.responseCode
-                    if (code !in 200..299) throw IllegalStateException("HTTP $code")
-                    val total = connection.contentLengthLong
-                    val monitorId = DownloadMonitor.begin()
-                    DownloadMonitor.setTotal(monitorId, total)
-                    try {
-                        target.parentFile?.mkdirs()
-                        connection.inputStream.use { input ->
-                            FileOutputStream(target).use { output ->
-                                NetThrottle.copy(input, output) { read ->
-                                    DownloadMonitor.update(monitorId, read, total)
-                                }
-                            }
-                        }
-                    } finally {
-                        DownloadMonitor.finish(monitorId)
-                    }
-                    return
-                } finally {
-                    connection.disconnect()
-                }
-            } catch (t: Throwable) {
-                last = t
-                target.delete()
+        val mirrors = listOf(mirror).filter { it.isNotBlank() }
+        val monitorId = DownloadMonitor.begin()
+        try {
+            Downloader.fetch(
+                url = url,
+                target = target,
+                mirrors = mirrors,
+                isCancelled = { InstallManager.cancelRequested }
+            ) { progress ->
+                DownloadMonitor.update(monitorId, progress.bytes, progress.total, progress.connections)
             }
+        } finally {
+            DownloadMonitor.finish(monitorId)
         }
-        throw IllegalStateException(last?.message ?: "下载安装器失败")
     }
 }

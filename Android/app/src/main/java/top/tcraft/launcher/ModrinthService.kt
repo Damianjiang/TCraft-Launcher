@@ -645,7 +645,7 @@ object ModrinthService {
         }
     }
 
-    internal fun unpackMrpack(pack: File, base: File, onProgress: (String, Int, Int) -> Unit) {
+    internal suspend fun unpackMrpack(pack: File, base: File, onProgress: (String, Int, Int) -> Unit) {
         val overridesDir = File(base, ".tcl_modpack_tmp")
         overridesDir.deleteRecursively()
         overridesDir.mkdirs()
@@ -712,13 +712,13 @@ object ModrinthService {
     }
 
     // Download-page modpack install still uses the single-line progress callback.
-    private fun unpackMrpack(pack: File, base: File, onProgress: (String) -> Unit) {
+    private suspend fun unpackMrpack(pack: File, base: File, onProgress: (String) -> Unit) {
         unpackMrpack(pack, base) { step, done, total ->
             onProgress(if (total > 0) "$step $done/$total" else step)
         }
     }
 
-    private fun download(url: String, target: File, onBytes: ((Long, Long) -> Unit)? = null) {
+    private suspend fun download(url: String, target: File, onBytes: ((Long, Long) -> Unit)? = null) {
         val mirror = if (url.startsWith("https://cdn.modrinth.com")) {
             "https://mod.mcimirror.top" + url.removePrefix("https://cdn.modrinth.com")
         } else {
@@ -732,26 +732,14 @@ object ModrinthService {
         var lastError: Exception? = null
         for (candidate in candidates) {
             try {
-                val connection = NetworkSettings.connection(URL(candidate)).apply {
-                    connectTimeout = NetworkSettings.timeoutMs()
-                    readTimeout = NetworkSettings.timeoutMs()
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
-                }
-                try {
-                    val code = connection.responseCode
-                    if (code !in 200..299) throw IllegalStateException("下载失败（HTTP $code）")
-                    target.parentFile?.mkdirs()
-                    val length = connection.contentLengthLong
-                    connection.inputStream.use { input ->
-                        FileOutputStream(target).use { output ->
-                            NetThrottle.copy(input, output) { done -> onBytes?.invoke(done, length) }
-                        }
-                    }
-                    return
-                } finally {
-                    connection.disconnect()
-                }
+                Downloader.fetch(
+                    url = candidate,
+                    target = target,
+                    expectedSha256 = null,
+                    mirrors = emptyList(),
+                    isCancelled = { InstallManager.cancelRequested }
+                ) { p -> onBytes?.invoke(p.bytes, p.total) }
+                return
             } catch (e: Exception) {
                 lastError = e
                 target.delete()

@@ -66,6 +66,7 @@ PNG 图片	PNG image	PNG 圖片
 剩余文件	Remaining Files	剩餘檔案
 剩余线程	Remaining Threads	剩餘執行緒
 下载速度	Download Speed	下載速度
+%d 线程	%d threads	%d 執行緒
 原版游戏	Vanilla	原版遊戲
 Mod	Mod	Mod
 整合包	Modpacks	整合包
@@ -1094,11 +1095,9 @@ Java 已选择	Java selected	Java 已選擇
 安装完成	Install complete	安裝完成
  安装器	 installer	 安裝器
 客户端 	Client 	Client 
-下载 	Download 	下載 
 下载整合包内容 	Download modpack content 	下載整合包內容 
 安装 OptiFine	Install OptiFine	安裝 OptiFine
 不限	Any	不限
-节点 	Node 	節點 
 无可用错误信息！	No error information available!	無可用錯誤資訊！
 发生错误	An error occurred	發生錯誤
 依赖库 	Libraries 	依賴庫 
@@ -1141,7 +1140,6 @@ CurseForge 整合包 · 版本 	CurseForge modpack · version 	CurseForge 整合
 已导出到 	Exported to 	已匯出到 
 将删除：\n· 	Will delete:\n· 	將刪除：\n· 
 已释放 	Freed 	已釋放 
-安装 	Installing 	安裝 
 已取消	Cancelled	已取消
 尚未填写 CurseForge API Key	CurseForge API key is not set	尚未填寫 CurseForge API Key
 请求被中断	Request was interrupted	請求被中斷
@@ -1260,8 +1258,6 @@ Mixin 注入失败	Mixin injection failed	Mixin 注入失敗
 常见于 Mod 与游戏版本不匹配，逐一停用最近添加的 Mod。	Usually a Mod/game version mismatch; disable the recently added Mods one by one.	常見於 Mod 與遊戲版本不符，逐一停用最近加入的 Mod。
 已存在同名实例。	An instance with that name already exists.	已存在同名實例。
 远古版本	Legacy	遠古版本
- 预览版	 Snapshot	 預覽版
-正式版 	Release 	正式版 
 已安装版本	Installed versions	已安裝版本
 离线兜底数据 · 官方清单不可用	Offline fallback · official list unavailable	離線備援資料 · 官方清單不可用
 墨松绿	Dark pine green	墨松綠
@@ -1337,7 +1333,6 @@ Mixin 注入失败	Mixin injection failed	Mixin 注入失敗
 清单	Manifest	清單
 清除标签	Clear tags	清除標籤
 游戏崩溃	Game crash	遊戲崩潰
-游戏版本 	Game version 	遊戲版本 
 灰色	Gray	灰色
 版本目录不存在：	Version folder not found: 	版本目錄不存在：
 界面线程未捕获异常	Uncaught exception on the UI thread	介面執行緒未捕獲異常
@@ -1631,11 +1626,6 @@ CurseForge 的内容没有取到（%s），当前仅显示 Modrinth 的结果。
  · 第 %d 页（%d）	 · page %d (%d)	 · 第 %d 頁（%d）
 %s 次下载	%s downloads	%s 次下載
 准备下载	Preparing download	準備下載
-下载整合包内容	Downloading modpack content	下載整合包內容
-正在压缩	Compressing	正在壓縮
-正在复制	Copying	正在複製
-正在备份	Backing up	正在備份
-补抓失败文件	Retrying failed files	重試失敗檔案
  依赖	 dependencies	 依賴
 预下载 	Pre-downloading 	預先下載 
 运行 	Running 	執行 
@@ -1760,7 +1750,6 @@ Vulkan（zink）	Vulkan (zink)	Vulkan（zink）
 SHA-1 不可用	SHA-1 unavailable	SHA-1 無法使用
 下载被中断	Download interrupted	下載被中斷
  安装器下载源没有提供 .sha1 校验值，出于安全考虑已中止安装：	 installer source provides no .sha1 checksum — installation aborted for security reasons: 	 安裝器下載源沒有提供 .sha1 校驗值，出於安全考慮已中止安裝：
- 依赖 	 dependency 	 依賴 
 Fabric 加载器版本	Fabric loader version	Fabric 載入器版本
 安装 %s 失败	Installing %s failed	安裝 %s 失敗
 Java 8（旧版）	Java 8 (legacy)	Java 8（舊版）
@@ -2072,7 +2061,7 @@ TCL/Videos 里没有可用视频，请放入 mp4/m4v/mov。	No usable video in T
 搜索插件	Search plugins	搜尋外掛
 导入插件	Import plugin	匯入外掛
 加载失败	Failed to load	載入失敗
-插件开发文档站	Plugin developer docs	外掛開發文件站
+插件文档	Plugin docs	外掛文件
 打开插件文件夹	Open plugin folder	開啟外掛資料夾
 刷新插件	Refresh plugins	重新整理外掛
 插件拥有完整权限，可以读写文件、联网并执行任意代码。只安装你信任的插件。	Plugins have full permissions and can read and write files, access the network, and run arbitrary code. Only install plugins you trust.	外掛擁有完整權限，可以讀寫檔案、連網並執行任意程式碼。只安裝你信任的外掛。
@@ -2104,7 +2093,6 @@ TCL/Videos 里没有可用视频，请放入 mp4/m4v/mov。	No usable video in T
 插件「%s」没有注册命令。	Plugin "%s" has no registered commands.	外掛「%s」沒有註冊指令。
 插件命令 · 	Plugin commands · 	外掛指令 ·
 参数（可选）	Arguments (optional)	參數（選填）
-运行	Run	執行
 作者	Author	作者
 状态	Status	狀態
 路径	Path	路徑
@@ -2146,7 +2134,6 @@ Mod 镜像源	Mod mirror source	Mod 鏡像來源
 请求资源列表…	Requesting resource list…	請求資源清單…
 并发请求 Modrinth 与 CurseForge…	Querying Modrinth and CurseForge in parallel…	並行請求 Modrinth 與 CurseForge…
 请求 	Requesting 	請求 
-更新 	Update 	更新 
 这个实例的 mods 文件夹是空的。\n点击「安装 Mod」选择文件，或把 .jar 直接拖进来。	This instance's mods folder is empty.\nClick "Install Mod" to choose files, or drag .jar files here.	這個執行個體的 mods 資料夾是空的。\n點擊「安裝 Mod」選擇檔案，或把 .jar 直接拖進來。
 全部 (%d)	All (%d)	全部 (%d)
 启用 (%d)	Enabled (%d)	啟用 (%d)
@@ -2156,7 +2143,6 @@ Mod 镜像源	Mod mirror source	Mod 鏡像來源
 导入 	Import 	匯入 
 这个文件夹是空的。把 %s 的 .zip 直接拖进来，或点「导入 %s」。	This folder is empty. Drag %s .zip files here, or click "Import %s".	這個資料夾是空的。把 %s 的 .zip 直接拖進來，或點「匯入 %s」。
 选择要导入的 	Select what to import: 	選擇要匯入的 
-正在导入 	Importing 	正在匯入 
 备份中缺少 level.dat	level.dat is missing from the backup	備份中缺少 level.dat
 无法设为背景	Cannot set as background	無法設為背景
 截图不存在或超过 32MB。	The screenshot does not exist or exceeds 32 MB.	截圖不存在或超過 32MB。
@@ -2297,40 +2283,6 @@ WebP 解码库校验值不匹配	The WebP decoder checksum does not match	WebP �
 拿不到 .sha1 校验值：	Could not obtain the .sha1 checksum:	無法取得 .sha1 校驗值：
 SHA1 校验失败：	SHA-1 verification failed:	SHA-1 校驗失敗：
 WScript.Shell 创建快捷方式超时	WScript.Shell timed out while creating the shortcut	WScript.Shell 建立捷徑逾時
-插件开发	Plugin development	外掛開發
-生成可编译的插件项目，查看客户端已开放的网络、系统、进程、桌面和启动器能力。	Generate a compilable plugin project and inspect the network, system, process, desktop, and launcher APIs exposed by the client.	產生可編譯的外掛專案，查看客戶端已開放的網路、系統、程序、桌面與啟動器能力。
-新建插件项目	New plugin project	新增外掛專案
-能力清单	Capabilities	能力清單
-打开项目目录	Open project folder	開啟專案資料夾
-项目会生成在 .tcl/plugin-projects 下，不会直接装进插件列表；编译后把 dist 里的 zip 导入即可。	The project is created under .tcl/plugin-projects and is not installed automatically; build it and import the zip from dist.	專案會建立在 .tcl/plugin-projects 下，不會直接安裝到外掛清單；編譯後匯入 dist 裡的 zip 即可。
-我的插件	My plugin	我的外掛
-你的名字	Your name	你的名字
-插件 id	Plugin ID	外掛 ID
-入口类	Main class	進入類別
-模板	Template	範本
-创建项目	Create project	建立專案
-项目已创建	Project created	專案已建立
-创建失败	Create failed	建立失敗
-插件 id 只能使用字母、数字、点、下划线、短横线，长度 2–64	Plugin ID may only contain letters, digits, dots, underscores, and hyphens, 2-64 characters	外掛 ID 只能使用字母、數字、點、底線、短橫線，長度 2–64
-入口类名不合法：	Invalid main class name: 	進入類別名稱不合法：
-包名不合法：	Invalid package name: 	套件名稱不合法：
-项目目录已存在：	Project directory already exists: 	專案目錄已存在：
-空白插件	Blank plugin	空白外掛
-系统助手	System helper	系統助手
-AI 助手	AI assistant	AI 助手
-插件能力清单	Plugin capabilities	外掛能力清單
-插件与启动器同进程，拥有完整文件与网络权限；下面是可以直接调用的稳定 API。	Plugins share the launcher process and have full file and network permissions; the stable APIs below are ready to use.	外掛與啟動器同進程，擁有完整檔案與網路權限；以下是可直接呼叫的穩定 API。
-HTTP、WebSocket、TCP、UDP；支持请求头、下载进度	HTTP, WebSocket, TCP, UDP; headers and download progress	HTTP、WebSocket、TCP、UDP；支援請求標頭、下載進度
-读写文本/字节、遍历、复制、移动、删除、zip/unzip	Read/write text and bytes, walk, copy, move, delete, zip/unzip	讀寫文字/位元組、遍歷、複製、移動、刪除、zip/unzip
-系统信息、环境变量、剪贴板、打开文件/网址、系统通知	System info, environment variables, clipboard, open files/URLs, notifications	系統資訊、環境變數、剪貼簿、開啟檔案/網址、系統通知
-执行 shell 命令、超时、stdout/stderr、子进程跟踪	Run shell commands with timeouts, stdout/stderr, and child process tracking	執行 shell 指令、逾時、stdout/stderr、子程序追蹤
-截图、像素颜色、鼠标移动/点击/滚轮、按键/组合键、输入文字	Screenshots, pixel colors, mouse move/click/wheel, keys/combos, text input	截圖、像素顏色、滑鼠移動/點擊/滾輪、按鍵/組合鍵、輸入文字
-后台任务、延时、周期任务、回到 JavaFX 线程	Background tasks, delays, repeating tasks, and JavaFX thread callbacks	背景任務、延遲、週期任務、回到 JavaFX 執行緒
-解析、序列化、对象/数组取值	Parse, serialize, and read object/array values	解析、序列化、物件/陣列取值
-实例列表、选择实例、启动游戏、打开页面、toast	Instance list, select instance, launch game, open pages, toast	實例清單、選擇實例、啟動遊戲、開啟頁面、toast
-启动器事件、自定义事件广播、插件间通信	Launcher events, custom event broadcast, and plugin-to-plugin messaging	啟動器事件、自訂事件廣播、外掛間通訊
-消息、确认、输入、文件选择、保存、目录选择	Messages, confirmations, input, file selection, save, and folder selection	訊息、確認、輸入、檔案選擇、儲存、目錄選擇
-打开文档	Open docs	開啟文件
 清理垃圾失败	Junk cleanup failed	清理垃圾失敗
 自定义下载失败	Custom download failed	自定義下載失敗
 刷新主页	Refresh Home	重新整理主頁
@@ -2442,13 +2394,7 @@ Mod 更新失败	Mod update failed	Mod 更新失敗
 背景已刷新	Background refreshed	背景已重新整理
 背景图片已重置	Background image reset	背景圖片已重設
 搜索完成	Search finished	搜尋完成
-搜索 	Search 	搜尋 
- 失败	 failed	 失敗
-未找到 	Not found: 	未找到 
-已复制 	Copied 	已複製 
 存档 · 	World · 	存檔 · 
-无法下载 	Couldn't download the skin of 	無法下載 
- 整合包未提供 Minecraft 版本信息	 the modpack has no Minecraft version info	 整合包未提供 Minecraft 版本資訊
 当前：不使用代理	Current: no proxy	目前：不使用代理
 当前：跟随系统代理	Current: system proxy	目前：跟隨系統代理
 当前：未找到 Java	Current: Java not found	目前：未找到 Java
@@ -2467,7 +2413,6 @@ TCL 需要 Java 才能启动游戏。列表中的第一个可用 Java 将被默�
 正在加载 %s 列表…	Loading %s list…	正在載入 %s 清單…
 把 .ttf / .otf 字体放进 游戏目录/TCL/Fonts 后点「重新加载字体」，即可在列表中选择；macOS / Linux 会自动使用系统自带的苹方 / Noto Sans CJK。	Put .ttf / .otf fonts into GameDir/TCL/Fonts, then click "Reload fonts" to pick them from the list; macOS / Linux automatically use the built-in PingFang / Noto Sans CJK.	把 .ttf / .otf 字型放進 遊戲目錄/TCL/Fonts 後點「重新載入字型」，即可在清單中選擇；macOS / Linux 會自動使用系統內建的蘋方 / Noto Sans CJK。
 \n\n请不要发送截图。点「导出日志」保存错误报告，再把文件发到 TCL 交流群（1131373915）。	\n\nPlease do not send screenshots. Click "Export log" to save the error report, then post the file in the TCL group (1131373915).	\n\n請不要傳送截圖。點「匯出日誌」儲存錯誤報告，再把檔案發到 TCL 交流群（1131373915）。
- 下载失败	 download failed	 下載失敗
 联网获取部分文件信息失败（%s），是否继续导出？\n\n若继续，无法获取信息的文件将被直接打包。由于二次分发可能违反使用协议，请尽量不要公开发布导出的整合包！	Failed to fetch info for some files online (%s). Continue exporting?\n\nIf you continue, files whose info could not be fetched will be packed as-is. Redistribution may violate their terms of use — avoid publishing the exported modpack publicly!	連網取得部分檔案資訊失敗（%s），是否繼續導出？\n\n若繼續，無法取得資訊的檔案將被直接打包。由於二次分發可能違反使用協議，請盡量不要公開發布導出的整合包！
 支持 mp4 / m4v / mov（H.264）。mkv、avi、wmv、webm 等 JavaFX 无法解码，需要先转成 mp4；多个视频循环播放。建议使用 720p 以内的素材，分辨率越高 CPU 占用越大。	Supports mp4 / m4v / mov (H.264). mkv, avi, wmv, webm etc. cannot be decoded by JavaFX and must be converted to mp4 first; multiple videos play in a loop. Use 720p-or-lower clips — the higher the resolution, the higher the CPU usage.	支援 mp4 / m4v / mov（H.264）。mkv、avi、wmv、webm 等 JavaFX 無法解碼，需要先轉成 mp4；多個影片循環播放。建議使用 720p 以內的素材，解析度越高 CPU 佔用越大。
 正在加载第 %d 页…	Loading page %d…	正在載入第 %d 頁…
@@ -2694,8 +2639,6 @@ Mod 内条目过多	Too many entries in the mod	Mod 內項目過多
 自动模式按最大线程数并发；串行模式只保留一个文件下载，适合网络不稳定、并发下载容易超时或磁盘占用过高的情况，速度会更慢但更容易完成。	Auto mode downloads up to the maximum thread count concurrently; serial mode downloads one file at a time. Use serial mode for unstable networks, concurrent download timeouts, or high disk usage; it is slower but more reliable.	自動模式按最大執行緒數並發；串行模式只保留一個檔案下載，適合網路不穩定、並發下載容易逾時或磁碟佔用過高的情況，速度會更慢但更容易完成。
 默认自动测速选最快节点；只影响版本号与更新日志的读取；点「前往下载」统一跳官网，由用户自己选节点下载。	By default the fastest node is selected automatically; this only affects reading version numbers and changelogs. “Go to download” always opens the official site, where you choose the node yourself.	預設自動測速選最快節點；只影響版本號與更新日誌的讀取；點「前往下載」統一跳官網，由使用者自己選節點下載。
 导出启动器配置、实例记录、插件、皮肤和预设；换电脑或重装前先做一份备份。导入备份会自动解压并重启，旧数据保留为 .tcl.pre-import-*。	Export launcher settings, instance records, plugins, skins and presets; make a backup before changing computers or reinstalling. Importing a backup extracts it and restarts; old data is kept as .tcl.pre-import-*.	匯出啟動器設定、實例記錄、外掛、面板與預設；換電腦或重裝前先做一份備份。匯入備份會自動解壓並重新啟動，舊資料保留為 .tcl.pre-import-*。
-由 TCraft Launcher 插件模板生成。	Generated from the TCraft Launcher plugin template.	由 TCraft Launcher 外掛範本產生。
-系统助手模板：可直接替换成你的自动化流程。	System assistant template: replace it with your automation flow.	系統助手範本：可直接替換成你的自動化流程。
 正在启动	Starting	正在啟動
 请先点击启动面板的取消按钮	Click the cancel button on the launch panel first	請先點擊啟動面板的取消按鈕
 系统信息已写入剪贴板	System information copied to clipboard	系統資訊已寫入剪貼簿

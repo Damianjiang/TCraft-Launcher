@@ -1,12 +1,16 @@
 package top.tcraft.launcher
 
 import android.content.Context
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 import java.net.URL
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -15,9 +19,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.max
 
 data class RemoteVersion(
     val id: String,
@@ -668,7 +670,7 @@ object VersionRepository {
         return if (lowMemory) configured.coerceIn(1, 4) else configured.coerceIn(1, 32)
     }
 
-    private fun downloadBatch(
+    private suspend fun downloadBatch(
         jobs: List<DownloadJob>,
         threads: Int,
         onTick: (Int, Int) -> Unit
@@ -679,35 +681,35 @@ object VersionRepository {
             else !job.sha1.equals(cachedSha1(job.target), ignoreCase = true)
         }
         if (pending.isEmpty()) return
-        val pool = Executors.newFixedThreadPool(threads.coerceIn(1, pending.size))
+        val limit = threads.coerceIn(1, pending.size)
+        val semaphore = Semaphore(limit)
         val done = AtomicInteger(0)
         val errors = ConcurrentLinkedQueue<Throwable>()
-        val futures = pending.map { job ->
-            pool.submit {
-                try {
-                    if (InstallManager.cancelRequested) throw IllegalStateException("已取消")
-                    downloadFile(job.url, job.target, job.sha1) { _, _ -> }
-                } catch (t: Throwable) {
-                    errors.add(IllegalStateException("${job.target.name}: ${t.message}", t))
-                } finally {
-                    val finished = done.incrementAndGet()
-                    DownloadMonitor.setFiles(finished, pending.size)
-                    onTick(finished, pending.size)
+        coroutineScope {
+            pending.map { job ->
+                async {
+                    semaphore.withPermit {
+                        try {
+                            if (InstallManager.cancelRequested) throw IllegalStateException("已取消")
+                            downloadFile(job.url, job.target, job.sha1) { _, _ -> }
+                        } catch (t: Throwable) {
+                            errors.add(IllegalStateException("${job.target.name}: ${t.message}", t))
+                        } finally {
+                            val finished = done.incrementAndGet()
+                            DownloadMonitor.setFiles(finished, pending.size)
+                            onTick(finished, pending.size)
+                        }
+                    }
                 }
-            }
+            }.awaitAll()
         }
-        futures.forEach { future ->
-            runCatching { future.get() }
-        }
-        pool.shutdown()
-        DownloadMonitor.setFiles(pending.size, pending.size)
         if (errors.isNotEmpty()) {
             val sample = errors.take(3).joinToString("；") { it.message.orEmpty() }
             throw IllegalStateException("有 ${errors.size} 个文件下载失败：$sample")
         }
     }
 
-    private fun downloadFile(
+    private suspend fun downloadFile(
         url: String,
         target: File,
         sha1: String = "",
@@ -715,27 +717,41 @@ object VersionRepository {
     ) {
         var lastError: Exception? = null
         val sources = listOf(rewrite(url), url).distinct()
-        for (round in 0 until 3) {
-            if (InstallManager.cancelRequested) throw IllegalStateException("已取消")
-            for (candidate in sources) {
-                try {
-                    downloadFileDirect(candidate, target, progress)
-                    if (sha1.isNotBlank() && !sha1.equals(sha1Of(target), ignoreCase = true)) {
-                        throw IllegalStateException("SHA-1 校验失败")
-                    }
-                    return
-                } catch (e: Exception) {
-                    lastError = e
-                    target.delete()
-                    val throttled = e.message?.contains("429") == true || e.message?.contains("503") == true
-                    if (throttled) {
-                        runCatching { Thread.sleep(1200L + round * 1500L) }
+        val monitorId = DownloadMonitor.begin()
+        try {
+            for (round in 0 until 3) {
+                if (InstallManager.cancelRequested) throw IllegalStateException("已取消")
+                for (candidate in sources) {
+                    try {
+                        Downloader.fetch(
+                            url = candidate,
+                            target = target,
+                            expectedSha256 = null,
+                            mirrors = emptyList(),
+                            isCancelled = { InstallManager.cancelRequested }
+                        ) { p ->
+                            DownloadMonitor.update(monitorId, p.bytes, p.total, p.connections)
+                            progress(p.bytes, p.total)
+                        }
+                        if (sha1.isNotBlank() && !sha1.equals(sha1Of(target), ignoreCase = true)) {
+                            throw IllegalStateException("SHA-1 校验失败")
+                        }
+                        return
+                    } catch (e: Exception) {
+                        lastError = e
+                        target.delete()
+                        val throttled = e.message?.contains("429") == true || e.message?.contains("503") == true
+                        if (throttled) {
+                            runCatching { Thread.sleep(1200L + round * 1500L) }
+                        }
                     }
                 }
+                if (round < 2) runCatching { Thread.sleep(400L + round * 700L) }
             }
-            if (round < 2) runCatching { Thread.sleep(400L + round * 700L) }
+            throw lastError ?: IllegalStateException("下载失败")
+        } finally {
+            DownloadMonitor.finish(monitorId)
         }
-        throw lastError ?: IllegalStateException("下载失败")
     }
 
     private fun cachedSha1(file: File): String {
@@ -757,49 +773,5 @@ object VersionRepository {
             }
         }
         return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
-    }
-
-    private fun downloadFileDirect(url: String, target: File, progress: (Long, Long) -> Unit) {
-        val monitorId = DownloadMonitor.begin()
-        val connection = NetworkSettings.connection(URL(url)).apply {
-            connectTimeout = NetworkSettings.timeoutMs()
-            readTimeout = NetworkSettings.timeoutMs()
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
-            setRequestProperty("Accept-Encoding", "identity")
-        }
-        try {
-            val code = connection.responseCode
-            if (code !in 200..299) throw IllegalStateException("HTTP $code")
-            val total = max(connection.contentLengthLong, -1L)
-            DownloadMonitor.setTotal(monitorId, total)
-            target.parentFile?.mkdirs()
-            connection.inputStream.use { input ->
-                FileOutputStream(target).use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    var readTotal = 0L
-                    var lastReport = 0L
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        if (InstallManager.cancelRequested) throw IllegalStateException("已取消")
-                        output.write(buffer, 0, count)
-                        readTotal += count
-                        NetThrottle.throttle(count)
-                        if (readTotal - lastReport > 256 * 1024 || count < buffer.size) {
-                            DownloadMonitor.update(monitorId, readTotal, total)
-                            progress(readTotal, total)
-                            lastReport = readTotal
-                        }
-                    }
-                }
-            }
-            if (total > 0 && target.length() != total) {
-                throw IllegalStateException("文件长度不一致")
-            }
-        } finally {
-            DownloadMonitor.finish(monitorId)
-            connection.disconnect()
-        }
     }
 }

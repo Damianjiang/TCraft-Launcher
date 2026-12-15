@@ -2055,7 +2055,7 @@ TCL/Videos 里没有可用视频，请放入 mp4/m4v/mov。	No usable video in T
 搜索插件	Search plugins	搜尋外掛
 导入插件	Import plugin	匯入外掛
 加载失败	Failed to load	載入失敗
-插件开发文档站	Plugin developer docs	外掛開發文件站
+插件文档	Plugin docs	外掛文件
 打开插件文件夹	Open plugin folder	開啟外掛資料夾
 刷新插件	Refresh plugins	重新整理外掛
 插件拥有完整权限，可以读写文件、联网并执行任意代码。只安装你信任的插件。	Plugins have full permissions and can read and write files, access the network, and run arbitrary code. Only install plugins you trust.	外掛擁有完整權限，可以讀寫檔案、連網並執行任意程式碼。只安裝你信任的外掛。
@@ -2278,10 +2278,7 @@ WebP 解码库校验值不匹配	The WebP decoder checksum does not match	WebP �
 拿不到 .sha1 校验值：	Could not obtain the .sha1 checksum:	無法取得 .sha1 校驗值：
 SHA1 校验失败：	SHA-1 verification failed:	SHA-1 校驗失敗：
 WScript.Shell 创建快捷方式超时	WScript.Shell timed out while creating the shortcut	WScript.Shell 建立捷徑逾時
-插件开发	Plugin development	外掛開發
 生成可编译的插件项目，查看客户端已开放的网络、系统、进程、桌面和启动器能力。	Generate a compilable plugin project and inspect the network, system, process, desktop, and launcher APIs exposed by the client.	產生可編譯的外掛專案，查看客戶端已開放的網路、系統、程序、桌面與啟動器能力。
-新建插件项目	New plugin project	新增外掛專案
-能力清单	Capabilities	能力清單
 打开项目目录	Open project folder	開啟專案資料夾
 项目会生成在 .tcl/plugin-projects 下，不会直接装进插件列表；编译后把 dist 里的 zip 导入即可。	The project is created under .tcl/plugin-projects and is not installed automatically; build it and import the zip from dist.	專案會建立在 .tcl/plugin-projects 下，不會直接安裝到外掛清單；編譯後匯入 dist 裡的 zip 即可。
 我的插件	My plugin	我的外掛
@@ -2289,7 +2286,6 @@ WScript.Shell 创建快捷方式超时	WScript.Shell timed out while creating th
 插件 id	Plugin ID	外掛 ID
 入口类	Main class	進入類別
 模板	Template	範本
-创建项目	Create project	建立專案
 项目已创建	Project created	專案已建立
 创建失败	Create failed	建立失敗
 插件 id 只能使用字母、数字、点、下划线、短横线，长度 2–64	Plugin ID may only contain letters, digits, dots, underscores, and hyphens, 2-64 characters	外掛 ID 只能使用字母、數字、點、底線、短橫線，長度 2–64
@@ -2299,7 +2295,6 @@ WScript.Shell 创建快捷方式超时	WScript.Shell timed out while creating th
 空白插件	Blank plugin	空白外掛
 系统助手	System helper	系統助手
 AI 助手	AI assistant	AI 助手
-插件能力清单	Plugin capabilities	外掛能力清單
 插件与启动器同进程，拥有完整文件与网络权限；下面是可以直接调用的稳定 API。	Plugins share the launcher process and have full file and network permissions; the stable APIs below are ready to use.	外掛與啟動器同進程，擁有完整檔案與網路權限；以下是可直接呼叫的穩定 API。
 HTTP、WebSocket、TCP、UDP；支持请求头、下载进度	HTTP, WebSocket, TCP, UDP; headers and download progress	HTTP、WebSocket、TCP、UDP；支援請求標頭、下載進度
 读写文本/字节、遍历、复制、移动、删除、zip/unzip	Read/write text and bytes, walk, copy, move, delete, zip/unzip	讀寫文字/位元組、遍歷、複製、移動、刪除、zip/unzip
@@ -4438,3 +4433,39 @@ TCL 的功能规划与交互设计参考了社区启动器的通用做法，界�
 默认目录（FCL/.minecraft）	Default folder (FCL/.minecraft)	預設資料夾（FCL/.minecraft）
 以 http:// 或 https:// 开头的直链	A direct link starting with http:// or https://	以 http:// 或 https:// 開頭的直鏈
 只支持 http 或 https 开头的直链	Only direct links starting with http or https are supported	僅支援以 http 或 https 開頭的直鏈
+速度	Speed	速度
+已下载	Downloaded	已下載
+线程	Threads	執行緒
+授权后，新实例会写入共享目录；未授权则退回应用私有目录，之后可在设置中更改。	New instances go to the shared folder once access is granted; otherwise they fall back to the app private folder. You can change this later in Settings.	授權後，新實例會寫入共享資料夾；未授權則退回應用程式私有資料夾，之後可在設定中更改。
+游戏进程架构	Game process architecture	遊戲行程架構
+正在解压	Extracting	正在解壓縮
+约 # MB	About # MB	約 # MB
+新实例默认使用 Java #，游戏要求的版本不同时会自动切换。	New instances use Java # by default, and switch automatically when a game needs another version.	新實例預設使用 Java #，遊戲要求的版本不同時會自動切換。
+正在检查原生运行库与 Java #…	Checking native libraries and Java #…	正在檢查原生執行庫與 Java #…
+Java # 与原生运行库已就绪	Java # and native libraries are ready	Java # 與原生執行庫已就緒
+Java # 已安装	Java # installed	Java # 已安裝
+Java # 安装失败，请检查网络和存储空间	Java # installation failed. Check your network and storage.	Java # 安裝失敗，請檢查網路與儲存空間。
+JDK 下载节点	JDK download node	JDK 下載節點
+自动测速	Auto (fastest)	自動測速
+测速	Speed test	測速
+固定最快节点	Pin fastest	固定最快節點
+自定义节点地址	Custom node URL	自訂節點位址
+支持镜像前缀、{url} 模板或 jsDelivr 路径	Accepts a mirror prefix, a {url} template, or a jsDelivr path	支援鏡像前綴、{url} 模板或 jsDelivr 路徑
+自动模式会在下载前测速，挑最快的节点。	Auto measures nodes before download and picks the fastest.	自動模式會在下載前測速，挑最快的節點。
+下载前会按测速结果排序，失败自动换下一个节点。	Downloads follow the speed ranking and fall back to the next node on failure.	下載前會依測速結果排序，失敗自動換下一個節點。
+未安装 · 约 # MB	Not installed · about # MB	未安裝 · 約 # MB
+自己添加的 Java（#）	Your own Java (#)	自己新增的 Java（#）
+将删除 #，不可恢复。	This deletes # and cannot be undone.	將刪除 #，無法復原。
+已切到自定义节点	Switched to the custom node	已切到自訂節點
+已固定节点	Node pinned	已固定節點
+正在测速下载节点…	Testing download nodes…	正在測速下載節點…
+文档	Docs	文件
+正在检查更新…	Checking for updates…	正在檢查更新…
+安装包已缓存，可直接安装	Update is cached and ready to install	安裝包已快取，可直接安裝
+正在下载安装包…	Downloading update package…	正在下載安裝包…
+已取消下载	Download cancelled	已取消下載
+下载完成，请安装	Download complete, please install	下載完成，請安裝
+正在连接…	Connecting…	正在連線…
+重新下载	Download again	重新下載
+连接数	Connections	連線數
+安装器已保存到本机。按电脑版流程，使用对应安装器把 # 注入实例后即可启动。	The installer has been saved to this device. Follow the desktop flow: run the matching installer to inject # into the instance, then launch.	安裝器已儲存到本機。按照電腦版流程，使用對應安裝器把 # 注入實例後即可啟動。

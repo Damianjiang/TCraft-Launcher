@@ -39,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -72,8 +73,10 @@ import top.tcraft.launcher.GamePaths
 import top.tcraft.launcher.InstanceStore
 import top.tcraft.launcher.InstallManager
 import top.tcraft.launcher.JreManager
+import top.tcraft.launcher.JreMirrors
 import top.tcraft.launcher.Lang
 import top.tcraft.launcher.LauncherPrefs
+import top.tcraft.launcher.UpdateCenter
 import top.tcraft.launcher.MiscService
 import top.tcraft.launcher.MobileGluesConfig
 import top.tcraft.launcher.NativeGameLauncher
@@ -1109,11 +1112,6 @@ private fun SystemSettings(
     onToast: (String, String) -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var checking by remember { mutableStateOf(false) }
-    var updateInfo by remember { mutableStateOf<ApkUpdater.Info?>(null) }
-    var downloading by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf(0f) }
     val downloadSource = LauncherPrefs.settingInt("SystemDownloadSource", 2).coerceIn(0, 2)
     val versionSource = LauncherPrefs.settingInt("SystemVersionSource", 0).coerceIn(0, 2)
     val downloadMode = LauncherPrefs.settingInt("SystemDownloadMode", 0).coerceIn(0, 1)
@@ -1244,60 +1242,16 @@ private fun SystemSettings(
         }
     }
     Spacer(Modifier.height(12.dp))
-    fun startCheck() {
-        checking = true
-        scope.launch {
-            ApkUpdater.check(context)
-                .onSuccess { info ->
-                    checking = false
-                    updateInfo = info.takeIf { it.newer }
-                    if (!info.newer) {
-                        showDialog(
-                            TclDialog.Info(
-                                "检查更新",
-                                "已是最新版本。当前版本 v${BuildConfig.VERSION_NAME}，GitHub 最新版本 v${info.versionName}。"
-                            )
-                        )
-                    }
-                }
-                .onFailure { e ->
-                    checking = false
-                    onToast("检查更新失败", e.message ?: "无法连接 GitHub")
-                }
-        }
-    }
-
-    fun startDownload(info: ApkUpdater.Info) {
-        if (info.apkUrl == null) {
-            MiscService.openUrl(context, info.pageUrl)
-            return
-        }
-        downloading = true
-        progress = 0f
-        scope.launch {
-            ApkUpdater.download(context, info, onProgress = { progress = it })
-                .onSuccess { file ->
-                    downloading = false
-                    if (ApkUpdater.install(context, file)) {
-                        onToast("正在安装更新", "v${info.versionName}")
-                    } else {
-                        onToast("无法拉起安装", "已打开 Releases 页面")
-                        MiscService.openUrl(context, info.pageUrl)
-                    }
-                }
-                .onFailure { e ->
-                    downloading = false
-                    onToast("下载更新失败", e.message ?: "网络错误")
-                }
-        }
-    }
-
-    val updateBusy = checking || downloading
+    // Update entry delegates to the shared flow so the dialog owns download and install.
+    val updatePhase = UpdateCenter.phase
+    val updateAvailable = updatePhase == UpdateCenter.Phase.READY || updatePhase == UpdateCenter.Phase.AVAILABLE
+    val updateBusy = updatePhase == UpdateCenter.Phase.CHECKING || updatePhase == UpdateCenter.Phase.DOWNLOADING
     val updateButtonLabel = when {
-        checking -> "检查中…"
-        downloading -> "下载中 ${(progress * 100).toInt()}%"
-        updateInfo != null -> "立即更新"
-        else -> "检查更新"
+        updatePhase == UpdateCenter.Phase.CHECKING -> Lang.translate("检查中…")
+        updatePhase == UpdateCenter.Phase.DOWNLOADING ->
+            Lang.translate("下载中") + " " + (UpdateCenter.progress * 100).toInt() + "%"
+        updateAvailable -> Lang.translate("立即更新")
+        else -> Lang.translate("检查更新")
     }
 
     GlassCard(title = "启动器") {
@@ -1308,26 +1262,40 @@ private fun SystemSettings(
                 Modifier.height(28.dp),
                 enabled = !updateBusy
             ) {
-                val pending = updateInfo
-                if (pending != null) startDownload(pending) else startCheck()
+                if (updateAvailable) UpdateCenter.download()
+                else UpdateCenter.check(context, manual = true)
             }
         }
-        updateInfo?.let { info ->
-            Spacer(Modifier.height(6.dp))
-            TclText("最新版本：v${info.versionName}", 13f, TclColors.Accent, FontWeight.SemiBold)
-            if (info.notes.isNotBlank()) {
-                Spacer(Modifier.height(3.dp))
-                TclText(info.notes.trim(), 11.5f, TclColors.TextSecondary, lineHeight = 16f)
-            }
-            if (info.apkUrl == null) {
-                Spacer(Modifier.height(3.dp))
-                TclText("该版本未提供安装包，请前往 Releases 页面下载。", 11f, TclColors.TextTertiary)
-            }
-        }
+        updateInfoLine()
         TclCheckbox(
             LauncherPrefs.settingBool("SystemDebugMode", false),
             "调试模式（写入详细运行日志）"
         ) { LauncherPrefs.setSetting("SystemDebugMode", it) }
+    }
+}
+
+@Composable
+private fun updateInfoLine() {
+    val info = UpdateCenter.info ?: return
+    if (!info.newer) return
+    Spacer(Modifier.height(6.dp))
+    TclText(
+        Lang.translate("最新版本") + "：v" + info.versionName,
+        13f,
+        TclColors.Accent,
+        FontWeight.SemiBold
+    )
+    if (info.notes.isNotBlank()) {
+        Spacer(Modifier.height(3.dp))
+        TclText(info.notes.trim(), 11.5f, TclColors.TextSecondary, lineHeight = 16f)
+    }
+    if (info.apkUrl == null) {
+        Spacer(Modifier.height(3.dp))
+        TclText(
+            Lang.translate("该版本未提供安装包，请前往 Releases 页面下载。"),
+            11f,
+            TclColors.TextTertiary
+        )
     }
 }
 
@@ -1378,7 +1346,11 @@ private fun RuntimeSettings(
         RuntimeStatusRow(
             "Java $requiredMajor",
             when {
-                javaTask != null -> "${(javaTask.progress * 100).toInt()}% · ${javaTask.status}"
+                javaTask != null -> {
+                    val speed = DownloadMonitor.snapshot().speed
+                    val rate = if (speed > 0L) " · ${DownloadMonitor.formatBytes(speed)}/s" else ""
+                    "${(javaTask.progress * 100).toInt()}%$rate · ${javaTask.status}"
+                }
                 javaReady -> "已安装"
                 else -> "未安装 · 约 ${JreManager.downloadMb(requiredMajor)} MB"
             },
@@ -1558,9 +1530,9 @@ private fun JavaSettings(
         javaRuntimePaths(context).filterNot { it in official }
     }
 
-    PageHeader("Java", "用哪个下哪个，下过的不会再重复。")
+    PageHeader(Lang.translate("Java"), Lang.translate("用哪个下哪个，下过的不会再重复。"))
 
-    GlassCard(title = "Java 版本") {
+    GlassCard(title = Lang.translate("Java 版本")) {
         listOf(8, 17, 21, 25).forEachIndexed { index, major ->
             JavaVersionRow(major, showDialog) { tick++ }
             if (index != 3) DividerLine()
@@ -1568,8 +1540,11 @@ private fun JavaSettings(
     }
     Spacer(Modifier.height(10.dp))
 
-    GlassCard(title = "自己添加的 Java（${custom.size}）") {
-        TclText("只有当你在别处放了自己的 Java 时才需要。", 11f, TclColors.TextTertiary, lineHeight = 16f)
+    JavaNodeCard(tick, onToast) { tick++ }
+    Spacer(Modifier.height(10.dp))
+
+    GlassCard(title = Lang.translate("自己添加的 Java（#）").replace("#", custom.size.toString())) {
+        TclText(Lang.translate("只有当你在别处放了自己的 Java 时才需要。"), 11f, TclColors.TextTertiary, lineHeight = 16f)
         if (custom.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
             val defaultPath = LauncherPrefs.settingString("JavaDefaultPath")
@@ -1673,12 +1648,116 @@ private fun JavaSettings(
 }
 
 @Composable
+private fun JavaNodeCard(tick: Int, onToast: (String, String) -> Unit, onChanged: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var testing by remember { mutableStateOf(false) }
+    var results by remember { mutableStateOf(JreMirrors.lastResults) }
+    val labels = JreMirrors.nodeLabels()
+    val options = listOf(Lang.translate("自动测速")) + labels + Lang.translate("自定义")
+    val mode = remember(tick) { JreMirrors.mode() }
+    val selected = when {
+        mode == JreMirrors.MODE_CUSTOM -> options.lastIndex
+        mode.startsWith("node:") -> (1 + labels.indexOf(mode.removePrefix("node:"))).coerceIn(1, options.lastIndex - 1)
+        else -> 0
+    }
+
+    GlassCard(title = Lang.translate("JDK 下载节点")) {
+        ChoiceSetting(
+            Lang.translate("节点"),
+            Lang.translate("自动模式会在下载前测速，挑最快的节点。"),
+            options,
+            selected,
+            showDialog = { },
+            width = 170.dp
+        ) { index ->
+            val token = when {
+                index == 0 -> JreMirrors.MODE_AUTO
+                index == options.lastIndex -> JreMirrors.MODE_CUSTOM
+                else -> "node:" + labels[index - 1]
+            }
+            LauncherPrefs.setSetting("SystemJreMirror", token)
+            JreMirrors.invalidate()
+            onChanged()
+        }
+        if (mode == JreMirrors.MODE_CUSTOM) {
+            TextSetting(
+                Lang.translate("自定义节点地址"),
+                Lang.translate("支持镜像前缀、{url} 模板或 jsDelivr 路径"),
+                JreMirrors.customBase(),
+                240.dp
+            ) {
+                LauncherPrefs.setSetting("SystemJreMirrorUrl", it.trim())
+                JreMirrors.invalidate()
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            TclButton(
+                if (testing) Lang.translate("正在测速…") else Lang.translate("测速"),
+                TclButtonType.Highlight,
+                Modifier.height(28.dp)
+            ) {
+                if (testing) return@TclButton
+                testing = true
+                scope.launch {
+                    results = withContext(Dispatchers.IO) {
+                        JreMirrors.speedTest("jre21", "universal.tar.xz", JreManager.abiTag())
+                    }
+                    testing = false
+                    onChanged()
+                }
+            }
+            TclButton(Lang.translate("固定最快节点"), TclButtonType.Normal, Modifier.height(28.dp)) {
+                val best = results.entries.filter { it.value != null }
+                    .maxByOrNull { it.value ?: 0L }
+                when {
+                    best == null -> onToast("尚未测速", "请先测速")
+                    best.key == JreMirrors.LABEL_CUSTOM -> {
+                        LauncherPrefs.setSetting("SystemJreMirror", JreMirrors.MODE_CUSTOM)
+                        JreMirrors.invalidate()
+                        onChanged()
+                        onToast("已切到自定义节点", JreMirrors.customBase())
+                    }
+                    else -> {
+                        LauncherPrefs.setSetting("SystemJreMirror", "node:${best.key}")
+                        JreMirrors.invalidate()
+                        onChanged()
+                        onToast("已固定节点", best.key)
+                    }
+                }
+            }
+        }
+        if (results.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            results.entries.sortedByDescending { it.value ?: -1L }.forEach { (name, score) ->
+                KVRow(
+                    name,
+                    if (score == null) Lang.translate("不可用") else "${DownloadMonitor.formatBytes(score)}/s",
+                    130.dp
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        TclText(
+            Lang.translate("下载前会按测速结果排序，失败自动换下一个节点。"),
+            10.5f,
+            TclColors.TextTertiary,
+            lineHeight = 15f
+        )
+    }
+}
+
+@Composable
 private fun JavaVersionRow(major: Int, showDialog: (TclDialog) -> Unit, onChanged: () -> Unit) {
     val context = LocalContext.current
     val java = JreManager.javaPath(context, major)
     val installed = java.isFile
     val task = InstallManager.javaTask(major)
     val isDefault = installed && LauncherPrefs.settingString("JavaDefaultPath") == java.absolutePath
+    val installedSize by produceState(0L, installed) {
+        value = if (installed) withContext(Dispatchers.IO) { JreManager.installedBytes(context, major) } else 0L
+    }
     Row(
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1694,10 +1773,11 @@ private fun JavaVersionRow(major: Int, showDialog: (TclDialog) -> Unit, onChange
             TclText("Java $major", 12.5f, TclColors.Text, FontWeight.SemiBold, maxLines = 1)
             TclText(
                 when {
-                    task != null -> task.status
-                    installed -> if (isDefault) "已安装 · 在用" else "已安装"
-                    !JreManager.archSupported(major) -> "这台设备没有对应文件"
-                    else -> "未安装 · 约 ${JreManager.downloadMb(major)} MB"
+                    task != null -> Lang.translate(task.status)
+                    installed && isDefault -> Lang.translate("已安装 · 在用")
+                    installed -> "${Lang.translate("已安装")} · ${DownloadMonitor.formatBytes(installedSize)}"
+                    !JreManager.archSupported(major) -> Lang.translate("这台设备没有对应文件")
+                    else -> Lang.translate("未安装 · 约 # MB").replace("#", JreManager.downloadMb(major).toString())
                 },
                 10.5f,
                 when {
@@ -1713,7 +1793,7 @@ private fun JavaVersionRow(major: Int, showDialog: (TclDialog) -> Unit, onChange
             task != null -> TclText("${(task.progress * 100).toInt()}%", 11.5f, TclColors.Accent, FontWeight.SemiBold)
             installed -> {
                 if (!isDefault) {
-                    TclButton("设为默认", TclButtonType.Normal, Modifier.height(24.dp)) {
+                    TclButton(Lang.translate("设为默认"), TclButtonType.Normal, Modifier.height(24.dp)) {
                         LauncherPrefs.setSetting("JavaDefaultPath", java.absolutePath)
                         LauncherPrefs.setSetting("LaunchJavaPath", "")
                         onChanged()
@@ -1724,9 +1804,9 @@ private fun JavaVersionRow(major: Int, showDialog: (TclDialog) -> Unit, onChange
                     val dir = java.parentFile?.parentFile
                     showDialog(
                         TclDialog.Confirm(
-                            "删除 Java",
-                            "将删除 ${dir?.name ?: "该运行时目录"}，不可恢复。",
-                            "删除",
+                            Lang.translate("删除 Java"),
+                            Lang.translate("将删除 #，不可恢复。").replace("#", dir?.name ?: "该运行时目录"),
+                            Lang.translate("删除"),
                             true
                         ) {
                             dir?.deleteRecursively()
@@ -1738,7 +1818,7 @@ private fun JavaVersionRow(major: Int, showDialog: (TclDialog) -> Unit, onChange
                     )
                 }
             }
-            JreManager.archSupported(major) -> TclButton("下载", TclButtonType.Normal, Modifier.height(26.dp)) {
+            JreManager.archSupported(major) -> TclButton(Lang.translate("下载"), TclButtonType.Normal, Modifier.height(26.dp)) {
                 InstallManager.startJava(context, major)
             }
         }

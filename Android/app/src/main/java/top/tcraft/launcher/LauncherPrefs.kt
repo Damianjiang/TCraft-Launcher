@@ -18,6 +18,7 @@ object LauncherPrefs {
     const val LEGAL_VERSION = "2026-12-04"
     const val TERMS_URL = "https://damianjiang.github.io/TCraft-Launcher/wiki/legal/terms.html"
     const val PRIVACY_URL = "https://damianjiang.github.io/TCraft-Launcher/wiki/legal/privacy.html"
+    const val DOCS_URL = "https://damianjiang.github.io/TCraft-Launcher/wiki/"
 
     private lateinit var sp: SharedPreferences
 

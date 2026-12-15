@@ -4,7 +4,6 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
 import java.net.URL
 import java.util.Properties
 
@@ -177,34 +176,22 @@ object EngineManager {
         }
     }
 
-    private fun download(url: String, target: File, expectedSize: Long) {
-        val connection = NetworkSettings.connection(URL(url)).apply {
-            connectTimeout = NetworkSettings.timeoutMs()
-            readTimeout = NetworkSettings.timeoutMs()
-            setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
-        }
+    private suspend fun download(url: String, target: File, expectedSize: Long) {
+        val monitorId = DownloadMonitor.begin()
         try {
-            val code = connection.responseCode
-            if (code !in 200..299) throw IllegalStateException("HTTP $code")
-            target.parentFile?.mkdirs()
-            FileOutputStream(target).use { output ->
-                connection.inputStream.use { input ->
-                    val buffer = ByteArray(64 * 1024)
-                    var total = 0L
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                        total += count
-                        NetThrottle.throttle(count)
-                        if (total > MAX_SIZE) throw IllegalStateException("引擎文件过大")
-                    }
-                    if (total != expectedSize) throw IllegalStateException("引擎文件大小不一致")
-                }
+            Downloader.fetch(
+                url = url,
+                target = target,
+                mirrors = emptyList(),
+                isCancelled = { InstallManager.cancelRequested }
+            ) { progress ->
+                DownloadMonitor.update(monitorId, progress.bytes, progress.total, progress.connections)
             }
         } finally {
-            connection.disconnect()
+            DownloadMonitor.finish(monitorId)
         }
+        if (target.length() > MAX_SIZE) throw IllegalStateException("引擎文件过大")
+        if (target.length() != expectedSize) throw IllegalStateException("引擎文件大小不一致")
     }
 
 }

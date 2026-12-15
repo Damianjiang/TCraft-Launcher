@@ -47,3 +47,24 @@ screenshots/
 hs_err_pid*
 *.pid
 launcher.lock
+config.properties
+.tcl/
+
+# 编译中间产物
+*.class
+*.pyc
+__pycache__/
+out/
+dist/
+bin/
+obj/
+*.o
+*.obj
+*.pdb
+.cache/
+*.cache
+*.mdmp
+*.dmp
+
+# 依赖目录
+node_modules/

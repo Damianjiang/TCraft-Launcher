@@ -3,6 +3,10 @@ build/
 dist/
 out/
 javac.*.args
+.gradle/
+.kotlin/
+*.apk
+*.aab
 
 # 编译中间产物
 *.class
@@ -32,6 +36,7 @@ hs_err_pid*
 .tcraft-launcher-javafx/
 config.properties
 launcher.lock
+local.properties
 
 # 密钥/本地环境
 .env

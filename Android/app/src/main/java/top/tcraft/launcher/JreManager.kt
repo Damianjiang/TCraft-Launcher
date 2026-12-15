@@ -1,27 +1,22 @@
 package top.tcraft.launcher
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
-import kotlin.math.max
 
 // Java runtimes are downloaded on demand, the package ships no JRE
 // Sources are the Android OpenJDK volumes: universal holds shared files, bin-<abi> the arch bits
 object JreManager {
-    private const val REMOTE_ROOT =
-        "https://raw.githubusercontent.com/FCL-Team/FoldCraftLauncher/main/FCL/src/main/jreAssets/app_runtime/java"
-
-    private val MIRRORS = listOf(
-        "https://gh-proxy.com/",
-        "https://ghfast.top/"
-    )
+    @Volatile
+    var activeConnections: Int = 0
+        private set
 
     private val KNOWN_HASHES = mapOf(
         "jre25/universal.tar.xz" to "8e6471a849f73b4ece16191fab24b00a83d5ad34bcd65a34139811a8f0d541cb",
@@ -48,6 +43,14 @@ object JreManager {
         File(context.filesDir, "java/${versionFor(major)}/bin/java")
 
     fun installed(context: Context, major: Int = 21): Boolean = isComplete(javaPath(context, major))
+
+    fun installedBytes(context: Context, major: Int = 21): Long {
+        val dir = File(context.filesDir, "java/${versionFor(major)}")
+        if (!dir.isDirectory) return 0L
+        return runCatching {
+            dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }.getOrDefault(0L)
+    }
 
     // bin/java alone marks a half-extracted runtime as usable; libjava/libjvm then fail at launch.
     fun isComplete(java: File): Boolean {
@@ -194,70 +197,49 @@ object JreManager {
     ): File? {
         val target = File(context.cacheDir, "jre-download/${version}_$name")
         target.parentFile?.mkdirs()
-        val candidates = MIRRORS.map { "$it$REMOTE_ROOT/$version/$name" } + "$REMOTE_ROOT/$version/$name"
-        for (url in candidates) {
-            if (isCancelled()) throw CancellationException("已取消")
-            val monitorId = DownloadMonitor.begin()
-            var connection: HttpURLConnection? = null
-            try {
-                connection = NetworkSettings.connection(URL(url)).apply {
-                    connectTimeout = NetworkSettings.timeoutMs()
-                    readTimeout = NetworkSettings.timeoutMs()
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
-                }
-                val code = connection.responseCode
-                if (code !in 200..299) throw IllegalStateException("HTTP $code")
-                val total = max(connection.contentLengthLong, -1L)
-                DownloadMonitor.setTotal(monitorId, total)
-                var readTotal = 0L
-                var lastPercent = -1
-                connection.inputStream.use { input ->
-                    FileOutputStream(target).use { output ->
-                        val buffer = ByteArray(128 * 1024)
-                        while (true) {
-                            if (isCancelled()) throw CancellationException("已取消")
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            output.write(buffer, 0, count)
-                            readTotal += count
-                            DownloadMonitor.update(monitorId, readTotal, total)
-                            NetThrottle.throttle(count)
-                            if (total > 0L) {
-                                val fraction = (from + (to - from) * (readTotal.toFloat() / total.toFloat()))
-                                    .coerceIn(from, to)
-                                val percent = (fraction * 100).toInt()
-                                if (percent != lastPercent) {
-                                    lastPercent = percent
-                                    onProgress(
-                                        if (name.startsWith("universal")) "下载 Java 核心" else "下载 ${abiTag()} 平台库",
-                                        fraction
-                                    )
-                                }
+        val candidates = JreMirrors.ordered(version, name, abiTag()) { stage -> onProgress(stage, from) }
+        val expected = KNOWN_HASHES["$version/$name"]
+        if (expected == null) AppLog.log("JreManager", "$version/$name 未配置完整性摘要，跳过校验")
+        val label = if (name.startsWith("universal")) "下载 Java 核心" else "下载 ${abiTag()} 平台库"
+        val monitorId = DownloadMonitor.begin()
+        var lastError: Exception? = null
+        try {
+            for (url in candidates) {
+                if (isCancelled()) throw CancellationException("已取消")
+                try {
+                    runBlocking(Dispatchers.IO) {
+                        Downloader.fetch(
+                            url = url,
+                            target = target,
+                            expectedSha256 = expected,
+                            mirrors = emptyList(),
+                            isCancelled = isCancelled
+                        ) { progress ->
+                            activeConnections = progress.connections
+                            DownloadMonitor.update(monitorId, progress.bytes, progress.total, progress.connections)
+                            val fraction = if (progress.total > 0L) {
+                                (from + (to - from) * (progress.bytes.toFloat() / progress.total.toFloat())).coerceIn(from, to)
+                            } else {
+                                from
                             }
+                            onProgress(label, fraction)
                         }
                     }
+                    if (target.length() <= 0L) throw IllegalStateException("下载内容为空")
+                    return target
+                } catch (e: Exception) {
+                    lastError = e
+                    if (e is CancellationException) throw e
+                    AppLog.log("JreManager", "下载 $version/$name 失败：${e.message}")
+                    runCatching { target.delete() }
                 }
-                if (readTotal <= 0L) throw IllegalStateException("下载内容为空")
-                val expected = KNOWN_HASHES["$version/$name"]
-                if (expected == null) {
-                    AppLog.log("JreManager", "$version/$name 未配置完整性摘要，跳过校验")
-                } else if (!expected.equals(MiscService.sha256(target), ignoreCase = true)) {
-                    throw IllegalStateException("运行时校验失败")
-                }
-                DownloadMonitor.finish(monitorId)
-                return target
-            } catch (e: Exception) {
-                target.delete()
-                if (e is CancellationException) throw e
-                AppLog.log("JreManager", "下载 $version/$name 失败：${e.message}")
-            } finally {
-                DownloadMonitor.finish(monitorId)
-                connection?.disconnect()
             }
+            target.delete()
+            return null
+        } finally {
+            DownloadMonitor.finish(monitorId)
+            activeConnections = 0
         }
-        target.delete()
-        return null
     }
 
     private fun patch(root: File) {

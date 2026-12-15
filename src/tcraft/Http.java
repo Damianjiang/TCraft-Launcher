@@ -623,12 +623,14 @@ public final class Http {
         public final long length;
         public final long total;
         public final int status;
+        public final boolean acceptRanges;
 
-        Body(InputStream in, long length, long total, int status) {
+        Body(InputStream in, long length, long total, int status, boolean acceptRanges) {
             this.in = in;
             this.length = length;
             this.total = total;
             this.status = status;
+            this.acceptRanges = acceptRanges;
         }
 
         @Override
@@ -723,7 +725,9 @@ public final class Http {
                         }
                     }
                 }
-                return new Body(resp.body(), len, total, code);
+                String acceptRanges = resp.headers().firstValue("accept-ranges").orElse("");
+            boolean ranges = "bytes".equalsIgnoreCase(acceptRanges);
+            return new Body(resp.body(), len, total, code, ranges);
             }
             try {
                 resp.body().close();

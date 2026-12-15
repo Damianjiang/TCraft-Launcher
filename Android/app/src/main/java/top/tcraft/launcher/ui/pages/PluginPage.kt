@@ -139,8 +139,13 @@ fun PluginManagerPage(
                     TclColors.TextTertiary
                 )
             }
-            TclButton(Lang.translate("导入插件"), TclButtonType.Theme) {
-                picker.launch(arrayOf("application/zip", "application/octet-stream"))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TclButton(Lang.translate("文档"), TclButtonType.Normal) {
+                    top.tcraft.launcher.MiscService.openUrl(context, docsUrl())
+                }
+                TclButton(Lang.translate("导入插件"), TclButtonType.Theme) {
+                    picker.launch(arrayOf("application/zip", "application/octet-stream"))
+                }
             }
         }
     }
@@ -181,6 +186,15 @@ fun PluginManagerPage(
             )
             Spacer(Modifier.height(8.dp))
         }
+    }
+}
+
+private fun docsUrl(): String {
+    val base = top.tcraft.launcher.LauncherPrefs.DOCS_URL
+    return base + when (Lang.mode) {
+        1 -> "en/"
+        2 -> "zh-tw/"
+        else -> ""
     }
 }
 

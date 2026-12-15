@@ -152,8 +152,13 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
     var otherSection by remember { mutableStateOf("about") }
     var downloadCategory by remember { mutableStateOf("原版游戏") }
     var searchOpen by remember { mutableStateOf(false) }
-    var legalVisible by remember { mutableStateOf(false) }
-    var setupVisible by remember { mutableStateOf(false) }
+    val initialLegal = remember { LauncherPrefs.legalNeedsAcceptance() }
+    var legalVisible by remember { mutableStateOf(initialLegal) }
+    // Read setup state during the first composition. Setting it from
+    // LaunchedEffect let the home screen paint one frame before the overlay.
+    var setupVisible by remember {
+        mutableStateOf(!initialLegal && !LauncherPrefs.setupCompleted)
+    }
     var lastBackAt by remember { mutableStateOf(0L) }
     var introStarted by remember { mutableStateOf(!startWithIntro) }
     var frameStarted by remember { mutableStateOf(!startWithIntro) }
@@ -246,8 +251,12 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
 
     LaunchedEffect(Unit) {
         LauncherPrefs.addLaunch()
-        legalVisible = LauncherPrefs.legalNeedsAcceptance()
-        setupVisible = !legalVisible && !LauncherPrefs.setupCompleted
+    }
+
+    // Silent update check after the first frame; the dialog only appears for a newer build.
+    LaunchedEffect(legalVisible, setupVisible) {
+        if (legalVisible || setupVisible) return@LaunchedEffect
+        top.tcraft.launcher.UpdateCenter.startup(context)
     }
 
     LaunchedEffect(Unit) {
@@ -777,6 +786,7 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
             }
 
             ImportPanelHost()
+            UpdateDialogHost()
             ToastHost(ui)
         }
 

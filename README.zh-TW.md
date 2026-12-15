@@ -6,11 +6,11 @@
 
 <h1 align="center">TCraft Launcher</h1>
 
-<p align="center">Minecraft Java 版启动器，支持 Windows、macOS、Linux 和 Android。</p>
+<p align="center">Minecraft Java 版啟動器，支援 Windows、macOS、Linux 和 Android。</p>
 
 <p align="center">
   <a href="https://github.com/Damianjiang/TCraft-Launcher/releases/latest"><img src="https://img.shields.io/github/v/release/Damianjiang/TCraft-Launcher?style=flat-square&label=release&labelColor=3d443a&color=1e6b6b" alt="最新版本"></a>
-  <a href="https://github.com/Damianjiang/TCraft-Launcher/releases"><img src="https://img.shields.io/github/downloads/Damianjiang/TCraft-Launcher/total?style=flat-square&label=downloads&labelColor=3d443a&color=1e6b6b" alt="总下载量"></a>
+  <a href="https://github.com/Damianjiang/TCraft-Launcher/releases"><img src="https://img.shields.io/github/downloads/Damianjiang/TCraft-Launcher/total?style=flat-square&label=downloads&labelColor=3d443a&color=1e6b6b" alt="總下載量"></a>
   <a href="https://github.com/Damianjiang/TCraft-Launcher/stargazers"><img src="https://img.shields.io/github/stars/Damianjiang/TCraft-Launcher?style=flat-square&label=stars&labelColor=3d443a&color=1e6b6b" alt="Stars"></a>
   <a href="https://github.com/Damianjiang/TCraft-Launcher/forks"><img src="https://img.shields.io/github/forks/Damianjiang/TCraft-Launcher?style=flat-square&label=forks&labelColor=3d443a&color=1e6b6b" alt="Forks"></a>
   <a href="https://github.com/Damianjiang/TCraft-Launcher/issues"><img src="https://img.shields.io/github/issues/Damianjiang/TCraft-Launcher?style=flat-square&label=issues&labelColor=3d443a&color=1e6b6b" alt="Issues"></a>
@@ -18,17 +18,17 @@
 </p>
 
 <p align="center">
-  <a href="https://tcraft.pages.dev"><img src="https://img.shields.io/badge/website-tcraft.pages.dev-1e6b6b?style=flat-square&labelColor=3d443a" alt="官网"></a>
-  <a href="#许可"><img src="https://img.shields.io/badge/license-MIT%20%2F%20GPLv3-1e6b6b?style=flat-square&labelColor=3d443a" alt="许可"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-1e6b6b?style=flat-square&labelColor=3d443a" alt="支持平台">
+  <a href="https://tcraft.pages.dev"><img src="https://img.shields.io/badge/website-tcraft.pages.dev-1e6b6b?style=flat-square&labelColor=3d443a" alt="官網"></a>
+  <a href="#授權"><img src="https://img.shields.io/badge/license-MIT%20%2F%20GPLv3-1e6b6b?style=flat-square&labelColor=3d443a" alt="授權"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-1e6b6b?style=flat-square&labelColor=3d443a" alt="支援平台">
   <img src="https://img.shields.io/badge/Java-17%2B-1e6b6b?style=flat-square&labelColor=3d443a" alt="Java 17+">
   <a href="https://github.com/Damianjiang/TCraft-Launcher"><img src="https://img.shields.io/badge/GitHub-Damianjiang%2FTCraft--Launcher-24251f?style=flat-square&logo=github&logoColor=white" alt="GitHub"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Damianjiang/TCraft-Launcher/releases/latest">下载最新版</a> ·
-  <a href="https://tcraft.pages.dev">官网</a> ·
-  <a href="https://github.com/Damianjiang/TCraft-Launcher/issues">问题反馈</a> ·
+  <a href="https://github.com/Damianjiang/TCraft-Launcher/releases/latest">下載最新版</a> ·
+  <a href="https://tcraft.pages.dev">官網</a> ·
+  <a href="https://github.com/Damianjiang/TCraft-Launcher/issues">問題回饋</a> ·
   <a href="https://damianjiang.github.io/TCraft-Launcher/wiki/">外掛文件</a>
 </p>
 
@@ -53,4 +53,4 @@
 ## 授權
 - 桌面版、文件站與官網為 [MIT License](LICENSE)；安卓版按 [GNU GPLv3](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/LICENSE) 發布，第三方元件見 [NOTICE](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/NOTICE.md)。Minecraft 是 Mojang / Microsoft 商標，本專案與其無關。
 ## 聯絡
-- TCraftLauncher 开发组：orange38665@qq.com · QQ 群 1131373915 · [使用者協議](https://damianjiang.github.io/TCraft-Launcher/wiki/legal/terms.html) · [隱私政策](https://damianjiang.github.io/TCraft-Launcher/wiki/legal/privacy.html)
+- TCraftLauncher 開發組：orange38665@qq.com · QQ 群 1131373915 · [使用者協議](https://damianjiang.github.io/TCraft-Launcher/wiki/legal/terms.html) · [隱私政策](https://damianjiang.github.io/TCraft-Launcher/wiki/legal/privacy.html)

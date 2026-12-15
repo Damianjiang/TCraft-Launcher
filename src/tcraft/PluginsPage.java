@@ -28,6 +28,14 @@ public final class PluginsPage {
     public static final String DOCS = "https://damianjiang.github.io/TCraft-Launcher/wiki/";
     private static boolean sidebarScan;
 
+    private static String docsUrl() {
+        return switch (Lang.mode) {
+            case 1 -> DOCS + "en/";
+            case 2 -> DOCS + "zh-tw/";
+            default -> DOCS;
+        };
+    }
+
     private PluginsPage() {
     }
 
@@ -42,7 +50,6 @@ public final class PluginsPage {
         int loaded = 0;
         for (Plugins.LoadedPlugin p : all) if ("loaded".equals(p.state)) loaded++;
         header(page, "插件管理", Lang.tf("共 %d 个，已启用 %d 个。插件可以添加页面与命令，并调用网络、文件、进程和桌面能力。", all.size(), loaded));
-        PluginDev.buildCard(win, page);
 
         if (sidebarScan) {
             sidebarScan = false;
@@ -71,7 +78,8 @@ public final class PluginsPage {
         ComboBox<String> state = Ui.combo(new String[]{"全部", "已启用", "已禁用", "加载失败"}, 0);
         state.setPrefWidth(100);
         state.setMinWidth(100);
-        StackPane docs = Ui.iconButton("external-link", 28, 14, "插件开发文档站", () -> Shell.openUrl(DOCS));
+        StackPane docs = Ui.button(Lang.t("插件文档"), Ui.BTN_NORMAL, () -> Shell.openUrl(docsUrl()));
+        docs.setMinWidth(88);
         StackPane folder = Ui.iconButton("folder-open", 28, 14, "打开插件文件夹", () -> {
             try {
                 Files.createDirectories(Plugins.get().dir());

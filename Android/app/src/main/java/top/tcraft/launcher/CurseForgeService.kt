@@ -412,7 +412,7 @@ object CurseForgeService {
         InstalledResource(project.title, installedName)
     }
 
-    private fun installDependencies(
+    private suspend fun installDependencies(
         file: JSONObject,
         instance: top.tcraft.launcher.model.Instance,
         targetDir: File,
@@ -501,15 +501,22 @@ object CurseForgeService {
         }
     }
 
-    private fun download(url: String, target: File, onBytes: ((Long, Long) -> Unit)? = null) {
+    private suspend fun download(url: String, target: File, onBytes: ((Long, Long) -> Unit)? = null) {
         val candidates = listOf(url, mirrorFile(url)).filter { it.isNotBlank() }.distinct()
         var last: Throwable? = null
         for (candidate in candidates) {
             try {
-                downloadOnce(candidate, target, onBytes)
+                Downloader.fetch(
+                    url = candidate,
+                    target = target,
+                    expectedSha256 = null,
+                    mirrors = emptyList(),
+                    isCancelled = { InstallManager.cancelRequested }
+                ) { p -> onBytes?.invoke(p.bytes, p.total) }
                 return
             } catch (t: Throwable) {
                 last = t
+                runCatching { target.delete() }
             }
         }
         throw IllegalStateException(last?.message ?: "下载失败")
@@ -525,27 +532,5 @@ object CurseForgeService {
             if (url.startsWith(prefix)) return "https://mod.mcimirror.top" + url.substring(prefix.length)
         }
         return ""
-    }
-
-    private fun downloadOnce(url: String, target: File, onBytes: ((Long, Long) -> Unit)? = null) {
-        val connection = NetworkSettings.connection(URL(url)).apply {
-            connectTimeout = NetworkSettings.timeoutMs()
-            readTimeout = NetworkSettings.timeoutMs()
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
-        }
-        try {
-            val code = connection.responseCode
-            if (code !in 200..299) throw IllegalStateException("下载失败（HTTP $code）")
-            target.parentFile?.mkdirs()
-            val length = connection.contentLengthLong
-            connection.inputStream.use { input ->
-                FileOutputStream(target).use { output ->
-                    NetThrottle.copy(input, output) { done -> onBytes?.invoke(done, length) }
-                }
-            }
-        } finally {
-            connection.disconnect()
-        }
     }
 }

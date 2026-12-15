@@ -262,6 +262,7 @@ public class PageTasks implements Page {
         final Rectangle bar;
         final Rectangle track;
         final Label stageLabel;
+        final Label netLabel;
         final Label detail;
         final VBox subs;
         StackPane cancel;
@@ -313,6 +314,11 @@ public class PageTasks implements Page {
             stageLabel = Ui.label(taskText(task.stage), 11.5, Theme.gray2);
             stageLabel.setMinWidth(0);
             stageLabel.setMaxWidth(Double.MAX_VALUE);
+            netLabel = Ui.label("", 11, Theme.gray2);
+            netLabel.setMinWidth(0);
+            netLabel.setMaxWidth(Region.USE_PREF_SIZE);
+            HBox stageRow = new HBox(8, stageLabel, netLabel);
+            stageRow.setMinWidth(0);
             detail = Ui.label("", 11, Theme.red);
             detail.setWrapText(true);
             detail.setVisible(false);
@@ -333,7 +339,7 @@ public class PageTasks implements Page {
                 subs.getChildren().add(subRow(sub, isActive));
             }
             if (!task.subs.isEmpty()) VBox.setMargin(subs, new Insets(4, 0, 0, 0));
-            root.getChildren().addAll(head, progress, stageLabel, detail, subs);
+            root.getChildren().addAll(head, progress, stageRow, detail, subs);
         }
 
         private double displayProgress() {
@@ -372,6 +378,10 @@ public class PageTasks implements Page {
             stateLabel.setText(stateText(task.state));
             stateLabel.setTextFill(stateColor(task.state));
             stageLabel.setText(taskText(task.stage));
+            String net = netText();
+            netLabel.setText(net);
+            netLabel.setVisible(!net.isEmpty());
+            netLabel.setManaged(!net.isEmpty());
             boolean failedDetail = task.state == Tasks.State.FAILED && task.error != null && !task.error.isEmpty();
             detail.setText(failedDetail ? task.error : "");
             detail.setVisible(failedDetail);
@@ -407,6 +417,17 @@ public class PageTasks implements Page {
                 if (isActive) active = true;
                 subs.getChildren().add(subRow(sub, isActive));
             }
+        }
+
+        private String netText() {
+            if (task.state != Tasks.State.RUNNING) return "";
+            StringBuilder sb = new StringBuilder();
+            if (task.speed != null && !task.speed.isEmpty()) sb.append(task.speed);
+            if (task.threads > 0) {
+                if (sb.length() > 0) sb.append(" · ");
+                sb.append(Lang.tf("%d 线程", task.threads));
+            }
+            return sb.toString();
         }
     }
 

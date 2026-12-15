@@ -54,8 +54,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
-import top.tcraft.launcher.ApkUpdater
 import top.tcraft.launcher.BuildConfig
+import top.tcraft.launcher.Lang
+import top.tcraft.launcher.UpdateCenter
 import top.tcraft.launcher.DownloadMonitor
 import top.tcraft.launcher.EngineManager
 import top.tcraft.launcher.InstallManager
@@ -229,8 +230,6 @@ private fun AboutContent(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    var updating by remember { mutableStateOf(false) }
-    var updateText by remember { mutableStateOf("") }
     PageHeader("关于", "TCraft Launcher · TCraftLauncher 开发组")
     var legalOpen by remember { mutableStateOf(false) }
     GlassCard(title = "法律声明") {
@@ -338,31 +337,8 @@ private fun AboutContent(
             TclButton("打开 GitHub 仓库", TclButtonType.Normal) {
                 openBrowser(context, "https://github.com/Damianjiang/TCraft-Launcher", onToast)
             }
-            TclButton(if (updating) "下载 ${updateText}" else "检查并安装更新", TclButtonType.Highlight) {
-                if (updating) return@TclButton
-                scope.launch {
-                    updating = true
-                    updateText = "检查中"
-                    runCatching {
-                        val release = MiscService.latestApk()
-                            ?: throw IllegalStateException("最新 Release 没有 Android 安装包")
-                        if (!MiscService.isNewer(release.version, BuildConfig.VERSION_NAME)) {
-                            onToast("已是最新版本", "v${BuildConfig.VERSION_NAME}")
-                            return@runCatching
-                        }
-                        updateText = "0%"
-                        val file = MiscService.downloadApk(context, release) { progress ->
-                            updateText = "$progress%"
-                        }
-                        if (!MiscService.installApk(context, file)) {
-                            throw IllegalStateException("无法打开系统安装程序")
-                        }
-                        onToast("安装包已就绪", release.name)
-                    }.onFailure {
-                        onToast("更新失败", it.message ?: "无法获取 Android 安装包")
-                    }
-                    updating = false
-                }
+            TclButton(Lang.translate("检查并安装更新"), TclButtonType.Highlight) {
+                UpdateCenter.check(context, manual = true)
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -431,8 +407,6 @@ private fun ToolsContent(
     val scope = rememberCoroutineScope()
     val instance = InstanceStore.selected
     var cacheTick by remember { mutableIntStateOf(0) }
-    var updating by remember { mutableStateOf(false) }
-    var updateStatus by remember { mutableStateOf("") }
     val cacheMb = remember(cacheTick) { MiscService.cacheSize(context) / 1024 / 1024 }
     val gameDir = instance?.let { runCatching { InstancePaths.dataDir(it).absolutePath }.getOrNull() }?.ifBlank { null }
 
@@ -489,62 +463,8 @@ private fun ToolsContent(
             }
         }
         SettingRow("检查启动器更新", "从 GitHub Releases 读取最新版本") {
-            TclButton(if (updating) updateStatus.ifBlank { "检查中" } else "检查", TclButtonType.Highlight) {
-                if (updating) return@TclButton
-                updating = true
-                updateStatus = "检查中"
-                scope.launch {
-                    val result = withContext(Dispatchers.IO) { ApkUpdater.check(context) }
-                    result.onFailure {
-                        updating = false
-                        updateStatus = ""
-                        onToast("检查失败", it.message ?: "无法连接 GitHub")
-                    }.onSuccess { info ->
-                        if (!info.newer) {
-                            updating = false
-                            updateStatus = ""
-                            onToast("已是最新版本", "v${info.versionName}")
-                            return@onSuccess
-                        }
-                        showDialog(
-                            TclDialog.Confirm(
-                                "发现新版本 · v${info.versionName}",
-                                info.notes.ifBlank { "这个版本没有填写更新说明。" },
-                                "更新",
-                                false
-                            ) {
-                                scope.launch {
-                                    updating = true
-                                    updateStatus = "下载中 0%"
-                                    val dl = withContext(Dispatchers.IO) {
-                                        ApkUpdater.download(
-                                            context,
-                                            info,
-                                            onProgress = { p ->
-                                                updateStatus = "下载中 ${(p * 100).toInt()}%"
-                                            },
-                                            isCancelled = { false }
-                                        )
-                                    }
-                                    dl.onFailure {
-                                        updating = false
-                                        updateStatus = ""
-                                        onToast("更新失败", it.message ?: "安装包下载失败")
-                                    }.onSuccess { apk ->
-                                        val installed = ApkUpdater.install(context, apk)
-                                        if (!installed) MiscService.openUrl(context, info.pageUrl)
-                                        updating = false
-                                        updateStatus = ""
-                                        onToast(
-                                            if (installed) "安装包已就绪" else "已打开更新页面",
-                                            info.versionName
-                                        )
-                                    }
-                                }
-                            }
-                        )
-                    }
-                }
+            TclButton(Lang.translate("检查"), TclButtonType.Highlight) {
+                UpdateCenter.check(context, manual = true)
             }
         }
     }

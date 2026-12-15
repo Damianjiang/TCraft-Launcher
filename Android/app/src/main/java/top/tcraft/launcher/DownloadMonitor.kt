@@ -11,6 +11,7 @@ object DownloadMonitor {
         val total: Long = -1L,
         val speed: Long = 0L,
         val active: Int = 0,
+        val connections: Int = 0,
         val filesDone: Int = 0,
         val filesTotal: Int = 0
     ) {
@@ -22,7 +23,8 @@ object DownloadMonitor {
 
     private data class Entry(
         var bytes: Long = 0L,
-        var total: Long = -1L
+        var total: Long = -1L,
+        var connections: Int = 0
     )
 
     private val entries = ConcurrentHashMap<Long, Entry>()
@@ -58,10 +60,11 @@ object DownloadMonitor {
     }
 
     @Synchronized
-    fun update(id: Long, bytes: Long, total: Long) {
+    fun update(id: Long, bytes: Long, total: Long, connections: Int = 0) {
         val entry = entries[id] ?: return
         entry.bytes = max(0L, bytes)
         if (total >= 0L) entry.total = total
+        if (connections > 0) entry.connections = connections
         refreshSpeed()
     }
 
@@ -88,6 +91,7 @@ object DownloadMonitor {
             total = total,
             speed = currentSpeed,
             active = entries.size,
+            connections = entries.values.maxOfOrNull { it.connections } ?: 0,
             filesDone = filesDone,
             filesTotal = filesTotal
         )
@@ -117,5 +121,10 @@ object DownloadMonitor {
         val mb = kb / 1024.0
         if (mb < 1024.0) return String.format(java.util.Locale.US, "%.1f MB", mb)
         return String.format(java.util.Locale.US, "%.2f GB", mb / 1024.0)
+    }
+
+    fun formatSpeed(value: Long): String {
+        if (value <= 0L) return "0 B/s"
+        return formatBytes(value) + "/s"
     }
 }

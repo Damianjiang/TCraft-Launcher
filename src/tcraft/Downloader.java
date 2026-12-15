@@ -622,6 +622,24 @@ public final class Downloader {
                     }
                 }
             }
+            long segTotal = Segments.probeTotal(url);
+            boolean segmented = Segments.useSegments(segTotal);
+            if (segmented) {
+                Segments.download(null, url, part, digest, segTotal, 0, 0, false, progress);
+                if (digest != null) {
+                    String actual = java.util.HexFormat.of().formatHex(digest.digest());
+                    if (!sha1.equalsIgnoreCase(actual)) {
+                        Files.deleteIfExists(part);
+                        throw new IOException(Lang.t("文件校验失败（SHA-1 不匹配）"));
+                    }
+                }
+                if (sha1 == null && !jarLooksValid(part, target)) {
+                    Files.deleteIfExists(part);
+                    throw new IOException(Lang.t("下载内容不是有效的 jar：") + target.getFileName());
+                }
+                Files.move(part, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                return;
+            }
             for (int attempt = 0; attempt <= 5; attempt++) {
                 if (attempt > 0) {
                     try {
