@@ -13,7 +13,6 @@ import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
 import top.tcraft.launcher.Lang
 import top.tcraft.launcher.MainActivity
-import top.tcraft.launcher.R
 
 class TerracottaVpnService : VpnService() {
     companion object {
@@ -36,7 +35,10 @@ class TerracottaVpnService : VpnService() {
         running = true
         val action = intent?.action
         if (action == ACTION_STOP) {
-            closeTunnel()
+            // startForegroundService callers must see a foreground promotion before stop
+            createChannel()
+            runCatching { startForegroundCompat() }
+            cleanup()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -49,9 +51,10 @@ class TerracottaVpnService : VpnService() {
 
         val request = runCatching { TerracottaAndroidAPI.getPendingVpnServiceRequest() }.getOrNull()
         if (request == null) {
-            lastState = Lang.translate("没有待处理的 VPN 请求")
-            updateNotification()
-            return START_STICKY
+            cleanup()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
         }
         val builder = Builder()
             .setSession(Lang.translate("TCraft 联机"))
@@ -66,22 +69,27 @@ class TerracottaVpnService : VpnService() {
     }
 
     override fun onRevoke() {
-        closeTunnel()
         TerracottaController.onVpnRevoked()
+        cleanup()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
         super.onRevoke()
     }
 
     override fun onDestroy() {
-        closeTunnel()
-        running = false
+        cleanup()
         super.onDestroy()
     }
 
     private fun closeTunnel() {
         runCatching { vpnInterface?.close() }
         vpnInterface = null
+    }
+
+    private fun cleanup() {
+        closeTunnel()
+        runCatching { getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID) }
+        running = false
     }
 
     private fun createChannel() {
@@ -126,11 +134,4 @@ class TerracottaVpnService : VpnService() {
         }
     }
 
-    private fun updateNotification() {
-        if (!running) return
-        runCatching {
-            val manager = getSystemService(NotificationManager::class.java)
-            manager.notify(NOTIFICATION_ID, buildNotification())
-        }
-    }
 }

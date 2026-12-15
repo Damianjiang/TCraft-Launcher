@@ -85,6 +85,7 @@ import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.tcraft.launcher.LauncherPrefs
+import top.tcraft.launcher.LauncherPerformance
 import top.tcraft.launcher.Haptics
 import top.tcraft.launcher.R
 import top.tcraft.launcher.ui.TclIcons
@@ -102,7 +103,7 @@ import kotlin.math.roundToInt
 
 @Composable
 fun PageEnterBlock(index: Int, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
-    val animationsOn = LauncherPrefs.animSpeed > 0
+    val animationsOn = LauncherPerformance.animationsEnabled(LocalContext.current)
     val alpha = remember { Animatable(if (animationsOn) 0f else 1f) }
     val lift = remember { Animatable(if (animationsOn) 0f else 1f) }
     LaunchedEffect(animationsOn) {
@@ -287,8 +288,9 @@ fun DialogButtons(
 fun Modifier.clickNoRipple(onClick: () -> Unit): Modifier {
     val context = LocalContext.current
     val view = LocalView.current
+    val interaction = remember { MutableInteractionSource() }
     return this.clickable(
-        interactionSource = MutableInteractionSource(),
+        interactionSource = interaction,
         indication = null,
         onClick = {
             Haptics.click(context, view)
@@ -432,7 +434,7 @@ fun TclButton(
     )
     Box(
         modifier = modifier
-            .height(34.dp)
+            .heightIn(min = 34.dp)
             .widthIn(min = 64.dp)
             .tclPress(pressed, 0.955f)
             .clip(RoundedCornerShape(4.dp))
@@ -1041,7 +1043,7 @@ fun TclPopupMenu(
                     spotColor = TclColors.Text.copy(alpha = 0.32f)
                 )
                 .clip(RoundedCornerShape(10.dp))
-                .background(TclColors.cardBg.copy(alpha = maxOf(TclColors.cardBg.alpha, 0.85f)))
+                .background(TclColors.DialogBg)
                 .border(1.dp, TclColors.Text.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
                 .padding(8.dp)
                 .verticalScroll(rememberScrollState()),

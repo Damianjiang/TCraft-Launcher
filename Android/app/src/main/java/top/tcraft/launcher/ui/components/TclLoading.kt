@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.PickaxeStage
 import top.tcraft.launcher.ui.theme.FluentOut3
 import top.tcraft.launcher.ui.theme.TclColors
@@ -48,13 +49,11 @@ import top.tcraft.launcher.ui.theme.TclColors
 private val JfxEaseIn = CubicBezierEasing(0.42f, 0f, 1f, 1f)
 private val JfxEaseOut = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 
+private class Motion(val angle: Float, val debris: Float, val flash: Float)
+
 @Composable
-fun TclLoading(
-    modifier: Modifier = Modifier,
-    size: Dp = 40.dp,
-    text: String? = null,
-    color: Color = TclColors.Accent
-) {
+private fun rememberPickaxeMotion(animated: Boolean): Motion {
+    if (!animated) return Motion(PickaxeStage.REST_ANGLE, 0f, 0f)
     val transition = rememberInfiniteTransition(label = "tclLoading")
     val angle by transition.animateFloat(
         initialValue = PickaxeStage.REST_ANGLE,
@@ -106,6 +105,22 @@ fun TclLoading(
         ),
         label = "pickaxeFlash"
     )
+    return Motion(angle, debris, flash)
+}
+
+@Composable
+fun TclLoading(
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    text: String? = null,
+    color: Color = TclColors.Accent
+) {
+    // Only a zero animation speed (explicit user opt-out) freezes the pickaxe
+    val animated = LauncherPrefs.animSpeed > 0
+    val motion = rememberPickaxeMotion(animated)
+    val angle = motion.angle
+    val debris = motion.debris
+    val flash = motion.flash
     val path = remember { PathParser().parsePathString(PickaxeStage.PATH).toPath() }
     val bounds = remember { path.getBounds() }
     val glyphScale = remember(bounds) { PickaxeStage.GLYPH_H / bounds.height }

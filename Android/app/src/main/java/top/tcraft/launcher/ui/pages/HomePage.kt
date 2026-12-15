@@ -48,10 +48,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import top.tcraft.launcher.Haptics
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.model.Instance
@@ -78,10 +81,13 @@ fun HomePage(
     val hideModify = LauncherPrefs.settingBool("UiHiddenFunctionInstanceModify", false)
     var menuOpen by remember { mutableStateOf(false) }
     var menuClosedAt by remember { mutableStateOf(0L) }
-    fun closeMenu() {
-        menuOpen = false
-        menuClosedAt = System.currentTimeMillis()
+    val closeMenu = remember {
+        {
+            menuOpen = false
+            menuClosedAt = System.currentTimeMillis()
+        }
     }
+    val animationsOn = LauncherPrefs.animSpeed > 0 && LauncherPrefs.menuAnimation
     val greeting = remember(top.tcraft.launcher.Lang.version) {
         val hour = LocalTime.now().hour
         when {
@@ -95,17 +101,20 @@ fun HomePage(
     val greetText = if (account == null) greeting else "$greeting，$account"
     val subText = if (account == null) top.tcraft.launcher.Lang.translate("欢迎回到 TCL")
     else top.tcraft.launcher.Lang.translate("欢迎回来，今天也要玩得开心")
-    val shadow = Shadow(Color.Black.copy(alpha = 0.65f), Offset(0.7f, 0.7f), 4f)
-    val subShadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0.7f, 0.7f), 3f)
-    val menuLift = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.roundToPx() }
+    val shadow = remember { Shadow(Color.Black.copy(alpha = 0.65f), Offset(0.7f, 0.7f), 4f) }
+    val subShadow = remember { Shadow(Color.Black.copy(alpha = 0.6f), Offset(0.7f, 0.7f), 3f) }
+    val density = LocalDensity.current
+    val menuLift = remember(density) { with(density) { 10.dp.roundToPx() } }
 
     Box(Modifier.fillMaxSize()) {
         if (LauncherPrefs.settingBool("SystemDebugMode", false)) {
             var logLines by remember { mutableStateOf<List<String>>(emptyList()) }
             LaunchedEffect(Unit) {
-                logLines = runCatching {
-                    top.tcraft.launcher.AppLog.readTail(14).ifBlank { "暂无启动日志。" }.lines()
-                }.getOrDefault(listOf("暂无启动日志。"))
+                logLines = withContext(Dispatchers.IO) {
+                    runCatching {
+                        top.tcraft.launcher.AppLog.readTail(14).ifBlank { "暂无启动日志。" }.lines()
+                    }.getOrDefault(listOf("暂无启动日志。"))
+                }
             }
             PageEnterBlock(
                 0,
@@ -132,7 +141,7 @@ fun HomePage(
             1,
             Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 30.dp, bottom = 25.dp)
+                .padding(end = 24.dp, bottom = 25.dp)
         ) {
             Column(
                 Modifier
@@ -143,6 +152,7 @@ fun HomePage(
                 Column(horizontalAlignment = Alignment.End) {
                     androidx.compose.material3.Text(
                         text = greetText,
+                        maxLines = 2,
                         style = TextStyle(
                             fontSize = 19.sp,
                             color = Color.White,
@@ -162,7 +172,7 @@ fun HomePage(
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(
-                    Modifier.fillMaxWidth().height(54.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 54.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     LaunchButton(
@@ -185,7 +195,7 @@ fun HomePage(
             }
         }
 
-        val menuEnter: EnterTransition = if (LauncherPrefs.menuAnimation) {
+        val menuEnter: EnterTransition = if (animationsOn) {
             fadeIn(tween(130, easing = androidx.compose.animation.core.LinearEasing)) +
                 scaleIn(
                     initialScale = 0.94f,
@@ -204,7 +214,7 @@ fun HomePage(
         } else {
             EnterTransition.None
         }
-        val menuExit: ExitTransition = if (LauncherPrefs.menuAnimation) {
+        val menuExit: ExitTransition = if (animationsOn) {
             fadeOut(tween(80, easing = androidx.compose.animation.core.LinearEasing)) +
                 scaleOut(
                     targetScale = 0.96f,
@@ -216,10 +226,6 @@ fun HomePage(
         } else {
             ExitTransition.None
         }
-        val opacity = LauncherPrefs.menuOpacity
-        var menuAlpha = maxOf(TclColors.cardBg.alpha, 0.85f) * opacity / 100f
-        if (opacity > 0) menuAlpha = maxOf(menuAlpha, 0.30f)
-
         AnimatedVisibility(
             visible = menuOpen,
             enter = menuEnter,
@@ -230,11 +236,12 @@ fun HomePage(
         ) {
             Column(
                 Modifier
-                    .width(204.dp)
+                    .widthIn(max = 204.dp)
+                    .fillMaxWidth()
                     .heightIn(max = 220.dp)
                     .shadow(18.dp, RoundedCornerShape(10.dp))
                     .clip(RoundedCornerShape(10.dp))
-                    .background(TclColors.DialogBg.copy(alpha = menuAlpha))
+                    .background(TclColors.DialogBg)
             ) {
                 Column(
                     Modifier
@@ -276,7 +283,7 @@ private fun LaunchButton(instance: Instance?, modifier: Modifier, onClick: () ->
     )
     Box(
         modifier = modifier
-            .height(54.dp)
+            .heightIn(min = 54.dp)
             .tclPress(pressed, 0.96f)
             .shadow(10.dp, shape, ambientColor = Color(0xFF1A2233).copy(alpha = 0.25f))
             .clip(shape)
@@ -291,7 +298,8 @@ private fun LaunchButton(instance: Instance?, modifier: Modifier, onClick: () ->
             modifier = Modifier
                 .align(Alignment.Center)
                 .offset(y = (-7.5).dp),
-            lineHeight = 17f
+            lineHeight = 17f,
+            maxLines = 1
         )
         TclText(
             instance?.name ?: "未找到可用的游戏版本",
@@ -319,7 +327,7 @@ private fun MenuButton(open: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .width(48.dp)
-            .height(54.dp)
+            .heightIn(min = 54.dp)
             .shadow(10.dp, RoundedCornerShape(10.dp), ambientColor = Color(0xFF1A2233).copy(alpha = 0.25f))
             .clip(RoundedCornerShape(10.dp))
             .background(TclColors.AccentDark)
@@ -353,7 +361,7 @@ private fun MenuRow(icon: Int, text: String, enabled: Boolean = true, onClick: (
     Row(
         Modifier
             .fillMaxWidth()
-            .height(42.dp)
+            .heightIn(min = 42.dp)
             .scale(scale)
             .clip(RoundedCornerShape(4.dp))
             .background(bg)

@@ -4,7 +4,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,12 +46,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.tcraft.launcher.CurseForgeService
@@ -61,7 +75,6 @@ import top.tcraft.launcher.R
 import top.tcraft.launcher.ModrinthProject
 import top.tcraft.launcher.ModrinthService
 import top.tcraft.launcher.RemoteVersion
-import top.tcraft.launcher.UpdateCenter
 import top.tcraft.launcher.VersionRepository
 import top.tcraft.launcher.model.ResourceCatalog
 import top.tcraft.launcher.ui.TclDialog
@@ -86,7 +99,12 @@ import top.tcraft.launcher.ui.components.TclProgress
 import top.tcraft.launcher.ui.components.TclText
 import top.tcraft.launcher.ui.components.formatDownloads
 import top.tcraft.launcher.ui.components.tclPress
+import top.tcraft.launcher.ui.theme.BackOut2
+import top.tcraft.launcher.ui.theme.FluentIn2
+import top.tcraft.launcher.ui.theme.FluentOut2
+import top.tcraft.launcher.ui.theme.FluentOut3
 import top.tcraft.launcher.ui.theme.TclColors
+import top.tcraft.launcher.ui.theme.animDuration
 
 @Composable
 fun DownloadPage(
@@ -101,10 +119,84 @@ fun DownloadPage(
     var refreshKey by remember { mutableIntStateOf(0) }
     val pageScroll = rememberScrollState()
     val context = LocalContext.current
+    val engineScope = rememberCoroutineScope()
+    var enginePrompt by remember { mutableStateOf<EnginePrompt?>(null) }
+    var engineCancelled by remember { mutableStateOf(false) }
+
+    fun loadEngineOffer() {
+        engineCancelled = false
+        enginePrompt = EnginePrompt.Loading
+        engineScope.launch {
+            val result = runCatching { EngineManager.latestManifest() }
+            if (engineCancelled) return@launch
+            enginePrompt = result.fold(
+                { EnginePrompt.Offer(it, false) },
+                { EnginePrompt.Failed(null, false, it.message ?: "网络错误") }
+            )
+        }
+    }
+
+    fun startEngineDownload(manifest: EngineManager.Manifest, update: Boolean) {
+        engineCancelled = false
+        enginePrompt = EnginePrompt.Downloading(manifest, update, 0f, "正在测速引擎源…")
+        engineScope.launch {
+            val result = runCatching {
+                EngineManager.update(
+                    context,
+                    onProgress = { progress ->
+                        val current = enginePrompt
+                        if (current is EnginePrompt.Downloading) {
+                            val totalKb = (current.manifest.size + 1023) / 1024
+                            val readKb = (current.manifest.size * progress).toLong() / 1024
+                            enginePrompt = current.copy(
+                                progress = progress,
+                                status = if (progress > 0f) "$readKb / $totalKb KB" else current.status
+                            )
+                        }
+                    }
+                ) { status ->
+                    val current = enginePrompt
+                    if (current is EnginePrompt.Downloading) {
+                        val text = when {
+                            status.contains("读取引擎信息") -> "正在测速引擎源…"
+                            status.contains("正在下载引擎") -> "正在下载引擎…"
+                            else -> status
+                        }
+                        enginePrompt = current.copy(status = text)
+                    }
+                }
+            }
+            result.onSuccess { version ->
+                enginePrompt = null
+                onToast("中文引擎已就绪", "正在后台建立词库索引…")
+                EngineManager.warmUp(context)
+                onToast(
+                    "中文引擎已加载",
+                    "v$version · ${EngineManager.termCount(context)} 个词条 · ${EngineManager.projectCount(context)} 个项目"
+                )
+            }.onFailure {
+                if (engineCancelled) return@onFailure
+                val current = enginePrompt
+                if (current is EnginePrompt.Downloading) {
+                    enginePrompt = EnginePrompt.Failed(manifest, update, it.message ?: "下载失败")
+                }
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
-        runCatching { EngineManager.autoCheck(context) }
-        // Unified update flow: the existing dialog handles download and install.
-        UpdateCenter.check(context, manual = true)
+        if (Lang.activeMode() == 1) return@LaunchedEffect
+        if (!EngineManager.installed(context)) {
+            // Match desktop promptIfMissing: prompt Chinese-locale users when the engine is absent.
+            if (!EngineManager.promptShown) {
+                EngineManager.promptShown = true
+                loadEngineOffer()
+            }
+        } else {
+            // Match desktop checkSilently: only prompt when a newer engine is published.
+            val update = runCatching { EngineManager.autoCheck(context) }.getOrNull()
+            if (update != null) enginePrompt = EnginePrompt.Offer(update, true)
+        }
     }
     LaunchedEffect(category) {
         detailProject = null
@@ -205,6 +297,22 @@ fun DownloadPage(
                 }
             }
         }
+    }
+    enginePrompt?.let { prompt ->
+        EnginePromptDialog(
+            state = prompt,
+            installedVersion = EngineManager.installedVersion(context),
+            onDownload = { manifest, update -> startEngineDownload(manifest, update) },
+            onRetry = { manifest, update ->
+                if (manifest != null) startEngineDownload(manifest, update) else loadEngineOffer()
+            },
+            onDismiss = {
+                val downloading = prompt is EnginePrompt.Downloading
+                if (downloading) EngineManager.cancelDownload()
+                if (prompt == EnginePrompt.Loading) engineCancelled = true
+                enginePrompt = null
+            }
+        )
     }
 }
 
@@ -831,9 +939,25 @@ private fun VersionRow(
         )
         Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
-            TclText(version.id, 14f, TclColors.Text, FontWeight.SemiBold, maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TclText(version.id, 14f, TclColors.Text, FontWeight.SemiBold, maxLines = 1)
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(TclColors.AccentPale2)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    TclText(
+                        Lang.translate(version.group),
+                        10.5f,
+                        TclColors.AccentDark,
+                        maxLines = 1
+                    )
+                }
+            }
             TclText(
-                lore ?: version.note.ifBlank { "${version.group} · ${VersionRepository.formatTime(version.releaseTime)}" },
+                lore ?: VersionRepository.formatTime(version.releaseTime),
                 11.5f,
                 TclColors.TextSecondary,
                 lineHeight = 14f,
@@ -868,6 +992,14 @@ private fun ResourceContent(
     var tagFilter by remember(category) { mutableStateOf("全部") }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val engineInstalled = EngineManager.installed(context)
+    var engineReady by remember(engineInstalled) { mutableStateOf(false) }
+    LaunchedEffect(engineInstalled) {
+        if (engineInstalled) {
+            EngineManager.warmUp(context)
+            engineReady = true
+        }
+    }
     val isFavorites = category == "收藏夹"
     val favoriteCategory = remember(FavoriteStore.items) {
         FavoriteStore.items.associate { it.id to it.category }
@@ -1110,7 +1242,8 @@ private fun ResourceContent(
                         } else category
                         ResourceRow(
                             item = item,
-                            icon = iconFor(type)
+                            icon = iconFor(type),
+                            showZh = engineReady && engineInstalled
                         ) { onOpenDetail(item, type) }
                         if (index != items.lastIndex) DividerLine()
                     }
@@ -1169,6 +1302,260 @@ private fun ResourceContent(
 
 private data class ResourceTag(val label: String, val curseForgeId: Int, val modrinthSlug: String)
 
+private sealed interface EnginePrompt {
+    data object Loading : EnginePrompt
+    data class Offer(val manifest: EngineManager.Manifest, val update: Boolean) : EnginePrompt
+    data class Downloading(
+        val manifest: EngineManager.Manifest,
+        val update: Boolean,
+        val progress: Float,
+        val status: String
+    ) : EnginePrompt
+
+    data class Failed(
+        val manifest: EngineManager.Manifest?,
+        val update: Boolean,
+        val message: String
+    ) : EnginePrompt
+}
+
+@Composable
+private fun EnginePromptDialog(
+    state: EnginePrompt,
+    installedVersion: Int,
+    onDownload: (EngineManager.Manifest, Boolean) -> Unit,
+    onRetry: (EngineManager.Manifest?, Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val manifest = when (state) {
+        is EnginePrompt.Offer -> state.manifest
+        is EnginePrompt.Downloading -> state.manifest
+        is EnginePrompt.Failed -> state.manifest
+        EnginePrompt.Loading -> null
+    }
+    val update = when (state) {
+        is EnginePrompt.Offer -> state.update
+        is EnginePrompt.Downloading -> state.update
+        is EnginePrompt.Failed -> state.update
+        EnginePrompt.Loading -> false
+    }
+    val title = when {
+        state is EnginePrompt.Failed -> "中文搜索引擎"
+        update -> "更新中文引擎"
+        else -> "您使用的是中文"
+    }
+    val body = when (state) {
+        EnginePrompt.Loading -> "正在读取引擎信息…"
+        is EnginePrompt.Failed -> "无法获取引擎信息，请检查网络后重试。\n${state.message}"
+        else -> {
+            val size = manifest?.size ?: 0L
+            val kb = (size + 1023) / 1024
+            val prefix = if (update) "发现新版本 v${manifest?.version}，当前版本 v$installedVersion。\n" else ""
+            prefix + "是否下载可用的中文引擎包？\n" +
+                "下载页支持中文搜索 Mod、整合包与资源包。\n" +
+                "引擎只保存在本地，不会写入游戏目录。（$kb KB）"
+        }
+    }
+    val view = LocalView.current
+    val dialogWindow = (view.parent as? DialogWindowProvider)?.window
+    SideEffect { dialogWindow?.setDimAmount(0f) }
+
+    val mask = remember { Animatable(0f) }
+    val cardAlpha = remember { Animatable(0f) }
+    val cardY = remember { Animatable(40f) }
+    val cardRotate = remember { Animatable(-4f) }
+    LaunchedEffect(Unit) {
+        launch {
+            mask.animateTo(
+                0.353f,
+                tween(animDuration(200, LauncherPrefs.animSpeed), easing = LinearEasing)
+            )
+        }
+        delay(animDuration(60, LauncherPrefs.animSpeed).toLong())
+        launch {
+            cardAlpha.animateTo(
+                1f,
+                tween(animDuration(120, LauncherPrefs.animSpeed), easing = LinearEasing)
+            )
+        }
+        launch {
+            cardY.animateTo(
+                0f,
+                tween(animDuration(300, LauncherPrefs.animSpeed), easing = BackOut2)
+            )
+        }
+        launch {
+            cardRotate.animateTo(
+                0f,
+                tween(animDuration(300, LauncherPrefs.animSpeed), easing = FluentOut2)
+            )
+        }
+    }
+
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    fun dismissAnimated() {
+        if (closing) return
+        closing = true
+        scope.launch {
+            delay(animDuration(20, LauncherPrefs.animSpeed).toLong())
+            launch {
+                cardAlpha.animateTo(
+                    0f,
+                    tween(animDuration(80, LauncherPrefs.animSpeed), easing = LinearEasing)
+                )
+            }
+            launch {
+                cardY.animateTo(
+                    20f,
+                    tween(animDuration(150, LauncherPrefs.animSpeed), easing = FluentOut3)
+                )
+            }
+            launch {
+                cardRotate.animateTo(
+                    6f,
+                    tween(animDuration(150, LauncherPrefs.animSpeed), easing = FluentIn2)
+                )
+            }
+            launch {
+                mask.animateTo(
+                    0f,
+                    tween(
+                        animDuration(200, LauncherPrefs.animSpeed),
+                        delayMillis = animDuration(30, LauncherPrefs.animSpeed),
+                        easing = LinearEasing
+                    )
+                )
+            }
+            delay(animDuration(230, LauncherPrefs.animSpeed).toLong())
+            onDismiss()
+        }
+    }
+
+    Dialog(
+        onDismissRequest = { dismissAnimated() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = mask.value))
+                .padding(22.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 430.dp)
+                    .graphicsLayer {
+                        alpha = cardAlpha.value
+                        translationY = cardY.value * density
+                        rotationZ = cardRotate.value
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                    }
+                    .shadow(
+                        20.dp,
+                        RoundedCornerShape(7.dp),
+                        ambientColor = TclColors.Text.copy(alpha = 0.32f),
+                        spotColor = TclColors.Text.copy(alpha = 0.32f)
+                    )
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(TclColors.DialogBg)
+                    .padding(20.dp)
+            ) {
+                val titleColor = if (state is EnginePrompt.Failed) TclColors.RedDark else TclColors.AccentDark
+                Column {
+                    TclText(title, 20f, titleColor, FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .background(titleColor.copy(alpha = 0.85f))
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    TclText(body, 13f, TclColors.Text, lineHeight = 21f)
+                    when (state) {
+                        EnginePrompt.Loading -> {
+                            Spacer(Modifier.height(12.dp))
+                            EngineIndeterminateBar()
+                            Spacer(Modifier.height(14.dp))
+                        }
+                        is EnginePrompt.Downloading -> {
+                            Spacer(Modifier.height(12.dp))
+                            TclProgress(state.progress)
+                            Spacer(Modifier.height(6.dp))
+                            TclText(state.status, 11f, TclColors.TextTertiary)
+                            Spacer(Modifier.height(14.dp))
+                        }
+                        else -> Spacer(Modifier.height(16.dp))
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        when (state) {
+                            EnginePrompt.Loading -> {
+                                TclButton("以后再说", TclButtonType.Normal) { dismissAnimated() }
+                            }
+                            is EnginePrompt.Offer -> {
+                                TclButton(if (update) "更新" else "下载引擎", TclButtonType.Highlight) {
+                                    onDownload(state.manifest, state.update)
+                                }
+                                TclButton("以后再说", TclButtonType.Normal) { dismissAnimated() }
+                            }
+                            is EnginePrompt.Downloading -> {
+                                TclButton(
+                                    if (update) "更新" else "下载引擎",
+                                    TclButtonType.Highlight,
+                                    enabled = false
+                                ) {}
+                                TclButton("取消", TclButtonType.Normal) { dismissAnimated() }
+                            }
+                            is EnginePrompt.Failed -> {
+                                TclButton("重试", TclButtonType.Highlight) {
+                                    onRetry(state.manifest, state.update)
+                                }
+                                TclButton("关闭", TclButtonType.Normal) { dismissAnimated() }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EngineIndeterminateBar() {
+    val transition = rememberInfiniteTransition()
+    val fraction by transition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        )
+    )
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .height(5.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(TclColors.AccentPale2)
+    ) {
+        Box(
+            Modifier
+                .offset(x = maxWidth * fraction)
+                .width(maxWidth * 0.35f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(3.dp))
+                .background(TclColors.Accent)
+        )
+    }
+}
+
 private val modTagOptions = listOf(
     ResourceTag("全部", 0, ""),
     ResourceTag("世界元素", 406, "worldgen"),
@@ -1220,8 +1607,19 @@ private fun iconFor(category: String): Int = when (category) {
 private fun ResourceRow(
     item: ModrinthProject,
     icon: Int,
+    showZh: Boolean = false,
     onClick: () -> Unit
 ) {
+    val context = LocalContext.current
+    val zhName = remember(item.slug, item.title, showZh) {
+        if (showZh) EngineManager.zhName(context, item.slug, item.title) else ""
+    }
+    val title = zhName.ifBlank { item.title }
+    val desc = if (zhName.isBlank()) {
+        item.description.ifBlank { Lang.translate("下载量 #").replace("#", formatDownloads(item.downloads)) }
+    } else {
+        item.title + " · " + item.description
+    }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val rowBg by animateColorAsState(
@@ -1248,9 +1646,9 @@ private fun ResourceRow(
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            TclText(item.title, 14f, TclColors.Text, FontWeight.SemiBold, maxLines = 1)
+            TclText(title, 14f, TclColors.Text, FontWeight.SemiBold, maxLines = 1)
             TclText(
-                item.description.ifBlank { Lang.translate("下载量 #").replace("#", formatDownloads(item.downloads)) },
+                desc,
                 11.5f,
                 TclColors.TextSecondary,
                 maxLines = 1

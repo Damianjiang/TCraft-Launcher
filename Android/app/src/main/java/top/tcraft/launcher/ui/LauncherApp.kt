@@ -70,7 +70,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -82,10 +81,14 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 import top.tcraft.launcher.AccountStore
 import top.tcraft.launcher.GameLauncher
+import top.tcraft.launcher.InstanceConfig
 import top.tcraft.launcher.InstanceStore
+import top.tcraft.launcher.InstallManager
+import top.tcraft.launcher.JreManager
 import top.tcraft.launcher.Lang
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.LinkStore
+import top.tcraft.launcher.NativeGameLauncher
 import top.tcraft.launcher.R
 import top.tcraft.launcher.terracotta.TerracottaController
 import top.tcraft.launcher.model.Instance
@@ -154,8 +157,7 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
     var searchOpen by remember { mutableStateOf(false) }
     val initialLegal = remember { LauncherPrefs.legalNeedsAcceptance() }
     var legalVisible by remember { mutableStateOf(initialLegal) }
-    // Read setup state during the first composition. Setting it from
-    // LaunchedEffect let the home screen paint one frame before the overlay.
+    // Read synchronously so the first frame already has the correct overlay state.
     var setupVisible by remember {
         mutableStateOf(!initialLegal && !LauncherPrefs.setupCompleted)
     }
@@ -310,7 +312,8 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
     val videoVersion = top.tcraft.launcher.VideoWallpaperStore.version
     val videoFile = remember(videoVersion) { top.tcraft.launcher.VideoWallpaperStore.current(context) }
     var videoFailed by remember(videoVersion) { mutableStateOf(false) }
-    val lowMemory = remember { top.tcraft.launcher.LauncherPerformance.lowMemory(context) }
+    // Heavy wallpaper visuals only; basic UI animations are never gated by this.
+    val heavyVisuals = remember { top.tcraft.launcher.LauncherPerformance.heavyVisualsAllowed(context) }
     val rotateMinutes = remember(wallpaperVersion) { top.tcraft.launcher.WallpaperStore.rotateMinutes() }
     val wallpaperCount = remember(wallpaperVersion) { top.tcraft.launcher.WallpaperStore.list(context).size }
     LaunchedEffect(rotateMinutes, wallpaperCount) {
@@ -427,7 +430,7 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                         .graphicsLayer {
                             alpha = if (videoFile == null || videoFailed) top.tcraft.launcher.WallpaperStore.opacity() / 100f else 0f
                         }
-                        .blur(if (lowMemory) 0.dp else top.tcraft.launcher.WallpaperStore.blur().dp),
+                        .blur(if (!heavyVisuals) 0.dp else top.tcraft.launcher.WallpaperStore.blur().dp),
                     contentScale = wallpaperScale,
                     alignment = wallpaperAlign
                 )
@@ -484,6 +487,12 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                         .weight(1f)
                         .padding(start = safeLeft, end = safeRight, bottom = bottomInset)
                 ) {
+                    Column(Modifier.fillMaxSize()) {
+                        // In-page back bar lives inside the content area; the top bar stays global.
+                        if (inSub) {
+                            SubPageBar(title = subTitle, onBack = { back() })
+                        }
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
                     val pageEnterOffset = with(density) { 10.dp.roundToPx() }
                     val pageExitOffset = with(density) { 10.dp.roundToPx() }
                     val exitMs = animDuration(90, LauncherPrefs.animSpeed)
@@ -659,15 +668,53 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                                 instance = selected,
                                 accountName = AccountStore.current?.name,
                                 onLaunch = {
-                                    if (selected != null) {
-                                        GameLauncher.launch(context, selected!!) { error, log ->
-                                            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                                if (error != null) ui.show(TclDialog.Info("无法启动游戏", error))
-                                                else ui.toast("游戏已启动", log.substringAfterLast('/'))
+                                    val instance = selected
+                                    if (instance == null) {
+                                        openMain("download")
+                                    } else {
+                                        val major = GameLauncher.requiredJavaMajor(context, instance)
+                                        val manual = InstanceConfig.javaPath(instance.name).ifBlank {
+                                            LauncherPrefs.settingString("LaunchJavaPath")
+                                        }
+                                        val javaReady =
+                                            (manual.isNotBlank() && JreManager.isComplete(java.io.File(manual))) ||
+                                                JreManager.installed(context, major)
+                                        if (!NativeGameLauncher.isSupported(context)) {
+                                            ui.show(
+                                                TclDialog.Info(
+                                                    "无法启动游戏",
+                                                    "当前安装包缺少这台设备需要的运行库，请安装 arm64-v8a 版本。"
+                                                )
+                                            )
+                                        } else if (!javaReady) {
+                                            val task = InstallManager.javaTask(major)
+                                            val message = if (task != null) {
+                                                "Java $major 正在下载（${(task.progress * 100).toInt()}%），完成后才能启动游戏。请到「设置 → 运行环境」查看进度。"
+                                            } else {
+                                                "Java $major 还没有配置。请先到「设置 → 运行环境」安装 Java 和运行库，再启动游戏。"
+                                            }
+                                            ui.show(
+                                                TclDialog.Confirm(
+                                                    "运行环境未配置",
+                                                    message,
+                                                    confirmText = "前往配置",
+                                                    danger = false,
+                                                    onConfirm = {
+                                                        searchOpen = false
+                                                        lastMain = "launch"
+                                                        settingsSection = "runtime"
+                                                        route = "settings"
+                                                    }
+                                                )
+                                            )
+                                        } else {
+                                            GameLauncher.launch(context, instance) { error, log ->
+                                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                                    if (error != null) ui.show(TclDialog.Info("无法启动游戏", error))
+                                                    else ui.toast("游戏已启动", log.substringAfterLast('/'))
+                                                }
                                             }
                                         }
-                                    } else {
-                                        openMain("download")
                                     }
                                 },
                                 onOpenVersionSelect = { route = "versions" },
@@ -680,6 +727,8 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                                     }
                                 }
                             )
+                        }
+                    }
                         }
                     }
                     TaskOrb(
@@ -753,42 +802,43 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                 }
             )
             }
+        }
 
-            DialogHost(
-                selected = selected,
-                onSelectInstance = { InstanceStore.select(it) },
-                onOpenDetail = {
-                    route = "instanceDetail"
-                    instanceSection = "overview"
+        // Keep dialogs outside the window opacity layer; the launcher can be translucent, dialogs cannot.
+        DialogHost(
+            selected = selected,
+            onSelectInstance = { InstanceStore.select(it) },
+            onOpenDetail = {
+                route = "instanceDetail"
+                instanceSection = "overview"
+            }
+        )
+
+        if (legalVisible) {
+            LegalDialog(
+                onAccept = {
+                    LauncherPrefs.acceptLegal()
+                    legalVisible = false
+                    setupVisible = !LauncherPrefs.setupCompleted
+                },
+                onDecline = {
+                    activity?.finishAffinity()
                 }
             )
-
-            if (legalVisible) {
-                LegalDialog(
-                    onAccept = {
-                        LauncherPrefs.acceptLegal()
-                        legalVisible = false
-                        setupVisible = !LauncherPrefs.setupCompleted
-                    },
-                    onDecline = {
-                        activity?.finishAffinity()
-                    }
-                )
-                BackHandler(enabled = true) { }
-            } else if (setupVisible) {
-                FirstRunSetup(
-                    onFinished = {
-                        LauncherPrefs.completeSetup()
-                        setupVisible = false
-                    }
-                )
-                BackHandler(enabled = true) { }
-            }
-
-            ImportPanelHost()
-            UpdateDialogHost()
-            ToastHost(ui)
+            BackHandler(enabled = true) { }
+        } else if (setupVisible) {
+            FirstRunSetup(
+                onFinished = {
+                    LauncherPrefs.completeSetup()
+                    setupVisible = false
+                }
+            )
+            BackHandler(enabled = true) { }
         }
+
+        ImportPanelHost()
+        UpdateDialogHost()
+        ToastHost(ui)
 
         BackHandler(enabled = !legalVisible && !setupVisible) {
             when {
@@ -873,30 +923,12 @@ private fun TitleBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(Modifier.fillMaxSize()) {
-                if (inSub) {
-                    Row(
-                        Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(start = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TclIconButton(TclIcons.arrow_left, 28.dp, 17.dp, Color.White, onClick = onBack)
-                        Spacer(Modifier.width(7.dp))
-                        TclText(
-                            subTitle,
-                            15f,
-                            TclColors.AccentPale3,
-                            FontWeight.Normal,
-                            maxLines = 1
-                        )
-                    }
-                } else {
-                    Row(
-                        Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(start = 19.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                Row(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 19.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                         val logoVisible = LauncherPrefs.logoType != 0
                         if (logoVisible) {
                             Box(Modifier.alpha(logoAlpha)) {
@@ -968,7 +1000,6 @@ private fun TitleBar(
                             ) { onTab(key) }
                         }
                     }
-                }
 
                 Row(
                     Modifier
@@ -1034,18 +1065,6 @@ private fun TinyTitleBar(
             Modifier.fillMaxWidth().height(baseHeight).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (inSub) {
-                TclIconButton(TclIcons.arrow_left, 26.dp, 16.dp, Color.White, onClick = onBack)
-                Spacer(Modifier.width(4.dp))
-                TclText(
-                    subTitle,
-                    13.5f,
-                    TclColors.AccentPale3,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            } else {
                 if (LauncherPrefs.logoType != 0) {
                     Box(Modifier.alpha(logoAlpha)) {
                         if (LauncherPrefs.logoType == 3) {
@@ -1066,7 +1085,6 @@ private fun TinyTitleBar(
                     AccountBadge(AccountStore.current, onAccount, showName = false)
                 }
                 Spacer(Modifier.weight(1f))
-            }
             TclIconButton(TclIcons.search, 26.dp, 15.dp, Color.White, onClick = onSearch)
             Box {
                 TclIconButton(TclIcons.languages, 26.dp, 16.dp, Color.White) { languageOpen = true }
@@ -1105,6 +1123,21 @@ private fun TinyTitleBar(
                 ) { onTab(key) }
             }
         }
+    }
+}
+
+// Back bar belongs to the sub page; the global top bar never swaps into a title bar.
+@Composable
+private fun SubPageBar(title: String, onBack: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TclIconButton(TclIcons.arrow_left, 28.dp, 17.dp, TclColors.TextSecondary, onClick = onBack)
+        Spacer(Modifier.width(7.dp))
+        TclText(title, 15f, TclColors.Text, FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -1446,6 +1479,7 @@ private fun DialogHost(
                     alpha = cardAlpha.value
                     translationY = cardY.value * density
                     rotationZ = cardRotate.value
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
                 }
                 .shadow(
                     20.dp,
@@ -1582,11 +1616,11 @@ private fun JoinRoomDialog(ui: UiController) {
     Box(
         Modifier
             .fillMaxWidth()
-            .height(38.dp)
+            .heightIn(min = 38.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(Color.White)
             .border(1.dp, TclColors.Accent.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         BasicTextField(
@@ -1676,18 +1710,24 @@ private fun LegalDialog(onAccept: () -> Unit, onDecline: () -> Unit) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
     val mask = remember { androidx.compose.animation.core.Animatable(0f) }
-    val cardAlpha = remember { androidx.compose.animation.core.Animatable(1f) }
+    val cardAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
     val cardY = remember { androidx.compose.animation.core.Animatable(40f) }
     val cardRotate = remember { androidx.compose.animation.core.Animatable(-4f) }
 
     LaunchedEffect(Unit) {
         launch {
             mask.animateTo(
-                1f,
+                0.353f,
                 tween(animDuration(200, LauncherPrefs.animSpeed), easing = androidx.compose.animation.core.LinearEasing)
             )
         }
         delay(animDuration(60, LauncherPrefs.animSpeed).toLong())
+        launch {
+            cardAlpha.animateTo(
+                1f,
+                tween(animDuration(120, LauncherPrefs.animSpeed), easing = androidx.compose.animation.core.LinearEasing)
+            )
+        }
         launch {
             cardY.animateTo(0f, tween(animDuration(300, LauncherPrefs.animSpeed), easing = top.tcraft.launcher.ui.theme.BackOut2))
         }
@@ -1749,6 +1789,7 @@ private fun LegalDialog(onAccept: () -> Unit, onDecline: () -> Unit) {
                     alpha = cardAlpha.value
                     translationY = cardY.value * density
                     rotationZ = cardRotate.value
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
                 }
                 .shadow(
                     24.dp,

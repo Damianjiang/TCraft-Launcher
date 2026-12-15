@@ -44,6 +44,15 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
 
     private var progressAnimator: ValueAnimator? = null
     private var shown = false
+    private var shownAt = 0L
+    private var state = State.HIDDEN
+    private val hideHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var pendingHide: Runnable? = null
+
+    // The pickaxe must stay visible for at least this long even if the JVM exits early.
+    private val minShowMs = 1200L
+
+    private enum class State { HIDDEN, WAITING, FAILURE, FINISHED }
 
     var onCancel: (() -> Unit)? = null
 
@@ -158,8 +167,11 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
     fun showPanel() {
         if (shown) return
         shown = true
+        state = State.WAITING
+        shownAt = System.currentTimeMillis()
         visibility = VISIBLE
         alpha = 1f
+        bringToFront()
         val targetWidth = min(dp(364f), (resources.displayMetrics.widthPixels * 0.92f).toInt())
         content.alpha = 0f
         content.scaleX = 0.8f
@@ -180,12 +192,42 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
         startProgress()
     }
 
+    // Switch to the failure state before the error dialog is shown; the overlay stays up
+    // instead of being hidden first. The pickaxe stops, progress freezes at full.
+    fun markFailure(stage: String) {
+        if (state == State.HIDDEN || state == State.FINISHED) return
+        state = State.FAILURE
+        pendingHide?.let { hideHandler.removeCallbacks(it) }
+        pendingHide = null
+        progressAnimator?.cancel()
+        progress.setProgress(1f)
+        title.setTextColor(Color.rgb(235, 120, 110))
+        stageValue.text = stage
+        percentValue.text = "—"
+        pickaxe.stop()
+    }
+
     fun setStage(text: String, progressValue: Float = -1f) {
         stageValue.text = text
         if (progressValue >= 0f) progress.setProgress(progressValue.coerceIn(0f, 1f))
     }
 
     fun finish() {
+        if (state != State.WAITING) return
+        val remain = minShowMs - (System.currentTimeMillis() - shownAt)
+        if (remain > 0) {
+            val token = Runnable { runFinish() }
+            pendingHide = token
+            hideHandler.postDelayed(token, remain)
+        } else {
+            runFinish()
+        }
+    }
+
+    private fun runFinish() {
+        if (state == State.FINISHED) return
+        state = State.FINISHED
+        pendingHide = null
         setStage(Lang.translate("游戏窗口已打开"), 1f)
         percentValue.text = "100 %"
         progressAnimator?.cancel()
@@ -198,12 +240,26 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
     }
 
     fun hideNow() {
+        pendingHide?.let { hideHandler.removeCallbacks(it) }
+        pendingHide = null
+        if (shownAt > 0L) {
+            val remain = minShowMs - (System.currentTimeMillis() - shownAt)
+            if (remain > 0) {
+                val token = Runnable { hideNow() }
+                pendingHide = token
+                hideHandler.postDelayed(token, remain)
+                return
+            }
+        }
+        state = State.FINISHED
         visibility = GONE
         pickaxe.stop()
         progressAnimator?.cancel()
     }
 
     fun release() {
+        pendingHide?.let { hideHandler.removeCallbacks(it) }
+        pendingHide = null
         progressAnimator?.cancel()
         pickaxe.stop()
     }
@@ -313,15 +369,43 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
             addUpdateListener { invalidate() }
         }
 
+        private var wantRun = false
+
         fun start() {
-            if (!animator.isStarted) animator.start()
+            wantRun = true
+            applyRun()
         }
 
         fun stop() {
-            animator.cancel()
+            wantRun = false
+            applyRun()
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            applyRun()
+        }
+
+        override fun onDetachedFromWindow() {
+            super.onDetachedFromWindow()
+            applyRun()
+        }
+
+        override fun onVisibilityChanged(changedView: View, visibility: Int) {
+            super.onVisibilityChanged(changedView, visibility)
+            applyRun()
+        }
+
+        private fun applyRun() {
+            if (wantRun && isAttachedToWindow && visibility == VISIBLE) {
+                if (!animator.isStarted) animator.start()
+            } else {
+                animator.cancel()
+            }
         }
 
         override fun onDraw(canvas: Canvas) {
+            if (height <= 0 || width <= 0) return
             val t = animator.animatedValue as? Float ?: 0f
             val angle = when {
                 t <= PickaxeStage.REST_MS -> PickaxeStage.REST_ANGLE

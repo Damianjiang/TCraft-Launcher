@@ -204,8 +204,10 @@ object JreManager {
         val monitorId = DownloadMonitor.begin()
         var lastError: Exception? = null
         try {
-            for (url in candidates) {
+            for ((index, url) in candidates.withIndex()) {
                 if (isCancelled()) throw CancellationException("已取消")
+                val host = runCatching { java.net.URL(url).host }.getOrDefault("节点")
+                onProgress("连接节点 ${index + 1}/${candidates.size} · $host", from)
                 try {
                     runBlocking(Dispatchers.IO) {
                         Downloader.fetch(
@@ -213,7 +215,8 @@ object JreManager {
                             target = target,
                             expectedSha256 = expected,
                             mirrors = emptyList(),
-                            isCancelled = isCancelled
+                            isCancelled = isCancelled,
+                            timeoutMs = 7000
                         ) { progress ->
                             activeConnections = progress.connections
                             DownloadMonitor.update(monitorId, progress.bytes, progress.total, progress.connections)

@@ -273,7 +273,8 @@ fun buildPalette(
         else Color.White.copy(alpha = fieldAlpha),
         CardBorder = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.55f),
         Sidebar = if (dark) Color(0xFF16181C).copy(alpha = 210f / 255f) else Color.White.copy(alpha = 150f / 255f),
-        DialogBg = if (dark) Color(0xFF1E2126) else Color(0xFFFBFBFB),
+        // Match the desktop Theme.dark dialogBg.
+        DialogBg = if (dark) Color(0xFF222831) else Color(0xFFFBFBFB),
         dark = dark
     )
 }

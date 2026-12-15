@@ -51,6 +51,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -66,6 +67,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.tcraft.launcher.GameFolders
 import top.tcraft.launcher.GameLauncher
+import top.tcraft.launcher.Lang
 import top.tcraft.launcher.InstanceBackup
 import top.tcraft.launcher.InstanceConfig
 import top.tcraft.launcher.InstancePaths
@@ -338,6 +340,21 @@ fun InstancePage(
             }
             "delete" -> confirmDeleteInstance(instance, showDialog, onToast, scope) {}
         }
+    }
+
+    // In version-select mode the page renders its own layout: title/count, category
+    // chips, selectable cards and a bottom action bar. The top bar is handled elsewhere.
+    if (selectMode) {
+        SelectModePage(
+            selected = selected,
+            gameRoot = gameRoot,
+            onSelect = onSelect,
+            onVersionChosen = onVersionChosen,
+            onOpenDetail = onOpenDetail,
+            onOpenDownload = onOpenDownload,
+            onMenuAction = { ins, action -> runInstanceMenu(ins, action) }
+        )
+        return
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -1996,4 +2013,265 @@ private fun ipStackLabel(mode: Int): String = when (mode) {
     1 -> "系统默认"
     2 -> "IPv6 优先"
     else -> "跟随全局"
+}
+
+// Groups used by the select-mode filter; unknown versions fall back to the last group.
+private val selectModeGroups = listOf("全部", "正式版", "预览版", "远古版", "愚人节版", "其它")
+
+@Composable
+private fun SelectModePage(
+    selected: Instance?,
+    gameRoot: String,
+    onSelect: (Instance) -> Unit,
+    onVersionChosen: () -> Unit,
+    onOpenDetail: (Instance) -> Unit,
+    onOpenDownload: () -> Unit,
+    onMenuAction: (Instance, String) -> Unit
+) {
+    val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    var versionFilter by remember { mutableStateOf("全部") }
+
+    LaunchedEffect(gameRoot) {
+        withContext(Dispatchers.IO) { InstanceStore.syncInstalled(gameRoot) }
+    }
+
+    val all = InstanceStore.instances
+        .filter { GameFolders.belongsTo(it.gameDir, gameRoot) }
+        .filter { query.isEmpty() || it.name.contains(query, ignoreCase = true) }
+    val filtered = all.filter { versionFilter == "全部" || instanceVersionGroup(it.version) == versionFilter }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                TclText(Lang.translate("版本选择"), 19f, TclColors.Text, FontWeight.Bold)
+                TclText(
+                    Lang.translate("共 # 项").replace("#", filtered.size.toString()),
+                    12f,
+                    TclColors.TextSecondary
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        SearchField(query, "搜索实例", Modifier.fillMaxWidth(), height = 36.dp) { query = it }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            selectModeGroups.forEach { group ->
+                val active = versionFilter == group
+                val count = if (group == "全部") all.size else all.count { instanceVersionGroup(it.version) == group }
+                CollectionChip(
+                    text = if (count == 0) group else "$group · $count",
+                    selected = active,
+                    onSelect = { versionFilter = group }
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxSize()
+                .clip(RoundedCornerShape(8.dp))
+                .background(TclColors.cardBg)
+                .verticalScroll(rememberScrollState())
+                .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+        ) {
+            if (filtered.isEmpty()) {
+                val folderEmpty = InstanceStore.instances.none {
+                    GameFolders.belongsTo(it.gameDir, gameRoot)
+                }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 50.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    TclText(
+                        if (folderEmpty) "无可用版本" else "没有匹配的实例",
+                        19f,
+                        TclColors.Accent,
+                        FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    TclText(
+                        if (folderEmpty) {
+                            "未找到任何版本的游戏，请先下载任意版本的游戏。"
+                        } else {
+                            "换个关键词试试吧。"
+                        },
+                        12.5f,
+                        TclColors.TextSecondary,
+                        lineHeight = 18f
+                    )
+                    if (folderEmpty) {
+                        Spacer(Modifier.height(14.dp))
+                        TclButton("下载游戏", TclButtonType.Theme, Modifier.height(32.dp)) {
+                            onOpenDownload()
+                        }
+                    }
+                }
+            } else {
+                filtered.forEach { ins ->
+                    SelectModeInstanceCard(
+                        instance = ins,
+                        selected = selected?.name == ins.name,
+                        onSelectClick = {
+                            onSelect(ins)
+                            onVersionChosen()
+                        },
+                        onMenuAction = { action -> onMenuAction(ins, action) }
+                    )
+                    Spacer(Modifier.height(1.dp))
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        GlassCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val current = selected ?: filtered.firstOrNull()
+                TclText(
+                    current?.name ?: Lang.translate("未选择版本"),
+                    12.5f,
+                    TclColors.TextSecondary,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+                TclButton(
+                    Lang.translate("实例详情"),
+                    TclButtonType.Normal,
+                    Modifier.height(32.dp),
+                    enabled = current != null
+                ) {
+                    current?.let {
+                        onSelect(it)
+                        onOpenDetail(it)
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                TclButton(
+                    Lang.translate("启动游戏"),
+                    TclButtonType.Theme,
+                    Modifier.height(32.dp),
+                    enabled = current != null
+                ) {
+                    current?.let {
+                        onSelect(it)
+                        onVersionChosen()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectModeInstanceCard(
+    instance: Instance,
+    selected: Boolean,
+    onSelectClick: () -> Unit,
+    onMenuAction: (String) -> Unit
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    var pressPoint by remember { mutableStateOf(Offset.Zero) }
+    var rowWidth by remember { mutableStateOf(0) }
+    val density = LocalDensity.current
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .onGloballyPositioned { rowWidth = it.size.width }
+                .clip(RoundedCornerShape(10.dp))
+                .background(TclColors.cardBg)
+                .border(
+                    1.dp,
+                    if (selected) TclColors.Accent else TclColors.AccentPale,
+                    RoundedCornerShape(10.dp)
+                )
+                .clickNoRipple(onClick = onSelectClick)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TclPic(instance.icon, 34.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                TclText(instance.name, 14f, TclColors.Text, FontWeight.SemiBold, maxLines = 1)
+                if (instance.subtitle.isNotBlank()) {
+                    TclText(
+                        instance.subtitle,
+                        11.5f,
+                        TclColors.TextSecondary,
+                        lineHeight = 14f,
+                        maxLines = 1
+                    )
+                }
+                val played = instance.lastPlayed.trim()
+                if (played.isNotBlank() && played != "尚未启动") {
+                    TclText(
+                        Lang.translate("上次游玩") + " · " + played,
+                        11f,
+                        TclColors.TextTertiary,
+                        maxLines = 1
+                    )
+                }
+            }
+            if (selected) {
+                TclIcon(TclIcons.check, 18.dp, TclColors.Green)
+                Spacer(Modifier.width(4.dp))
+            }
+            TclIconButton(TclIcons.more_vertical, 26.dp, 13.dp) {
+                pressPoint = with(density) {
+                    Offset(
+                        (rowWidth - 14.dp.toPx()).coerceAtLeast(0f),
+                        34.dp.toPx()
+                    )
+                }
+                menuOpen = true
+            }
+        }
+        if (menuOpen) {
+            Popup(
+                popupPositionProvider = InstanceMenuPosition(
+                    pressPoint,
+                    with(density) { 6.dp.roundToPx() }
+                ),
+                onDismissRequest = { menuOpen = false },
+                properties = PopupProperties(focusable = true)
+            ) {
+                InstanceContextMenu(instance = instance, onAction = { action ->
+                    menuOpen = false
+                    onMenuAction(action)
+                })
+            }
+        }
+    }
+}
+
+// Classify an installed instance by its game version; mirrors the vanilla groups on desktop.
+private fun instanceVersionGroup(version: String): String {
+    val v = version.substringBefore('-').lowercase(java.util.Locale.ROOT).trim()
+    if (v.isEmpty()) return "其它"
+    val aprilFools = setOf(
+        "20w14infinite", "20w14∞", "2.0", "15w14a", "23w13a_or_b",
+        "22w13oneblockatatime", "24w14potato", "25w14craftmine", "1.rv-pre1",
+        "3d shareware v1.34", "26w14a"
+    )
+    return when {
+        v in aprilFools -> "愚人节版"
+        v.startsWith("a") || v.startsWith("b") -> "远古版"
+        v.contains("w") || v.contains("pre") || v.contains("rc") || v.contains("experimental") -> "预览版"
+        Regex("\\d+\\.\\d+(\\.\\d+)?").matches(v) -> "正式版"
+        else -> "其它"
+    }
 }

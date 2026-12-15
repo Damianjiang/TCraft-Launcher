@@ -67,11 +67,9 @@ object JavaRuntime {
             entries.add(runtime.libDir.absolutePath)
             entries.add(runtime.jliDir.absolutePath)
             entries.add(runtime.jvmDir.absolutePath)
-            entries.add(runtime.home.absolutePath)
         }
-        entries.add(lwjglNatives.absolutePath)
+        entries.add(context.filesDir.absolutePath + "/runtime/jna")
         extra.forEach { entries.add(it.absolutePath) }
-        entries.add(context.applicationInfo.nativeLibraryDir)
         val sixtyFour = android.os.Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()
         val systemDirs = if (sixtyFour) {
             listOf("/system/lib64", "/system_ext/lib64", "/vendor/lib64", "/vendor/lib64/hw", "/odm/lib64")
@@ -79,7 +77,8 @@ object JavaRuntime {
             listOf("/system/lib", "/system_ext/lib", "/vendor/lib", "/vendor/lib/hw", "/odm/lib")
         }
         systemDirs.forEach { entries.add(it) }
-        entries.add(context.filesDir.absolutePath + "/runtime/jna")
+        entries.add(lwjglNatives.absolutePath)
+        entries.add(context.applicationInfo.nativeLibraryDir)
         return entries.joinToString(":")
     }
 

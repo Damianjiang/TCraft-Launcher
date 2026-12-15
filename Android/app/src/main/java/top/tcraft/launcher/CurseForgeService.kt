@@ -45,10 +45,15 @@ object CurseForgeService {
         limit: Int = 20
     ): List<ModrinthProject> = withContext(Dispatchers.IO) {
         val classId = classId(category)
+        val context = LauncherPrefs.appContext
+        val plan = context?.let { EngineManager.plan(it, query, EngineManager.typeOf(category)) }
+        val needsEngine = plan == null && context != null && query.isNotBlank() &&
+            EngineManager.hasHan(query) && !EngineManager.installed(context)
+        val effectiveQuery = plan?.englishQuery ?: if (needsEngine) "" else query
         val url = buildString {
             append("${base()}/mods/search?gameId=432&classId=$classId&sortField=2&sortOrder=desc")
             append("&pageSize=${limit.coerceIn(1, 50)}&offset=${offset.coerceAtLeast(0)}")
-            if (query.isNotBlank()) append("&searchFilter=${URLEncoder.encode(query, "UTF-8")}")
+            if (effectiveQuery.isNotBlank()) append("&searchFilter=${URLEncoder.encode(effectiveQuery, "UTF-8")}")
             if (gameVersion.isNotBlank()) append("&gameVersion=${URLEncoder.encode(gameVersion, "UTF-8")}")
             if (categoryId > 0) append("&categoryId=$categoryId")
             when (loader.lowercase()) {
@@ -89,6 +94,12 @@ object CurseForgeService {
                     classId = classId,
                     url = "https://www.curseforge.com/projects/${item.optLong("id")}"
                 )
+            )
+        }
+        if (plan != null) {
+            result.sortWith(
+                compareByDescending<ModrinthProject> { plan.score(it.slug, it.title) }
+                    .thenByDescending { it.downloads }
             )
         }
         result

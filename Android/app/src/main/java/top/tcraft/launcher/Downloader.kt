@@ -54,6 +54,7 @@ object Downloader {
         expectedSha256: String? = null,
         mirrors: List<String> = emptyList(),
         isCancelled: () -> Boolean = { false },
+        timeoutMs: Int = 0,
         onProgress: (Progress) -> Unit = {}
     ) {
         val candidates = (listOf(url) + mirrors).filter { it.isNotBlank() }.distinct()
@@ -62,7 +63,7 @@ object Downloader {
         for (candidate in candidates) {
             checkCancelled(isCancelled)
             if (job != null && !job.isActive) throw kotlinx.coroutines.CancellationException("已取消")
-            val probe = runCatching { probe(candidate) }.getOrNull() ?: continue
+            val probe = runCatching { probe(candidate, timeoutMs) }.getOrNull() ?: continue
             val tracker = SpeedTracker()
             try {
                 downloadFromSource(probe, target, tracker, isCancelled, onProgress)
@@ -282,12 +283,16 @@ object Downloader {
         }
     }
 
-    private fun probe(url: String): Probe? {
+    private fun probe(url: String, timeoutMs: Int = 0): Probe? {
         val host = URL(url).host
         val knownUnsupported = rangeUnsupported[host] == true
         var connection: HttpURLConnection? = null
         return try {
             connection = NetworkSettings.connection(URL(url)).apply {
+                if (timeoutMs > 0) {
+                    connectTimeout = timeoutMs
+                    readTimeout = timeoutMs
+                }
                 if (!knownUnsupported) setRequestProperty("Range", "bytes=0-0")
                 setRequestProperty("Accept-Encoding", "identity")
             }

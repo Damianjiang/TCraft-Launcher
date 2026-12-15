@@ -13,19 +13,23 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -36,6 +40,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -44,16 +49,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import android.os.Build
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import top.tcraft.launcher.BuildConfig
 import top.tcraft.launcher.Lang
 import top.tcraft.launcher.UpdateCenter
@@ -79,7 +92,6 @@ import top.tcraft.launcher.ui.components.EmptyHint
 import top.tcraft.launcher.ui.components.Tag
 import top.tcraft.launcher.ui.components.TclInputField
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -94,10 +106,14 @@ import top.tcraft.launcher.ui.components.SidebarScaffold
 import top.tcraft.launcher.ui.components.TclButton
 import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclCheckbox
+import top.tcraft.launcher.ui.components.TclIcon
 import top.tcraft.launcher.ui.components.TclProgress
 import top.tcraft.launcher.ui.components.TclText
 import top.tcraft.launcher.ui.components.clickNoRipple
+import top.tcraft.launcher.ui.theme.BackOut2
+import top.tcraft.launcher.ui.theme.FluentOut2
 import top.tcraft.launcher.ui.theme.TclColors
+import top.tcraft.launcher.ui.theme.animDuration
 
 @Composable
 fun OtherPage(
@@ -177,7 +193,7 @@ fun OtherPage(
                         "tools" -> AutoCascadeContent(current) {
                             ToolsContent(showDialog, onToast, onSection, onOpenAccount)
                         }
-                        "engine" -> AutoCascadeContent(current) { EngineContent(onToast) }
+                        "engine" -> AutoCascadeContent(current) { EngineContent(showDialog, onToast) }
                         "news" -> AutoCascadeContent(current) { NewsContent(onToast) }
                         "plugins" -> AutoCascadeContent(current) {
                             PluginManagerPage(onSection, showDialog, onToast)
@@ -187,10 +203,10 @@ fun OtherPage(
                             if (parts.size == 3) {
                                 PluginRenderPage(parts[1], parts[2], onSection, showDialog, onToast)
                             } else {
-                                AboutContent(showDialog, onToast)
+                                AboutContent(onToast)
                             }
                         } else {
-                            AboutContent(showDialog, onToast)
+                            AboutContent(onToast)
                         }
                     }
                 }
@@ -225,71 +241,64 @@ private fun ButtonFlow(content: @Composable androidx.compose.foundation.layout.F
 
 @Composable
 private fun AboutContent(
-    showDialog: (TclDialog) -> Unit,
     onToast: (String, String) -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val scope = rememberCoroutineScope()
     PageHeader("关于", "TCraft Launcher · TCraftLauncher 开发组")
     var legalOpen by remember { mutableStateOf(false) }
-    GlassCard(title = "法律声明") {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickNoRipple { legalOpen = !legalOpen }
-                .padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+    GlassCard(
+        title = "法律声明",
+        contentPadding = if (legalOpen) null else PaddingValues(0.dp),
+        trailing = {
+            TclIcon(
+                TclIcons.chevron_down,
+                14.dp,
+                TclColors.TextTertiary,
+                modifier = Modifier.rotate(if (legalOpen) 180f else 0f)
+            )
+        },
+        onHeaderClick = { legalOpen = !legalOpen }
+    ) {
+        if (legalOpen) {
             TclText(
                 "NOT AN OFFICIAL MINECRAFT PRODUCT.\nNOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.\n" +
                     "非 MINECRAFT 官方产品。未经 MOJANG 或 MICROSOFT 批准，也不与 MOJANG 或 MICROSOFT 关联。",
                 12f,
                 TclColors.Text,
                 FontWeight.Bold,
-                modifier = Modifier.weight(1f),
                 lineHeight = 17f
             )
-            Spacer(Modifier.width(10.dp))
-            TclText(if (legalOpen) "收起" else "展开", 11f, TclColors.Accent)
-        }
-        androidx.compose.animation.AnimatedVisibility(
-            visible = legalOpen,
-            enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
-        ) {
-            Column {
-                Spacer(Modifier.height(8.dp))
-                TclText(
-                    "Minecraft、Minecraft 徽标及相关名称、品牌、图像与音效的著作权和商标权，均归 Mojang Synergies AB 与 Microsoft 所有，" +
-                        "本启动器不主张任何权利，也不将 Minecraft 名称用作自身的主标题或标识。\n\n" +
-                        "TCraft Launcher（简称 TCL）由 TCraftLauncher 开发组开发与维护，与 Mojang Studios、Microsoft、" +
-                        "网易（Minecraft 中国代理）均无隶属、赞助、授权、合作或背书关系，也未获其审查或认可。\n\n" +
-                        "本启动器不包含、不分发 Minecraft 游戏本体或任何游戏文件，不提供破解、盗版、绕过正版验证或规避付费的功能；" +
-                        "游戏本体与更新始终来自官方渠道。TCL 不运营也不代理任何 Minecraft 服务器，联机功能只负责把你已连接的设备互相连通。\n\n" +
-                        "使用本启动器前，请确认：你已通过官方渠道购买 Minecraft: Java Edition 并持有有效账户，" +
-                        "已阅读并同意《Minecraft 最终用户许可协议》（EULA）与《Minecraft 使用准则》；未成年人须取得监护人同意。" +
-                        "首次启动时还需阅读并同意本启动器的《用户协议》与《隐私政策》。使用本软件的风险由你自行承担。\n\n" +
-                        "本启动器完全免费，不出售、不租赁、不设付费解锁，也不将 Minecraft 品牌用于商业推广。" +
-                        "任何以 TCL 名义收费的行为均与 TCraftLauncher 开发组无关，也不能作为获得 Minecraft 的途径。",
-                    11.5f,
-                    TclColors.TextSecondary,
-                    lineHeight = 18f
-                )
-                Spacer(Modifier.height(10.dp))
-                TclText(
-                    "开发者、发布者与责任方均为 TCraftLauncher 开发组。本软件按「现状」提供，不对使用或无法使用本软件造成的直接、" +
-                        "间接损失承担责任；对存档、配置等文件的操作请自行备份。\n\n" +
-                        "侵权投诉、合规问题与功能反馈：orange38665@qq.com；GitHub Issues" +
-                        "（https://github.com/Damianjiang/TCraft-Launcher/issues）。涉及 Minecraft 品牌的投诉，" +
-                        "也可通过 https://help.minecraft.net/ 联系 Mojang。\n\n" +
-                        "Minecraft EULA：https://www.minecraft.net/eula\n" +
-                        "Minecraft 使用准则：https://www.minecraft.net/usage-guidelines\n" +
-                        "本启动器使用了 Lucide 图标库（ISC 协议）等开源组件，相关权利归各自作者所有。",
-                    11.5f,
-                    TclColors.TextSecondary,
-                    lineHeight = 18f
-                )
-            }
+            Spacer(Modifier.height(10.dp))
+            TclText(
+                "Minecraft、Minecraft 徽标及相关名称、品牌、图像与音效的著作权和商标权，均归 Mojang Synergies AB 与 Microsoft 所有，" +
+                    "本启动器不主张任何权利，也不将 Minecraft 名称用作自身的主标题或标识。\n\n" +
+                    "TCraft Launcher（简称 TCL）由 TCraftLauncher 开发组开发与维护，与 Mojang Studios、Microsoft、" +
+                    "网易（Minecraft 中国代理）均无隶属、赞助、授权、合作或背书关系，也未获其审查或认可。\n\n" +
+                    "本启动器不包含、不分发 Minecraft 游戏本体或任何游戏文件，不提供破解、盗版、绕过正版验证或规避付费的功能；" +
+                    "游戏本体与更新始终来自官方渠道。TCL 不运营也不代理任何 Minecraft 服务器，联机功能只负责把你已连接的设备互相连通。\n\n" +
+                    "使用本启动器前，请确认：你已通过官方渠道购买 Minecraft: Java Edition 并持有有效账户，" +
+                    "已阅读并同意《Minecraft 最终用户许可协议》（EULA）与《Minecraft 使用准则》；未成年人须取得监护人同意。" +
+                    "首次启动时还需阅读并同意本启动器的《用户协议》与《隐私政策》。使用本软件的风险由你自行承担。\n\n" +
+                    "本启动器完全免费，不出售、不租赁、不设付费解锁，也不将 Minecraft 品牌用于商业推广。" +
+                    "任何以 TCL 名义收费的行为均与 TCraftLauncher 开发组无关，也不能作为获得 Minecraft 的途径。",
+                11.5f,
+                TclColors.TextSecondary,
+                lineHeight = 18f
+            )
+            Spacer(Modifier.height(10.dp))
+            TclText(
+                "开发者、发布者与责任方均为 TCraftLauncher 开发组。本软件按「现状」提供，不对使用或无法使用本软件造成的直接、" +
+                    "间接损失承担责任；对存档、配置等文件的操作请自行备份。\n\n" +
+                    "侵权投诉、合规问题与功能反馈：orange38665@qq.com；GitHub Issues" +
+                    "（https://github.com/Damianjiang/TCraft-Launcher/issues）。涉及 Minecraft 品牌的投诉，" +
+                    "也可通过 https://help.minecraft.net/ 联系 Mojang。\n\n" +
+                    "Minecraft EULA：https://www.minecraft.net/eula\n" +
+                    "Minecraft 使用准则：https://www.minecraft.net/usage-guidelines\n" +
+                    "本启动器使用了 Lucide 图标库（ISC 协议）等开源组件，相关权利归各自作者所有。",
+                11.5f,
+                TclColors.TextSecondary,
+                lineHeight = 18f
+            )
         }
     }
     Spacer(Modifier.height(16.dp))
@@ -323,59 +332,75 @@ private fun AboutContent(
     Spacer(Modifier.height(16.dp))
     GlassCard(title = "关于") {
         TclText(
-            "TCraft Launcher 是开源的 Minecraft 启动器，Android 版与桌面版共用同一套视觉与功能规划；" +
-                "支持微软 / 离线 / Yggdrasil / 统一通行证登录、原版与镜像站下载、Terracotta 联机。",
+            "TCraft Launcher 是开源的 Minecraft 启动器，支持微软正版登录、EasyTier 联机，以及游戏、Mod、整合包与资源包的下载管理。",
             12f,
             TclColors.TextSecondary,
             lineHeight = 18f
         )
-        Spacer(Modifier.height(10.dp))
-        ButtonFlow {
-            TclButton("加入 QQ 群", TclButtonType.Theme) {
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TclButton(
+                "加入 QQ 群",
+                TclButtonType.Highlight,
+                Modifier.widthIn(min = 126.dp)
+            ) {
                 openBrowser(context, "https://qm.qq.com/q/UONlv4VgwE", onToast)
             }
-            TclButton("打开 GitHub 仓库", TclButtonType.Normal) {
-                openBrowser(context, "https://github.com/Damianjiang/TCraft-Launcher", onToast)
-            }
-            TclButton(Lang.translate("检查并安装更新"), TclButtonType.Highlight) {
+            Spacer(Modifier.width(12.dp))
+            TclText(
+                "群号 1131373915 · 获取更新、反馈问题",
+                11f,
+                TclColors.TextTertiary,
+                modifier = Modifier.weight(1f),
+                lineHeight = 16f
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TclText(
+                "当前构建：完整版（已内置微软正版登录）",
+                12f,
+                TclColors.TextSecondary,
+                FontWeight.Bold
+            )
+            Spacer(Modifier.width(8.dp))
+            TclText("v${BuildConfig.VERSION_NAME}", 11.5f, TclColors.TextTertiary)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TclButton(
+                "检查更新",
+                TclButtonType.Highlight,
+                Modifier.widthIn(min = 126.dp)
+            ) {
                 UpdateCenter.check(context, manual = true)
             }
-        }
-        Spacer(Modifier.height(6.dp))
-        TclText("群号 1131373915 · 获取更新、反馈问题", 11f, TclColors.TextTertiary)
-        Spacer(Modifier.height(8.dp))
-        TclText("当前构建：v${BuildConfig.VERSION_NAME}", 11.5f, TclColors.TextSecondary)
-        Spacer(Modifier.height(6.dp))
-        TclButton("查看更新日志", TclButtonType.Normal, Modifier.height(30.dp)) {
-            scope.launch {
-                val release = MiscService.latestApk()
-                if (release == null) {
-                    onToast("无法获取更新日志", "请检查网络或 GitHub 访问")
-                } else {
-                    showDialog(
-                        TclDialog.Info(
-                            "更新日志 · v${release.version}",
-                            release.notes.ifBlank { "这个版本没有填写更新说明。" }
-                        )
-                    )
-                }
-            }
+            Spacer(Modifier.width(12.dp))
+            TclText(
+                "从 GitHub Releases 读取最新版本与更新日志",
+                11f,
+                TclColors.TextTertiary,
+                modifier = Modifier.weight(1f),
+                lineHeight = 16f
+            )
         }
     }
     Spacer(Modifier.height(16.dp))
     GlassCard(title = "运行环境") {
         val abis = Build.SUPPORTED_ABIS.take(2).joinToString(" / ")
         val maxMemoryMb = Runtime.getRuntime().maxMemory() / 1024 / 1024
+        val javaVersion = System.getProperty("java.version").orEmpty()
+        val javaVendor = System.getProperty("java.vendor").orEmpty()
         KVRow("系统", "Android ${Build.VERSION.RELEASE} · $abis", 72.dp)
         KVRow("内存上限", "$maxMemoryMb MB", 72.dp)
-        KVRow("运行时", "Android Runtime", 72.dp)
+        KVRow("Java", listOf(javaVersion, javaVendor).filter { it.isNotBlank() }.joinToString(" · "), 72.dp)
         KVRow("启动器", "v${BuildConfig.VERSION_NAME}", 72.dp)
     }
     Spacer(Modifier.height(16.dp))
     GlassCard(title = "参考与致谢") {
         TclText(
             "TCL 的功能规划与交互设计参考了社区启动器的通用做法，界面与代码均为独立编写，与其他启动器无隶属、赞助或背书关系。\n" +
-                "图标来自 Lucide（ISC），联机能力来自 EasyTier，图形兼容层使用 MobileGlues（LGPL-2.1），在此一并致谢。",
+                "图标来自 Lucide（ISC），WebP 解码使用 jwebp（Apache-2.0），联机能力来自 EasyTier，在此一并致谢。",
             11.5f,
             TclColors.TextSecondary,
             lineHeight = 18f
@@ -390,8 +415,21 @@ private fun AboutContent(
             lineHeight = 17f
         )
         Spacer(Modifier.height(10.dp))
-        TclButton("打开 GitHub 仓库", TclButtonType.Normal) {
-            openBrowser(context, "https://github.com/Damianjiang/TCraft-Launcher", onToast)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TclButton(
+                "打开 GitHub 仓库",
+                TclButtonType.Normal,
+                Modifier.widthIn(min = 126.dp)
+            ) {
+                openBrowser(context, "https://github.com/Damianjiang/TCraft-Launcher", onToast)
+            }
+            Spacer(Modifier.width(12.dp))
+            TclText(
+                "github.com/Damianjiang/TCraft-Launcher",
+                11f,
+                TclColors.TextTertiary,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
@@ -403,164 +441,183 @@ private fun ToolsContent(
     onSection: (String) -> Unit,
     onOpenAccount: () -> Unit
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val instance = InstanceStore.selected
-    var cacheTick by remember { mutableIntStateOf(0) }
-    val cacheMb = remember(cacheTick) { MiscService.cacheSize(context) / 1024 / 1024 }
-    val gameDir = instance?.let { runCatching { InstancePaths.dataDir(it).absolutePath }.getOrNull() }?.ifBlank { null }
+    val roots = instance?.let {
+        runCatching {
+            listOf(File(it.gameDir), InstancePaths.dataDir(it))
+                .filter { dir -> dir.isDirectory }
+                .distinctBy { dir -> dir.absolutePath }
+        }.getOrDefault(emptyList())
+    }.orEmpty()
+    var customDownload by remember { mutableStateOf(false) }
 
-    PageHeader("实用工具", "文件、日志与维护操作直接作用于当前实例。")
-    GlassCard(title = "文件与日志") {
+    PageHeader("实用工具", "常用工具。")
+    GlassCard(title = "实用工具") {
         ButtonFlow {
-            TclButton("打开游戏目录", TclButtonType.Normal) {
-                if (gameDir != null) showDialog(TclDialog.FileBrowser("游戏目录", gameDir))
-                else showDialog(TclDialog.Info("游戏目录", "当前实例还没有本地游戏目录。\n请先在下载页安装一个版本。"))
-            }
-            TclButton("打开日志目录", TclButtonType.Normal) {
-                val dir = gameDir?.let { File(it, "logs") }
-                if (dir != null && dir.isDirectory) showDialog(TclDialog.FileBrowser("日志目录", dir.absolutePath))
-                else showDialog(TclDialog.Info("日志目录", "还没有日志。启动一次游戏后会生成 latest.log。"))
-            }
-            TclButton("导出日志", TclButtonType.Normal) {
-                val file = gameDir?.let { File(it, "logs/latest.log") }
-                if (file != null && InstanceFiles.share(context, file, "text/plain")) {
-                    onToast("已打开分享", "latest.log")
-                } else {
-                    onToast("无法导出日志", "请先启动一次游戏")
-                }
-            }
-        }
-    }
-    Spacer(Modifier.height(8.dp))
-    GlassCard(title = "维护") {
-        SettingRow("清理临时文件", "当前缓存 ${cacheMb} MB，删除下载缓存与临时解压目录") {
-            TclButton("清理", TclButtonType.Normal) {
-                val freed = MiscService.clearCache(context) / 1024 / 1024
-                cacheTick++
-                onToast("清理完成", "释放 $freed MB")
-            }
-        }
-        SettingRow("清理游戏垃圾", "删除当前实例的崩溃报告与日志，不影响存档") {
-            TclButton("清理", TclButtonType.Normal) {
-                if (gameDir == null) {
+            TclButton("清理垃圾", TclButtonType.Normal) {
+                if (roots.isEmpty()) {
                     onToast("没有可清理的内容", "当前实例还没有游戏目录")
                 } else {
-                    val root = File(gameDir)
-                    val count = gameJunkCount(root)
                     showDialog(
                         TclDialog.Confirm(
-                            "清理游戏垃圾",
-                            "将删除崩溃报告与日志文件，共 $count 个。存档、配置与 Mod 不会被删除。",
+                            "清理垃圾",
+                            "将删除游戏目录与实例目录下的崩溃报告和日志文件。\n此操作不可撤销，是否继续？",
                             "清理",
                             true
                         ) {
-                            val removed = clearGameJunk(root)
-                            onToast("已清理垃圾", "删除了 $removed 个文件")
+                            val removed = roots.sumOf { clearGameJunk(it) }
+                            onToast("已清理垃圾", "删除了 $removed 个缓存文件。")
                         }
                     )
                 }
             }
-        }
-        SettingRow("检查启动器更新", "从 GitHub Releases 读取最新版本") {
-            TclButton(Lang.translate("检查"), TclButtonType.Highlight) {
-                UpdateCenter.check(context, manual = true)
-            }
+            TclButton("自定义下载", TclButtonType.Normal) { customDownload = true }
+            TclButton("今日人品", TclButtonType.Normal) { showLuck(showDialog) }
         }
     }
-    Spacer(Modifier.height(8.dp))
-    CustomDownloadCard(onToast)
-    Spacer(Modifier.height(8.dp))
-    GlassCard(title = "快捷入口") {
-        ButtonFlow {
-            TclButton("皮肤管理", TclButtonType.Normal) {
-                onOpenAccount()
-            }
-            TclButton("任务中心", TclButtonType.Normal) {
-                onSection("tasks")
-            }
-            TclButton("今日人品", TclButtonType.Normal) {
-                showLuck(showDialog)
-            }
-        }
+    if (customDownload) {
+        CustomDownloadDialog(
+            onDismiss = { customDownload = false },
+            onToast = onToast
+        )
     }
 }
 
 @Composable
-private fun CustomDownloadCard(onToast: (String, String) -> Unit) {
+private fun CustomDownloadDialog(
+    onDismiss: () -> Unit,
+    onToast: (String, String) -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val defaultDir = remember { context.getExternalFilesDir("custom") }
     var url by remember { mutableStateOf("") }
     var dirPath by remember { mutableStateOf(defaultDir?.absolutePath.orEmpty()) }
     var picking by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var cancelRequested by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("") }
-    var progress by remember { mutableStateOf(0f) }
+    var error by remember { mutableStateOf("") }
 
-    GlassCard(title = "自定义下载") {
-        TclText("文件地址", 11.5f, TclColors.TextSecondary)
-        Spacer(Modifier.height(5.dp))
-        TclInputField(url, "以 http:// 或 https:// 开头的直链", Modifier.fillMaxWidth()) { url = it }
-        Spacer(Modifier.height(10.dp))
-        TclText("保存目录", 11.5f, TclColors.TextSecondary)
-        Spacer(Modifier.height(5.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TclInputField(dirPath, "保存到哪个文件夹", Modifier.weight(1f)) { dirPath = it }
-            Spacer(Modifier.width(8.dp))
-            TclButton("浏览", TclButtonType.Normal, Modifier.height(32.dp)) { picking = true }
+    fun submit() {
+        val link = url.trim()
+        if (!link.startsWith("http://", true) && !link.startsWith("https://", true)) {
+            error = "只支持 http 或 https 开头的直链"
+            return
         }
-        if (busy) {
-            Spacer(Modifier.height(10.dp))
-            TclProgress(progress, Modifier.fillMaxWidth())
-            Spacer(Modifier.height(4.dp))
-            TclText(status, 10.5f, TclColors.TextTertiary, maxLines = 1)
+        val dir = File(dirPath.trim().ifBlank { defaultDir?.absolutePath.orEmpty() })
+        if (!dir.exists() && !dir.mkdirs()) {
+            error = "保存目录无效，请换一个位置"
+            return
         }
-        Spacer(Modifier.height(10.dp))
-        ButtonFlow {
-            TclButton(
-                if (busy) "取消下载" else "开始下载",
-                if (busy) TclButtonType.Normal else TclButtonType.Highlight
+        onDismiss()
+        scope.launch {
+            val monitorId = DownloadMonitor.begin()
+            val result = runCatching {
+                runCustomDownload(
+                    link,
+                    dir,
+                    onProgress = { _, read, total ->
+                        DownloadMonitor.update(monitorId, read, if (total > 0L) total else 100L, 1)
+                    },
+                    isCancelled = { false }
+                )
+            }
+            DownloadMonitor.finish(monitorId)
+            result.onFailure { onToast("下载失败", it.message ?: "无法下载该文件") }
+                .onSuccess { onToast("下载完成", it.name) }
+        }
+    }
+
+    val view = LocalView.current
+    val dialogWindow = (view.parent as? DialogWindowProvider)?.window
+    SideEffect { dialogWindow?.setDimAmount(0f) }
+
+    val mask = remember { Animatable(0f) }
+    val cardAlpha = remember { Animatable(0f) }
+    val cardY = remember { Animatable(40f) }
+    val cardRotate = remember { Animatable(-4f) }
+    LaunchedEffect(Unit) {
+        launch {
+            mask.animateTo(
+                0.353f,
+                tween(animDuration(200, LauncherPrefs.animSpeed), easing = LinearEasing)
+            )
+        }
+        delay(animDuration(60, LauncherPrefs.animSpeed).toLong())
+        launch {
+            cardAlpha.animateTo(
+                1f,
+                tween(animDuration(120, LauncherPrefs.animSpeed), easing = LinearEasing)
+            )
+        }
+        launch {
+            cardY.animateTo(
+                0f,
+                tween(animDuration(300, LauncherPrefs.animSpeed), easing = BackOut2)
+            )
+        }
+        launch {
+            cardRotate.animateTo(
+                0f,
+                tween(animDuration(300, LauncherPrefs.animSpeed), easing = FluentOut2)
+            )
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = mask.value)),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth(0.92f)
+                    .widthIn(max = 520.dp)
+                    .graphicsLayer {
+                        alpha = cardAlpha.value
+                        translationY = cardY.value * density
+                        rotationZ = cardRotate.value
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                    }
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(TclColors.DialogBg)
+                    .padding(horizontal = 18.dp, vertical = 16.dp)
             ) {
-                if (busy) {
-                    cancelRequested = true
-                    return@TclButton
+                TclText("自定义下载", 18f, TclColors.Text, FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                TclText("文件地址", 11.5f, TclColors.TextSecondary)
+                Spacer(Modifier.height(5.dp))
+                TclInputField(url, "以 http:// 或 https:// 开头的直链", Modifier.fillMaxWidth()) {
+                    url = it
+                    if (error.isNotBlank()) error = ""
                 }
-                val link = url.trim()
-                if (!link.startsWith("http://", true) && !link.startsWith("https://", true)) {
-                    onToast("链接无效", "只支持 http 或 https 开头的直链")
-                    return@TclButton
-                }
-                val dir = File(dirPath.trim().ifBlank { defaultDir?.absolutePath.orEmpty() })
-                if (!dir.exists() && !dir.mkdirs()) {
-                    onToast("保存目录无效", "请换一个可写的目录")
-                    return@TclButton
-                }
-                busy = true
-                cancelRequested = false
-                progress = 0f
-                status = "正在连接"
-                scope.launch {
-                    val result = runCatching {
-                        runCustomDownload(
-                            link,
-                            dir,
-                            onProgress = { p ->
-                                progress = p
-                                status = "下载中 ${(p * 100).toInt()}%"
-                            },
-                            isCancelled = { cancelRequested }
-                        )
+                Spacer(Modifier.height(10.dp))
+                TclText("保存目录", 11.5f, TclColors.TextSecondary)
+                Spacer(Modifier.height(5.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TclInputField(dirPath, "保存到哪个文件夹", Modifier.weight(1f)) {
+                        dirPath = it
+                        if (error.isNotBlank()) error = ""
                     }
-                    result.onFailure {
-                        if (cancelRequested) onToast("已取消", "下载未完成")
-                        else onToast("下载失败", it.message ?: "无法下载该文件")
-                    }.onSuccess { target ->
-                        onToast("下载完成", target.name)
-                    }
-                    busy = false
-                    status = ""
+                    Spacer(Modifier.width(8.dp))
+                    TclButton("浏览", TclButtonType.Normal, Modifier.height(32.dp)) { picking = true }
+                }
+                val name = if (url.isBlank()) "" else fileNameFromUrl(url.trim(), null)
+                if (error.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    TclText(error, 11f, TclColors.RedDark, lineHeight = 16f)
+                } else if (name.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    TclText("保存为 $name", 11f, TclColors.TextTertiary)
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TclButton("确定", TclButtonType.Highlight, Modifier.height(34.dp)) { submit() }
+                    Spacer(Modifier.width(10.dp))
+                    TclButton("取消", TclButtonType.Normal, Modifier.height(34.dp)) { onDismiss() }
                 }
             }
         }
@@ -582,7 +639,7 @@ private fun CustomDownloadCard(onToast: (String, String) -> Unit) {
 private suspend fun runCustomDownload(
     link: String,
     dir: File,
-    onProgress: (Float) -> Unit,
+    onProgress: (Float, Long, Long) -> Unit,
     isCancelled: () -> Boolean
 ): File = withContext(Dispatchers.IO) {
     val connection = NetworkSettings.connection(URL(link)).apply {
@@ -609,7 +666,8 @@ private suspend fun runCustomDownload(
                     if (count < 0) break
                     output.write(buffer, 0, count)
                     read += count
-                    if (total > 0L) onProgress((read.toFloat() / total).coerceIn(0f, 1f))
+                    if (total > 0L) onProgress((read.toFloat() / total).coerceIn(0f, 1f), read, total)
+                    else onProgress(0f, read, 0L)
                 }
             }
         }
@@ -645,8 +703,10 @@ private fun parseDispositionName(header: String): String? {
 private fun gameJunkDirs(root: File): List<File> =
     listOf(File(root, "crash-reports"), File(root, "logs"))
 
-private fun gameJunkCount(root: File): Int = gameJunkDirs(root).sumOf { dir ->
-    if (dir.isDirectory) dir.walkTopDown().count { it.isFile } else 0
+private fun isJunkFile(file: File): Boolean {
+    if (!file.isFile) return false
+    val name = file.name.lowercase()
+    return name.endsWith(".log") || name.endsWith(".log.gz") || name.endsWith(".txt")
 }
 
 private fun clearGameJunk(root: File): Int {
@@ -654,12 +714,7 @@ private fun clearGameJunk(root: File): Int {
     for (dir in gameJunkDirs(root)) {
         if (!dir.isDirectory) continue
         dir.listFiles()?.forEach { child ->
-            if (child.isDirectory) {
-                removed += child.walkTopDown().count { it.isFile }
-                child.deleteRecursively()
-            } else if (child.delete()) {
-                removed++
-            }
+            if (isJunkFile(child) && child.delete()) removed++
         }
     }
     return removed
@@ -693,15 +748,72 @@ private fun luckRating(value: Int): String = when {
 }
 
 @Composable
-private fun EngineContent(onToast: (String, String) -> Unit) {
+private fun EngineContent(showDialog: (TclDialog) -> Unit, onToast: (String, String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dir = EngineManager.dir(context)
     var version by remember { mutableIntStateOf(EngineManager.installedVersion(context)) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    var counts by remember { mutableStateOf(0 to 0) }
     val installed = version > 0
-    PageHeader("中文引擎", "为游戏内物品、方块与提示提供中文名称。")
+    LaunchedEffect(version) {
+        counts = withContext(Dispatchers.IO) {
+            EngineManager.termCount(context) to EngineManager.projectCount(context)
+        }
+    }
+
+    fun install(force: Boolean) {
+        if (busy) return
+        busy = true
+        status = if (force) "正在重新安装…" else "正在读取引擎信息…"
+        scope.launch {
+            if (force) {
+                withContext(Dispatchers.IO) {
+                    EngineManager.dataFile(context).delete()
+                    File(dir, "version.txt").delete()
+                }
+            }
+            val result = runCatching { EngineManager.update(context) { status = it } }
+            busy = false
+            status = ""
+            version = EngineManager.installedVersion(context)
+            result.onSuccess { onToast(if (force) "中文引擎已重装" else "中文引擎已就绪", "v$it") }
+                .onFailure { onToast("中文引擎安装失败", it.message ?: "请检查网络") }
+        }
+    }
+
+    fun checkUpdate() {
+        if (busy) return
+        busy = true
+        status = "正在读取引擎信息…"
+        scope.launch {
+            val result = runCatching { EngineManager.latestManifest() }
+            busy = false
+            status = ""
+            result.onSuccess { manifest ->
+                if (manifest.version > version) {
+                    val kb = (manifest.size + 1023) / 1024
+                    showDialog(
+                        TclDialog.Confirm(
+                            "更新中文引擎",
+                            "发现新版本 v${manifest.version}，当前版本 v$version。\n" +
+                                "下载页支持中文搜索 Mod、整合包与资源包。\n" +
+                                "引擎只保存在本地，不会写入游戏目录。（$kb KB）",
+                            "更新",
+                            false
+                        ) { install(false) }
+                    )
+                } else {
+                    onToast("中文引擎已是最新版本", "v$version")
+                }
+            }.onFailure {
+                onToast("无法获取引擎信息", it.message ?: "请检查网络后重试")
+            }
+        }
+    }
+
+    PageHeader("中文引擎", "让下载页支持中文搜索，并显示 Mod、整合包与资源包的中文名称。")
     GlassCard(title = "状态") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -714,7 +826,7 @@ private fun EngineContent(onToast: (String, String) -> Unit) {
             Spacer(Modifier.width(6.dp))
             TclText(
                 when {
-                    busy -> status.ifBlank { "正在更新…" }
+                    busy -> status.ifBlank { "正在处理…" }
                     installed -> "已安装 v$version"
                     else -> "未安装"
                 },
@@ -723,39 +835,22 @@ private fun EngineContent(onToast: (String, String) -> Unit) {
                 FontWeight.SemiBold
             )
             Spacer(Modifier.weight(1f))
-            TclText(if (installed) "${dir.listFiles()?.count { it.isFile } ?: 0} 个文件" else "", 11.5f, TclColors.TextTertiary)
+            if (installed) {
+                TclText("${counts.first} 词条 · ${counts.second} 项目", 11.5f, TclColors.TextTertiary)
+            }
         }
         Spacer(Modifier.height(4.dp))
         KVRow("词库目录", dir.absolutePath, 64.dp)
         KVRow("跟随启动器检查", if (LauncherPrefs.settingBool("ChineseEngineAutoCheck", true)) "开启" else "关闭", 84.dp)
         Spacer(Modifier.height(6.dp))
         ButtonFlow {
-            TclButton(if (busy) "处理中…" else if (installed) "检查更新" else "下载引擎", TclButtonType.Highlight) {
-                if (busy) return@TclButton
-                busy = true
-                status = "正在读取引擎信息"
-                scope.launch {
-                    val result = runCatching { EngineManager.update(context) { status = it } }
-                    busy = false
-                    version = EngineManager.installedVersion(context)
-                    result.onSuccess { onToast("中文引擎已更新", "v$it") }
-                        .onFailure { onToast("引擎更新失败", it.message ?: "请检查网络") }
-                }
+            TclButton(
+                if (busy) "处理中…" else if (installed) "检查更新" else "立即安装",
+                TclButtonType.Highlight
+            ) {
+                if (installed) checkUpdate() else install(false)
             }
-            TclButton("重新安装", TclButtonType.Normal) {
-                if (busy) return@TclButton
-                busy = true
-                status = "正在重新安装"
-                scope.launch {
-                    EngineManager.dataFile(context).delete()
-                    File(dir, "version.txt").delete()
-                    val result = runCatching { EngineManager.update(context) { status = it } }
-                    busy = false
-                    version = EngineManager.installedVersion(context)
-                    result.onSuccess { onToast("中文引擎已重装", "v$it") }
-                        .onFailure { onToast("引擎安装失败", it.message ?: "请检查网络") }
-                }
-            }
+            TclButton("重新安装", TclButtonType.Normal) { install(true) }
             TclCheckbox(LauncherPrefs.settingBool("ChineseEngineAutoCheck", true), "跟随启动器自动检查") { checked ->
                 LauncherPrefs.setSetting("ChineseEngineAutoCheck", checked)
             }

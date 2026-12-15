@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -102,9 +103,11 @@ import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclCheckbox
 import top.tcraft.launcher.ui.components.TclIcon
 import top.tcraft.launcher.ui.components.TclIconButton
+import top.tcraft.launcher.ui.components.TclProgress
 import top.tcraft.launcher.ui.components.TclRadio
 import top.tcraft.launcher.ui.components.TclSwitch
 import top.tcraft.launcher.ui.components.TclText
+import top.tcraft.launcher.ui.components.clickNoRipple
 import top.tcraft.launcher.ui.theme.TclColors
 import java.io.File
 import java.net.URL
@@ -1649,93 +1652,183 @@ private fun JavaSettings(
 
 @Composable
 private fun JavaNodeCard(tick: Int, onToast: (String, String) -> Unit, onChanged: () -> Unit) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var testing by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf(JreMirrors.lastResults) }
+    var tested by remember { mutableIntStateOf(0) }
+    var totalCount by remember { mutableIntStateOf(JreMirrors.nodeLabels().size) }
+    var currentLabel by remember { mutableStateOf("") }
     val labels = JreMirrors.nodeLabels()
-    val options = listOf(Lang.translate("自动测速")) + labels + Lang.translate("自定义")
     val mode = remember(tick) { JreMirrors.mode() }
-    val selected = when {
-        mode == JreMirrors.MODE_CUSTOM -> options.lastIndex
-        mode.startsWith("node:") -> (1 + labels.indexOf(mode.removePrefix("node:"))).coerceIn(1, options.lastIndex - 1)
-        else -> 0
+    val custom = remember(tick) { JreMirrors.customBase() }
+    val selectedNode = if (mode.startsWith("node:")) mode.removePrefix("node:") else ""
+    val best = JreMirrors.fastest(results)
+
+    fun choose(mirror: String, label: String) {
+        LauncherPrefs.setSetting("SystemJreMirror", mirror)
+        JreMirrors.invalidate()
+        onChanged()
+        onToast(Lang.translate("已切换节点"), label)
     }
 
-    GlassCard(title = Lang.translate("JDK 下载节点")) {
-        ChoiceSetting(
-            Lang.translate("节点"),
-            Lang.translate("自动模式会在下载前测速，挑最快的节点。"),
-            options,
-            selected,
-            showDialog = { },
-            width = 170.dp
-        ) { index ->
-            val token = when {
-                index == 0 -> JreMirrors.MODE_AUTO
-                index == options.lastIndex -> JreMirrors.MODE_CUSTOM
-                else -> "node:" + labels[index - 1]
-            }
-            LauncherPrefs.setSetting("SystemJreMirror", token)
-            JreMirrors.invalidate()
-            onChanged()
+    GlassCard(title = Lang.translate("下载节点")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TclText(
+                Lang.translate("共 # 个节点").replace("#", labels.size.toString()),
+                12f,
+                TclColors.Text,
+                FontWeight.Medium,
+                maxLines = 1
+            )
+            Spacer(Modifier.weight(1f))
+            TclText(
+                when {
+                    testing -> "${Lang.translate("已测")} $tested / $totalCount"
+                    results.isEmpty() -> Lang.translate("尚未测速")
+                    else -> Lang.translate("测速完成")
+                },
+                10.5f,
+                if (testing) TclColors.Accent else TclColors.TextTertiary,
+                maxLines = 1
+            )
         }
+        Spacer(Modifier.height(3.dp))
+        if (testing) {
+            TclText(
+                if (currentLabel.isBlank()) Lang.translate("测速中") else "${Lang.translate("测速中")} · $currentLabel",
+                10.5f,
+                TclColors.Accent,
+                maxLines = 1
+            )
+            Spacer(Modifier.height(5.dp))
+            TclProgress(
+                if (totalCount > 0) tested.toFloat() / totalCount else 0f,
+                Modifier.fillMaxWidth()
+            )
+        } else {
+            TclText(
+                Lang.translate("点节点名即可切换，测速只发送一次轻量请求。"),
+                10.5f,
+                TclColors.TextTertiary,
+                lineHeight = 15f
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        DividerLine()
+        NodeChoiceRow(
+            label = Lang.translate("自动测速"),
+            hint = Lang.translate("下载前按延迟自动排序"),
+            selected = mode == JreMirrors.MODE_AUTO,
+            fastest = false,
+            status = null,
+            enabled = !testing
+        ) { choose(JreMirrors.MODE_AUTO, Lang.translate("自动测速")) }
+        labels.forEach { label ->
+            DividerLine()
+            val result = results[label]
+            val status = when {
+                result == null -> if (testing) Lang.translate("排队中") else null
+                result.reachable -> buildString {
+                    append(result.latencyMs).append(" ms")
+                    result.speedBps?.takeIf { it > 0L }?.let {
+                        append(" · ").append(DownloadMonitor.formatBytes(it)).append("/s")
+                    }
+                }
+                result.error == "timeout" -> Lang.translate("超时")
+                else -> Lang.translate("不可用")
+            }
+            NodeChoiceRow(
+                label = label,
+                hint = null,
+                selected = selectedNode == label,
+                fastest = !testing && best == label,
+                status = status,
+                statusColor = when {
+                    result?.reachable == true -> TclColors.TextSecondary
+                    result != null -> TclColors.RedDark
+                    else -> TclColors.TextFaint
+                },
+                enabled = !testing
+            ) { choose("node:$label", label) }
+        }
+        DividerLine()
+        NodeChoiceRow(
+            label = Lang.translate("自定义"),
+            hint = null,
+            selected = mode == JreMirrors.MODE_CUSTOM,
+            fastest = !testing && best == JreMirrors.LABEL_CUSTOM,
+            status = if (custom.isBlank()) Lang.translate("未填写") else null,
+            statusColor = TclColors.TextFaint,
+            enabled = !testing
+        ) { choose(JreMirrors.MODE_CUSTOM, Lang.translate("自定义")) }
         if (mode == JreMirrors.MODE_CUSTOM) {
+            Spacer(Modifier.height(2.dp))
             TextSetting(
                 Lang.translate("自定义节点地址"),
                 Lang.translate("支持镜像前缀、{url} 模板或 jsDelivr 路径"),
-                JreMirrors.customBase(),
+                custom,
                 240.dp
             ) {
                 LauncherPrefs.setSetting("SystemJreMirrorUrl", it.trim())
                 JreMirrors.invalidate()
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             TclButton(
-                if (testing) Lang.translate("正在测速…") else Lang.translate("测速"),
-                TclButtonType.Highlight,
-                Modifier.height(28.dp)
-            ) {
-                if (testing) return@TclButton
-                testing = true
-                scope.launch {
-                    results = withContext(Dispatchers.IO) {
-                        JreMirrors.speedTest("jre21", "universal.tar.xz", JreManager.abiTag())
-                    }
-                    testing = false
-                    onChanged()
-                }
-            }
-            TclButton(Lang.translate("固定最快节点"), TclButtonType.Normal, Modifier.height(28.dp)) {
-                val best = results.entries.filter { it.value != null }
-                    .maxByOrNull { it.value ?: 0L }
                 when {
-                    best == null -> onToast("尚未测速", "请先测速")
-                    best.key == JreMirrors.LABEL_CUSTOM -> {
-                        LauncherPrefs.setSetting("SystemJreMirror", JreMirrors.MODE_CUSTOM)
-                        JreMirrors.invalidate()
+                    testing -> Lang.translate("测速中…")
+                    results.isEmpty() -> Lang.translate("开始测速")
+                    else -> Lang.translate("重新测速")
+                },
+                TclButtonType.Highlight,
+                Modifier.height(28.dp),
+                enabled = !testing
+            ) {
+                testing = true
+                tested = 0
+                currentLabel = ""
+                results = emptyMap()
+                scope.launch {
+                    try {
+                        val measured = withContext(Dispatchers.IO) {
+                            JreMirrors.speedTest("jre21", "universal.tar.xz", JreManager.abiTag()) { done, total, label, result ->
+                                scope.launch(Dispatchers.Main) {
+                                    tested = done
+                                    totalCount = total
+                                    currentLabel = label
+                                    results = results + (label to result)
+                                }
+                            }
+                        }
+                        tested = measured.size
+                        totalCount = measured.size
+                        results = measured
+                        val fastest = JreMirrors.fastest(measured)
+                        onToast(
+                            if (fastest == null) Lang.translate("测速失败") else Lang.translate("测速完成"),
+                            if (fastest == null) Lang.translate("所有节点均不可用") else "$fastest · ${measured[fastest]?.latencyMs} ms"
+                        )
+                    } catch (e: Exception) {
+                        onToast(Lang.translate("测速失败"), e.message ?: "网络异常")
+                    } finally {
+                        testing = false
                         onChanged()
-                        onToast("已切到自定义节点", JreMirrors.customBase())
-                    }
-                    else -> {
-                        LauncherPrefs.setSetting("SystemJreMirror", "node:${best.key}")
-                        JreMirrors.invalidate()
-                        onChanged()
-                        onToast("已固定节点", best.key)
                     }
                 }
             }
-        }
-        if (results.isNotEmpty()) {
-            Spacer(Modifier.height(6.dp))
-            results.entries.sortedByDescending { it.value ?: -1L }.forEach { (name, score) ->
-                KVRow(
-                    name,
-                    if (score == null) Lang.translate("不可用") else "${DownloadMonitor.formatBytes(score)}/s",
-                    130.dp
-                )
+            TclButton(
+                Lang.translate("使用最快节点"),
+                TclButtonType.Normal,
+                Modifier.height(28.dp),
+                enabled = !testing && best != null
+            ) {
+                val fastest = best
+                when {
+                    fastest == null -> onToast("尚未测速", "请先测速")
+                    fastest == JreMirrors.LABEL_CUSTOM -> choose(JreMirrors.MODE_CUSTOM, JreMirrors.LABEL_CUSTOM)
+                    else -> choose("node:$fastest", fastest)
+                }
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -1745,6 +1838,64 @@ private fun JavaNodeCard(tick: Int, onToast: (String, String) -> Unit, onChanged
             TclColors.TextTertiary,
             lineHeight = 15f
         )
+    }
+}
+
+@Composable
+private fun NodeChoiceRow(
+    label: String,
+    hint: String?,
+    selected: Boolean,
+    fastest: Boolean,
+    status: String?,
+    statusColor: Color = TclColors.TextTertiary,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 34.dp)
+            .then(if (enabled) Modifier.clickNoRipple(onClick) else Modifier)
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(
+                    when {
+                        selected -> TclColors.Accent
+                        fastest -> TclColors.Green
+                        else -> TclColors.TextFaint.copy(alpha = 0.35f)
+                    }
+                )
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            TclText(
+                label,
+                12f,
+                if (selected) TclColors.Text else TclColors.TextSecondary,
+                if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1
+            )
+            if (hint != null) {
+                TclText(hint, 9.5f, TclColors.TextTertiary, maxLines = 1)
+            }
+        }
+        if (fastest) {
+            TclText(Lang.translate("最快"), 9.5f, TclColors.Green, FontWeight.Medium, maxLines = 1)
+            Spacer(Modifier.width(6.dp))
+        }
+        if (selected) {
+            TclText(Lang.translate("使用中"), 9.5f, TclColors.Accent, maxLines = 1)
+            Spacer(Modifier.width(6.dp))
+        }
+        if (status != null) {
+            TclText(status, 10.5f, statusColor, maxLines = 1)
+        }
     }
 }
 
@@ -2503,8 +2654,8 @@ private fun ping(url: String): Long? {
     return runCatching {
         val connection = top.tcraft.launcher.NetworkSettings.connection(URL(url))
         connection.requestMethod = "GET"
-        connection.connectTimeout = top.tcraft.launcher.NetworkSettings.timeoutMs()
-        connection.readTimeout = top.tcraft.launcher.NetworkSettings.timeoutMs()
+        connection.connectTimeout = top.tcraft.launcher.NetworkSettings.timeoutMs().coerceAtMost(5000)
+        connection.readTimeout = top.tcraft.launcher.NetworkSettings.timeoutMs().coerceAtMost(5000)
         connection.instanceFollowRedirects = true
         connection.setRequestProperty("User-Agent", "TCraft-Launcher-Android")
         val started = System.nanoTime()

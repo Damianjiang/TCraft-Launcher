@@ -4469,3 +4469,63 @@ JDK 下载节点	JDK download node	JDK 下載節點
 重新下载	Download again	重新下載
 连接数	Connections	連線數
 安装器已保存到本机。按电脑版流程，使用对应安装器把 # 注入实例后即可启动。	The installer has been saved to this device. Follow the desktop flow: run the matching installer to inject # into the instance, then launch.	安裝器已儲存到本機。按照電腦版流程，使用對應安裝器把 # 注入實例後即可啟動。
+下载节点	Download node	下載節點
+共 # 个节点	# nodes	共 # 個節點
+已测 # / #	Tested # / #	已測 # / #
+测速中	Testing	測速中
+点节点名即可切换，测速只发送一次轻量请求。	Tap a node to switch; the test sends one lightweight request.	點節點名稱即可切換，測速只送出一次輕量請求。
+下载前按延迟自动排序	Sorted by latency before download	下載前依延遲自動排序
+最快	Fastest	最快
+使用中	In use	使用中
+未填写	Not set	未填寫
+重新测速	Test again	重新測速
+使用最快节点	Use fastest node	使用最快節點
+已切换节点	Node switched	已切換節點
+所有节点均不可用	All nodes are unreachable	所有節點均無法連線
+忽略	Ignore	忽略
+运行环境未配置	Runtime not configured	執行環境未設定
+前往配置	Configure now	前往設定
+忽略后仍可进入主界面，之后在「设置 → 运行环境」继续配置。	Skip for now to enter the launcher; finish setup later in Settings → Runtime.	忽略後仍可進入主介面，之後在「設定 → 執行環境」繼續設定。
+当前安装包缺少这台设备需要的运行库，请安装 arm64-v8a 版本。	This build is missing the native libraries for this device. Install the arm64-v8a build.	目前安裝包缺少這台裝置需要的執行庫，請安裝 arm64-v8a 版本。
+Java # 还没有配置。请先到「设置 → 运行环境」安装 Java 和运行库，再启动游戏。	Java # is not configured yet. Install Java and the runtime libraries in Settings → Runtime, then launch the game.	Java # 尚未設定。請先到「設定 → 執行環境」安裝 Java 和執行庫，再啟動遊戲。
+Java # 正在下载（#%），完成后才能启动游戏。请到「设置 → 运行环境」查看进度。	Java # is downloading (#%). You can launch the game after it finishes; check progress in Settings → Runtime.	Java # 正在下載（#%），完成後才能啟動遊戲。請到「設定 → 執行環境」查看進度。
+连接节点 #/#	Connecting node #/#	連接節點 #/#
+
+副手	Swap hands	副手
+视角	Camera view	視角
+攻击	Attack	攻擊
+使用	Use	使用
+中键	Middle click	中鍵
+鼠标键	Mouse button	滑鼠鍵
+字母	Letters	字母
+数字	Digits	數字
+功能键	Function keys	功能鍵
+方向键	Arrow keys	方向鍵
+常用键	Common keys	常用鍵
+输入	Input	輸入
+选择按键	Select key	選擇按鍵
+透明度	Opacity	透明度
+空格	Space	空白鍵
+回车	Enter	Enter
+退格	Backspace	退格
+连击	Combo	連擊
+按键	Key	按鍵
+无法加入房间：房间已关闭或网络不稳定	Could not join the room: it was closed or the network is unstable	無法加入房間：房間已關閉或網路不穩定
+房间连接已断开：房间已关闭或网络不稳定	Connection lost: the room was closed or the network is unstable	房間連線已中斷：房間已關閉或網路不穩定
+加入房间失败：联机核心异常退出，请反馈给开发者	Failed to join: the multiplayer core crashed, please report this	加入房間失敗：連線核心異常結束，請回報給開發者
+创建房间失败：联机核心异常退出，请反馈给开发者	Failed to create the room: the multiplayer core crashed, please report this	建立房間失敗：連線核心異常結束，請回報給開發者
+房间已关闭：你退出了游戏世界，房间自动关闭	Room closed: you left the world, so the room shut down	房間已關閉：你離開了遊戲世界，房間自動關閉
+协议不受支持：房主返回了无效响应，请反馈给开发者	Unsupported protocol: the host returned an invalid response, please report this	協定不受支援：房主回傳了無效回應，請回報給開發者
+设备 OpenGL 版本不足，建议切换到 GL4ES 渲染器	The device OpenGL version is too low, switch to the GL4ES renderer	裝置的 OpenGL 版本過低，建議切換到 GL4ES 渲染器
+所选渲染器缺少必要的原生库，请在实例设置里切换其他渲染器	The selected renderer is missing native libraries, choose another renderer in the instance settings	所選渲染器缺少必要的原生程式庫，請在實例設定切換其他渲染器
+运行库解压不完整	Runtime extraction is incomplete	執行環境解壓不完整
+解压不完整	Extraction incomplete	解壓不完整
+查看日志	View log	查看日誌
+打开游戏画面失败	Failed to open the game screen	開啟遊戲畫面失敗
+游戏进程异常退出	The game process exited unexpectedly	遊戲程序異常結束
+原生启动失败	Native launch failed	原生啟動失敗
+下载并安装	Download and install	下載並安裝
+安装包来自缓存，未重复下载	Package came from cache, not downloaded again	安裝包來自快取，未重複下載
+安装包已保存到启动器缓存	Package saved to the launcher cache	安裝包已儲存到啟動器快取
+其它	Other	其他
+实例详情	Instance details	實例詳情

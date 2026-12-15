@@ -369,6 +369,13 @@ fun FirstRunSetup(onFinished: () -> Unit) {
                     Spacer(Modifier.width(12.dp))
                     TclText("${step + 1} / $STEP_COUNT", 10f, TclColors.TextTertiary, maxLines = 1)
                     Spacer(Modifier.weight(1f))
+                    TclButton(
+                        Lang.translate("忽略"),
+                        TclButtonType.Normal,
+                        Modifier.height(32.dp),
+                        enabled = !runtimeBusy
+                    ) { onFinished() }
+                    Spacer(Modifier.width(8.dp))
                     when (step) {
                         STEP_PERMISSION -> TclButton(
                             Lang.translate("下一步"),
@@ -795,6 +802,13 @@ private fun RuntimeStep(
             lineHeight = 15f
         )
     }
+    Spacer(Modifier.height(8.dp))
+    TclText(
+        Lang.translate("忽略后仍可进入主界面，之后在「设置 → 运行环境」继续配置。"),
+        10f,
+        TclColors.TextTertiary,
+        lineHeight = 15f
+    )
 }
 
 @Composable

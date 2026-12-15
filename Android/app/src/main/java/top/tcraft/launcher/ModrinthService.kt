@@ -78,13 +78,17 @@ object ModrinthService {
         offset: Int = 0,
         limit: Int = 20
     ): List<ModrinthProject> = withContext(Dispatchers.IO) {
-        val effectiveQuery = LauncherPrefs.appContext?.let { EngineManager.translate(it, query) } ?: query
+        val context = LauncherPrefs.appContext
+        val plan = context?.let { EngineManager.plan(it, query, EngineManager.typeOf(category)) }
+        val needsEngine = plan == null && context != null && query.isNotBlank() &&
+            EngineManager.hasHan(query) && !EngineManager.installed(context)
+        val effectiveQuery = plan?.englishQuery ?: if (needsEngine) "" else query
         val facets = JSONArray().put(JSONArray().put("project_type:${projectType(category)}"))
         if (gameVersion.isNotBlank()) facets.put(JSONArray().put("versions:$gameVersion"))
         if (loader.isNotBlank()) facets.put(JSONArray().put("loaders:$loader"))
         if (tag.isNotBlank()) facets.put(JSONArray().put("categories:$tag"))
         val url = buildString {
-            append("$API/search?limit=${limit.coerceIn(1, 100)}&offset=${offset.coerceAtLeast(0)}&index=downloads")
+            append("$API/search?limit=${limit.coerceIn(1, 100)}&offset=${offset.coerceAtLeast(0)}&index=${if (effectiveQuery.isBlank()) "downloads" else "relevance"}")
             if (effectiveQuery.isNotBlank()) append("&query=${URLEncoder.encode(effectiveQuery, "UTF-8")}")
             append("&facets=${URLEncoder.encode(facets.toString(), "UTF-8")}")
         }
@@ -109,6 +113,12 @@ object ModrinthService {
                     categories = categories,
                     url = "https://modrinth.com/project/${hit.optString("slug")}"
                 )
+            )
+        }
+        if (plan != null) {
+            result.sortWith(
+                compareByDescending<ModrinthProject> { plan.score(it.slug, it.title) }
+                    .thenByDescending { it.downloads }
             )
         }
         result

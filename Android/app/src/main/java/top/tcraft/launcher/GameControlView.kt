@@ -5,6 +5,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.RectF
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -16,8 +19,11 @@ class GameControlView(context: Context) : View(context) {
         fun onMouse(button: Int, down: Boolean)
         fun onLook(dx: Float, dy: Float)
         fun onChat()
+        fun onCommand()
         fun onExit()
     }
+
+    private class CachedLabel(var text: String, var textSize: Float)
 
     var listener: Listener? = null
     var inputEnabled: Boolean = true
@@ -35,18 +41,15 @@ class GameControlView(context: Context) : View(context) {
         }
     var selectedId: String? = null
         private set
-    // Reserved extension callback, assigned by future callers.
     var onEdited: (() -> Unit)? = null
 
     private var instanceName = ""
     private var items: MutableList<GameControlItem> = ControlLayoutStore.defaults()
 
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(118, 18, 20, 16)
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(220, 214, 190, 134)
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2.5f
     }
@@ -56,15 +59,23 @@ class GameControlView(context: Context) : View(context) {
         strokeWidth = 3.5f
         pathEffect = DashPathEffect(floatArrayOf(10f, 8f), 0f)
     }
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(255, 248, 230)
         textAlign = Paint.Align.CENTER
-        textSize = 30f
         isFakeBoldText = true
         setShadowLayer(4f, 0f, 2f, Color.argb(180, 0, 0, 0))
     }
+    private val scratchRect = RectF()
 
-    private val pointerButton = HashMap<Int, String>()
+    private val normalFill = Color.argb(118, 18, 20, 16)
+    private val pressedFill = Color.argb(176, 96, 86, 48)
+    private val normalStroke = Color.argb(220, 214, 190, 134)
+
+    private val labelCache = HashMap<String, CachedLabel>()
+    private var cachedLangVersion = -1
+
+    private val pointerMap = HashMap<Int, String>()
+    private val pressedIds = HashSet<String>()
     private var lookPointer = -1
     private var lastX = 0f
     private var lastY = 0f
@@ -79,14 +90,26 @@ class GameControlView(context: Context) : View(context) {
     private var joystickY = 0f
     private val joystickKeys = HashSet<Int>()
 
+    private val handler = Handler(Looper.getMainLooper())
+    private var repeatItem: GameControlItem? = null
+    private val repeatTask = object : Runnable {
+        override fun run() {
+            val target = repeatItem ?: return
+            tapOnce(target)
+            handler.postDelayed(this, REPEAT_INTERVAL)
+        }
+    }
+
     fun bind(name: String) {
         if (instanceName == name && items.isNotEmpty()) return
         instanceName = name
         Thread {
             val loaded = ControlLayoutStore.load(context, name)
             post {
+                releaseAll()
                 items = loaded
                 selectedId = null
+                clearCache()
                 invalidate()
             }
         }.apply { isDaemon = true; this.name = "tcraft-layout" }.start()
@@ -98,10 +121,12 @@ class GameControlView(context: Context) : View(context) {
     }
 
     fun releaseAll() {
-        pointerButton.values.distinct().forEach { itemId ->
-            items.firstOrNull { it.id == itemId }?.let { press(it, false) }
+        pressedIds.forEach { id ->
+            items.firstOrNull { it.id == id }?.let { sendItem(it, false) }
         }
-        pointerButton.clear()
+        pressedIds.clear()
+        pointerMap.clear()
+        stopRepeat()
         releaseJoystick()
         lookPointer = -1
     }
@@ -109,6 +134,7 @@ class GameControlView(context: Context) : View(context) {
     fun resetLayout() {
         items = ControlLayoutStore.defaults()
         selectedId = null
+        clearCache()
         onEdited?.invoke()
         invalidate()
     }
@@ -116,6 +142,7 @@ class GameControlView(context: Context) : View(context) {
     fun addItem(item: GameControlItem) {
         items.add(item)
         selectedId = item.id
+        clearCache()
         onEdited?.invoke()
         invalidate()
     }
@@ -123,7 +150,9 @@ class GameControlView(context: Context) : View(context) {
     fun removeSelected() {
         val id = selectedId ?: return
         items.removeAll { it.id == id }
+        pressedIds.remove(id)
         selectedId = null
+        clearCache()
         onEdited?.invoke()
         invalidate()
     }
@@ -131,13 +160,64 @@ class GameControlView(context: Context) : View(context) {
     fun scaleSelected(factor: Float) {
         val item = selected() ?: return
         item.size = (item.size * factor).coerceIn(0.6f, 1.8f)
+        clearCache()
         onEdited?.invoke()
         invalidate()
     }
 
+    fun selected(): GameControlItem? = items.firstOrNull { it.id == selectedId }
+
     fun selectedLabel(): String = selected()?.label.orEmpty()
 
-    private fun selected(): GameControlItem? = items.firstOrNull { it.id == selectedId }
+    fun selectedOpacity(): Float = selected()?.opacity ?: 1f
+
+    fun setSelectedOpacity(value: Float) {
+        selected()?.opacity = value.coerceIn(0.3f, 1f)
+        onEdited?.invoke()
+        invalidate()
+    }
+
+    fun selectedRepeat(): Boolean = selected()?.repeat ?: false
+
+    fun setSelectedRepeat(value: Boolean) {
+        selected()?.repeat = value
+        onEdited?.invoke()
+        invalidate()
+    }
+
+    fun rebindSelected(option: ControlOption) {
+        val item = selected() ?: return
+        item.keyCode = option.keyCode
+        item.mouseButton = option.mouseButton
+        item.chat = option.chat
+        item.command = option.command
+        item.joystick = option.joystick
+        item.label = option.label
+        clearCache()
+        onEdited?.invoke()
+        invalidate()
+    }
+
+    fun addFromOption(option: ControlOption) {
+        addItem(
+            GameControlItem(
+                label = option.label,
+                keyCode = option.keyCode,
+                mouseButton = option.mouseButton,
+                chat = option.chat,
+                command = option.command,
+                joystick = option.joystick,
+                x = 0.5f,
+                y = 0.5f,
+                size = if (option.joystick) 1.45f else 1f
+            )
+        )
+    }
+
+    private fun clearCache() {
+        labelCache.clear()
+        cachedLangVersion = Lang.version
+    }
 
     private fun radius(item: GameControlItem): Float =
         30f * resources.displayMetrics.density * item.size
@@ -145,38 +225,80 @@ class GameControlView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (!controlsVisible) return
+        if (Lang.version != cachedLangVersion) clearCache()
         items.forEach { item ->
             if (!item.visible) return@forEach
             val cx = item.x * width
             val cy = item.y * height
             val r = radius(item)
+            val cached = labelCache.getOrPut(item.id) { CachedLabel(Lang.translate(item.label), 0f) }
+            val pressed = pressedIds.contains(item.id)
             if (item.joystick) {
-                val outer = r * 1.18f
-                canvas.drawCircle(cx, cy, outer, fill)
-                canvas.drawCircle(cx, cy, outer, stroke)
-                val knob = r * 0.44f
-                val kx = cx + joystickX * r * 0.82f
-                val ky = cy + joystickY * r * 0.82f
-                canvas.drawCircle(kx, ky, knob, fill)
-                canvas.drawCircle(kx, ky, knob, stroke)
-                if (editMode && item.id == selectedId) {
-                    canvas.drawCircle(cx, cy, outer + 8f, editStroke)
-                }
-                text.textSize = r * 0.34f
-                val offset = (text.descent() + text.ascent()) / 2f
-                canvas.drawText(Lang.translate("移动"), cx, cy + outer + r * 0.48f - offset, text)
-                return@forEach
+                drawJoystick(canvas, item, cx, cy, r, cached, pressed)
+            } else {
+                drawButton(canvas, item, cx, cy, r, cached, pressed)
             }
-            canvas.drawCircle(cx, cy, r, fill)
-            canvas.drawCircle(cx, cy, r, stroke)
-            if (editMode && item.id == selectedId) {
-                canvas.drawCircle(cx, cy, r + 8f, editStroke)
-            }
-            val base = r * 0.62f
-            text.textSize = if (item.label.length > 1) base * 0.72f else base
-            val offset = (text.descent() + text.ascent()) / 2f
-            canvas.drawText(Lang.translate(item.label), cx, cy - offset, text)
         }
+    }
+
+    private fun drawButton(
+        canvas: Canvas,
+        item: GameControlItem,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        cached: CachedLabel,
+        pressed: Boolean
+    ) {
+        val alpha = (255 * item.opacity).toInt()
+        fillPaint.color = if (pressed) pressedFill else normalFill
+        fillPaint.alpha = alpha
+        scratchRect.set(cx - r, cy - r, cx + r, cy + r)
+        canvas.drawRoundRect(scratchRect, r * 0.32f, r * 0.32f, fillPaint)
+        strokePaint.color = normalStroke
+        strokePaint.alpha = (220 * item.opacity).toInt()
+        canvas.drawRoundRect(scratchRect, r * 0.32f, r * 0.32f, strokePaint)
+        if (editMode && item.id == selectedId) {
+            scratchRect.set(cx - r - 8f, cy - r - 8f, cx + r + 8f, cy + r + 8f)
+            canvas.drawRoundRect(scratchRect, r * 0.36f, r * 0.36f, editStroke)
+        }
+        if (cached.textSize <= 0f) {
+            cached.textSize = if (cached.text.length > 1) r * 0.62f * 0.72f else r * 0.62f
+        }
+        textPaint.textSize = cached.textSize
+        val offset = (textPaint.descent() + textPaint.ascent()) / 2f
+        canvas.drawText(cached.text, cx, cy - offset, textPaint)
+    }
+
+    private fun drawJoystick(
+        canvas: Canvas,
+        item: GameControlItem,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        cached: CachedLabel,
+        pressed: Boolean
+    ) {
+        val outer = r * 1.18f
+        fillPaint.color = if (pressed) pressedFill else normalFill
+        fillPaint.alpha = (118 * item.opacity).toInt()
+        canvas.drawCircle(cx, cy, outer, fillPaint)
+        strokePaint.color = normalStroke
+        strokePaint.alpha = (220 * item.opacity).toInt()
+        canvas.drawCircle(cx, cy, outer, strokePaint)
+        val knob = r * 0.44f
+        val kx = cx + joystickX * r * 0.82f
+        val ky = cy + joystickY * r * 0.82f
+        fillPaint.alpha = (160 * item.opacity).toInt()
+        canvas.drawCircle(kx, ky, knob, fillPaint)
+        canvas.drawCircle(kx, ky, knob, strokePaint)
+        if (editMode && item.id == selectedId) {
+            canvas.drawCircle(cx, cy, outer + 8f, editStroke)
+        }
+        cached.textSize = r * 0.34f
+        textPaint.textSize = cached.textSize
+        val offset = (textPaint.descent() + textPaint.ascent()) / 2f
+        canvas.drawText(cached.text, cx, cy + outer + r * 0.48f - offset, textPaint)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -189,17 +311,21 @@ class GameControlView(context: Context) : View(context) {
                 val x = event.getX(index)
                 val y = event.getY(index)
                 val item = if (controlsVisible) findItem(x, y) else null
-                if (item?.joystick == true) {
-                    joystickPointer = id
-                    joystickItemId = item.id
-                    updateJoystick(item, x, y)
-                } else if (item != null) {
-                    pointerButton[id] = item.id
-                    press(item, true)
-                } else {
-                    lookPointer = id
-                    lastX = x
-                    lastY = y
+                when {
+                    item?.joystick == true -> {
+                        joystickPointer = id
+                        joystickItemId = item.id
+                        updateJoystick(item, x, y)
+                    }
+                    item != null -> {
+                        pointerMap[id] = item.id
+                        press(item, true)
+                    }
+                    lookPointer == -1 -> {
+                        lookPointer = id
+                        lastX = x
+                        lastY = y
+                    }
                 }
             }
             MotionEvent.ACTION_MOVE -> {
@@ -208,7 +334,7 @@ class GameControlView(context: Context) : View(context) {
                     if (id == joystickPointer) {
                         val item = items.firstOrNull { it.id == joystickItemId } ?: continue
                         updateJoystick(item, event.getX(index), event.getY(index))
-                    } else if (id == lookPointer && pointerButton[id] == null) {
+                    } else if (id == lookPointer) {
                         val x = event.getX(index)
                         val y = event.getY(index)
                         listener?.onLook(x - lastX, y - lastY)
@@ -225,8 +351,10 @@ class GameControlView(context: Context) : View(context) {
                     joystickPointer = -1
                     joystickItemId = null
                 }
-                pointerButton.remove(id)?.let { itemId ->
-                    items.firstOrNull { it.id == itemId }?.let { press(it, false) }
+                pointerMap.remove(id)?.let { itemId ->
+                    if (pointerMap.values.count { it == itemId } == 0) {
+                        items.firstOrNull { it.id == itemId }?.let { press(it, false) }
+                    }
                 }
                 if (id == lookPointer) lookPointer = -1
                 if (event.actionMasked == MotionEvent.ACTION_CANCEL) releaseAll()
@@ -269,6 +397,58 @@ class GameControlView(context: Context) : View(context) {
         invalidate()
     }
 
+    private fun press(item: GameControlItem, down: Boolean) {
+        if (item.chat) {
+            if (down) listener?.onChat()
+            return
+        }
+        if (item.command) {
+            if (down) listener?.onCommand()
+            return
+        }
+        if (down) {
+            if (pressedIds.add(item.id)) {
+                startRepeat(item)
+                sendItem(item, true)
+            }
+        } else {
+            if (pressedIds.remove(item.id)) {
+                stopRepeat()
+                sendItem(item, false)
+            }
+        }
+    }
+
+    private fun sendItem(item: GameControlItem, down: Boolean) {
+        if (item.isMouse) {
+            listener?.onMouse(item.mouseButton, down)
+        } else if (item.keyCode != KeyEvent.KEYCODE_UNKNOWN) {
+            listener?.onKey(item.keyCode, down)
+        }
+    }
+
+    private fun tapOnce(item: GameControlItem) {
+        if (item.isMouse) {
+            listener?.onMouse(item.mouseButton, true)
+            listener?.onMouse(item.mouseButton, false)
+        } else if (item.keyCode != KeyEvent.KEYCODE_UNKNOWN) {
+            listener?.onKey(item.keyCode, true)
+            listener?.onKey(item.keyCode, false)
+        }
+    }
+
+    private fun startRepeat(item: GameControlItem) {
+        stopRepeat()
+        if (!item.repeat) return
+        repeatItem = item
+        handler.postDelayed(repeatTask, REPEAT_INTERVAL)
+    }
+
+    private fun stopRepeat() {
+        handler.removeCallbacks(repeatTask)
+        repeatItem = null
+    }
+
     private fun handleEditTouch(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -291,8 +471,8 @@ class GameControlView(context: Context) : View(context) {
                 if (index < 0) return true
                 val dx = event.getX(index) - editDownX
                 val dy = event.getY(index) - editDownY
-                item.x = (editStartX + dx / width).coerceIn(0.03f, 0.97f)
-                item.y = (editStartY + dy / height).coerceIn(0.03f, 0.97f)
+                item.x = (editStartX + dx / width).coerceIn(BOUND_X, 1f - BOUND_X)
+                item.y = (editStartY + dy / height).coerceIn(BOUND_Y, 1f - BOUND_Y)
                 onEdited?.invoke()
                 invalidate()
             }
@@ -318,12 +498,9 @@ class GameControlView(context: Context) : View(context) {
         return best
     }
 
-    private fun press(item: GameControlItem, down: Boolean) {
-        if (item.chat) {
-            if (down) listener?.onChat()
-            return
-        }
-        if (item.isMouse) listener?.onMouse(item.mouseButton, down)
-        else if (item.keyCode != KeyEvent.KEYCODE_UNKNOWN) listener?.onKey(item.keyCode, down)
+    companion object {
+        private const val REPEAT_INTERVAL = 300L
+        private const val BOUND_X = 0.04f
+        private const val BOUND_Y = 0.05f
     }
 }

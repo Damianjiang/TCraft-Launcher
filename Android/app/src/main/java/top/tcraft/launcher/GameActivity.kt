@@ -51,7 +51,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     private lateinit var root: FrameLayout
     private lateinit var menuView: GameMenuView
     private lateinit var gamepad: GamepadHandler
-    private var editBar: LinearLayout? = null
+    private var editBar: View? = null
     private var performanceView: TextView? = null
     private var performanceVisible = false
     private var mouseGrabbed = false
@@ -297,14 +297,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
                 holder.surface,
                 spec,
                 onExit = { code ->
-                    launchOverlay.hideNow()
                     GameLauncher.nativeExited(this, instance, code)
                     GameRunState.clear(this)
                     if (code == 0) {
+                        launchOverlay.hideNow()
                         showToast("游戏已退出")
                         reopenLauncherIfNeeded()
                         exitProcessSoon()
                     } else {
+                        launchOverlay.markFailure(Lang.translate("游戏进程异常退出"))
                         showGameError(
                             buildFailure(
                                 stage = "游戏进程",
@@ -314,9 +315,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
                     }
                 },
                 onError = { message ->
-                    launchOverlay.hideNow()
                     GameLauncher.nativeExited(this, instance, -1)
                     GameRunState.clear(this)
+                    launchOverlay.markFailure(Lang.translate("原生启动失败"))
                     showGameError(
                         buildFailure(
                             stage = "原生启动",
@@ -336,9 +337,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             started = true
         } catch (t: Throwable) {
             started = false
-            launchOverlay.hideNow()
             GameLauncher.nativeExited(this, instance, -1)
             GameRunState.clear(this)
+            launchOverlay.markFailure(Lang.translate("打开游戏画面失败"))
             showGameError(
                 buildFailure(
                     stage = "打开游戏画面",
@@ -373,6 +374,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     }
 
     override fun onChat() {
+        openTextInput(false)
+    }
+
+    override fun onCommand() {
+        openTextInput(true)
+    }
+
+    private fun openTextInput(command: Boolean) {
         CallbackBridge.sendKeycode(FCLKeycodes.KEY_T, '\u0000', 0, 0, true)
         CallbackBridge.sendKeycode(FCLKeycodes.KEY_T, '\u0000', 0, 0, false)
         val input = android.widget.EditText(this).apply {
@@ -382,20 +391,27 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             setHintTextColor(android.graphics.Color.LTGRAY)
             setBackgroundColor(android.graphics.Color.argb(220, 24, 24, 24))
             setPadding(24, 12, 24, 12)
+            if (command) setText("/")
         }
         val dialog = trackDialog(android.app.AlertDialog.Builder(this)
             .setTitle(Lang.translate("游戏内聊天"))
             .setView(input)
-            .setPositiveButton(Lang.translate("发送")) { _, _ -> sendChat(input.text.toString()) }
+            .setPositiveButton(Lang.translate("发送")) { _, _ -> sendChat(input.text.toString(), command) }
             .setNegativeButton(Lang.translate("取消"), null)
             .create())
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         dialog.show()
         input.requestFocus()
+        input.setSelection(input.text.length)
     }
 
-    private fun sendChat(text: String) {
-        for (ch in text) {
+    private fun sendChat(text: String, command: Boolean) {
+        val body = if (command) {
+            if (text.startsWith("/")) text else "/$text"
+        } else {
+            text
+        }
+        for (ch in body) {
             if (!ch.isISOControl()) CallbackBridge.sendChar(ch)
         }
         CallbackBridge.sendKeycode(FCLKeycodes.KEY_ENTER, '\u0000', 0, 0, true)
@@ -447,16 +463,29 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             }
         }
         bar.addView(barButton("完成") { exitControlEdit(true) })
-        bar.addView(barButton("添加") { showAddControlDialog() })
+        bar.addView(barButton("添加") { showCatalogDialog(rebind = false) })
+        bar.addView(barButton("按键") {
+            if (controlView.selectedLabel().isBlank()) {
+                showToast("请先选中一个控件")
+            } else {
+                showCatalogDialog(rebind = true)
+            }
+        })
+        bar.addView(barButton("连击") {
+            if (controlView.selectedLabel().isBlank()) {
+                showToast("请先选中一个控件")
+            } else {
+                controlView.setSelectedRepeat(!controlView.selectedRepeat())
+            }
+        })
         bar.addView(barButton("缩小") { controlView.scaleSelected(0.9f) })
         bar.addView(barButton("放大") { controlView.scaleSelected(1.1f) })
-        bar.addView(barButton("重置") {
-            trackDialog(AlertDialog.Builder(this)
-                .setTitle(Lang.translate("重置控件"))
-                .setMessage(Lang.translate("恢复默认控件布局？当前布局会被覆盖。"))
-                .setPositiveButton(Lang.translate("重置")) { _, _ -> controlView.resetLayout() }
-                .setNegativeButton(Lang.translate("取消"), null)
-                .create()).show()
+        bar.addView(barButton("透明度") {
+            if (controlView.selectedLabel().isBlank()) {
+                showToast("请先选中一个控件")
+            } else {
+                showOpacityDialog()
+            }
         })
         bar.addView(barButton("删除") {
             if (controlView.selectedLabel().isBlank()) {
@@ -465,13 +494,25 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
                 controlView.removeSelected()
             }
         })
+        bar.addView(barButton("重置") {
+            trackDialog(AlertDialog.Builder(this)
+                .setTitle(Lang.translate("重置控件"))
+                .setMessage(Lang.translate("恢复默认控件布局？当前布局会被覆盖。"))
+                .setPositiveButton(Lang.translate("重置")) { _, _ -> controlView.resetLayout() }
+                .setNegativeButton(Lang.translate("取消"), null)
+                .create()).show()
+        })
+        val scroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(bar)
+        }
         val params = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
             dp(48),
             Gravity.TOP or Gravity.CENTER_HORIZONTAL
         ).apply { topMargin = dp(10) }
-        root.addView(bar, params)
-        editBar = bar
+        root.addView(scroll, params)
+        editBar = scroll
     }
 
     private fun barButton(label: String, action: () -> Unit): TextView = TextView(this).apply {
@@ -488,40 +529,59 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         )
     }
 
-    private fun showAddControlDialog() {
-        val presets = listOf(
-            Triple("摇杆", KeyEvent.KEYCODE_UNKNOWN, -1),
-            Triple("W", KeyEvent.KEYCODE_W, -1),
-            Triple("A", KeyEvent.KEYCODE_A, -1),
-            Triple("S", KeyEvent.KEYCODE_S, -1),
-            Triple("D", KeyEvent.KEYCODE_D, -1),
-            Triple("跳跃", KeyEvent.KEYCODE_SPACE, -1),
-            Triple("潜行", KeyEvent.KEYCODE_SHIFT_LEFT, -1),
-            Triple("疾跑", KeyEvent.KEYCODE_CTRL_LEFT, -1),
-            Triple("背包", KeyEvent.KEYCODE_E, -1),
-            Triple("丢弃", KeyEvent.KEYCODE_Q, -1),
-            Triple("Esc", KeyEvent.KEYCODE_ESCAPE, -1),
-            Triple("F5", KeyEvent.KEYCODE_F5, -1),
-            Triple("F3", KeyEvent.KEYCODE_F3, -1),
-            Triple("左键", KeyEvent.KEYCODE_UNKNOWN, 0),
-            Triple("右键", KeyEvent.KEYCODE_UNKNOWN, 1)
-        )
-        trackDialog(AlertDialog.Builder(this)
-            .setTitle(Lang.translate("添加控件"))
-            .setItems(presets.map { Lang.translate(it.first) }.toTypedArray()) { _, index ->
-                val preset = presets.getOrElse(index) { presets.first() }
-                controlView.addItem(
-                    GameControlItem(
-                        label = if (preset.first == "摇杆") "移动" else preset.first,
-                        keyCode = preset.second,
-                        mouseButton = preset.third,
-                        joystick = preset.first == "摇杆",
-                        x = 0.5f,
-                        y = 0.5f,
-                        size = if (preset.first == "摇杆") 1.45f else 1f
-                    )
-                )
+    private fun showCatalogDialog(rebind: Boolean) {
+        val current = controlView.selected()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(6))
+        }
+        var dialogRef: AlertDialog? = null
+        GameControlCatalog.groups().forEach { group ->
+            val title = TextView(this).apply {
+                text = group.title
+                setTextColor(Color.rgb(214, 190, 134))
+                textSize = 12f
+                setPadding(0, dp(8), 0, dp(4))
             }
+            content.addView(title)
+            group.options.forEach { option ->
+                val bound = current != null && matches(current, option)
+                val row = TextView(this).apply {
+                    text = (if (bound) "✓ " else "") + Lang.translate(option.label)
+                    setTextColor(if (bound) Color.rgb(214, 190, 134) else Color.rgb(255, 248, 230))
+                    textSize = 14f
+                    setPadding(dp(10), dp(10), dp(10), dp(10))
+                    setOnClickListener {
+                        if (rebind) controlView.rebindSelected(option) else controlView.addFromOption(option)
+                        dialogRef?.dismiss()
+                    }
+                }
+                content.addView(row)
+            }
+        }
+        val scroll = ScrollView(this).apply { addView(content) }
+        dialogRef = trackDialog(AlertDialog.Builder(this)
+            .setTitle(Lang.translate(if (rebind) "选择按键" else "添加控件"))
+            .setView(scroll)
+            .setNegativeButton(Lang.translate("取消"), null)
+            .create())
+        dialogRef?.show()
+    }
+
+    private fun matches(item: GameControlItem, option: ControlOption): Boolean =
+        item.keyCode == option.keyCode && item.mouseButton == option.mouseButton &&
+            item.chat == option.chat && item.command == option.command && item.joystick == option.joystick
+
+    private fun showOpacityDialog() {
+        val seek = android.widget.SeekBar(this).apply {
+            max = 100
+            progress = (controlView.selectedOpacity() * 100).toInt()
+            setPadding(dp(16), dp(16), dp(16), dp(8))
+        }
+        trackDialog(AlertDialog.Builder(this)
+            .setTitle(Lang.translate("透明度"))
+            .setView(seek)
+            .setPositiveButton(Lang.translate("确定")) { _, _ -> controlView.setSelectedOpacity(seek.progress / 100f) }
             .setNegativeButton(Lang.translate("取消"), null)
             .create()).show()
     }
@@ -778,6 +838,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             scroll,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(210))
         )
+        content.addView(dialogAction("查看日志") {
+            showRuntimeLog()
+        })
         content.addView(dialogAction("复制错误日志") {
             val clipboard = getSystemService(ClipboardManager::class.java)
             clipboard?.setPrimaryClip(ClipData.newPlainText("TCraft 错误日志", failure.detail))

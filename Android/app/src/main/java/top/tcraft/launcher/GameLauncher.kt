@@ -601,13 +601,20 @@ object GameLauncher {
                     val logFile = File(dataRoot, "logs/latest.log")
                     if (logFile.isFile) {
                         val lines = tailLines(logFile, 200)
+                        val lower = lines.map { it.lowercase() }
                         val reason = when {
-                            lines.any { it.contains("UnsupportedClassVersionError") } -> "Java 版本与游戏不匹配"
-                            lines.any { it.contains("OutOfMemoryError", true) } -> "内存不足，请降低内存分配或关闭后台应用"
-                            lines.any { it.contains("NoSuchMethodError") || it.contains("ClassNotFoundException") } ->
+                            lower.any { it.contains("unsupportedclassversionerror") } -> "Java 版本与游戏不匹配，请更换匹配的 Java 运行时"
+                            lower.any { it.contains("unsatisfiedlinkerror") && (it.contains("libjava") || it.contains("libjvm") || it.contains("libjli")) } ->
+                                "Java 运行时缺少 libjava/libjvm，请在设置中重新安装 Java"
+                            lower.any { it.contains("outofmemoryerror") } -> "内存不足，请降低内存分配或关闭后台应用"
+                            lower.any { it.contains("modlauncher") || it.contains("fabricloader") || it.contains("forge") || it.contains("mixin") } ->
                                 "模组或加载器依赖不完整"
-                            lines.any { it.contains("GLFW error", true) || it.contains("EGL", true) } ->
-                                "图形渲染初始化失败，可尝试切换渲染器"
+                            lower.any { it.contains("nosuchmethoderror") || it.contains("classnotfoundexception") } ->
+                                "模组或加载器版本不兼容"
+                            lower.any { it.contains("opengl es version") || it.contains("gl version") || it.contains("version is insufficient") } ->
+                                "设备 OpenGL 版本不足，建议切换到 GL4ES 渲染器"
+                            lower.any { it.contains("glfw error") || it.contains("egl") || it.contains("gles") || it.contains("opengl context") } ->
+                                "图形渲染初始化失败，可切换渲染器后重试"
                             else -> "请查看 latest.log 末尾日志"
                         }
                         lastStatus = "游戏异常退出（$code）· $reason"

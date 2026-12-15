@@ -14,6 +14,12 @@ object ApkUpdater {
 
     private const val REPO = "Damianjiang/TCraft-Launcher"
     private const val API_RELEASES = "https://api.github.com/repos/$REPO/releases?per_page=30"
+    private val API_BASES = listOf(
+        "https://gh-proxy.com/",
+        "https://ghfast.top/",
+        "https://ghproxy.net/",
+        ""
+    )
     private const val MIME_APK = "application/vnd.android.package-archive"
     private const val PROVIDER_SUFFIX = ".fileprovider"
     private const val CACHE_META = "cache.json"
@@ -29,55 +35,71 @@ object ApkUpdater {
 
     suspend fun check(context: Context): Result<Info> = withContext(Dispatchers.IO) {
         runCatching {
-            val connection = NetworkSettings.connection(URL(API_RELEASES)).apply {
-                setRequestProperty("Accept", "application/vnd.github+json")
-            }
-            try {
-                val code = connection.responseCode
-                if (code !in 200..299) throw IllegalStateException("检查更新失败 HTTP $code")
-                val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val releases = JSONArray(body)
-                var found: Info? = null
-                for (index in 0 until releases.length()) {
-                    val root = releases.optJSONObject(index) ?: continue
-                    if (root.optBoolean("draft")) continue
-                    val tag = root.optString("tag_name").trim()
-                    if (!tag.endsWith("-android", ignoreCase = true)) continue
-                    val notes = root.optString("body").orEmpty()
-                    val pageUrl = root.optString("html_url")
-                        .ifBlank { "https://github.com/$REPO/releases" }
-                    val assets = root.optJSONArray("assets")
-                    var apkUrl: String? = null
-                    if (assets != null) {
-                        for (assetIndex in 0 until assets.length()) {
-                            val item = assets.optJSONObject(assetIndex) ?: continue
-                            val name = item.optString("name")
-                            val url = item.optString("browser_download_url")
-                            if (name.endsWith(".apk", ignoreCase = true) && url.isNotBlank()) {
-                                apkUrl = url
-                                break
-                            }
+            val releases = fetchReleases()
+            var found: Info? = null
+            for (index in 0 until releases.length()) {
+                val root = releases.optJSONObject(index) ?: continue
+                if (root.optBoolean("draft")) continue
+                val tag = root.optString("tag_name").trim()
+                if (!tag.endsWith("-android", ignoreCase = true)) continue
+                val notes = root.optString("body").orEmpty()
+                val pageUrl = root.optString("html_url")
+                    .ifBlank { "https://github.com/$REPO/releases" }
+                val assets = root.optJSONArray("assets")
+                var apkUrl: String? = null
+                if (assets != null) {
+                    for (assetIndex in 0 until assets.length()) {
+                        val item = assets.optJSONObject(assetIndex) ?: continue
+                        val name = item.optString("name")
+                        val url = item.optString("browser_download_url")
+                        if (name.endsWith(".apk", ignoreCase = true) && url.isNotBlank()) {
+                            apkUrl = url
+                            break
                         }
                     }
-                    val versionName = tag.removePrefix("v").removeSuffix("-android")
-                    found = Info(
-                        versionName = versionName,
-                        tag = tag,
-                        notes = notes,
-                        pageUrl = pageUrl,
-                        apkUrl = apkUrl,
-                        newer = isNewer(versionName, BuildConfig.VERSION_NAME)
-                    )
-                    break
                 }
-                val result = found ?: throw IllegalStateException("没有找到 Android 版本")
-                result
-            } finally {
-                connection.disconnect()
+                val versionName = tag.removePrefix("v").removeSuffix("-android")
+                found = Info(
+                    versionName = versionName,
+                    tag = tag,
+                    notes = notes,
+                    pageUrl = pageUrl,
+                    apkUrl = apkUrl,
+                    newer = isNewer(versionName, BuildConfig.VERSION_NAME)
+                )
+                break
             }
+            found ?: throw IllegalStateException("没有找到 Android 版本")
         }.onFailure {
             AppLog.log("ApkUpdater", "check failed: ${it.message}")
         }
+    }
+
+    // GitHub API is often slow from mainland networks; try mirrors before the official host.
+    // Reject non-JSON responses so a proxy error page is not treated as a release list.
+    private fun fetchReleases(): JSONArray {
+        var last: Throwable? = null
+        for (base in API_BASES) {
+            try {
+                val connection = NetworkSettings.connection(URL(base + API_RELEASES)).apply {
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                }
+                try {
+                    val code = connection.responseCode
+                    if (code !in 200..299) throw IllegalStateException("HTTP $code")
+                    val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    return JSONArray(body)
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (t: Throwable) {
+                last = t
+                AppLog.log("ApkUpdater", "release source failed (${base.ifBlank { "official" }}): ${t.message}")
+            }
+        }
+        throw IllegalStateException(last?.message ?: "网络错误")
     }
 
     fun cacheDir(context: Context): File = File(context.cacheDir, "update")
@@ -118,7 +140,7 @@ object ApkUpdater {
                 url = apkUrl,
                 target = target,
                 expectedSha256 = expectedSha,
-                mirrors = emptyList(),
+                mirrors = githubMirrors(apkUrl),
                 isCancelled = isCancelled
             ) { progress ->
                 val fraction = if (progress.total > 0L) {
@@ -202,18 +224,33 @@ object ApkUpdater {
     }
 
     private fun fetchSha256(url: String): String {
-        val connection = NetworkSettings.connection(URL(url)).apply {
-            setRequestProperty("Accept", "text/plain")
+        var last: Throwable? = null
+        for (candidate in listOf(url) + githubMirrors(url)) {
+            try {
+                val connection = NetworkSettings.connection(URL(candidate)).apply {
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    setRequestProperty("Accept", "text/plain")
+                }
+                try {
+                    val code = connection.responseCode
+                    if (code !in 200..299) throw IllegalStateException("校验文件 HTTP $code")
+                    val text = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    val digest = text.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
+                    if (!digest.matches("[0-9a-fA-F]{64}".toRegex())) throw IllegalStateException("校验值格式无效")
+                    return digest.lowercase()
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (t: Throwable) {
+                last = t
+            }
         }
-        try {
-            val code = connection.responseCode
-            if (code !in 200..299) throw IllegalStateException("校验文件 HTTP $code")
-            val text = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val digest = text.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
-            if (!digest.matches("[0-9a-fA-F]{64}".toRegex())) throw IllegalStateException("校验值格式无效")
-            return digest.lowercase()
-        } finally {
-            connection.disconnect()
-        }
+        throw IllegalStateException(last?.message ?: "校验摘要获取失败")
+    }
+
+    private fun githubMirrors(url: String): List<String> {
+        if (!url.contains("github.com", ignoreCase = true)) return emptyList()
+        return API_BASES.filter { it.isNotBlank() }.map { it + url }
     }
 }

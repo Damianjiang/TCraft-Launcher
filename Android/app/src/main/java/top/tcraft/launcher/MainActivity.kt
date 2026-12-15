@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import top.tcraft.launcher.terracotta.TerracottaController
+import top.tcraft.launcher.ui.components.RemoteIcons
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -15,15 +16,20 @@ class MainActivity : ComponentActivity() {
             GameLauncher.onGameExit(exited)
             intent.removeExtra(GameLauncher.EXTRA_GAME_EXIT)
         }
-        intent.getStringExtra(InstanceShortcut.EXTRA_INSTANCE)?.let { name ->
-            InstanceStore.init(this)
-            InstanceStore.instances.firstOrNull { it.name == name }?.let { InstanceStore.select(it) }
-        }
         LauncherPrefs.init(this)
+        handleInstanceShortcut(intent)
         WindowMode.apply(this)
         setContent {
             LauncherRoot(this@MainActivity)
         }
+    }
+
+    // Instance list and selection must be settled before the root composes;
+    // a background init could race the startup coroutine and drop the shortcut pick
+    private fun handleInstanceShortcut(intent: android.content.Intent) {
+        val name = intent.getStringExtra(InstanceShortcut.EXTRA_INSTANCE) ?: return
+        InstanceStore.init(applicationContext)
+        InstanceStore.instances.firstOrNull { it.name == name }?.let { InstanceStore.select(it) }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -34,10 +40,7 @@ class MainActivity : ComponentActivity() {
             GameLauncher.onGameExit(exited)
             intent.removeExtra(GameLauncher.EXTRA_GAME_EXIT)
         }
-        intent.getStringExtra(InstanceShortcut.EXTRA_INSTANCE)?.let { name ->
-            InstanceStore.init(this)
-            InstanceStore.instances.firstOrNull { it.name == name }?.let { InstanceStore.select(it) }
-        }
+        handleInstanceShortcut(intent)
     }
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
@@ -55,8 +58,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        GameLauncher.refreshRunning(this)
+        GameLauncher.refreshRunning(applicationContext)
         if (LauncherPrefs.isReady()) WindowMode.apply(this)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        RemoteIcons.trimMemory(level)
     }
 
     override fun onDestroy() {

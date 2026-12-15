@@ -166,7 +166,7 @@ private fun ToastItem(toast: ToastMsg, onDismiss: () -> Unit) {
     ) {
         Row(
             Modifier
-                .background(TclColors.DialogBg.copy(alpha = 0.97f))
+                .background(TclColors.DialogBg)
                 .border(
                     1.dp,
                     TclColors.Line.copy(alpha = 0.55f),

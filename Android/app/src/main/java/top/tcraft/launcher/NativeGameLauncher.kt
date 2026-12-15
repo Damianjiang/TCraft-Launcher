@@ -1,46 +1,34 @@
 package top.tcraft.launcher
 
+import android.app.Activity
 import android.content.Context
 import android.os.Build
 import android.view.Surface
 import com.oracle.dalvik.VMLauncher
 import com.tungsten.fclauncher.bridge.FCLBridge
 import com.tungsten.fclauncher.bridge.FCLBridgeCallback
-import java.io.File
-import java.io.FileOutputStream
 import org.json.JSONObject
 import org.lwjgl.glfw.CallbackBridge
+import java.io.File
+import java.io.FileOutputStream
+import java.util.Locale
+import java.util.TimeZone
 
 object NativeGameLauncher {
     private var currentBridge: FCLBridge? = null
     private val originalPath = System.getenv("PATH").orEmpty()
 
-    private data class RendererRuntime(
-        val name: String,
-        val egl: String,
-        val graphics: String,
-        val mobileGlues: Boolean
-    )
+    @Volatile private var attempts = 0
+    private var surface: Surface? = null
+    private var outerOnExit: ((Int) -> Unit)? = null
+    private var outerOnError: ((String) -> Unit)? = null
+    private var outerOnReady: (() -> Unit)? = null
+    @Volatile private var readySent = false
+    @Volatile private var reportedFailure = false
 
-    private fun rendererRuntime(context: Context, renderer: Int): RendererRuntime {
-        val nativeDir = context.applicationInfo.nativeLibraryDir
-        val mobileGlues = renderer == RendererPolicy.MOBILE_GLUES &&
-            File(nativeDir, "libmobileglues.so").isFile
-        if (mobileGlues) {
-            return RendererRuntime(
-                name = "opengles3_mobileglues",
-                egl = "libmobileglues.so",
-                graphics = "libmobileglues.so",
-                mobileGlues = true
-            )
-        }
-        val vgpu = renderer == RendererPolicy.VGPU && File(nativeDir, "libvgpu.so").isFile
-        return RendererRuntime(
-            name = if (vgpu) "opengles2_vgpu" else "opengles2",
-            egl = "libEGL.so",
-            graphics = if (vgpu) "libvgpu.so" else "libgl4es_114.so",
-            mobileGlues = false
-        )
+    private enum class FailCategory {
+        JRE_MISSING, JRE_CORRUPT, ASSETS_INCOMPLETE, RENDERER_UNAVAILABLE,
+        GL_EGL_INIT, GL_VERSION, MOD_LOADER, OTHER
     }
 
     data class Spec(
@@ -110,65 +98,97 @@ object NativeGameLauncher {
             onError("原生运行库初始化失败：${t.message ?: t.javaClass.simpleName}")
             return
         }
+        this.surface = surface
+        outerOnExit = onExit
+        outerOnError = onError
+        outerOnReady = onReady
+        attempts = 0
+        reportedFailure = false
+        readySent = false
+        runCatching { File(spec.logPath).parentFile?.mkdirs() }
         Thread {
-            try {
-                ensureRuntimeAssets(context)
-                val args = buildArgs(context, spec)
-                val bridge = FCLBridge()
-                currentBridge = bridge
-                bridge.logPath = spec.logPath
-                bridge.gameDir = spec.dataRoot
-                bridge.renderer = rendererRuntime(context, spec.renderer).name
-                bridge.java = spec.javaPath
-                var readySent = false
-                bridge.thread = Thread({
-                    val priority = when (LauncherPrefs.settingInt("LaunchPriority", 1)) {
-                        0 -> android.os.Process.THREAD_PRIORITY_DISPLAY
-                        2 -> android.os.Process.THREAD_PRIORITY_BACKGROUND
-                        3 -> android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY
-                        4 -> android.os.Process.THREAD_PRIORITY_URGENT_AUDIO
-                        else -> android.os.Process.THREAD_PRIORITY_DEFAULT
-                    }
-                    runCatching { android.os.Process.setThreadPriority(priority) }
-                    runGame(context, bridge, spec, args)
-                }, "tcl-game").apply { priority = Thread.MAX_PRIORITY }
-                (context as? android.app.Activity)?.runOnUiThread {
-                    bridge.execute(surface, object : FCLBridgeCallback {
-                        override fun onCursorModeChange(mode: Int) {}
-                        override fun onLog(log: String) {
-                            val lower = log.lowercase()
-                            if (!readySent && (lower.contains("lwjgl") || lower.contains("setting user") ||
-                                        lower.contains("openal") || lower.contains("sound engine") ||
-                                        lower.contains("created display") || lower.contains("using GL"))) {
-                                readySent = true
-                                (context as? android.app.Activity)?.runOnUiThread { onReady() }
-                            }
-                        }
-                        override fun onExit(code: Int) {
-                            (context as? android.app.Activity)?.runOnUiThread { onExit(code) }
-                        }
-                    })
-                } ?: onError("游戏只能在 Activity 中启动")
-            } catch (t: Throwable) {
-                val message = "原生启动器初始化失败：${t.message ?: t.javaClass.simpleName}"
-                (context as? android.app.Activity)?.runOnUiThread { onError(message) } ?: onError(message)
+            val assetsError = runCatching { ensureRuntimeAssets(context) }.exceptionOrNull()
+            if (assetsError != null) {
+                fail(FailCategory.ASSETS_INCOMPLETE, assetsError.message ?: assetsError.javaClass.simpleName)
+                return@Thread
             }
-        }.apply { name = "tcl-native-init" }.start()
+            beginAttempt(context, spec, null)
+        }.apply { name = "tcl-native-init"; isDaemon = true }.start()
     }
 
-    private fun runGame(context: Context, bridge: FCLBridge, spec: Spec, args: List<String>) {
+    private fun beginAttempt(context: Context, spec: Spec, prior: RendererPolicy.ResolvedRenderer?) {
+        val resolved = prior ?: RendererPolicy.resolveRenderer(context, spec.renderer, spec.version)
+        if (resolved.renderer == RendererPolicy.GL4ES && resolved.reason != null &&
+            resolved.reason!!.contains(RendererPolicy.GL4ES_LIB)
+        ) {
+            fail(FailCategory.RENDERER_UNAVAILABLE, resolved.reason)
+            return
+        }
+
+        val args = runCatching { buildArgs(context, spec, resolved) }.getOrElse { t ->
+            val category = if (t is LaunchAbort) t.category else FailCategory.OTHER
+            fail(category, t.message ?: t.javaClass.simpleName)
+            return
+        }
+
+        val bridge = FCLBridge()
+        currentBridge = bridge
+        bridge.logPath = spec.logPath
+        bridge.gameDir = spec.dataRoot
+        bridge.renderer = resolved.pojavId
+        bridge.java = spec.javaPath
+        writeSelfCheck(context, spec, resolved, args, bridge)
+
+        val callback = object : FCLBridgeCallback {
+            override fun onCursorModeChange(mode: Int) {}
+
+            override fun onLog(log: String) {
+                val lower = log.lowercase()
+                if (!readySent && (lower.contains("lwjgl") || lower.contains("setting user") ||
+                            lower.contains("openal") || lower.contains("sound engine") ||
+                            lower.contains("created display") || lower.contains("using GL"))
+                ) {
+                    readySent = true
+                    (context as? Activity)?.runOnUiThread { outerOnReady?.invoke() }
+                }
+            }
+
+            override fun onExit(code: Int) {
+                handleExit(context, spec, resolved, code)
+            }
+        }
+
+        bridge.thread = Thread({ runGame(context, bridge, spec, resolved, args) }, "tcl-game")
+            .apply { priority = Thread.MAX_PRIORITY }
+
+        (context as? Activity)?.runOnUiThread {
+            runCatching { bridge.execute(surface, callback) }
+                .onFailure { fail(FailCategory.OTHER, it.message ?: it.javaClass.simpleName) }
+        } ?: fail(FailCategory.OTHER, "游戏只能在 Activity 中启动")
+    }
+
+    private fun runGame(
+        context: Context,
+        bridge: FCLBridge,
+        spec: Spec,
+        resolved: RendererPolicy.ResolvedRenderer,
+        args: List<String>
+    ) {
         var exit = -1
         try {
             val layout = JavaRuntime.layout(spec.javaPath)
-                ?: throw IllegalStateException("Java 路径无效")
+                ?: throw LaunchAbort(FailCategory.JRE_MISSING, "未找到内置 Java，请先在设置中重新安装 Java 运行时")
             if (!JreManager.isComplete(File(spec.javaPath))) {
-                throw IllegalStateException("Java 运行时缺少 libjava/libjvm，请在设置中重新安装 Java")
+                throw LaunchAbort(FailCategory.JRE_CORRUPT, "Java 运行时缺少 libjava/libjvm，请在设置中重新安装 Java")
             }
+
             val nativeDir = context.applicationInfo.nativeLibraryDir
-            val runtime = rendererRuntime(context, spec.renderer)
             val lwjglDir = File(context.filesDir, "runtime/lwjgl")
             val lwjglNatives = File(lwjglDir, "natives")
-            val libPath = JavaRuntime.libraryPath(context, spec.javaPath, lwjglNatives)
+            val versionNatives = File(File(spec.gameRoot, "versions/${spec.version}"), "natives")
+            val libPath = JavaRuntime.libraryPath(
+                context, spec.javaPath, lwjglNatives, listOf(versionNatives, File(nativeDir))
+            )
             val modLoaders = detectModLoaders(spec)
             writeGameOptions(spec)
 
@@ -180,8 +200,8 @@ object NativeGameLauncher {
                 "TMPDIR" to context.cacheDir.absolutePath,
                 "PATH" to File(layout.home, "bin").absolutePath + ":" + originalPath,
                 "LD_LIBRARY_PATH" to libPath,
-                "POJAV_RENDERER" to runtime.name,
-                "POJAVEXEC_EGL" to runtime.egl,
+                "POJAV_RENDERER" to resolved.pojavId,
+                "POJAVEXEC_EGL" to resolved.eglName,
                 "ALSOFT_DRIVERS" to "opensl",
                 "FORCE_VSYNC" to "false",
                 "DALVIK_JAVAVM" to FCLBridge.getJavaVMPointer().toString(),
@@ -193,10 +213,12 @@ object NativeGameLauncher {
             if (modLoaders.contains("quilt")) env["INST_QUILT"] = "1"
             if (modLoaders.contains("optifine")) env["INST_OPTIFINE"] = "1"
             if (modLoaders.contains("liteloader")) env["INST_LITELOADER"] = "1"
-            if (runtime.mobileGlues) {
+
+            if (resolved.isMg) {
+                val mgDir = MobileGluesConfig.prepare(context)
                 env["LIBGL_ES"] = "3"
-                env["LIBGL_EGL"] = "libmobileglues.so"
-                env["MG_DIR_PATH"] = MobileGluesConfig.prepare(context).absolutePath
+                env["LIBGL_EGL"] = resolved.eglName
+                env["MG_DIR_PATH"] = mgDir.absolutePath
                 if (LauncherPrefs.settingBool("MgCountLaunch", true)) env["MG_COUNT_LAUNCH"] = "1"
             } else {
                 env["LIBGL_ES"] = "2"
@@ -205,40 +227,204 @@ object NativeGameLauncher {
                 env["LIBGL_NOINTOVLHACK"] = "1"
                 env["LIBGL_NOERROR"] = "1"
             }
+
+            // SDL resolves GL/EGL by absolute path; only set when the bundled file actually exists.
+            val eglFile = File(nativeDir, resolved.eglName)
+            if (eglFile.isFile) env["SDL_EGL_LIBRARY"] = eglFile.absolutePath
+            val glFile = File(nativeDir, resolved.glName)
+            if (glFile.isFile) env["SDL_OPENGL_LIBRARY"] = glFile.absolutePath
+
             env.forEach { (key, value) -> bridge.setenv(key, value) }
             bridge.setLdLibraryPath(libPath)
+            bridge.receiveLog("Renderer: ${RendererPolicy.label(resolved.renderer)} (${resolved.pojavId})\n")
+            bridge.receiveLog("Env: POJAV_RENDERER=${resolved.pojavId} POJAVEXEC_EGL=${resolved.eglName} SDL_OPENGL=${resolved.glName}\n")
 
-            val jreLibs = ArrayList<File>()
-            walk(layout.home, jreLibs)
-            val order = listOf(
-                "libjli.so", "libjvm.so", "libjava.so", "libnet.so", "libnio.so",
-                "libzip.so", "libjimage.so", "libverify.so", "libawt.so",
-                "libawt_headless.so", "libfontmanager.so", "libfreetype.so"
-            )
-            jreLibs.filter { it.name.endsWith(".so") }
-                .sortedBy { order.indexOf(it.name).let { index -> if (index < 0) 999 else index } }
-                .forEach { bridge.dlopen(it.absolutePath) }
-
-            val graphicsLib = runtime.graphics
-            for (name in listOf("libawt_xawt.so", graphicsLib, "libopenal.so", "libjnidispatch.so", "libandroidnsbypass.so")) {
-                val lib = File(nativeDir, name)
-                if (lib.isFile) bridge.dlopen(lib.absolutePath)
-            }
+            openJreLibraries(bridge, layout)
+            openGraphicsLibraries(bridge, nativeDir, resolved.glName)
 
             bridge.chdir(spec.dataRoot)
             bridge.setupExitTrap(bridge)
             FCLBridge.initializeHooks()
             exit = VMLauncher.launchJVM((listOf(spec.javaPath) + args).toTypedArray())
+        } catch (abort: LaunchAbort) {
+            bridge.receiveLog("启动中止：${abort.message}\n")
+            classifyAndFail(abort.category, abort.message.orEmpty())
         } catch (t: Throwable) {
-            bridge.receiveLog("启动异常：${t}\n")
+            bridge.receiveLog("启动异常：$t\n")
+            classifyAndFail(FailCategory.OTHER, t.message ?: t.javaClass.simpleName)
         } finally {
             bridge.onExit(exit)
         }
     }
 
-    private fun buildArgs(context: Context, spec: Spec): List<String> {
+    private class LaunchAbort(val category: FailCategory, message: String) : Exception(message)
+
+    // Reference JRE dlopen order: jli, jvm, freetype, verify, java, net, nio, awt,
+    // awt_headless, fontmanager, then every remaining .so in the runtime tree.
+    private fun openJreLibraries(bridge: FCLBridge, layout: JavaRuntimeLayout) {
+        val priority = listOf(
+            "libjli.so", "libjvm.so", "libfreetype.so", "libverify.so", "libjava.so",
+            "libnet.so", "libnio.so", "libawt.so", "libawt_headless.so", "libfontmanager.so"
+        )
+        val all = ArrayList<File>()
+        walk(layout.home, all)
+        val ordered = all.filter { it.name.endsWith(".so") }
+            .sortedBy { priority.indexOf(it.name).let { i -> if (i < 0) 999 else i } }
+        ordered.forEach { runCatching { bridge.dlopen(it.absolutePath) } }
+    }
+
+    // Sound engine first, then the renderer GL library; remaining bundled support libs follow.
+    private fun openGraphicsLibraries(bridge: FCLBridge, nativeDir: String, glName: String) {
+        val native = File(nativeDir)
+        listOf("libopenal.so", glName, "libawt_xawt.so", "libawt_headless.so", "libjnidispatch.so", "libandroidnsbypass.so")
+            .forEach { name ->
+                val lib = File(native, name)
+                if (lib.isFile) runCatching { bridge.dlopen(lib.absolutePath) }
+            }
+    }
+
+    private fun resolveBundledLib(nativeDir: String, libName: String): String {
+        val bundled = File(nativeDir, libName)
+        return if (bundled.isFile) bundled.absolutePath else libName
+    }
+
+    // Write a launch self-check snapshot to latest.log and forward it through the bridge so the
+    // failure report can show the resolved renderer, JRE layout, missing native libs and arg count.
+    private fun writeSelfCheck(
+        context: Context,
+        spec: Spec,
+        resolved: RendererPolicy.ResolvedRenderer,
+        args: List<String>,
+        bridge: FCLBridge
+    ) {
+        val nativeDir = context.applicationInfo.nativeLibraryDir
         val layout = JavaRuntime.layout(spec.javaPath)
-            ?: throw IllegalStateException("Java 路径无效")
+        val libJava = layout?.let { File(it.libDir, "libjava.so") }
+        val libJvm = layout?.let { File(it.jvmDir, "libjvm.so") }
+        val requiredNative = listOf(
+            "libpojavexec.so", "libfcl.so", "libopenal.so", resolved.glName, resolved.eglName
+        )
+        val missingNative = requiredNative.filter { !File(nativeDir, it).isFile }
+        val lines = listOf(
+            "--- 启动自检 ---",
+            "Java 路径: ${spec.javaPath} (存在=${File(spec.javaPath).isFile})",
+            "Java 版本: ${JavaRuntime.majorVersion(layout?.home ?: File(spec.javaPath))}",
+            "JRE 目录: ${layout?.home?.absolutePath ?: "未识别"}",
+            "libjava.so: ${libJava?.isFile ?: false}  libjvm.so: ${libJvm?.isFile ?: false}",
+            "原生目录: $nativeDir",
+            "缺失原生库: ${if (missingNative.isEmpty()) "无" else missingNative.joinToString("、")}",
+            "渲染器: ${RendererPolicy.label(resolved.renderer)}  ID=${resolved.pojavId}  EGL=${resolved.eglName}  GL=${resolved.glName}",
+            "渲染器降级: ${resolved.downgraded}  原因: ${resolved.reason ?: "无"}",
+            "启动参数条数: ${args.size}"
+        )
+        runCatching {
+            File(spec.logPath).parentFile?.mkdirs()
+            FileOutputStream(spec.logPath, true).use { out ->
+                lines.forEach { out.write((it + "\n").toByteArray(Charsets.UTF_8)) }
+            }
+        }
+        lines.forEach { bridge.receiveLog(it + "\n") }
+    }
+
+    private fun handleExit(
+        context: Context,
+        spec: Spec,
+        resolved: RendererPolicy.ResolvedRenderer,
+        code: Int
+    ) {
+        if (reportedFailure) return
+        if (code == 0) {
+            outerOnExit?.invoke(0)
+            return
+        }
+        val tail = runCatching { tailLog(spec.logPath) }.getOrDefault("")
+        val category = classifyExit(code, tail)
+        val retryable = category == FailCategory.GL_EGL_INIT ||
+            category == FailCategory.GL_VERSION || category == FailCategory.RENDERER_UNAVAILABLE
+        if (retryable && attempts < 1) {
+            val fallback = RendererPolicy.fallback(context, resolved)
+            if (fallback != null) {
+                attempts++
+                (context as? Activity)?.runOnUiThread { beginAttempt(context, spec, fallback) }
+                    ?: beginAttempt(context, spec, fallback)
+                return
+            }
+        }
+        classifyAndFail(category, reasonFor(category, tail))
+    }
+
+    private fun fail(category: FailCategory, message: String) {
+        if (reportedFailure) return
+        reportedFailure = true
+        outerOnError?.invoke(actionableMessage(category, message))
+    }
+
+    private fun classifyAndFail(category: FailCategory, message: String) {
+        fail(category, message)
+    }
+
+    private fun classifyExit(code: Int, tail: String): FailCategory {
+        val source = tail.lowercase(Locale.US)
+        return when {
+            "unsupportedclassversionerror" in source -> FailCategory.JRE_CORRUPT
+            "unsatisfiedlinkerror" in source && (
+                "libjava" in source || "libjvm" in source || "libjli" in source
+            ) -> FailCategory.JRE_CORRUPT
+            "egl" in source || "glfw error" in source || "opengl context" in source ||
+                "gles" in source || "eglcontext" in source -> FailCategory.GL_EGL_INIT
+            "opengl es version" in source || "gl version" in source || "version is insufficient" in source ->
+                FailCategory.GL_VERSION
+            "modlauncher" in source || "fabricloader" in source || "forge" in source ||
+                "mixin" in source -> FailCategory.MOD_LOADER
+            else -> FailCategory.OTHER
+        }
+    }
+
+    private fun reasonFor(category: FailCategory, tail: String): String = when (category) {
+        FailCategory.JRE_MISSING -> "未找到内置 Java，请先在设置中重新安装 Java 运行时"
+        FailCategory.JRE_CORRUPT -> "Java 运行时缺少 libjava/libjvm，请在设置中重新安装 Java"
+        FailCategory.ASSETS_INCOMPLETE -> "运行库解压不完整，请重新安装启动器"
+        FailCategory.RENDERER_UNAVAILABLE -> "所选渲染器缺少必要的原生库，请在实例设置里切换其他渲染器"
+        FailCategory.GL_EGL_INIT -> "图形渲染初始化失败，可切换渲染器后重试"
+        FailCategory.GL_VERSION -> "设备 OpenGL 版本不足，建议切换到 GL4ES 渲染器"
+        FailCategory.MOD_LOADER -> "模组或加载器依赖不完整"
+        FailCategory.OTHER -> "请查看 latest.log 末尾日志"
+    }
+
+    private fun actionableMessage(category: FailCategory, detail: String): String = when (category) {
+        FailCategory.JRE_MISSING -> reasonFor(category, detail)
+        FailCategory.JRE_CORRUPT -> reasonFor(category, detail)
+        FailCategory.ASSETS_INCOMPLETE -> reasonFor(category, detail)
+        FailCategory.RENDERER_UNAVAILABLE ->
+            if (detail.isNotBlank() && detail != reasonFor(category, detail)) {
+                "${reasonFor(category, detail)}：$detail"
+            } else reasonFor(category, detail)
+        FailCategory.GL_EGL_INIT -> reasonFor(category, detail)
+        FailCategory.GL_VERSION -> reasonFor(category, detail)
+        FailCategory.MOD_LOADER -> reasonFor(category, detail)
+        FailCategory.OTHER -> detail
+    }
+
+    private fun tailLog(logPath: String): String {
+        val file = File(logPath)
+        if (!file.isFile) return ""
+        return runCatching {
+            val maxBytes = 256 * 1024
+            val raf = java.io.RandomAccessFile(file, "r")
+            raf.use {
+                val len = it.length()
+                val start = (len - maxBytes).coerceAtLeast(0L)
+                it.seek(start)
+                val bytes = ByteArray((len - start).toInt())
+                it.readFully(bytes)
+                String(bytes, Charsets.UTF_8).lines().takeLast(120).joinToString("\n")
+            }
+        }.getOrDefault("")
+    }
+
+    private fun buildArgs(context: Context, spec: Spec, resolved: RendererPolicy.ResolvedRenderer): List<String> {
+        val layout = JavaRuntime.layout(spec.javaPath)
+            ?: throw LaunchAbort(FailCategory.JRE_MISSING, "Java 路径无效")
         val nativeDir = context.applicationInfo.nativeLibraryDir
         val lwjglDir = File(context.filesDir, "runtime/lwjgl")
         val lwjglNatives = File(lwjglDir, "natives")
@@ -253,7 +439,7 @@ object NativeGameLauncher {
         val args = ArrayList(spec.jvmArgs)
         val cpIndex = args.indexOf("-cp")
         if (cpIndex < 0 || cpIndex + 1 >= args.size) {
-            throw IllegalStateException("缺少 -cp 参数")
+            throw LaunchAbort(FailCategory.OTHER, "缺少 -cp 参数")
         }
         val oldClasspath = args[cpIndex + 1]
         val jars = ArrayList<String>()
@@ -272,15 +458,10 @@ object NativeGameLauncher {
         args[cpIndex + 1] = jars.joinToString(File.pathSeparator)
 
         val extras = ArrayList<String>()
-        val runtime = rendererRuntime(context, spec.renderer)
-        val graphicsLib = runtime.graphics
         args.removeAll { it.startsWith("-Djava.library.path=") }
         args.removeAll { it.startsWith("-Djava.home=") }
         val libraryPath = JavaRuntime.libraryPath(
-            context,
-            spec.javaPath,
-            lwjglNatives,
-            listOf(nativesDir, File(nativeDir))
+            context, spec.javaPath, lwjglNatives, listOf(nativesDir, File(nativeDir))
         )
         extras.add("-Djava.library.path=$libraryPath")
         extras.add("-Djava.home=${layout.home.absolutePath}")
@@ -298,8 +479,13 @@ object NativeGameLauncher {
             extras.add("-Dawt.toolkit=com.github.caciocavallosilano.cacio.ctc.CTCToolkit")
             extras.add("-Djava.awt.graphicsenv=com.github.caciocavallosilano.cacio.ctc.CTCGraphicsEnvironment")
         }
-        extras.add("-Dorg.lwjgl.opengl.libname=$graphicsLib")
-        extras.add("-Dorg.lwjgl.egl.libname=${runtime.egl}")
+
+        // Only pass an absolute path when the library is really bundled here; otherwise keep
+        // the bare name so the linker resolves it through LD_LIBRARY_PATH and system dirs.
+        val glAbs = resolveBundledLib(nativeDir, resolved.glName)
+        val eglAbs = resolveBundledLib(nativeDir, resolved.eglName)
+        extras.add("-Dorg.lwjgl.opengl.libname=$glAbs")
+        extras.add("-Dorg.lwjgl.egl.libname=$eglAbs")
         extras.add("-Dorg.lwjgl.openal.libname=$nativeDir/libopenal.so")
         val freetype = File(lwjglNatives, "libfreetype.so")
         val jreFreetype = File(layout.libDir, "libfreetype.so")
@@ -312,13 +498,14 @@ object NativeGameLauncher {
         extras.add("-Dorg.lwjgl.librarypath=${lwjglNatives.absolutePath}")
         extras.add("-Dorg.lwjgl.system.allocator=system")
         extras.add("-Dorg.lwjgl.vulkan.libname=libvulkan.so")
+        extras.add("-Dorg.lwjgl.spvc.libname=spirv-cross-c-shared")
         extras.add("-Dglfwstub.initEgl=false")
         extras.add("-Dfml.earlyprogresswindow=false")
         extras.add("-Dloader.disable_forked_guis=true")
         extras.add("-XX:ActiveProcessorCount=${Runtime.getRuntime().availableProcessors().coerceAtLeast(2)}")
-        extras.add("-Duser.language=zh")
-        extras.add("-Duser.country=CN")
-        extras.add("-Duser.timezone=${java.util.TimeZone.getDefault().id}")
+        extras.add("-Duser.language=${Locale.getDefault().language}")
+        extras.add("-Duser.country=${Locale.getDefault().country}")
+        extras.add("-Duser.timezone=${TimeZone.getDefault().id}")
         extras.add("-Dsodium.checks.issue2561=false")
         extras.add("-Djdk.lang.Process.launchMechanism=FORK")
         extras.add("-Dcpu.name=${cpuName()}")
@@ -334,7 +521,24 @@ object NativeGameLauncher {
         }
         extras.add("-Dfml.ignoreInvalidMinecraftCertificates=true")
         extras.add("-Dfml.ignorePatchDiscrepancies=true")
+        extras.add("-Djava.rmi.server.useCodebaseOnly=true")
+        extras.add("-Dcom.sun.jndi.rmi.object.trustURLCodebase=false")
+        extras.add("-Dcom.sun.jndi.cosnaming.object.trustURLCodebase=false")
+        extras.add("-Dlog4j2.formatMsgNoLookups=true")
+        if (actualMajor < 19) {
+            extras.add("-Dsun.stdout.encoding=UTF-8")
+            extras.add("-Dsun.stderr.encoding=UTF-8")
+        } else {
+            extras.add("-Dstdout.encoding=UTF-8")
+            extras.add("-Dstderr.encoding=UTF-8")
+        }
+
         if (!isJava8) {
+            val mainClass = args.getOrNull(cpIndex + 2).orEmpty()
+            val pkg = mainClass.substringBeforeLast('.', "")
+            if (pkg.isNotBlank()) {
+                extras.add("--add-exports=$pkg/$pkg=ALL-UNNAMED")
+            }
             extras.add("--add-exports=java.desktop/java.awt=ALL-UNNAMED")
             extras.add("--add-exports=java.desktop/java.awt.peer=ALL-UNNAMED")
             extras.add("--add-exports=java.desktop/sun.awt.image=ALL-UNNAMED")
@@ -362,6 +566,9 @@ object NativeGameLauncher {
                 extras.add("-javaagent:${it.absolutePath}")
             }
         }
+
+        // Drop flags obsolete for newer JVMs instead of letting the JVM reject the whole launch.
+        args.removeAll { it == "-Xincgc" && actualMajor > 8 }
 
         args.addAll(cpIndex, extras)
         val mainIndex = args.indexOf("-cp") + 2
@@ -511,8 +718,13 @@ object NativeGameLauncher {
             File(runtime, "lwjgl/lwjgl-openal.jar"),
             File(runtime, "lwjgl/lwjgl-stb.jar"),
             File(runtime, "lwjgl/lwjgl-tinyfd.jar"),
+            File(runtime, "lwjgl/lwjgl-nanovg.jar"),
             File(runtime, "lwjgl/lwjgl-freetype.jar"),
             File(runtime, "lwjgl/natives/liblwjgl.so"),
+            File(runtime, "lwjgl/natives/liblwjgl_opengl.so"),
+            File(runtime, "lwjgl/natives/liblwjgl_stb.so"),
+            File(runtime, "lwjgl/natives/liblwjgl_tinyfd.so"),
+            File(runtime, "lwjgl/natives/liblwjgl_nanovg.so"),
             File(runtime, "lwjgl/natives/libfreetype.so"),
             File(runtime, "caciocavallo/version"),
             File(runtime, "caciocavallo17/version"),

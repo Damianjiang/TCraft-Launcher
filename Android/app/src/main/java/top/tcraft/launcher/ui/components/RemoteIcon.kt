@@ -15,15 +15,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Deferred
 import top.tcraft.launcher.BuildConfig
+import top.tcraft.launcher.LauncherPerformance
 import top.tcraft.launcher.NetworkSettings
 import top.tcraft.launcher.ui.theme.TclColors
 import java.io.File
@@ -32,19 +37,25 @@ import java.security.MessageDigest
 import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
 
-private const val MAX_MEMORY = 240
 private const val MAX_ICON_PX = 128
 private const val FAILED_TTL_MS = 30_000L
 private const val FAILED_LIMIT = 512
+private const val DISK_LIMIT = 120
 
 // Project icons from the resource sites, memory then disk cache, fallback is a local block icon
 object RemoteIcons {
-    // access-order LRU, eldest entry drops first
-    private val memory = object : LinkedHashMap<String, ImageBitmap>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean =
-            size > MAX_MEMORY
-    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // access-order LRU, eldest entry drops first; sized by process memory class
+    private val memory = LinkedHashMap<String, ImageBitmap>(16, 0.75f, true)
+    private var memoryBytes = 0L
+    private var entryCap = 0
+    private var byteCap = 0L
+
     private val failed = ConcurrentHashMap<String, Long>()
+    private val inFlight = ConcurrentHashMap<String, Deferred<ImageBitmap?>>()
+    // Disk files currently being decoded, kept out of eviction
+    private val diskInUse = ConcurrentHashMap.newKeySet<String>()
 
     fun cached(url: String): ImageBitmap? {
         synchronized(memory) {
@@ -55,26 +66,84 @@ object RemoteIcons {
     }
 
     fun clearMemory() {
-        synchronized(memory) { memory.clear() }
+        synchronized(memory) {
+            memory.clear()
+            memoryBytes = 0L
+        }
         failed.clear()
+    }
+
+    // Called from Activity.onTrimMemory: drop pressure when the system reclaims memory
+    fun trimMemory(level: Int) {
+        synchronized(memory) {
+            if (level >= 20) {
+                memory.clear()
+                memoryBytes = 0L
+                return
+            }
+            val drop = memory.size / 2
+            repeat(drop) {
+                if (memory.isEmpty()) return
+                val eldest = memory.entries.first()
+                memoryBytes -= bitmapBytes(eldest.value)
+                memory.remove(eldest.key)
+            }
+        }
     }
 
     suspend fun load(context: android.content.Context, url: String, targetPx: Int = MAX_ICON_PX): ImageBitmap? {
         if (url.isBlank()) return null
         cached(url)?.let { return it }
         if (isFailed(url)) return null
-        val bitmap = withContext(Dispatchers.IO) {
+        ensureCapacity(context)
+
+        // Collapse simultaneous requests for the same URL onto one deferred job
+        val deferred = scope.async(Dispatchers.IO) {
             runCatching {
-                readDisk(context, url, targetPx) ?: download(url, targetPx)?.also { saveDisk(context, url, it) }
-            }.getOrNull()
-        } ?: run {
+                readDisk(context, url, targetPx)
+                    ?: download(context, url, targetPx)?.also { saveDisk(context, url, it) }
+            }.getOrNull()?.asImageBitmap()
+        }
+        val existing = inFlight.putIfAbsent(url, deferred)
+        if (existing != null) {
+            deferred.cancel()
+            return existing.await()
+        }
+        val bitmap = try {
+            deferred.await()
+        } finally {
+            inFlight.remove(url)
+        }
+        if (bitmap == null) {
             markFailed(url)
             return null
         }
-        val image = bitmap.asImageBitmap()
-        synchronized(memory) { memory[url] = image }
-        return image
+        putMemory(url, bitmap)
+        return bitmap
     }
+
+    private fun ensureCapacity(context: android.content.Context) {
+        if (entryCap > 0) return
+        val low = LauncherPerformance.lowMemory(context)
+        val memClass = LauncherPerformance.memoryClassMb(context)
+        entryCap = if (low) 24 else (memClass * 1.5f).toInt().coerceIn(48, 120)
+        byteCap = if (low) 4L * 1024 * 1024 else memClass * 1024L * 1024L / 8
+    }
+
+    private fun putMemory(url: String, image: ImageBitmap) {
+        synchronized(memory) {
+            memoryBytes += bitmapBytes(image)
+            memory[url] = image
+            while (memory.isNotEmpty() && (memory.size > entryCap || memoryBytes > byteCap)) {
+                val eldest = memory.entries.first()
+                memoryBytes -= bitmapBytes(eldest.value)
+                memory.remove(eldest.key)
+            }
+        }
+    }
+
+    private fun bitmapBytes(image: ImageBitmap): Int =
+        runCatching { image.asAndroidBitmap().byteCount }.getOrDefault(0)
 
     private fun isFailed(url: String): Boolean {
         val until = failed[url] ?: return false
@@ -112,13 +181,16 @@ object RemoteIcons {
         if (!file.isFile || file.length() == 0L) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         val sample = sampleSize(bounds.outWidth, bounds.outHeight, targetPx)
-        return runCatching {
-            BitmapFactory.decodeFile(
-                file.absolutePath,
-                BitmapFactory.Options().apply { inSampleSize = sample }
-            )
-        }.getOrNull()
+        diskInUse.add(file.name)
+        return try {
+            BitmapFactory.decodeFile(file.absolutePath, decodeOptions(sample))
+        } catch (e: Throwable) {
+            null
+        } finally {
+            diskInUse.remove(file.name)
+        }
     }
 
     private fun saveDisk(context: android.content.Context, url: String, bitmap: Bitmap) {
@@ -127,9 +199,20 @@ object RemoteIcons {
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
             }
         }
+        evictOldDisk(context)
     }
 
-    private fun download(url: String, targetPx: Int): Bitmap? {
+    private fun evictOldDisk(context: android.content.Context) {
+        val dir = File(context.cacheDir, "remote-icons")
+        val files = dir.listFiles() ?: return
+        if (files.size <= DISK_LIMIT) return
+        files.sortedBy { it.lastModified() }
+            .take(files.size - DISK_LIMIT)
+            .filter { it.name !in diskInUse }
+            .forEach { runCatching { it.delete() } }
+    }
+
+    private fun download(context: android.content.Context, url: String, targetPx: Int): Bitmap? {
         val connection = NetworkSettings.connection(URL(url)).apply {
             connectTimeout = NetworkSettings.timeoutMs()
             readTimeout = NetworkSettings.timeoutMs()
@@ -139,19 +222,27 @@ object RemoteIcons {
         return try {
             if (connection.responseCode !in 200..299) return null
             val bytes = connection.inputStream.use { it.readBytes() }
-            decodeBytes(bytes, targetPx)
+            decodeBytes(context, bytes, targetPx)
         } finally {
             connection.disconnect()
         }
     }
 
-    private fun decodeBytes(bytes: ByteArray, targetPx: Int): Bitmap? {
+    private fun decodeBytes(context: android.content.Context, bytes: ByteArray, targetPx: Int): Bitmap? {
         if (bytes.isEmpty()) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         val sample = sampleSize(bounds.outWidth, bounds.outHeight, targetPx)
-        val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions(sample))
+    }
+
+    private fun decodeOptions(sample: Int): BitmapFactory.Options {
+        val options = BitmapFactory.Options()
+        options.inSampleSize = sample
+        // ARGB_8888 keeps the alpha channel; RGB_565 would flatten transparent icons to black
+        options.inPreferredConfig = Bitmap.Config.ARGB_8888
+        return options
     }
 
     private fun sampleSize(w: Int, h: Int, targetPx: Int): Int {
@@ -175,7 +266,11 @@ fun RemoteIcon(
     val context = LocalContext.current
     val density = LocalDensity.current
     val targetPx = with(density) { size.toPx().toInt() }.coerceIn(64, MAX_ICON_PX)
-    val bitmap by produceState<ImageBitmap?>(initialValue = RemoteIcons.cached(url), key1 = url) {
+    val bitmap by produceState<ImageBitmap?>(
+        initialValue = RemoteIcons.cached(url),
+        key1 = url,
+        key2 = targetPx
+    ) {
         value = RemoteIcons.cached(url)
         if (value == null && url.isNotBlank()) value = RemoteIcons.load(context, url, targetPx)
     }
