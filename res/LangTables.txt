@@ -2583,6 +2583,7 @@ CurseForge 公共镜像超时，可在设置 → 网络填写 API Key 后重试�
 分段下载不完整	Segmented download incomplete	分段下載不完整
 分段下载不受支持	Segmented downloads are not supported	不支援分段下載
 分段响应超过预期长度	Segmented response exceeded the expected length	分段回應超過預期長度
+节点未按范围返回内容	Node ignored the byte range	節點未依範圍傳回內容
 分段下载不完整：	Segmented download incomplete: 	分段下載不完整：
 正在恢复列表	Restoring the list…	正在還原清單…
 请求超时，请检查网络后重试。	Request timed out. Check your network and try again.	請求逾時，請檢查網路後重試。

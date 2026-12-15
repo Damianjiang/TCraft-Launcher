@@ -120,6 +120,14 @@ public final class Fetch {
                             throw e;
                         }
                         last = e;
+                        if (segmented && Segments.isUnsupported(url)) {
+                            // Host refuses ranges, finish this source over one connection
+                            segmented = false;
+                            done = 0;
+                            if (digest != null) digest.reset();
+                            Files.deleteIfExists(part);
+                            continue;
+                        }
                         if (e instanceof Http.StatusException se && se.code == 416) {
                             Files.deleteIfExists(part);
                             if (digest != null) digest.reset();
