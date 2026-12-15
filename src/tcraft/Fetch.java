@@ -67,6 +67,8 @@ public final class Fetch {
                 // 续算摘要
                 if (digest != null && done > 0) replay(part, digest);
             }
+            long segTotal = Segments.probeTotal(candidates.get(0));
+            boolean segmented = Segments.useSegments(segTotal);
 
             candidateLoop:
             for (String url : candidates) {
@@ -84,7 +86,11 @@ public final class Fetch {
                     }
                     if (task != null && task.canceled) throw new IOException(Lang.t("已取消"));
                     try {
-                        transfer(task, url, part, done, digest, from, to, report);
+                        if (segmented) {
+                            Segments.download(task, url, part, digest, segTotal, from, to, report, null);
+                        } else {
+                            transfer(task, url, part, done, digest, from, to, report);
+                        }
                         if (digest != null) {
                             String actual = HexFormat.of().formatHex(digest.digest());
                             if (!expect.equals(actual)) {

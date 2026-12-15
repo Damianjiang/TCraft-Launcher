@@ -539,7 +539,8 @@ public final class Updates {
         Timeline poller = new Timeline(new KeyFrame(Duration.millis(120), e -> {
             bar.setProgress(Math.max(0, Math.min(1, task.progress)));
             pct.setText((int) Math.round(task.progress * 100) + "%"
-                    + (task.speed.isEmpty() ? "" : "　" + task.speed));
+                    + (task.speed.isEmpty() ? "" : "　" + task.speed)
+                    + (task.threads > 1 ? "　" + Lang.tf("%d 线程", task.threads) : ""));
         }));
         poller.setCycleCount(Timeline.INDEFINITE);
 

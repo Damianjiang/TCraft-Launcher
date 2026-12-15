@@ -74,4 +74,4 @@ Windows 使用 `gradlew.bat`。產物位於 `app/build/outputs/apk/debug/app-deb
 ## 參與開發
 
 - 提交資訊使用 `模組：中文短句`，例如 `安卓：補齊實例名稱輸入`；不提交構建產物、日誌、截圖、`local.properties`、簽名檔案和 APK。
-- 新增或修改的註釋使用精簡英文 `//` 單行；下載見 [Releases](https://github.com/Damianjiang/TCraft-Launcher/releases)。
+- 新增或修改的註釋使用精簡英文 `//` 單行；完整規則見 [貢獻指南](https://github.com/Damianjiang/TCraft-Launcher/blob/main/CONTRIBUTING.zh-TW.md)，下載見 [Releases](https://github.com/Damianjiang/TCraft-Launcher/releases)。
