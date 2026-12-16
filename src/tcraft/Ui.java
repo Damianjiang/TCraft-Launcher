@@ -1,5 +1,6 @@
 package tcraft;
 
+import javafx.animation.AnimationTimer;
 import javafx.animation.Interpolator;
 import javafx.animation.KeyFrame;
 import javafx.animation.KeyValue;
@@ -9,6 +10,8 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Cursor;
 import javafx.scene.Node;
+import javafx.scene.canvas.Canvas;
+import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.effect.DropShadow;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
@@ -23,6 +26,7 @@ import javafx.scene.paint.Color;
 import javafx.scene.paint.LinearGradient;
 import javafx.scene.paint.Stop;
 import javafx.scene.paint.CycleMethod;
+import javafx.scene.shape.Circle;
 import javafx.scene.shape.Rectangle;
 import javafx.scene.text.FontWeight;
 import javafx.util.Duration;
@@ -2478,5 +2482,122 @@ public final class Ui {
         tip.setShowDuration(Duration.seconds(20));
         Tooltip.install(node, tip);
         node.getProperties().put("tclTooltip", tip);
+    }
+
+    // 安卓风格的液态填充进度：双层液面波动 + 进度跳变后的惯性晃动
+    public static final class LiquidProgress extends Region {
+        private final Canvas canvas = new Canvas();
+        private final AnimationTimer timer;
+        private double target;
+        private double level;
+        private double slosh;
+        private double sloshVelocity;
+        private double phase;
+        private long lastNanos;
+        private Color frontColor = Color.web("#ffffff", 0.32);
+        private Color backColor = Color.web("#ffffff", 0.14);
+
+        public LiquidProgress(double size) {
+            setMinSize(size, size);
+            setPrefSize(size, size);
+            setMaxSize(size, size);
+            setPickOnBounds(false);
+            setMouseTransparent(true);
+            canvas.setWidth(size);
+            canvas.setHeight(size);
+            canvas.setMouseTransparent(true);
+            getChildren().add(canvas);
+            // 圆形裁剪，让液体像装在圆形容器里
+            setClip(new Circle(size / 2, size / 2, size / 2));
+            timer = new AnimationTimer() {
+                @Override
+                public void handle(long now) {
+                    tick(now);
+                }
+            };
+            sceneProperty().addListener((o, a, b) -> syncTimer());
+            visibleProperty().addListener((o, a, b) -> syncTimer());
+        }
+
+        public void setFill(Color front, Color back) {
+            if (front != null) frontColor = front;
+            if (back != null) backColor = back;
+        }
+
+        // 进度变化先给液面一个冲量，随后靠阻尼弹簧慢慢晃停
+        public void setProgress(double value) {
+            double p = Math.max(0, Math.min(1, value));
+            double delta = p - target;
+            if (Math.abs(delta) > 0.0005) sloshVelocity += delta * 22;
+            target = p;
+            syncTimer();
+            draw();
+        }
+
+        public double getProgress() {
+            return target;
+        }
+
+        private void syncTimer() {
+            boolean run = getScene() != null && isVisible();
+            if (run) {
+                if (lastNanos == 0) lastNanos = System.nanoTime();
+                timer.start();
+            } else {
+                timer.stop();
+                lastNanos = 0;
+            }
+        }
+
+        private void tick(long now) {
+            if (lastNanos == 0) {
+                lastNanos = now;
+                return;
+            }
+            double dt = Math.min(0.05, (now - lastNanos) / 1_000_000_000.0);
+            lastNanos = now;
+            // 液面追着目标值走，略微滞后才像真实液体
+            level += (target - level) * Math.min(1, dt * 7);
+            // 阻尼弹簧：横向晃动由冲量激起，再逐渐停下
+            sloshVelocity += (-34 * slosh - 5.4 * sloshVelocity) * dt;
+            slosh += sloshVelocity * dt;
+            phase += dt * 3.1;
+            draw();
+        }
+
+        private void draw() {
+            double w = canvas.getWidth();
+            double h = canvas.getHeight();
+            if (w <= 0 || h <= 0) return;
+            GraphicsContext gc = canvas.getGraphicsContext2D();
+            gc.clearRect(0, 0, w, h);
+            double surface = h * (1 - level);
+            if (surface >= h) return;
+            double amp = Math.min(3.4, 1.0 + Math.abs(slosh) * 2.2);
+            // 左右晃：中心波动 + 以中线为轴的整体倾斜
+            double sway = Math.sin(phase * 0.7) * 1.2 + slosh * 6.0;
+            fillWave(gc, w, h, surface - 1.4 + Math.sin(phase * 0.9) * 0.8,
+                    amp * 1.35, phase * 0.72, 1.1, backColor, sway * 0.7);
+            fillWave(gc, w, h, surface, amp, phase, 1.45, frontColor, sway);
+        }
+
+        private static void fillWave(GraphicsContext gc, double w, double h, double baseY,
+                double amp, double ph, double freqScale, Color color, double sway) {
+            gc.setFill(color);
+            gc.beginPath();
+            gc.moveTo(-2, h + 2);
+            double step = Math.max(1.5, w / 24);
+            for (double x = -2; x <= w + 2; x += step) {
+                double t = x / w;
+                double y = baseY
+                        + amp * Math.sin(t * 2 * Math.PI * freqScale + ph)
+                        + amp * 0.55 * Math.sin(t * 2 * Math.PI * freqScale * 1.8 - ph * 1.2)
+                        + sway * Math.sin(t * Math.PI);
+                gc.lineTo(x, Math.max(-2, y));
+            }
+            gc.lineTo(w + 2, h + 2);
+            gc.closePath();
+            gc.fill();
+        }
     }
 }
