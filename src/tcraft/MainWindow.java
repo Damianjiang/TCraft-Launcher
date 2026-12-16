@@ -111,7 +111,6 @@ public final class MainWindow {
     private Timeline modalExit;
     private Timeline modalEnter;
     private Rotate modalRotate;
-    private PauseTransition rightCacheCleanup;
     private final List<Timeline> enterAnims = new ArrayList<>();
     private PauseTransition enterSettle;
     private Timeline rightRefreshAnim;
@@ -160,7 +159,7 @@ public final class MainWindow {
     private StackPane btnExtraShutdown;
     private HBox pluginActionBox;
     private VBox pluginFloatBox;
-    private Arc taskProgressArc;
+    private Ui.LiquidProgress taskLiquid;
     private volatile Process gameProcess;
     private boolean musicAvailable;
     private ScrollPane currentScroll;
@@ -273,6 +272,9 @@ public final class MainWindow {
             } else if (e.getCode() == KeyCode.ESCAPE) {
                 if (searchLayer != null && searchLayer.isVisible()) closeSearch();
                 else if (modalLayer != null && modalLayer.isVisible() && modalDismissable) closeModal();
+            } else if (e.getCode() == KeyCode.ENTER
+                    && !(e.getTarget() instanceof javafx.scene.control.TextInputControl)) {
+                if (handleLaunchEnter()) e.consume();
             }
         });
         stage.setOnCloseRequest(e -> {
@@ -534,7 +536,7 @@ public final class MainWindow {
         }
         if (taskVisible) {
             double p = Tasks.INSTANCE.overall();
-            taskProgressArc.setLength(-360 * Math.max(0.02, Math.min(1, p)));
+            if (taskLiquid != null) taskLiquid.setProgress(p);
         }
         if (btnExtraMusic != null) setExtraVisible(btnExtraMusic, musicAvailable);
         if (musicProgressArc != null && musicAvailable) {
@@ -1839,13 +1841,10 @@ public final class MainWindow {
         pluginFloatBox.setManaged(false);
         extraRight.getChildren().add(pluginFloatBox);
         btnExtraTask = extraButton("layout-list", "任务管理", () -> openPage("tasks", true));
-        taskProgressArc = new Arc(0, 0, 18, 18, 90, 0);
-        taskProgressArc.setType(ArcType.OPEN);
-        taskProgressArc.setFill(Color.TRANSPARENT);
-        taskProgressArc.setStroke(Color.web("#ffffff", 0.9));
-        taskProgressArc.setStrokeWidth(2);
-        taskProgressArc.setMouseTransparent(true);
-        btnExtraTask.getChildren().add(taskProgressArc);
+        // 下载进度用液态填充表示，液面会左右晃动
+        taskLiquid = new Ui.LiquidProgress(40);
+        taskLiquid.setFill(Color.web("#ffffff", 0.34), Color.web("#ffffff", 0.15));
+        btnExtraTask.getChildren().add(0, taskLiquid);
         btnExtraMusic = extraButton("music", "背景音乐", Music::toggle);
         musicProgressArc = new Arc(0, 0, 18, 18, 90, 0);
         musicProgressArc.setType(ArcType.OPEN);
@@ -2169,17 +2168,13 @@ public final class MainWindow {
             curLeft.setTranslateY(0);
             curLeft.setScaleX(1);
             curLeft.setScaleY(1);
+            resetBlocks(curLeft);
         }
         syncLeftSelection(page.sectionKey());
         bindBackToTop(right);
         right.setOpacity(1);
         right.setTranslateY(0);
-        for (Node c : childrenOf(right)) {
-            if (c.opacityProperty().isBound()) continue;
-            c.setMouseTransparent(false);
-            setOpacitySafe(c, 1);
-            c.setTranslateY(0);
-        }
+        resetBlocks(right);
     }
 
     private void syncLeftSelection(String key) {
@@ -2247,7 +2242,7 @@ public final class MainWindow {
         final int token = ++switchToken;
         final Page nextPage = page;
         final String nextKey = key;
-        boolean anim = animate && animationsOn() && pageHost != null && currentPage != null;
+        boolean anim = animate && pageAnimOn() && pageHost != null && currentPage != null;
         if (!anim) {
             commitPage(page, key);
             enterPage(currentPage, !samePage && !suppressPageEnter && !firstShow);
@@ -2333,22 +2328,6 @@ public final class MainWindow {
         // getWidth lags one page before layout; use computed width for cover
         animateCover(currentLeftWidth);
         pageHost.setOpacity(1);
-        if (left != null) {
-            setOpacitySafe(left, 0);
-            left.setTranslateY(0);
-            left.setScaleX(0.96);
-            left.setScaleY(0.96);
-        }
-        if (right != null) {
-            setOpacitySafe(right, 1);
-            right.setTranslateY(0);
-            for (Node n : childrenOf(right)) {
-                // 透明度由绑定驱动
-                if (n.opacityProperty().isBound()) continue;
-                setOpacitySafe(n, 0);
-                n.setTranslateY(-14);
-            }
-        }
         bindBackToTop(right);
     }
 
@@ -2464,94 +2443,126 @@ public final class MainWindow {
     private void enterPage(Page page, boolean animate) {
         if (page == null) return;
         stopEnterAnims();
+        boolean on = animate && pageAnimOn();
         Node left = curLeft;
         Node right = curRight;
         if (left != null) {
-            if (animate && animationsOn() && !left.opacityProperty().isBound()) {
-                left.setOpacity(0);
-                left.setScaleX(0.96);
-                left.setScaleY(0.96);
-                left.setCache(true);
-                left.setCacheHint(javafx.scene.CacheHint.SPEED);
-                Timeline tl = new Timeline(
-                        new KeyFrame(Duration.millis(80), new KeyValue(left.opacityProperty(), 1)),
-                        new KeyFrame(Duration.millis(260),
-                                new KeyValue(left.scaleXProperty(), 1, Ui.EASE_OUT_FLUENT),
-                                new KeyValue(left.scaleYProperty(), 1, Ui.EASE_OUT_FLUENT)));
-                tl.setOnFinished(e -> left.setCache(false));
-                trackEnter(tl);
-            } else {
-                setOpacitySafe(left, 1);
-                left.setTranslateY(0);
-                left.setScaleX(1);
-                left.setScaleY(1);
-                left.setCache(false);
-            }
+            setOpacitySafe(left, 1);
+            left.setTranslateY(0);
+            left.setScaleX(1);
+            left.setScaleY(1);
+            left.setCache(false);
+            // 侧栏条目与主内容同一套自上而下的弹跳，幅度略收
+            animateBlocks(pageBlocks(left), on, LEFT_BLOCK_RISE);
         }
-        if (animate) {
-            enterRight(right);
-        } else {
-            setOpacitySafe(right, 1);
-            right.setTranslateY(0);
-            for (Node c : childrenOf(right)) {
-                if (c.opacityProperty().isBound()) continue;
-                c.setMouseTransparent(false);
-                setOpacitySafe(c, 1);
-                c.setTranslateY(0);
-            }
-        }
+        enterRight(right, on);
         leftHost.setMouseTransparent(false);
         rightHost.setMouseTransparent(false);
         settleEnter(left, right);
     }
 
-    private void enterRight(Node right) {
+    // 组件入场：自上而下逐个从上方落下并回弹
+    private static final double BLOCK_RISE = 20;
+    private static final double LEFT_BLOCK_RISE = 12;
+    private static final int BLOCK_STAGGER_MS = 28;
+    private static final int BLOCK_STAGGER_MAX_MS = 280;
+    private static final int BLOCK_ANIM_MS = 430;
+    private static final int BLOCK_LIMIT = 18;
+    // 组件本身的常态透明度，动画结束后按原值恢复
+    private static final String REST_OPACITY = "tcl.blockRestOpacity";
+
+    private void enterRight(Node right, boolean animate) {
         if (right == null) return;
         setOpacitySafe(right, 1);
         right.setTranslateY(0);
-        if (animationsOn()) {
-            right.setCache(true);
-            right.setCacheHint(javafx.scene.CacheHint.SPEED);
-            if (rightCacheCleanup != null) rightCacheCleanup.stop();
-            rightCacheCleanup = new PauseTransition(Duration.millis(300));
-            rightCacheCleanup.setOnFinished(e -> {
-                right.setCache(false);
-                right.setCacheHint(javafx.scene.CacheHint.DEFAULT);
-                rightCacheCleanup = null;
-            });
-            rightCacheCleanup.play();
-        } else {
-            right.setCache(false);
-        }
-        List<Node> controls = childrenOf(right);
-        boolean animate = animationsOn();
-        for (int i = 0; i < controls.size(); i++) {
-            Node c = controls.get(i);
-            c.setMouseTransparent(false);
-            if (!animate) {
-                setOpacitySafe(c, 1);
+        right.setCache(false);
+        animateBlocks(pageBlocks(right), animate, BLOCK_RISE);
+    }
+
+    private void animateBlocks(List<Node> blocks, boolean animate, double rise) {
+        for (int i = 0; i < blocks.size(); i++) {
+            Node c = blocks.get(i);
+            boolean boundOpacity = c.opacityProperty().isBound();
+            if (!animate || boundOpacity) {
+                // 未入场时只清掉上一次动画留下的状态，不动组件自身的透明度
+                if (!boundOpacity) {
+                    Object rest = c.getProperties().remove(REST_OPACITY);
+                    if (rest instanceof Double d) setOpacitySafe(c, d);
+                }
                 c.setTranslateY(0);
                 continue;
             }
-            if (c.opacityProperty().isBound()) continue;
-            int delay = Math.min(112, i * 14);
+            double rest = c.getOpacity();
+            c.getProperties().put(REST_OPACITY, rest);
             setOpacitySafe(c, 0);
-            c.setTranslateY(-12);
-            // 级联只做前 8 个
-            if (i >= 8) {
-                setOpacitySafe(c, 1);
-                c.setTranslateY(0);
-                continue;
-            }
+            c.setTranslateY(-rise);
+            int delay = Math.min(i * BLOCK_STAGGER_MS, BLOCK_STAGGER_MAX_MS);
             Timeline tl = new Timeline(
-                    new KeyFrame(Duration.millis(delay), new KeyValue(c.opacityProperty(), 0),
-                            new KeyValue(c.translateYProperty(), -12)),
-                    new KeyFrame(Duration.millis(delay + 140),
-                            new KeyValue(c.opacityProperty(), 1, Ui.fluentOut(2))),
-                    new KeyFrame(Duration.millis(delay + 260),
-                            new KeyValue(c.translateYProperty(), 0, Ui.EASE_OUT_FLUENT)));
+                    new KeyFrame(Duration.ZERO,
+                            new KeyValue(c.opacityProperty(), 0),
+                            new KeyValue(c.translateYProperty(), -rise)),
+                    new KeyFrame(Duration.millis(delay),
+                            new KeyValue(c.opacityProperty(), 0),
+                            new KeyValue(c.translateYProperty(), -rise)),
+                    new KeyFrame(Duration.millis(delay + 180),
+                            new KeyValue(c.opacityProperty(), rest, Ui.fluentOut(2))),
+                    new KeyFrame(Duration.millis(delay + BLOCK_ANIM_MS),
+                            new KeyValue(c.translateYProperty(), 0, Ui.EASE_OUT_BACK_MIDDLE)));
             trackEnter(tl);
         }
+    }
+
+    // 把组件恢复到入场后的最终状态
+    private void resetBlocks(Node root) {
+        if (root == null) return;
+        for (Node c : pageBlocks(root)) {
+            if (!c.opacityProperty().isBound()) {
+                Object rest = c.getProperties().remove(REST_OPACITY);
+                if (rest instanceof Double d) setOpacitySafe(c, d);
+            }
+            c.setTranslateY(0);
+        }
+    }
+
+    // 逐层下钻收集真正参与的组件：包装容器继续展开，卡片与控件各自成块
+    private List<Node> pageBlocks(Node root) {
+        List<Node> out = new ArrayList<>();
+        collectBlocks(root, out, 0);
+        return out;
+    }
+
+    private void collectBlocks(Node node, List<Node> out, int depth) {
+        if (node == null || out.size() >= BLOCK_LIMIT || depth > 8) return;
+        if (!node.isVisible() || !node.isManaged()) return;
+        if (node instanceof ScrollPane sp) {
+            collectBlocks(sp.getContent(), out, depth + 1);
+            return;
+        }
+        if (!(node instanceof javafx.scene.layout.Pane pane) || isWidget(node)) {
+            // 纯装饰图形不参与入场，避免零散线条单独飞入
+            if (!(node instanceof javafx.scene.shape.Shape)
+                    && !(node instanceof javafx.scene.canvas.Canvas)) {
+                out.add(node);
+            }
+            return;
+        }
+        List<Node> kids = pane.getChildren();
+        if (kids.size() == 1) {
+            collectBlocks(kids.get(0), out, depth + 1);
+            return;
+        }
+        for (Node child : kids) {
+            if (out.size() >= BLOCK_LIMIT) return;
+            collectBlocks(child, out, depth + 1);
+        }
+    }
+
+    private static boolean isWidget(Node node) {
+        return node instanceof Ui.Card || node instanceof Ui.ListItem
+                || node instanceof Ui.Check || node instanceof Ui.RadioBox
+                || node instanceof Ui.SliderBar || node instanceof Ui.SearchBox
+                || node instanceof Ui.LoadCard
+                || node instanceof javafx.scene.control.Control;
     }
 
     private void bindBackToTop(Node right) {
@@ -2581,22 +2592,6 @@ public final class MainWindow {
         return null;
     }
 
-    private List<Node> childrenOf(Node node) {
-        List<Node> out = new ArrayList<>();
-        Node target = node;
-        if (target instanceof ScrollPane sp) target = sp.getContent();
-        if (target instanceof Pane p) {
-            if (p.getChildren().size() == 1 && p.getChildren().get(0) instanceof Pane inner) {
-                out.addAll(inner.getChildren());
-            } else {
-                out.addAll(p.getChildren());
-            }
-        } else if (target != null) {
-            out.add(target);
-        }
-        return out.size() > 24 ? out.subList(0, 24) : out;
-    }
-
     // opacity 由绑定驱动 跳过写入
     private static void setOpacitySafe(Node node, double value) {
         if (node == null || node.opacityProperty().isBound()) return;
@@ -2621,6 +2616,11 @@ public final class MainWindow {
         return !Performance.lowEnd() && data.getInt("UiAnimSpeed", 100) > 0;
     }
 
+    // 页面切换动画只跟随用户的动画开关，低内存机器也保留
+    private boolean pageAnimOn() {
+        return data.getInt("UiAnimSpeed", 100) > 0;
+    }
+
     private void stopEnterAnims() {
         for (Timeline t : enterAnims) t.stop();
         enterAnims.clear();
@@ -2636,7 +2636,7 @@ public final class MainWindow {
     // snap layout to final state after entrance
     private void settleEnter(Node left, Node right) {
         if (enterSettle != null) enterSettle.stop();
-        enterSettle = new PauseTransition(Duration.millis(430));
+        enterSettle = new PauseTransition(Duration.millis(820));
         enterSettle.setOnFinished(e -> {
             enterSettle = null;
             if (left != null) {
@@ -2645,15 +2645,12 @@ public final class MainWindow {
                 left.setScaleX(1);
                 left.setScaleY(1);
                 left.setCache(false);
+                resetBlocks(left);
             }
             if (right != null) {
                 setOpacitySafe(right, 1);
                 right.setTranslateY(0);
-                for (Node c : childrenOf(right)) {
-                    if (!c.opacityProperty().isBound()) setOpacitySafe(c, 1);
-                    c.setTranslateY(0);
-                    c.setMouseTransparent(false);
-                }
+                resetBlocks(right);
             }
         });
         enterSettle.play();
@@ -4000,6 +3997,7 @@ public final class MainWindow {
     private Rectangle launchMask;
     private Ui.Loading launchLoading;
     private boolean launching;
+    private long lastLaunchEnterAt;
     // 启动代次 旧线程凭 token 退出
     private volatile int launchToken;
     private volatile Process pendingLaunchProcess;
@@ -4011,6 +4009,23 @@ public final class MainWindow {
 
     public void launchGame() {
         launchGame(null);
+    }
+
+    // 主页连按两次 Enter 直接启动当前选择的实例
+    private boolean handleLaunchEnter() {
+        if (!"launch".equals(currentKey) || launching) return false;
+        if ((launchLayer != null && launchLayer.isVisible())
+                || (modalLayer != null && modalLayer.isVisible())
+                || (searchLayer != null && searchLayer.isVisible())) return false;
+        long now = System.currentTimeMillis();
+        if (now - lastLaunchEnterAt <= 450) {
+            lastLaunchEnterAt = 0;
+            launchGame();
+            return true;
+        }
+        lastLaunchEnterAt = now;
+        toast("启动游戏", "再按一次 Enter 启动当前实例", 0);
+        return true;
     }
 
     public void launchGame(String serverIp) {

@@ -241,10 +241,10 @@ public class PageOther implements Page {
 
         String osName = System.getProperty("os.name", "");
         String osVersion = System.getProperty("os.version", "");
-        String osArch = System.getProperty("os.arch", "");
         long maxMb = Runtime.getRuntime().maxMemory() / 1048576L;
         Ui.Card env = Ui.card("运行环境");
-        env.add(Ui.settingRow("系统", Ui.label((osName + " " + osVersion).trim() + " · " + osArch, 12.5, Theme.gray2)));
+        env.add(Ui.settingRow("系统", Ui.label((osName + " " + osVersion).trim()
+                + " · " + archLabel(), 12.5, Theme.gray2)));
         env.add(Ui.settingRow("内存上限", Ui.label(maxMb + " MB", 12.5, Theme.gray2)));
         env.add(Ui.settingRow("Java", Ui.label(System.getProperty("java.version", "")
                 + " · " + System.getProperty("java.vendor", ""), 12.5, Theme.gray2)));
@@ -586,12 +586,32 @@ public class PageOther implements Page {
         page.getChildren().add(update);
     }
 
+    // 归一化 CPU 架构展示：amd64/x86_64 一律算 x64，只有真正 ARM 才标 ARM
+    private static String archLabel() {
+        String arch = System.getProperty("os.arch", "").toLowerCase(java.util.Locale.ROOT);
+        String model = System.getProperty("sun.arch.data.model", "");
+        boolean arm = arch.contains("aarch64") || arch.contains("arm64") || arch.startsWith("arm");
+        if (arm) {
+            return arch.contains("64") || arch.contains("aarch64") || "64".equals(model) ? "ARM64" : "ARM32";
+        }
+        if (arch.equals("amd64") || arch.equals("x86_64") || arch.equals("x64") || arch.contains("amd")) {
+            return "x64";
+        }
+        if (arch.contains("x86") || arch.contains("i386") || arch.contains("i686")) return "x86";
+        if ("64".equals(model)) return "64 位";
+        if ("32".equals(model)) return "32 位";
+        return arch.isEmpty() ? "未知" : arch;
+    }
+
     private void buildTools(VBox page) {
         header(page, "实用工具", "常用工具。");
         Ui.Card utilCard = Ui.card("实用工具");
         FlowPane flow = new FlowPane(15, 15);
         flow.setPadding(new Insets(4, 0, 0, 0));
+        StackPane freeMemory = Ui.button("一键清理内存", Ui.BTN_NORMAL, this::freeMemory);
+        Ui.tooltip(freeMemory, "快速释放内存，此操作对机械硬盘用户不友好");
         flow.getChildren().addAll(
+                freeMemory,
                 Ui.button("清理垃圾", Ui.BTN_NORMAL, () -> Dialogs.confirm(win,
                         "清理垃圾", "将删除游戏目录与实例目录下的崩溃报告和日志文件。\n"
                                 + "此操作不可撤销，是否继续？", this::cleanJunk, true)),
@@ -600,6 +620,26 @@ public class PageOther implements Page {
         flow.getChildren().addAll(Plugins.get().toolButtons());
         utilCard.add(flow);
         page.getChildren().add(utilCard);
+    }
+
+    // 深度清理内存：工作集换出 + 清空系统文件缓存 + 清空待机内存列表
+    private void freeMemory() {
+        if (!Memory.isAdmin()) {
+            Dialogs.confirm(win, "清理内存",
+                    "深度清理会清空待机内存与系统文件缓存，需要管理员权限，继续会弹出系统授权窗口。\n"
+                            + "此操作对机械硬盘用户不友好，是否继续？",
+                    () -> runMemoryClean(true), false);
+            return;
+        }
+        runMemoryClean(false);
+    }
+
+    private void runMemoryClean(boolean elevated) {
+        win.toast("清理内存", "正在深度清理内存…", 0);
+        Threads.start("memory-release", () -> {
+            Memory.Result result = elevated ? Memory.deepCleanElevated() : Memory.deepClean();
+            javafx.application.Platform.runLater(() -> win.toast("清理内存", result.describe(), 1));
+        });
     }
 
     // Direct link download, saved outside the game so it never mixes with installed files
