@@ -1315,7 +1315,8 @@ fun InstanceDetailPage(
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    detailNavs.forEach { nav ->
+                    val modUpdateHidden = LauncherPrefs.settingBool("UiHiddenFunctionModUpdate", false)
+                    detailNavs.filter { !modUpdateHidden || it.key != "updates" }.forEach { nav ->
                         SideNavItem(
                             title = nav.label,
                             icon = nav.icon,
@@ -1346,7 +1347,6 @@ fun InstanceDetailPage(
                         }
                     }
                 }
-                SideNavItem("返回", TclIcons.arrow_left, height = 34.dp, onClick = onBack)
             }) {
 
             Column(
@@ -1817,22 +1817,22 @@ private fun DetailSectionContent(
                         val minMb = if (effectiveLock) memory.toInt() else minMemory.toInt()
                         val preview = buildString {
                             appendLine("实例：${instance.name} · ${instance.version}")
-                            appendLine("Java：${effectiveJava.ifBlank { "自动选择内置运行时" }}")
+                            appendLine("Java：${effectiveJava.ifBlank { Lang.translate("自动选择内置运行时") }}")
                             appendLine("-Xmx${memory.toInt()}M")
                             appendLine("-Xms${minMb}M")
                             appendLine("--width ${InstanceConfig.width(instance.name)}")
                             appendLine("--height ${InstanceConfig.height(instance.name)}")
                             appendLine("全屏：${if (fullscreen) "是" else "否"}")
                             appendLine("版本隔离：${if (isolation) "开启" else "关闭"}")
-                            appendLine("渲染器：${RendererPolicy.label(resolvedRenderer)}")
-                            appendLine("GC：${gcModeLabel(effectiveGC)}")
-                            appendLine("IP：${ipStackLabel(effectiveIp)}")
-                            appendLine("JVM 参数：${jvmArgs.ifBlank { "无" }}")
-                            appendLine("游戏参数：${gameArgs.ifBlank { "无" }}")
-                            appendLine("启动前命令：${preCommand.ifBlank { "跟随全局" }}")
-                            append("Classpath 前置：${classpathHead.ifBlank { "跟随全局" }}")
+                            appendLine("渲染器：${Lang.translate(RendererPolicy.label(resolvedRenderer))}")
+                            appendLine("GC：${Lang.translate(gcModeLabel(effectiveGC))}")
+                            appendLine("IP：${Lang.translate(ipStackLabel(effectiveIp))}")
+                            appendLine("JVM 参数：${jvmArgs.ifBlank { Lang.translate("无") }}")
+                            appendLine("游戏参数：${gameArgs.ifBlank { Lang.translate("无") }}")
+                            appendLine("启动前命令：${preCommand.ifBlank { Lang.translate("跟随全局") }}")
+                            append("Classpath 前置：${classpathHead.ifBlank { Lang.translate("跟随全局") }}")
                         }
-                        showDialog(TclDialog.Info("启动参数预览", preview))
+                        showDialog(TclDialog.Info("启动参数预览", preview.lineSequence().joinToString("\n") { Lang.translate(it) }))
                     }
                 }
                 Spacer(Modifier.height(8.dp))

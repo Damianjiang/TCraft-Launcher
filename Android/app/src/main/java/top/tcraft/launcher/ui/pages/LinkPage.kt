@@ -6,12 +6,9 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -36,12 +32,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import top.tcraft.launcher.AccountStore
 import top.tcraft.launcher.Lang
 import top.tcraft.launcher.LinkStore
 import top.tcraft.launcher.terracotta.TerracottaController
@@ -64,16 +58,6 @@ fun LinkPage(showDialog: (TclDialog) -> Unit) {
     if (LinkStore.connecting) {
         LinkConnecting()
         return
-    }
-    val context = LocalContext.current
-    val activity = context as? Activity
-    val playerName = AccountStore.current?.name ?: "TCraftPlayer"
-    val createRoom = {
-        if (activity == null) {
-            android.widget.Toast.makeText(context, Lang.translate("当前环境无法申请 VPN 权限"), android.widget.Toast.LENGTH_SHORT).show()
-        } else {
-            TerracottaController.beginHost(activity, playerName)
-        }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val narrow = maxWidth < 680.dp
@@ -100,43 +84,36 @@ fun LinkPage(showDialog: (TclDialog) -> Unit) {
                         TclText(message, 12f, TclColors.RedDark, lineHeight = 17f)
                     }
                 }
-                if (narrow) {
-                    Column(
-                        Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        LinkCard(
-                            icon = TclIcons.create_room,
-                            title = "创建房间",
-                            desc = "邀请朋友加入你的单人游戏。",
-                            modifier = Modifier.fillMaxWidth().widthIn(max = 340.dp)
-                        ) { createRoom() }
-                        LinkCard(
-                            icon = TclIcons.join_room,
-                            title = "加入房间",
-                            desc = "粘贴朋友发给你的联机码，加入朋友的房间。",
-                            modifier = Modifier.fillMaxWidth().widthIn(max = 340.dp)
-                        ) { showDialog(TclDialog.JoinRoom) }
-                    }
-                } else {
-                    Row(
-                        Modifier.fillMaxWidth().widthIn(max = 660.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        LinkCard(
-                            icon = TclIcons.create_room,
-                            title = "创建房间",
-                            desc = "邀请朋友加入你的单人游戏。",
-                            modifier = Modifier.weight(1f)
-                        ) { createRoom() }
-                        LinkCard(
-                            icon = TclIcons.join_room,
-                            title = "加入房间",
-                            desc = "粘贴朋友发给你的联机码，加入朋友的房间。",
-                            modifier = Modifier.weight(1f)
-                        ) { showDialog(TclDialog.JoinRoom) }
-                    }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 660.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(TclColors.cardBg)
+                        .border(0.5.dp, Color.Black.copy(alpha = 0.06f), RoundedCornerShape(14.dp))
+                        .padding(start = 20.dp, end = 18.dp, top = 15.dp, bottom = 15.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TclText(
+                        "联机入口在游戏内",
+                        14.5f,
+                        TclColors.Text,
+                        FontWeight.Bold
+                    )
+                    TclText(
+                        "创建 / 加入房间在游戏的悬浮球「联机」页签里操作（对照 FCL 的做法，本页不提供创建入口）：\n" +
+                            "房主：开单人游戏并在游戏里「对局域网开放」后，点悬浮球 → 联机 → 创建房间，把联机码发给朋友。\n" +
+                            "访客：在游戏里点悬浮球 → 联机 → 加入房间，粘贴联机码即可。",
+                        12f,
+                        TclColors.TextSecondary,
+                        lineHeight = 19f
+                    )
+                    TclText(
+                        "节点可在 设置 → 联机 调整；首次使用需允许 VPN 权限，隧道运行期间请保持通知常驻。",
+                        11.5f,
+                        TclColors.TextTertiary,
+                        lineHeight = 17f
+                    )
                 }
                 Row(
                     Modifier
@@ -157,8 +134,7 @@ fun LinkPage(showDialog: (TclDialog) -> Unit) {
                     )
                     Spacer(Modifier.width(14.dp))
                     TclText(
-                        "联机基于 EasyTier 虚拟局域网，房间内只有 Minecraft 的流量会被转发。\n" +
-                            "无需管理员权限；房主在单人游戏中「对局域网开放」后即可创建房间。",
+                        "联机基于 EasyTier 虚拟局域网，房间内只有 Minecraft 的流量会被转发，无需管理员权限。",
                         13f,
                         TclColors.TextSecondary,
                         lineHeight = 21f
@@ -429,45 +405,4 @@ private fun LinkInfoHSeparator() {
             .height(1.dp)
             .background(TclColors.AccentPale.copy(alpha = 0.45f))
     )
-}
-
-@Composable
-private fun LinkCard(
-    icon: Int,
-    title: String,
-    desc: String,
-    modifier: Modifier,
-    onClick: () -> Unit
-) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.985f else 1f, label = "linkCardPress")
-    val context = androidx.compose.ui.platform.LocalContext.current
-    Column(
-        modifier
-            .fillMaxWidth()
-            .scale(scale)
-            .clip(RoundedCornerShape(16.dp))
-            .background(TclColors.cardBg)
-            .border(1.dp, Color.Black.copy(alpha = 0.086f), RoundedCornerShape(16.dp))
-            .clickable(interactionSource = interaction, indication = null) {
-                top.tcraft.launcher.Haptics.click(context)
-                onClick()
-            }
-            .padding(start = 22.dp, end = 24.dp, top = 22.dp, bottom = 22.dp)
-    ) {
-        Box(
-            Modifier
-                .size(46.dp)
-                .clip(RoundedCornerShape(15.dp))
-                .background(TclColors.Accent),
-            contentAlignment = Alignment.Center
-        ) {
-            TclIcon(icon, 24.dp, Color.White)
-        }
-        Spacer(Modifier.height(12.dp))
-        TclText(title, 19f, TclColors.Text, FontWeight.Bold, lineHeight = 24f)
-        Spacer(Modifier.height(4.dp))
-        TclText(desc, 13f, TclColors.TextSecondary, lineHeight = 19f)
-    }
 }

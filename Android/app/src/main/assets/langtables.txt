@@ -1,4 +1,4 @@
-下载	Download	下載
+﻿下载	Download	下載
 实用工具	Utilities	實用工具
 连接选项	Connection Options	連線選項
 下载方式	Download Mode	下載方式
@@ -3549,7 +3549,7 @@ MobileGlues 需要 Minecraft 1.17 及以上；低于该版本的实例会自动�
 # 个文件	# file(s)	# 個檔案
 # 个文件，已同步版本列表	# files, version list synced	# 個檔案，已同步版本列表
 # 项	# item(s)	# 項
-# 个	#	#
+# 个	# items	# 個
 # 次	# time(s)	# 次
 # 人	# player(s)	# 人
 # 分	# point(s)	# 分
@@ -4490,7 +4490,6 @@ JDK 下载节点	JDK download node	JDK 下載節點
 Java # 还没有配置。请先到「设置 → 运行环境」安装 Java 和运行库，再启动游戏。	Java # is not configured yet. Install Java and the runtime libraries in Settings → Runtime, then launch the game.	Java # 尚未設定。請先到「設定 → 執行環境」安裝 Java 和執行庫，再啟動遊戲。
 Java # 正在下载（#%），完成后才能启动游戏。请到「设置 → 运行环境」查看进度。	Java # is downloading (#%). You can launch the game after it finishes; check progress in Settings → Runtime.	Java # 正在下載（#%），完成後才能啟動遊戲。請到「設定 → 執行環境」查看進度。
 连接节点 #/#	Connecting node #/#	連接節點 #/#
-
 副手	Swap hands	副手
 视角	Camera view	視角
 攻击	Attack	攻擊
@@ -4529,3 +4528,155 @@ Java # 正在下载（#%），完成后才能启动游戏。请到「设置 → 
 安装包已保存到启动器缓存	Package saved to the launcher cache	安裝包已儲存到啟動器快取
 其它	Other	其他
 实例详情	Instance details	實例詳情
+存储与通知	Storage & notifications	儲存與通知
+设备与原生库	Device & native libraries	裝置與原生函式庫
+正在下载	Downloading	正在下載
+任务已完成	Task completed	任務已完成
+所有任务已结束，已返回	All tasks finished, returned	所有任務已結束，已返回
+控制	Controls	控制
+编辑对象	Edit target	編輯對象
+布局预览	Layout preview	版面預覽
+保存布局	Save layout	儲存版面
+选中控件	Selected control	選取控制項
+默认跟随系统语言；如果界面显示不正常，可在这里手动选择。	Follows the system language by default. Pick one manually if the text looks wrong.	預設跟隨系統語言；如果介面顯示不正常，可在這裡手動選擇。
+正在安装 Java #	Installing Java #	正在安裝 Java #
+切换后立即生效；默认跟随系统语言，也可手动锁定简体中文、繁體中文或 English	Takes effect immediately. Follows the system language by default; you can also lock Simplified Chinese, Traditional Chinese, or English.	切換後立即生效；預設跟隨系統語言，也可手動鎖定簡體中文、繁體中文或 English
+1–64，默认 32	1–64, default 32	1–64，預設 32
+已测	Tested	已測
+测速中…	Testing…	測速中…
+网络异常	Network error	網路異常
+该运行时目录	This runtime directory	該執行環境目錄
+已隐藏	Hidden	已隱藏
+已显示	Shown	已顯示
+隐藏后对应入口不再显示；至少保留一个页面与一个设置分类。	Hidden entries disappear from navigation; keep at least one page and one settings section.	隱藏後對應入口不再顯示；至少保留一個頁面與一個設定分類。
+功能	Features	功能
+GL4ES（内置）	GL4ES (Built-in)	GL4ES（內建）
+VGPU（内置）	VGPU (Built-in)	VGPU（內建）
+MobileGlues（内置）	MobileGlues (Built-in)	MobileGlues（內建）
+内置可用	Built-in available	內建可用
+内置缺失	Built-in missing	內建缺失
+内置渲染器缺失，请重新安装启动器	Built-in renderer missing. Reinstall the launcher.	內建渲染器缺失，請重新安裝啟動器
+内置渲染库无法加载	Built-in renderer library failed to load	內建渲染函式庫無法載入
+已连接房主，可开始游戏	Connected to the host. Ready to play.	已連線房主，可開始遊戲
+服务器 IP 已可粘贴到多人游戏列表	The server IP can now be pasted into the multiplayer list.	伺服器 IP 已可貼到多人遊戲列表
+关闭房间	Close room	關閉房間
+正在建立联机	Establishing connection…	正在建立連線
+联机未初始化，请重试	Multiplayer is not initialized. Try again.	連線尚未初始化，請重試
+房主需先在单人游戏中「对局域网开放」。	The host must first open the single-player world to LAN.	房主需先在單人遊戲中「對區域網路開放」。
+首次使用需允许 VPN 权限；联机期间请保持系统通知常驻。	Allow VPN permission on first use; keep the system notification visible while connected.	首次使用需允許 VPN 權限；連線期間請保持系統通知常駐。
+点击复制联机码	Tap to copy the room code	點擊複製連線碼
+粘贴朋友发给你的联机码	Paste the room code your friend sent you	貼上朋友傳給你的連線碼
+加入	Join	加入
+为每个实例配置游戏内触控控件的位置、大小、透明度与按键；保存后下次启动游戏生效。	Configure each instance's in-game touch controls: position, size, opacity, and key. Changes apply on the next launch.	為每個實例設定遊戲內觸控控制項的位置、大小、透明度與按鍵；儲存後下次啟動遊戲生效。
+选择要调整触控布局的实例	Select an instance to edit its touch layout	選擇要調整觸控配置的實例
+选择一个实例后，这里会显示并调整它的触控布局。	Select an instance to view and adjust its touch layout here.	選擇一個實例後，這裡會顯示並調整它的觸控配置。
+已恢复默认布局	Default layout restored	已恢復預設配置
+在预览里点按一个控件，这里会显示它可调的名称、按键、位置、大小、透明度与显隐。	Tap a control in the preview to edit its name, key, position, size, opacity, and visibility.	在預覽裡點按一個控制項，這裡會顯示它可調整的名稱、按鍵、位置、大小、透明度與顯示狀態。
+显示在控件上的文字	Text shown on the control	顯示在控制項上的文字
+这个控件触发什么	What this control triggers	這個控制項觸發什麼
+位置 X（左→右）	Position X (left → right)	位置 X（左→右）
+位置 Y（上→下）	Position Y (top → bottom)	位置 Y（上→下）
+在游戏中显示	Show in game	在遊戲中顯示
+空白按钮	Blank button	空白按鈕
+新按钮	New button	新按鈕
+添加后在预览里拖动到新位置，或用上方滑条精确调整；点「保存布局」生效。	After adding, drag it into position in the preview or fine-tune it with the sliders above; tap "Save layout" to apply.	新增後在預覽裡拖到新位置，或用上方滑桿精確調整；點「儲存配置」生效。
+读取引擎信息	Reading engine info	讀取引擎資訊
+个	items	個
+未找到任何版本的游戏，请先下载任意版本的游戏。	No game versions found. Download one first.	找不到任何版本的遊戲，請先下載任意版本的遊戲。
+联机入口在游戏内	Multiplayer is available in-game	連線入口在遊戲內
+创建 / 加入房间在游戏的悬浮球「联机」页签里操作（对照 FCL 的做法，本页不提供创建入口）：	Create or join rooms from the in-game floating menu's Multiplayer tab (this page has no create entry, matching FCL):	建立 / 加入房間在遊戲的懸浮球「連線」頁籤裡操作（對照 FCL 的做法，本頁不提供建立入口）：
+房主：开单人游戏并在游戏里「对局域网开放」后，点悬浮球 → 联机 → 创建房间，把联机码发给朋友。	Host: open a single-player world to LAN, then tap the floating menu → Multiplayer → Create room and send the code to friends.	房主：開單人遊戲並在遊戲裡「對區域網路開放」後，點懸浮球 → 連線 → 建立房間，把連線碼傳給朋友。
+访客：在游戏里点悬浮球 → 联机 → 加入房间，粘贴联机码即可。	Guest: tap the floating menu → Multiplayer → Join room and paste the code.	訪客：在遊戲裡點懸浮球 → 連線 → 加入房間，貼上連線碼即可。
+节点可在 设置 → 联机 调整；首次使用需允许 VPN 权限，隧道运行期间请保持通知常驻。	Nodes can be changed in Settings → Multiplayer. Allow VPN permission on first use and keep the notification visible while the tunnel runs.	節點可在 設定 → 連線 調整；首次使用需允許 VPN 權限，通道執行期間請保持通知常駐。
+联机基于 EasyTier 虚拟局域网，房间内只有 Minecraft 的流量会被转发，无需管理员权限。	Multiplayer uses an EasyTier virtual LAN. Only Minecraft traffic is forwarded, and no administrator rights are required.	連線基於 EasyTier 虛擬區域網路，房間內只有 Minecraft 的流量會被轉發，無需管理員權限。
+首次联机需要允许 VPN 权限。房主请先在游戏里「对局域网开放」，再回到这里等待房间创建完成。	VPN permission is required for the first connection. The host should open the world to LAN in-game, then return here and wait for the room to be created.	首次連線需要允許 VPN 權限。房主請先在遊戲裡「對區域網路開放」，再回到這裡等待房間建立完成。
+将删除游戏目录与实例目录下的崩溃报告和日志文件。	Deletes crash reports and log files from the game and instance directories.	將刪除遊戲目錄與實例目錄下的崩潰報告和記錄檔。
+保存目录无效，请换一个位置	Invalid save location. Choose another folder.	儲存目錄無效，請換一個位置
+正在重新安装…	Reinstalling…	正在重新安裝…
+中文引擎安装失败	Chinese engine installation failed	中文引擎安裝失敗
+让下载页支持中文搜索，并显示 Mod、整合包与资源包的中文名称。	Enables Chinese search on the download page and shows Chinese names for mods, modpacks, and resource packs.	讓下載頁支援中文搜尋，並顯示 Mod、整合包與資源包的中文名稱。
+正在处理…	Processing…	正在處理…
+立即安装	Install now	立即安裝
+正在获取新闻	Loading news	正在取得新聞
+连接 Mojang 内容接口…	Connecting to the Mojang content API…	連線 Mojang 內容介面…
+下载、安装与解压任务会在这里排队。	Download, install, and extraction tasks queue here.	下載、安裝與解壓縮任務會在這裡排隊。
+按住控件拖动可调整位置，点按选中；下方滑条可微调。共 # 个控件。	Drag a control to move it and tap to select; use the sliders below for fine tuning. # controls in total.	按住控制項拖動可調整位置，點按選取；下方滑桿可微調。共 # 個控制項。
+v# · # 个词条 · # 个项目	v# · # entries · # projects	v# · # 個詞條 · # 個專案
+发现新版本 v#，当前版本 v#。	New version v# found; current version v#.	發現新版本 v#，目前版本 v#。
+引擎只保存在本地，不会写入游戏目录。（# KB）	The engine is stored locally only and is not written to the game directory. (# KB)	引擎只儲存在本機，不會寫入遊戲目錄。（# KB）
+正在备份 #	Backing up #	正在備份 #
+正在恢复 #	Restoring #	正在還原 #
+收藏夹 · #	Favorites · #	收藏夾 · #
+第 # / # 页 · 共 # 项	Page # / # · # items	第 # / # 頁 · 共 # 項
+全屏：是	Fullscreen: Yes	全螢幕：是
+全屏：否	Fullscreen: No	全螢幕：否
+版本隔离：是	Version isolation: Yes	版本隔離：是
+版本隔离：否	Version isolation: No	版本隔離：否
+游戏参数：#	Game arguments: #	遊戲參數：#
+# / # 个文件	# / # files	# / # 個檔案
+已处理 # 个文件	Processed # files	已處理 # 個檔案
+确定要删除实例「#」吗？#	Delete instance "#"? #	確定要刪除實例「#」嗎？#
+读取到 # 个文件	Read # files	讀取到 # 個檔案
+待导入 # 个文件	# files to import	待匯入 # 個檔案
+文件 #	File #	檔案 #
+正在复制 #	Copying #	正在複製 #
+共 # 个文件，启用 #	# files, # enabled	共 # 個檔案，啟用 #
+资源包：#	Resource packs: #	資源包：#
+光影：#	Shaders: #	光影：#
+删除了 # 个缓存文件。	Deleted # cache files.	刪除了 # 個快取檔案。
+保存为 #	Saved as #	儲存為 #
+今日人品：# 分！	Today's luck: # points!	今日人品：# 分！
+今日人品：# 分。	Today's luck: # points.	今日人品：# 分。
+# 词条 · # 项目	# entries · # projects	# 詞條 · # 專案
+Java # 运行时	Java # runtime	Java # 執行環境
+已下载 #	Downloaded #	已下載 #
+文件 #/#	Files #/#	檔案 #/#
+# 开始安装，进度见任务球	# installation started; see the task orb for progress	# 開始安裝，進度見任務球
+ · 每累计启动 99 次解锁一个，再启动 # 次可解锁「#」	 · Unlock one every 99 launches; # more launches unlock "#"	 · 每累計啟動 99 次解鎖一個，再啟動 # 次可解鎖「#」
+# · 正常	# · OK	# · 正常
+# · 安装包不支持这台设备	# · This APK does not support this device	# · 安裝包不支援這台裝置
+改动直接写入 #	Changes are written directly to #	變更直接寫入 #
+找到 # 个	# found	找到 # 個
+设置-#	Settings-#	設定-#
+ · # 线程	 · # threads	 · # 執行緒
+更新源自动选择：	Auto-selected update source: 	自動選擇更新來源：
+官方	Official	官方
+检查更新被中断	Update check interrupted	檢查更新被中斷
+该版本未提供安装包	This version has no APK	此版本未提供安裝包
+未提供 SHA-256 摘要，安装包未校验	No SHA-256 digest provided; APK was not verified	未提供 SHA-256 摘要，安裝包未驗證
+校验值格式无效	Invalid digest format	校驗值格式無效
+校验摘要获取失败	Failed to get digest	取得摘要失敗
+没有适配当前版本/加载器的文件	No file matches the current version or loader	沒有適配目前版本/載入器的檔案
+引擎下载失败，请检查网络	Engine download failed. Check your network.	引擎下載失敗，請檢查網路
+无法获取引擎信息，请检查网络	Could not get engine info. Check your network.	無法取得引擎資訊，請檢查網路
+Java 版本与游戏不匹配，请更换匹配的 Java 运行时	Java version does not match the game. Install a matching Java runtime.	Java 版本與遊戲不相符，請更換相符的 Java 執行環境
+节点无响应	Node not responding	節點無回應
+文件长度不符	File size mismatch	檔案長度不符
+该版本不支持 MobileGlues，已切换到 GL4ES	This version does not support MobileGlues; switched to GL4ES	此版本不支援 MobileGlues，已切換到 GL4ES
+VGPU 不支持该版本，已切换到 GL4ES	VGPU does not support this version; switched to GL4ES	VGPU 不支援此版本，已切換到 GL4ES
+首选渲染器初始化失败，已自动切换到 GL4ES 重试	Preferred renderer failed to initialize; retrying with GL4ES	首選渲染器初始化失敗，已自動切換到 GL4ES 重試
+当前平台：#。这里列出已添加的第三方账户，点击即可切换启动账户。	Current platform: #. Third-party accounts added here can be selected as the launch account.	目前平台：#。這裡列出已新增的第三方帳戶，點擊即可切換啟動帳戶。
+已跳过 # 个（后缀不支持）	# skipped (unsupported extension)	已跳過 # 個（副檔名不支援）
+是否开始安装？	Start installation?	是否開始安裝？
+版本隔离：开启	Version isolation: On	版本隔離：開啟
+版本隔离：关闭	Version isolation: Off	版本隔離：關閉
+正在下载 Java #	Downloading Java #	正在下載 Java #
+还差 Java #	Java # still required	還差 Java #
+确定要删除实例「#」吗？\n同时删除磁盘目录（不可恢复）：\n#	Delete instance "#"?\nThe disk folder will also be deleted (cannot be undone):\n#	確定要刪除實例「#」嗎？\n同時刪除磁碟目錄（無法復原）：\n#
+确定要删除实例「#」吗？\n当前未开启版本隔离，共享游戏目录不会被删除。	Delete instance "#"?\nVersion isolation is off, so the shared game folder will not be deleted.	確定要刪除實例「#」嗎？\n目前未開啟版本隔離，共享遊戲目錄不會被刪除。
+TCraft Launcher 是开源的 Minecraft 启动器，支持微软正版登录、EasyTier 联机，以及游戏、Mod、整合包与资源包的下载管理。	TCraft Launcher is an open-source Minecraft launcher with Microsoft login, EasyTier multiplayer, and download management for games, mods, modpacks, and resource packs.	TCraft Launcher 是開源的 Minecraft 啟動器，支援微軟正版登入、EasyTier 連線，以及遊戲、Mod、整合包與資源包的下載管理。
+#\n\n日志：#	#\n\nLog: #	#\n\n記錄：#
+GC：#	GC: #	GC：#
+IP：#	IP: #	IP：#
+Java：#	Java: #	Java：#
+已安装 · v#	Installed · v#	已安裝 · v#
+jsDelivr CDN	jsDelivr CDN	jsDelivr CDN
+GitHub Raw	GitHub Raw	GitHub Raw
+ghfast.top	ghfast.top	ghfast.top
+gh-proxy.com	gh-proxy.com	gh-proxy.com
+启动器上次崩溃	Launcher crashed last time	啟動器上次崩潰
+很抱歉，上次运行发生异常。可以复制下面的信息发给开发者协助排查。	Sorry, the launcher crashed last time. Copy the information below and send it to the developer.	很抱歉，上次執行發生異常。可以複製下面的資訊傳給開發者協助排查。
+复制给开发者	Copy for developer	複製給開發者
+已复制崩溃信息	Crash info copied	已複製崩潰資訊
+请发送给开发者	Please send it to the developer	請傳送給開發者
+无法识别整合包清单。支持 CurseForge、Modrinth、MCBBS 与通用整合包。	Unrecognized modpack manifest. CurseForge, Modrinth, MCBBS and generic modpacks are supported.	無法識別整合包清單。支援 CurseForge、Modrinth、MCBBS 與通用整合包。

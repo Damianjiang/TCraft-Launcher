@@ -134,22 +134,7 @@ fun ResourceDetailPage(
             .fillMaxWidth()
             .padding(horizontal = 22.dp, vertical = 18.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TclIcon(
-                TclIcons.arrow_left,
-                18.dp,
-                TclColors.TextSecondary,
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickNoRipple(onBack)
-                    .padding(6.dp)
-            )
-            Spacer(Modifier.width(4.dp))
-            Column(Modifier.weight(1f)) {
-                PageHeader(project.title, "文件与版本")
-            }
-        }
+        PageHeader(project.title, "文件与版本")
         Spacer(Modifier.height(10.dp))
         GlassCard {
             Row(verticalAlignment = Alignment.CenterVertically) {

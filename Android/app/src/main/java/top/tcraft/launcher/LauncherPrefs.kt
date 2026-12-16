@@ -144,6 +144,30 @@ object LauncherPrefs {
             }
         }
 
+        if (!sp.getBoolean("DownloadThreadsBoosted", false)) {
+            val current = sp.getString("SystemMaxThreads", "16")
+            if (current == null || current == "16") {
+                extraSettings["SystemMaxThreads"] = "32"
+                save {
+                    putString("SystemMaxThreads", "32")
+                    putBoolean("DownloadThreadsBoosted", true)
+                }
+            } else {
+                save { putBoolean("DownloadThreadsBoosted", true) }
+            }
+        }
+
+        if (!sp.getBoolean("LanguageFollowSystemMigrated", false)) {
+            // Old builds defaulted to 0 (Simplified Chinese). Treat that untouched default as follow-system once.
+            val current = if (sp.contains("SystemLanguage")) sp.getInt("SystemLanguage", 3) else 3
+            val target = if (current == 0) 3 else current
+            extraSettings["SystemLanguage"] = target
+            save {
+                putInt("SystemLanguage", target)
+                putBoolean("LanguageFollowSystemMigrated", true)
+            }
+        }
+
         if (themeIndex == 14) {
             customHue = sp.getInt("UiLauncherHue", 210)
             customSat = sp.getInt("UiLauncherSat", 72)
@@ -536,13 +560,13 @@ object LauncherPrefs {
         "SystemBmclRoot" to "",
         "GameRoot" to "",
         "SystemDownloadMode" to 0,
-        "SystemMaxThreads" to "16",
+        "SystemMaxThreads" to "32",
         "SystemSpeedLimit" to "",
         "SystemToolDownloadMod" to 0,
         "SystemToolModLocalNameStyle" to 0,
         "SystemToolDownloadTranslateV2" to 0,
         "SystemCurseKey" to "",
-        "SystemLanguage" to 0,
+        "SystemLanguage" to 3,
         "SystemDebugMode" to false,
         "SystemLowMemoryMode" to "auto",
         "CheckUpdateOnStartup" to true,

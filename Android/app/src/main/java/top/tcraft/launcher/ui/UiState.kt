@@ -20,8 +20,6 @@ sealed class TclDialog {
     data object OfflineLogin : TclDialog()
     data class YggdrasilLogin(val server: String = "https://littleskin.cn/api/yggdrasil") : TclDialog()
     data object NideLogin : TclDialog()
-    data object CreateRoom : TclDialog()
-    data object JoinRoom : TclDialog()
     data object VersionSelect : TclDialog()
     data class Info(val title: String, val message: String) : TclDialog()
     data class Confirm(
@@ -44,6 +42,7 @@ sealed class TclDialog {
         val onPick: (Int) -> Unit
     ) : TclDialog()
     data class FileBrowser(val title: String, val root: String) : TclDialog()
+    data class CrashReport(val summary: String, val report: String) : TclDialog()
 }
 
 class UiController {

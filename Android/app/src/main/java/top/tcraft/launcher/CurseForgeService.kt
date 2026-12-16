@@ -1,6 +1,10 @@
 package top.tcraft.launcher
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -277,24 +281,34 @@ object CurseForgeService {
                 }
             }
             val manual = manifest.optJSONArray("files") ?: JSONArray()
-            var done = 0
+            val entries = ArrayList<Pair<Long, Long>>()
             for (i in 0 until manual.length()) {
                 val item = manual.optJSONObject(i) ?: continue
                 val projectId = item.optLong("projectID")
                 val itemFileId = item.optLong("fileID")
-                if (projectId <= 0 || itemFileId <= 0) continue
-                onProgress("下载整合包文件 ${done + 1}/${manual.length()}")
-                val detail = runCatching {
-                    JSONObject(get("${base()}/mods/$projectId/files/$itemFileId")).optJSONObject("data")
-                }.getOrNull() ?: continue
-                val name = detail.optString("fileName")
-                if (name.isBlank()) continue
-                val itemUrl = detail.optString("downloadUrl").ifBlank {
-                    "https://edge.forgecdn.net/files/${itemFileId / 1000}/${itemFileId % 1000}/$name"
-                }
-                val target = File(base, "mods/$name")
-                if (!target.isFile || target.length() == 0L) download(itemUrl, target)
-                done++
+                if (projectId > 0 && itemFileId > 0) entries.add(projectId to itemFileId)
+            }
+            val done = java.util.concurrent.atomic.AtomicInteger(0)
+            val semaphore = kotlinx.coroutines.sync.Semaphore(6)
+            coroutineScope {
+                entries.map { (projectId, itemFileId) ->
+                    async {
+                        semaphore.withPermit {
+                            onProgress("下载整合包文件 ${done.get() + 1}/${entries.size}")
+                            val detail = runCatching {
+                                JSONObject(get("${base()}/mods/$projectId/files/$itemFileId")).optJSONObject("data")
+                            }.getOrNull() ?: return@withPermit
+                            val name = detail.optString("fileName")
+                            if (name.isBlank()) return@withPermit
+                            val itemUrl = detail.optString("downloadUrl").ifBlank {
+                                "https://edge.forgecdn.net/files/${itemFileId / 1000}/${itemFileId % 1000}/$name"
+                            }
+                            val target = File(base, "mods/$name")
+                            if (!target.isFile || target.length() == 0L) download(itemUrl, target)
+                            done.incrementAndGet()
+                        }
+                    }
+                }.awaitAll()
             }
             onProgress("整合包安装完成")
             InstalledResource(packName, fileName)
@@ -328,22 +342,36 @@ object CurseForgeService {
             }
         }
         val manual = manifest.optJSONArray("files") ?: JSONArray()
+        val entries = ArrayList<Pair<Long, Long>>()
         for (i in 0 until manual.length()) {
             val item = manual.optJSONObject(i) ?: continue
             val projectId = item.optLong("projectID")
             val itemFileId = item.optLong("fileID")
-            if (projectId <= 0 || itemFileId <= 0) continue
-            onProgress("下载整合包文件 ${i + 1}/${manual.length()}", i, manual.length())
-            val detail = runCatching {
-                JSONObject(get("${base()}/mods/$projectId/files/$itemFileId")).optJSONObject("data")
-            }.getOrNull() ?: continue
-            val name = detail.optString("fileName")
-            if (name.isBlank()) continue
-            val itemUrl = detail.optString("downloadUrl").ifBlank {
-                "https://edge.forgecdn.net/files/${itemFileId / 1000}/${itemFileId % 1000}/$name"
-            }
-            val target = File(base, "mods/$name")
-            if (!target.isFile || target.length() == 0L) download(itemUrl, target)
+            if (projectId > 0 && itemFileId > 0) entries.add(projectId to itemFileId)
+        }
+        val done = java.util.concurrent.atomic.AtomicInteger(0)
+        val total = entries.size
+        val semaphore = kotlinx.coroutines.sync.Semaphore(6)
+        coroutineScope {
+            entries.map { (projectId, itemFileId) ->
+                async {
+                    semaphore.withPermit {
+                        val index = done.get()
+                        onProgress("下载整合包文件 ${index + 1}/$total", index, total)
+                        val detail = runCatching {
+                            JSONObject(get("${base()}/mods/$projectId/files/$itemFileId")).optJSONObject("data")
+                        }.getOrNull() ?: return@withPermit
+                        val name = detail.optString("fileName")
+                        if (name.isBlank()) return@withPermit
+                        val itemUrl = detail.optString("downloadUrl").ifBlank {
+                            "https://edge.forgecdn.net/files/${itemFileId / 1000}/${itemFileId % 1000}/$name"
+                        }
+                        val target = File(base, "mods/$name")
+                        if (!target.isFile || target.length() == 0L) download(itemUrl, target)
+                        done.incrementAndGet()
+                    }
+                }
+            }.awaitAll()
         }
         onProgress("整合包安装完成", 100, 100)
     }

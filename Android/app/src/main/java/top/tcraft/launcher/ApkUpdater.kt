@@ -9,17 +9,24 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 
 object ApkUpdater {
 
     private const val REPO = "Damianjiang/TCraft-Launcher"
     private const val API_RELEASES = "https://api.github.com/repos/$REPO/releases?per_page=30"
-    private val API_BASES = listOf(
+    // Same source set as the desktop updater: official plus the mirror pool.
+    private val RACE_BASES = listOf(
+        "",
         "https://gh-proxy.com/",
+        "https://gh-proxy.org/",
         "https://ghfast.top/",
         "https://ghproxy.net/",
-        ""
+        "https://ghproxy.imciel.com/"
     )
+    // The whole race is capped; stragglers are cancelled once a source wins.
+    private const val RACE_TIMEOUT_MS = 10_000L
     private const val MIME_APK = "application/vnd.android.package-archive"
     private const val PROVIDER_SUFFIX = ".fileprovider"
     private const val CACHE_META = "cache.json"
@@ -75,31 +82,62 @@ object ApkUpdater {
         }
     }
 
-    // GitHub API is often slow from mainland networks; try mirrors before the official host.
-    // Reject non-JSON responses so a proxy error page is not treated as a release list.
+    // GitHub API is slow from mainland networks, so like the desktop fetchFastest,
+    // every source is queried in parallel and the first valid JSON list wins;
+    // a dead mirror can no longer stall the check behind a sequential timeout.
     private fun fetchReleases(): JSONArray {
-        var last: Throwable? = null
-        for (base in API_BASES) {
-            try {
-                val connection = NetworkSettings.connection(URL(base + API_RELEASES)).apply {
-                    connectTimeout = 6000
-                    readTimeout = 6000
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                }
-                try {
-                    val code = connection.responseCode
-                    if (code !in 200..299) throw IllegalStateException("HTTP $code")
-                    val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                    return JSONArray(body)
-                } finally {
-                    connection.disconnect()
-                }
-            } catch (t: Throwable) {
-                last = t
-                AppLog.log("ApkUpdater", "release source failed (${base.ifBlank { "official" }}): ${t.message}")
-            }
+        val winner = AtomicReference<JSONArray>()
+        val failure = AtomicReference<Throwable>()
+        val pool = Executors.newFixedThreadPool(RACE_BASES.size) { r ->
+            Thread(r, "TCL-Apk-Update-Race").apply { isDaemon = true }
         }
-        throw IllegalStateException(last?.message ?: "网络错误")
+        try {
+            for (base in RACE_BASES) {
+                pool.execute {
+                    try {
+                        val json = fetchReleasesFrom(base)
+                        if (winner.compareAndSet(null, json)) {
+                            AppLog.log("ApkUpdater", "更新源自动选择：" + (base.ifBlank { "官方" }))
+                        }
+                    } catch (t: Throwable) {
+                        failure.compareAndSet(null, t)
+                    }
+                }
+            }
+            val end = System.currentTimeMillis() + RACE_TIMEOUT_MS
+            while (winner.get() == null && System.currentTimeMillis() <= end) {
+                Thread.sleep(100L)
+            }
+            val result = winner.get()
+            if (result == null) {
+                throw IllegalStateException(
+                    failure.get()?.message?.let { "所有更新源都没有响应（$it）" }
+                        ?: "所有更新源都没有响应"
+                )
+            }
+            return result
+        } catch (e: InterruptedException) {
+            throw IllegalStateException("检查更新被中断")
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    // Reject non-JSON responses so a proxy error page is not treated as a release list.
+    private fun fetchReleasesFrom(base: String): JSONArray {
+        val connection = NetworkSettings.connection(URL(base + API_RELEASES)).apply {
+            connectTimeout = 6000
+            readTimeout = 6000
+            setRequestProperty("Accept", "application/vnd.github+json")
+        }
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw IllegalStateException("HTTP $code")
+            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            return JSONArray(body)
+        } finally {
+            connection.disconnect()
+        }
     }
 
     fun cacheDir(context: Context): File = File(context.cacheDir, "update")
@@ -251,6 +289,6 @@ object ApkUpdater {
 
     private fun githubMirrors(url: String): List<String> {
         if (!url.contains("github.com", ignoreCase = true)) return emptyList()
-        return API_BASES.filter { it.isNotBlank() }.map { it + url }
+        return RACE_BASES.filter { it.isNotBlank() }.map { it + url }
     }
 }

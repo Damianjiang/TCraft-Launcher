@@ -12,10 +12,12 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import top.tcraft.launcher.terracotta.TerracottaController
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -34,6 +36,10 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         fun onReturnLauncher()
         fun onExitGame()
         fun onMenuVisibility(open: Boolean)
+        // In-game Terracotta multiplayer, like the FCL dialog bound to the game menu.
+        fun onHostRoom(): Boolean
+        fun onJoinRoom(code: String): Boolean
+        fun onLeaveRoom()
     }
 
     var listener: Listener? = null
@@ -46,9 +52,10 @@ class GameMenuView(context: Context) : FrameLayout(context) {
     private val panelColor = Color.argb(244, 26, 25, 22)
     private val ballSize = dp(54)
     private val touchSlop = dp(8).toFloat()
-    private val tabNames = listOf("仪表", "触控", "鼠标", "手柄", "旋转", "终端").map(Lang::translate)
+    private val tabNames = listOf("仪表", "触控", "鼠标", "手柄", "旋转", "联机", "终端").map(Lang::translate)
 
     private val ball: TextView
+    private val scrim: View
     private val panel: LinearLayout
     private val panelScroll: ScrollView
     private val tabBar: LinearLayout
@@ -72,6 +79,10 @@ class GameMenuView(context: Context) : FrameLayout(context) {
     private var startBallY = 0f
     private var dragging = false
     private var menuOpen = false
+    private var panelWidthPx = dp(332)
+    private var drawerDragStartX = 0f
+    private var drawerDragStartY = 0f
+    private var drawerDragging = false
     private var performanceOn = false
     private var mouseGrabbed = false
     private var rotationMode = 0
@@ -94,7 +105,6 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = rounded(panelColor, accent, 16)
         }
         tabBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -106,17 +116,22 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         panelScroll = ScrollView(context).apply {
             isFillViewport = false
             isVerticalScrollBarEnabled = true
+            elevation = dp(12).toFloat()
+            background = rounded(panelColor, accent, 16)
             addView(panel, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            visibility = View.GONE
+            visibility = View.INVISIBLE
         }
+        // FCL-style side drawer: full-height panel slides in from the left edge.
+        scrim = View(context).apply {
+            setBackgroundColor(Color.argb(46, 0, 0, 0))
+            visibility = View.GONE
+            isClickable = true
+            setOnClickListener { hideMenu() }
+        }
+        addView(scrim, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(ball, LayoutParams(ballSize, ballSize))
-        addView(
-            panelScroll,
-            LayoutParams(dp(332), dp(430), Gravity.END or Gravity.BOTTOM).apply {
-                rightMargin = dp(10)
-                bottomMargin = dp(14)
-            }
-        )
+        addView(panelScroll, LayoutParams(dp(332), LayoutParams.MATCH_PARENT, Gravity.START))
+        panelScroll.setOnTouchListener { _, event -> handleDrawerDrag(event) }
         buildPanel()
         ball.setOnTouchListener { view, event -> handleBallTouch(view, event) }
     }
@@ -196,6 +211,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
             2 -> buildMouseTab()
             3 -> buildGamepadTab()
             4 -> buildRotationTab()
+            5 -> buildLinkTab()
             else -> buildTerminalTab()
         }
     }
@@ -312,6 +328,123 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         })
     }
 
+    private fun buildLinkTab() {
+        content.addView(sectionLabel("联机"))
+        val link = LinkStore
+        val snapshot = TerracottaController.snapshot
+        when {
+            link.connected -> {
+                val isHost = link.host
+                content.addView(plainRow(
+                    if (isHost) Lang.translate("房间已创建，等待好友加入")
+                    else Lang.translate("已连接房主，可开始游戏") +
+                        "（" + Lang.translate("服务器 IP 已可粘贴到多人游戏列表") + "）"
+                ))
+                val code = if (isHost) link.roomCode else snapshot.url
+                if (code.isNotBlank()) {
+                    content.addView(codeRow(code))
+                    content.addView(menuRow(if (isHost) "复制联机码" else "复制服务器地址") {
+                        copyLinkCode(code, if (isHost) "联机码" else "服务器地址")
+                    })
+                }
+                content.addView(menuRow(if (isHost) "关闭房间" else "离开房间") {
+                    hideMenu()
+                    listener?.onLeaveRoom()
+                })
+            }
+            link.connecting -> {
+                content.addView(plainRow(link.status.ifBlank { Lang.translate("正在建立联机") }))
+                content.addView(menuRow("取消") {
+                    hideMenu()
+                    listener?.onLeaveRoom()
+                })
+            }
+            else -> {
+                content.addView(menuRow("创建房间") {
+                    val started = listener?.onHostRoom() ?: false
+                    if (!started) {
+                        hideMenu()
+                        android.widget.Toast.makeText(
+                            context,
+                            TerracottaController.lastError
+                                ?: Lang.translate("联机未初始化，请重试"),
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        hideMenu()
+                    }
+                })
+                content.addView(hint(Lang.translate("房主需先在单人游戏中「对局域网开放」。")))
+                content.addView(menuRow("加入房间") { showJoinRoomDialog() })
+            }
+        }
+        content.addView(hint(Lang.translate("首次使用需允许 VPN 权限；联机期间请保持系统通知常驻。")))
+    }
+
+    private fun plainRow(text: String): TextView = TextView(context).apply {
+        this.text = Lang.translate(text)
+        setTextColor(muted)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setPadding(dp(12), dp(4), dp(12), dp(4))
+    }
+
+    private fun codeRow(code: String): TextView = TextView(context).apply {
+        text = code
+        setTextColor(accent)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+        typeface = Typeface.MONOSPACE
+        gravity = Gravity.CENTER
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+        setPadding(dp(10), 0, dp(10), 0)
+        isClickable = true
+        background = rounded(Color.argb(30, 214, 190, 134), Color.TRANSPARENT, 10)
+        setOnClickListener { copyLinkCode(code, "联机码") }
+        contentDescription = Lang.translate("点击复制联机码")
+    }
+
+    private fun copyLinkCode(code: String, label: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("TCraft-Link", code))
+        android.widget.Toast.makeText(
+            context,
+            Lang.translate("已复制") + " " + Lang.translate(label),
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun showJoinRoomDialog() {
+        val input = EditText(context).apply {
+            setHint(Lang.translate("粘贴朋友发给你的联机码"))
+            setSingleLine(true)
+            setTextColor(textColor)
+            setHintTextColor(muted)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            isAllCaps = true
+        }
+        val wrap = FrameLayout(context).apply {
+            setPadding(dp(16), dp(10), dp(16), dp(4))
+            addView(input, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        val dialog = trackDialog(AlertDialog.Builder(context)
+            .setTitle(Lang.translate("加入房间"))
+            .setView(wrap)
+            .setPositiveButton(Lang.translate("加入")) { _, _ ->
+                val ok = listener?.onJoinRoom(input.text.toString().trim()) ?: false
+                if (ok) hideMenu() else {
+                    android.widget.Toast.makeText(
+                        context,
+                        TerracottaController.lastError
+                            ?: Lang.translate("联机码无效或格式不受支持"),
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+            .setNegativeButton(Lang.translate("取消"), null)
+            .create())
+        dialog.show()
+    }
+
     private fun sectionLabel(text: String): TextView = TextView(context).apply {
         this.text = Lang.translate(text)
         setTextColor(accent)
@@ -398,16 +531,56 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         if (menuOpen) return
         menuOpen = true
         panelScroll.visibility = View.VISIBLE
+        panelScroll.translationX = -panelWidthPx.toFloat()
+        panelScroll.animate().translationX(0f).setDuration(220)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        scrim.visibility = View.VISIBLE
         ball.text = "×"
         listener?.onMenuVisibility(true)
+        // Refresh the multiplayer tab so it shows the live Terracotta state.
+        if (selectedTab == 5) rebuildContent()
     }
 
     fun hideMenu() {
         if (!menuOpen) return
         menuOpen = false
-        panelScroll.visibility = View.GONE
+        panelScroll.animate().translationX(-panelWidthPx.toFloat()).setDuration(200)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .withEndAction { panelScroll.visibility = View.INVISIBLE }
+            .start()
+        scrim.visibility = View.GONE
         ball.text = "T"
         listener?.onMenuVisibility(false)
+    }
+
+    // Drag the open drawer to the right to dismiss it, like the FCL side drawer.
+    private fun handleDrawerDrag(event: MotionEvent): Boolean {
+        if (!menuOpen) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                drawerDragStartX = event.x
+                drawerDragStartY = event.y
+                drawerDragging = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = event.x - drawerDragStartX
+                val dy = event.y - drawerDragStartY
+                if (!drawerDragging && abs(dx) > dp(8).toFloat() && abs(dx) > abs(dy)) drawerDragging = true
+                if (drawerDragging) {
+                    panelScroll.animate().cancel()
+                    panelScroll.translationX = (-panelWidthPx + dx).coerceIn(-panelWidthPx.toFloat(), 0f)
+                }
+                return drawerDragging
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (!drawerDragging) return false
+                drawerDragging = false
+                if (panelScroll.translationX > -panelWidthPx * 0.4f) hideMenu()
+                else panelScroll.animate().translationX(0f).setDuration(180).start()
+                return true
+            }
+        }
+        return false
     }
 
     fun isMenuOpen(): Boolean = menuOpen
@@ -473,12 +646,13 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         ballY = ballY.coerceIn(0f, (h - ballSize).toFloat())
         ball.x = ballX
         ball.y = ballY
-        val maxHeight = (h - dp(20)).coerceAtLeast(dp(240))
+        panelWidthPx = min(dp(332), (w * 0.72f).toInt())
         val params = panelScroll.layoutParams
-        if (params.height > maxHeight) {
-            params.height = min(maxHeight, dp(430))
+        if (params.width != panelWidthPx) {
+            params.width = panelWidthPx
             panelScroll.layoutParams = params
         }
+        panelScroll.translationX = -panelWidthPx.toFloat()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

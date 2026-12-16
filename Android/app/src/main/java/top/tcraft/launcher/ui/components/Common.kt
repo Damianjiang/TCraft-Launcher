@@ -241,6 +241,8 @@ fun TclText(
     lineHeight: Float = size * 1.45f,
     decoration: TextDecoration? = null
 ) {
+    @Suppress("UNUSED_VARIABLE")
+    val langRevision = top.tcraft.launcher.Lang.version
     Text(
         text = top.tcraft.launcher.Lang.translate(text),
         modifier = modifier,

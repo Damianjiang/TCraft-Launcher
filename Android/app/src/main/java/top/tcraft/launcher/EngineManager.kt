@@ -94,6 +94,44 @@ object EngineManager {
 
     fun installed(context: Context): Boolean = installedVersion(context) > 0 && dataFile(context).isFile
 
+    fun installedUpdated(context: Context): String {
+        val meta = File(dir(context), META_FILE)
+        if (!meta.isFile) return ""
+        return runCatching {
+            val properties = Properties()
+            meta.inputStream().use { properties.load(it) }
+            properties.getProperty("updated", "").trim()
+        }.getOrDefault("")
+    }
+
+    fun installedBytes(context: Context): Long =
+        dataFile(context).length() + File(dir(context), META_FILE).length()
+
+    // Delete the local dictionary; mirrors the desktop uninstall flow.
+    fun uninstall(context: Context): Boolean {
+        var ok = true
+        val folder = dir(context)
+        try {
+            dataFile(context).delete()
+            File(folder, META_FILE).delete()
+            File(folder, "meta.txt").delete()
+            folder.listFiles()?.forEach { child ->
+                if (child.isFile && child.name.endsWith(".part")) child.delete()
+            }
+            if (folder.isDirectory && folder.listFiles().isNullOrEmpty()) folder.delete()
+        } catch (t: Throwable) {
+            ok = false
+        }
+        if (ok) ok = !dataFile(context).exists()
+        reload()
+        return ok
+    }
+
+    fun resetPrompt() {
+        promptShown = false
+        lastAutoCheck = 0L
+    }
+
     // Whether the install prompt was shown during this launch.
     @Volatile
     var promptShown: Boolean = false

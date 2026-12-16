@@ -48,7 +48,9 @@ object NativeGameLauncher {
     fun isSupported(context: Context): Boolean {
         if (!Build.SUPPORTED_ABIS.any { it == "arm64-v8a" }) return false
         val nativeDir = File(context.applicationInfo.nativeLibraryDir)
-        return File(nativeDir, "libpojavexec.so").isFile && File(nativeDir, "libfcl.so").isFile
+        return File(nativeDir, "libpojavexec.so").isFile &&
+            File(nativeDir, "libfcl.so").isFile &&
+            File(nativeDir, "libpojavexec_awt.so").isFile
     }
 
     fun prepare(context: Context, javaMajor: Int = 21, onProgress: (String) -> Unit = {}): String? =
@@ -124,6 +126,16 @@ object NativeGameLauncher {
             fail(FailCategory.RENDERER_UNAVAILABLE, resolved.reason)
             return
         }
+        if (resolved.renderer != RendererPolicy.GL4ES && !probeRendererLoad(context, spec, resolved)) {
+            val fallback = RendererPolicy.fallback(context, resolved)
+            if (fallback != null) {
+                attempts++
+                beginAttempt(context, spec, fallback)
+            } else {
+                fail(FailCategory.RENDERER_UNAVAILABLE, "内置渲染库无法加载")
+            }
+            return
+        }
 
         val args = runCatching { buildArgs(context, spec, resolved) }.getOrElse { t ->
             val category = if (t is LaunchAbort) t.category else FailCategory.OTHER
@@ -165,6 +177,37 @@ object NativeGameLauncher {
             runCatching { bridge.execute(surface, callback) }
                 .onFailure { fail(FailCategory.OTHER, it.message ?: it.javaClass.simpleName) }
         } ?: fail(FailCategory.OTHER, "游戏只能在 Activity 中启动")
+    }
+
+    private fun probeRendererLoad(
+        context: Context,
+        spec: Spec,
+        resolved: RendererPolicy.ResolvedRenderer
+    ): Boolean {
+        val lib = File(context.applicationInfo.nativeLibraryDir, resolved.glName)
+        if (!lib.isFile) return false
+        return runCatching {
+            val bridge = FCLBridge()
+            bridge.setThread(Thread.currentThread())
+            bridge.setLogPath(spec.logPath)
+            val lwjglNatives = File(context.filesDir, "runtime/lwjgl/natives")
+            val versionNatives = File(File(spec.gameRoot, "versions/${spec.version}"), "natives")
+            val libPath = JavaRuntime.libraryPath(
+                context,
+                spec.javaPath,
+                lwjglNatives,
+                listOf(versionNatives, File(context.applicationInfo.nativeLibraryDir))
+            )
+            bridge.setLdLibraryPath(libPath)
+            if (resolved.isMg) {
+                bridge.setenv("LIBGL_ES", "3")
+                bridge.setenv("LIBGL_EGL", resolved.eglName)
+                bridge.setenv("MG_DIR_PATH", MobileGluesConfig.prepare(context).absolutePath)
+            } else {
+                bridge.setenv("LIBGL_ES", "2")
+            }
+            bridge.dlopen(lib.absolutePath) != 0L
+        }.getOrDefault(false)
     }
 
     private fun runGame(
@@ -240,7 +283,9 @@ object NativeGameLauncher {
             bridge.receiveLog("Env: POJAV_RENDERER=${resolved.pojavId} POJAVEXEC_EGL=${resolved.eglName} SDL_OPENGL=${resolved.glName}\n")
 
             openJreLibraries(bridge, layout)
-            openGraphicsLibraries(bridge, nativeDir, resolved.glName)
+            if (!openGraphicsLibraries(bridge, nativeDir, resolved.glName)) {
+                throw LaunchAbort(FailCategory.RENDERER_UNAVAILABLE, "内置渲染库无法加载")
+            }
 
             bridge.chdir(spec.dataRoot)
             bridge.setupExitTrap(bridge)
@@ -274,13 +319,25 @@ object NativeGameLauncher {
     }
 
     // Sound engine first, then the renderer GL library; remaining bundled support libs follow.
-    private fun openGraphicsLibraries(bridge: FCLBridge, nativeDir: String, glName: String) {
+    private fun openGraphicsLibraries(bridge: FCLBridge, nativeDir: String, glName: String): Boolean {
         val native = File(nativeDir)
+        var rendererLoaded = false
         listOf("libopenal.so", glName, "libawt_xawt.so", "libawt_headless.so", "libjnidispatch.so", "libandroidnsbypass.so")
             .forEach { name ->
                 val lib = File(native, name)
-                if (lib.isFile) runCatching { bridge.dlopen(lib.absolutePath) }
+                if (lib.isFile) {
+                    val handle = runCatching { bridge.dlopen(lib.absolutePath) }.getOrDefault(0L)
+                    if (name == glName) {
+                        rendererLoaded = handle != 0L
+                        bridge.receiveLog(
+                            "Renderer library $name: ${if (rendererLoaded) "loaded" else "load failed"}\n"
+                        )
+                    }
+                } else if (name == glName) {
+                    bridge.receiveLog("Renderer library missing: $name\n")
+                }
             }
+        return rendererLoaded
     }
 
     private fun resolveBundledLib(nativeDir: String, libName: String): String {
@@ -302,8 +359,8 @@ object NativeGameLauncher {
         val libJava = layout?.let { File(it.libDir, "libjava.so") }
         val libJvm = layout?.let { File(it.jvmDir, "libjvm.so") }
         val requiredNative = listOf(
-            "libpojavexec.so", "libfcl.so", "libopenal.so", resolved.glName, resolved.eglName
-        )
+            "libpojavexec.so", "libfcl.so", "libopenal.so", resolved.glName
+        ) + if (resolved.eglName != RendererPolicy.SYSTEM_EGL) listOf(resolved.eglName) else emptyList()
         val missingNative = requiredNative.filter { !File(nativeDir, it).isFile }
         val lines = listOf(
             "--- 启动自检 ---",
@@ -313,6 +370,7 @@ object NativeGameLauncher {
             "libjava.so: ${libJava?.isFile ?: false}  libjvm.so: ${libJvm?.isFile ?: false}",
             "原生目录: $nativeDir",
             "缺失原生库: ${if (missingNative.isEmpty()) "无" else missingNative.joinToString("、")}",
+            "渲染器库: ${resolved.glName} (存在=${File(nativeDir, resolved.glName).isFile})",
             "渲染器: ${RendererPolicy.label(resolved.renderer)}  ID=${resolved.pojavId}  EGL=${resolved.eglName}  GL=${resolved.glName}",
             "渲染器降级: ${resolved.downgraded}  原因: ${resolved.reason ?: "无"}",
             "启动参数条数: ${args.size}"

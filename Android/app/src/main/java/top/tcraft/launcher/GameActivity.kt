@@ -181,12 +181,38 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
                 menuView.setCrashAvailable(GameErrorReporter.latestReport(this@GameActivity, instance) != null)
             }
         }
+
+        override fun onHostRoom(): Boolean {
+            val playerName = AccountStore.current?.name ?: "TCraftPlayer"
+            val controller = top.tcraft.launcher.terracotta.TerracottaController
+            if (!controller.initialized) return false
+            controller.beginHost(this@GameActivity, playerName)
+            return true
+        }
+
+        override fun onJoinRoom(code: String): Boolean {
+            val playerName = AccountStore.current?.name ?: "TCraftPlayer"
+            return top.tcraft.launcher.terracotta.TerracottaController.beginGuest(this@GameActivity, code, playerName)
+        }
+
+        override fun onLeaveRoom() {
+            top.tcraft.launcher.terracotta.TerracottaController.stop(this@GameActivity)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == top.tcraft.launcher.terracotta.TerracottaController.REQUEST_VPN) {
+            top.tcraft.launcher.terracotta.TerracottaController.onVpnResult(resultCode == RESULT_OK)
+        }
     }
 
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         LauncherPrefs.init(this)
+        Lang.reloadFromPrefs()
         AccountStore.init(this)
         lookSensitivity = (LauncherPrefs.settingInt("LaunchLookSensitivity", 100).coerceIn(25, 300)) / 100f
         InstanceConfig.init(this)

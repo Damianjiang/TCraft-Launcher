@@ -1,12 +1,11 @@
 package top.tcraft.launcher.ui.components
 
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,69 +42,25 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.PickaxeStage
-import top.tcraft.launcher.ui.theme.FluentOut3
 import top.tcraft.launcher.ui.theme.TclColors
-
-private val JfxEaseIn = CubicBezierEasing(0.42f, 0f, 1f, 1f)
-private val JfxEaseOut = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 
 private class Motion(val angle: Float, val debris: Float, val flash: Float)
 
+// One frame-synced linear time loop drives the shared piecewise motion, matching the View renderer
 @Composable
 private fun rememberPickaxeMotion(animated: Boolean): Motion {
     if (!animated) return Motion(PickaxeStage.REST_ANGLE, 0f, 0f)
-    val transition = rememberInfiniteTransition(label = "tclLoading")
-    val angle by transition.animateFloat(
-        initialValue = PickaxeStage.REST_ANGLE,
-        targetValue = PickaxeStage.REST_ANGLE,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = PickaxeStage.CYCLE_MS.toInt()
-                PickaxeStage.REST_ANGLE at 0 using LinearEasing
-                PickaxeStage.REST_ANGLE at PickaxeStage.REST_MS.toInt() using LinearEasing
-                PickaxeStage.STRIKE_ANGLE at PickaxeStage.STRIKE_MS.toInt() using JfxEaseIn
-                PickaxeStage.LIFT_ANGLE at PickaxeStage.LIFT_MS.toInt() using JfxEaseOut
-                PickaxeStage.REST_ANGLE at PickaxeStage.CYCLE_MS.toInt() using FluentOut3
-            },
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pickaxeSwing"
-    )
-    // Debris bursts on impact and fades out from the strike frame
-    val debris by transition.animateFloat(
+    val transition = rememberInfiniteTransition(label = "tclPickaxe")
+    val t by transition.animateFloat(
         initialValue = 0f,
-        targetValue = 0f,
+        targetValue = PickaxeStage.CYCLE_MS,
         animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = PickaxeStage.CYCLE_MS.toInt()
-                0f at 0
-                0f at PickaxeStage.STRIKE_MS.toInt()
-                0.04f at PickaxeStage.STRIKE_MS.toInt() + 16
-                1f at PickaxeStage.STRIKE_MS.toInt() + PickaxeStage.DEBRIS_MS.toInt()
-                0f at PickaxeStage.STRIKE_MS.toInt() + PickaxeStage.DEBRIS_MS.toInt() + 40
-                0f at PickaxeStage.CYCLE_MS.toInt()
-            },
+            animation = tween(PickaxeStage.CYCLE_MS.toInt(), easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "pickaxeDebris"
+        label = "tclPickaxeTime"
     )
-    val flash by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = PickaxeStage.CYCLE_MS.toInt()
-                0f at 0
-                0f at PickaxeStage.STRIKE_MS.toInt()
-                1f at PickaxeStage.STRIKE_MS.toInt() + 30
-                0f at PickaxeStage.STRIKE_MS.toInt() + 150
-                0f at PickaxeStage.CYCLE_MS.toInt()
-            },
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pickaxeFlash"
-    )
-    return Motion(angle, debris, flash)
+    return Motion(PickaxeStage.angleAt(t), PickaxeStage.debrisAt(t), PickaxeStage.flashAt(t))
 }
 
 @Composable

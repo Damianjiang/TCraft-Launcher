@@ -191,7 +191,7 @@ fun PluginManagerPage(
 
 private fun docsUrl(): String {
     val base = top.tcraft.launcher.LauncherPrefs.DOCS_URL
-    return base + when (Lang.mode) {
+    return base + when (Lang.activeMode()) {
         1 -> "en/"
         2 -> "zh-tw/"
         else -> ""

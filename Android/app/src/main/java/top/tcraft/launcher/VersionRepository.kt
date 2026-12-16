@@ -665,9 +665,9 @@ object VersionRepository {
 
     private fun downloadThreads(): Int {
         if (LauncherPrefs.settingInt("SystemDownloadMode", 0) == 1) return 1
-        val configured = LauncherPrefs.settingString("SystemMaxThreads", "16").toIntOrNull() ?: 16
+        val configured = LauncherPrefs.settingString("SystemMaxThreads", "32").toIntOrNull() ?: 32
         val lowMemory = LauncherPrefs.appContext?.let { LauncherPerformance.lowMemory(it) } ?: false
-        return if (lowMemory) configured.coerceIn(1, 4) else configured.coerceIn(1, 32)
+        return if (lowMemory) configured.coerceIn(1, 8) else configured.coerceIn(1, 64)
     }
 
     private suspend fun downloadBatch(

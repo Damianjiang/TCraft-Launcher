@@ -60,19 +60,24 @@ object Downloader {
         val candidates = (listOf(url) + mirrors).filter { it.isNotBlank() }.distinct()
         var lastError: Exception? = null
         val job = currentCoroutineContext()[Job]
+        val part = File(target.absolutePath + ".part")
         for (candidate in candidates) {
             checkCancelled(isCancelled)
             if (job != null && !job.isActive) throw kotlinx.coroutines.CancellationException("已取消")
-            val probe = runCatching { probe(candidate, timeoutMs) }.getOrNull() ?: continue
             val tracker = SpeedTracker()
             try {
-                downloadFromSource(probe, target, tracker, isCancelled, onProgress)
+                if (part.isFile && part.length() > 0L) {
+                    val probe = runCatching { probe(candidate, timeoutMs) }.getOrNull() ?: continue
+                    downloadFromSource(probe, part, target, tracker, isCancelled, onProgress)
+                } else {
+                    downloadFresh(candidate, part, target, tracker, isCancelled, onProgress, timeoutMs)
+                }
                 verifySha256(target, expectedSha256)
                 return
             } catch (e: Exception) {
                 lastError = e
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                runCatching { File(target.absolutePath + ".part").delete() }
+                runCatching { part.delete() }
             }
         }
         throw lastError ?: IllegalStateException("下载失败")
@@ -105,25 +110,79 @@ object Downloader {
         }
     }
 
+    private suspend fun downloadFresh(
+        url: String,
+        part: File,
+        target: File,
+        tracker: SpeedTracker,
+        isCancelled: () -> Boolean,
+        onProgress: (Progress) -> Unit,
+        timeoutMs: Int
+    ) {
+        target.parentFile?.mkdirs()
+        runCatching { part.delete() }
+        var connection: HttpURLConnection? = null
+        var total = -1L
+        try {
+            connection = NetworkSettings.connection(URL(url)).apply {
+                if (timeoutMs > 0) {
+                    connectTimeout = timeoutMs
+                    readTimeout = timeoutMs
+                }
+                setRequestProperty("Accept-Encoding", "identity")
+            }
+            val code = connection.responseCode
+            if (code !in 200..299) throw IllegalStateException("HTTP $code")
+            total = connection.contentLengthLong
+            val links = if (total >= MIN_SEGMENT_BYTES) segmentCount(total) else 1
+            if (links > 1) {
+                connection.disconnect()
+                connection = null
+                try {
+                    downloadSegmented(Probe(url, total, true), part, 0L, links, tracker, isCancelled, onProgress)
+                } catch (e: RangeUnsupported) {
+                    rangeUnsupported[URL(url).host] = true
+                    downloadSingle(Probe(url, total, false), part, 0L, tracker, isCancelled, onProgress)
+                }
+            } else {
+                downloadSingle(
+                    Probe(url, total, false),
+                    part,
+                    0L,
+                    tracker,
+                    isCancelled,
+                    onProgress,
+                    initial = connection
+                )
+                connection = null
+            }
+        } finally {
+            connection?.disconnect()
+        }
+        finishPart(part, target, total)
+    }
+
     private suspend fun downloadFromSource(
         probe: Probe,
+        part: File,
         target: File,
         tracker: SpeedTracker,
         isCancelled: () -> Boolean,
         onProgress: (Progress) -> Unit
     ) {
         target.parentFile?.mkdirs()
-        val part = File(target.absolutePath + ".part")
         val resume = if (part.isFile) part.length() else 0L
         val useRange = probe.supportsRange && probe.total >= MIN_SEGMENT_BYTES
         if (useRange) {
+            // A cancelled segment run can leave holes, so its length cannot be trusted.
+            runCatching { part.delete() }
             val links = segmentCount(probe.total)
             runCatching {
-                downloadSegmented(probe, part, resume, links, tracker, isCancelled, onProgress)
+                downloadSegmented(probe, part, 0L, links, tracker, isCancelled, onProgress)
             }.getOrElse { error ->
                 if (error is RangeUnsupported) {
                     rangeUnsupported[URL(probe.url).host] = true
-                    downloadSingle(probe, part, resume, tracker, isCancelled, onProgress)
+                    downloadSingle(probe, part, 0L, tracker, isCancelled, onProgress)
                 } else {
                     throw error
                 }
@@ -131,7 +190,12 @@ object Downloader {
         } else {
             downloadSingle(probe, part, resume, tracker, isCancelled, onProgress)
         }
+        finishPart(part, target, probe.total)
+    }
+
+    private fun finishPart(part: File, target: File, total: Long) {
         if (part.length() <= 0L) throw IllegalStateException("下载内容为空")
+        if (total > 0L && part.length() != total) throw IllegalStateException("文件长度不一致")
         if (target.exists()) target.delete()
         if (!part.renameTo(target)) {
             part.copyTo(target, overwrite = true)
@@ -184,19 +248,21 @@ object Downloader {
     ) {
         var connection: HttpURLConnection? = null
         var attempts = 0
+        var written = 0L
         while (true) {
             checkCancelled(isCancelled)
             try {
+                val from = localStart + written
                 connection = NetworkSettings.connection(URL(url)).apply {
-                    setRequestProperty("Range", "bytes=$localStart-$end")
+                    setRequestProperty("Range", "bytes=$from-$end")
                     setRequestProperty("Accept-Encoding", "identity")
                 }
                 val code = connection.responseCode
                 if (code == 200) throw RangeUnsupported()
                 if (code != 206) throw IllegalStateException("HTTP $code")
-                var remain = end - localStart + 1
+                var remain = end - from + 1
                 RandomAccessFile(part, "rw").use { raf ->
-                    raf.seek(localStart)
+                    raf.seek(from)
                     connection.inputStream.use { input ->
                         val buffer = ByteArray(BUFFER_SIZE)
                         while (remain > 0L) {
@@ -205,6 +271,7 @@ object Downloader {
                             if (count < 0) break
                             raf.write(buffer, 0, count)
                             remain -= count
+                            written += count
                             NetThrottle.throttle(count)
                             onBytes(count.toLong())
                         }
@@ -217,6 +284,7 @@ object Downloader {
                 throw e
             } catch (e: Exception) {
                 connection?.disconnect()
+                connection = null
                 attempts++
                 if (attempts >= RETRY_PER_SOURCE) throw e
                 runCatching { Thread.sleep(300L + attempts * 500L) }
@@ -230,18 +298,21 @@ object Downloader {
         resumeIn: Long,
         tracker: SpeedTracker,
         isCancelled: () -> Boolean,
-        onProgress: (Progress) -> Unit
+        onProgress: (Progress) -> Unit,
+        initial: HttpURLConnection? = null
     ) {
         var resume = resumeIn
-        var connection: HttpURLConnection? = null
+        var connection: HttpURLConnection? = initial
         var attempts = 0
         val lastReport = AtomicLong(0L)
         while (true) {
             checkCancelled(isCancelled)
             try {
-                connection = NetworkSettings.connection(URL(probe.url)).apply {
-                    if (resume > 0L) setRequestProperty("Range", "bytes=$resume-")
-                    setRequestProperty("Accept-Encoding", "identity")
+                if (connection == null) {
+                    connection = NetworkSettings.connection(URL(probe.url)).apply {
+                        if (resume > 0L) setRequestProperty("Range", "bytes=$resume-")
+                        setRequestProperty("Accept-Encoding", "identity")
+                    }
                 }
                 val code = connection.responseCode
                 if (code !in 200..299) throw IllegalStateException("HTTP $code")
@@ -276,8 +347,11 @@ object Downloader {
                 return
             } catch (e: Exception) {
                 connection?.disconnect()
+                connection = null
                 attempts++
                 if (attempts >= RETRY_PER_SOURCE) throw e
+                // Keep the bytes already on disk so the retry resumes instead of restarting.
+                resume = if (part.isFile) part.length() else 0L
                 runCatching { Thread.sleep(300L + attempts * 500L) }
             }
         }
@@ -327,9 +401,9 @@ object Downloader {
 
     private fun configuredThreads(): Int {
         if (LauncherPrefs.settingInt("SystemDownloadMode", 0) == 1) return 1
-        val configured = LauncherPrefs.settingString("SystemMaxThreads", "16").toIntOrNull() ?: 16
+        val configured = LauncherPrefs.settingString("SystemMaxThreads", "32").toIntOrNull() ?: 32
         val lowMemory = LauncherPrefs.appContext?.let { LauncherPerformance.lowMemory(it) } ?: false
-        return if (lowMemory) configured.coerceIn(1, 4) else configured.coerceIn(1, 32)
+        return if (lowMemory) configured.coerceIn(1, 8) else configured.coerceIn(1, 64)
     }
 
     private fun report(

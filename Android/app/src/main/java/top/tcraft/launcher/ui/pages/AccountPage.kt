@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import top.tcraft.launcher.Lang
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -657,7 +658,7 @@ private fun PlatformAccountsDialog(
                 Box(Modifier.fillMaxWidth().height(2.dp).background(TclColors.AccentDark))
                 Column(Modifier.fillMaxWidth().padding(start = 7.dp, end = 7.dp, top = 15.dp)) {
                     TclText(
-                        "当前平台：${platformLabel(server)}。这里列出已添加的第三方账户，点击即可切换启动账户。",
+                        "当前平台：${Lang.translate(platformLabel(server))}。这里列出已添加的第三方账户，点击即可切换启动账户。",
                         12f,
                         TclColors.TextSecondary,
                         lineHeight = 17f

@@ -5,19 +5,19 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,7 +40,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -49,7 +52,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.tcraft.launcher.BuildConfig
 import top.tcraft.launcher.DownloadMonitor
 import top.tcraft.launcher.GameLauncher
 import top.tcraft.launcher.GamePaths
@@ -61,16 +63,23 @@ import top.tcraft.launcher.NativeGameLauncher
 import top.tcraft.launcher.R
 import top.tcraft.launcher.RendererPolicy
 import top.tcraft.launcher.StorageAccess
+import top.tcraft.launcher.ui.components.DialogTitle
 import top.tcraft.launcher.ui.components.DividerLine
+import top.tcraft.launcher.ui.components.GlassCard
+import top.tcraft.launcher.ui.components.PageHeader
 import top.tcraft.launcher.ui.components.TclButton
 import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclIcon
-import top.tcraft.launcher.ui.components.TclLoading
+import top.tcraft.launcher.ui.components.TclIconButton
+import top.tcraft.launcher.ui.components.TclLanguageChips
 import top.tcraft.launcher.ui.components.TclPic
 import top.tcraft.launcher.ui.components.TclProgress
 import top.tcraft.launcher.ui.components.TclRadio
 import top.tcraft.launcher.ui.components.TclText
+import top.tcraft.launcher.ui.theme.BackOut2
+import top.tcraft.launcher.ui.theme.FluentOut2
 import top.tcraft.launcher.ui.theme.TclColors
+import top.tcraft.launcher.ui.theme.animDuration
 import kotlin.math.roundToInt
 
 private const val STEP_PERMISSION = 0
@@ -78,7 +87,7 @@ private const val STEP_RUNTIME = 1
 private const val STEP_COUNT = 2
 
 @Composable
-fun FirstRunSetup(onFinished: () -> Unit) {
+fun FirstRunSetup(onFinished: () -> Unit, onLanguage: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val selected = InstanceStore.selected
@@ -165,6 +174,11 @@ fun FirstRunSetup(onFinished: () -> Unit) {
             onFinished()
             return
         }
+        if (!RendererPolicy.isBuiltInAvailable(context, renderer)) {
+            runtimeError = "内置渲染器缺失，请重新安装启动器"
+            runtimeMessage = "环境检查未通过"
+            return
+        }
         runtimeBusy = true
         runtimeStarted = true
         runtimeProgress = 0f
@@ -200,71 +214,38 @@ fun FirstRunSetup(onFinished: () -> Unit) {
     val overlayVisible = runtimeBusy || installingJava != 0
     BackHandler(enabled = overlayVisible) { }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(TclColors.DialogBg)) {
-        val compact = maxWidth < 600.dp
-        Row(
-            Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-        ) {
-            if (!compact) {
-                SetupRail(step)
-                Box(Modifier.width(1.dp).fillMaxHeight().background(TclColors.Line))
-            }
-
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = if (compact) 14.dp else 22.dp,
-                            end = if (compact) 14.dp else 22.dp,
-                            top = 16.dp,
-                            bottom = 13.dp
-                        ),
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        TclText(
-                            when (step) {
-                                STEP_PERMISSION -> Lang.translate("访问权限")
-                                else -> Lang.translate("运行环境")
-                            },
-                            19f,
-                            TclColors.Text,
-                            FontWeight.Bold,
-                            lineHeight = 24f
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        TclText(
-                            when (step) {
-                                STEP_PERMISSION -> Lang.translate("确认 TCraft 能读写游戏目录")
-                                else -> Lang.translate("检查设备架构、Java 与图形后端")
-                            },
-                            10.5f,
-                            TclColors.TextTertiary,
-                            lineHeight = 15f
-                        )
-                    }
-                    TclText("${step + 1} / $STEP_COUNT", 10f, TclColors.TextTertiary, maxLines = 1)
-                }
-                DividerLine()
+    BoxWithConstraints(Modifier.fillMaxSize().background(TclColors.bodyBrush)) {
+        val compact = maxWidth < 400.dp
+        val narrow = maxWidth < 600.dp
+        val edge = if (narrow) 14.dp else 28.dp
+        Row(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(1f).fillMaxSize()) {
+                SetupTopBar(step, onLanguage)
 
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     Column(
                         Modifier
                             .align(Alignment.TopCenter)
-                            .widthIn(max = 720.dp)
+                            .widthIn(max = 820.dp)
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
                             .padding(
-                                start = if (compact) 14.dp else 22.dp,
-                                end = if (compact) 14.dp else 22.dp,
-                                top = 12.dp,
-                                bottom = 18.dp
+                                start = edge,
+                                end = edge,
+                                top = if (narrow) 16.dp else 22.dp,
+                                bottom = 26.dp
                             )
                     ) {
+                        PageHeader(
+                            when (step) {
+                                STEP_PERMISSION -> "访问权限"
+                                else -> "运行环境"
+                            },
+                            when (step) {
+                                STEP_PERMISSION -> "确认 TCraft 能读写游戏目录"
+                                else -> "检查设备架构、Java 与图形后端"
+                            }
+                        )
                         when (step) {
                             STEP_PERMISSION -> PermissionStep(
                                 storageGranted = storageGranted,
@@ -353,34 +334,30 @@ fun FirstRunSetup(onFinished: () -> Unit) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .background(TclColors.DialogBg)
-                        .padding(horizontal = if (compact) 10.dp else 18.dp, vertical = 10.dp),
+                        .navigationBarsPadding()
+                        .padding(horizontal = edge, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (step == STEP_PERMISSION) {
-                        TclButton(Lang.translate("刷新状态"), TclButtonType.Normal, Modifier.height(32.dp)) {
+                        TclButton(Lang.translate("刷新状态"), TclButtonType.Normal) {
                             refreshPermissions(showFeedback = true)
                         }
                     } else {
-                        TclButton(Lang.translate("上一步"), TclButtonType.Normal, Modifier.height(32.dp), enabled = !runtimeBusy) {
+                        TclButton(Lang.translate("上一步"), TclButtonType.Normal, enabled = !runtimeBusy) {
                             step = (step - 1).coerceAtLeast(STEP_PERMISSION)
                         }
                     }
-                    Spacer(Modifier.width(12.dp))
-                    TclText("${step + 1} / $STEP_COUNT", 10f, TclColors.TextTertiary, maxLines = 1)
                     Spacer(Modifier.weight(1f))
                     TclButton(
                         Lang.translate("忽略"),
                         TclButtonType.Normal,
-                        Modifier.height(32.dp),
                         enabled = !runtimeBusy
                     ) { onFinished() }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(10.dp))
                     when (step) {
                         STEP_PERMISSION -> TclButton(
                             Lang.translate("下一步"),
-                            TclButtonType.Normal,
-                            Modifier.height(32.dp)
+                            TclButtonType.Theme
                         ) {
                             refreshPermissions()
                             step = STEP_RUNTIME
@@ -391,8 +368,7 @@ fun FirstRunSetup(onFinished: () -> Unit) {
                                 preparedRenderer == renderer
                             TclButton(
                                 if (runtimeBusy) Lang.translate("正在准备…") else if (done) Lang.translate("完成") else Lang.translate("下一步"),
-                                TclButtonType.Normal,
-                                Modifier.height(32.dp),
+                                TclButtonType.Theme,
                                 enabled = !runtimeBusy && installingJava == 0 && nativeSupported
                             ) {
                                 prepareRuntime()
@@ -404,14 +380,24 @@ fun FirstRunSetup(onFinished: () -> Unit) {
         }
 
         if (overlayVisible) {
-            RuntimeProgressOverlay(runtimeMessage, runtimeProgress)
+            RuntimeProgressDialog(
+                title = if (installingJava != 0) "正在安装 Java $installingJava" else "正在准备运行环境",
+                message = runtimeMessage,
+                progress = runtimeProgress,
+                compact = compact
+            )
         }
     }
 }
 
 @Composable
-private fun RuntimeProgressOverlay(message: String, progress: Float) {
-    val interaction = remember { MutableInteractionSource() }
+private fun RuntimeProgressDialog(
+    title: String,
+    message: String,
+    progress: Float,
+    compact: Boolean
+) {
+    val cardInteraction = remember { MutableInteractionSource() }
     var stats by remember { mutableStateOf(DownloadMonitor.snapshot()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -420,61 +406,96 @@ private fun RuntimeProgressOverlay(message: String, progress: Float) {
         }
     }
     val downloading = stats.active > 0 && stats.total > 0L
-    val target = if (downloading) stats.percent else progress.coerceIn(0f, 1f)
     val shown by animateFloatAsState(
-        targetValue = target,
+        targetValue = progress.coerceIn(0f, 1f),
         animationSpec = tween(420, easing = LinearEasing),
         label = "runtimeProgress"
     )
-    val shape = RoundedCornerShape(20.dp)
-    Box(
+    val mask = remember { Animatable(0f) }
+    val cardAlpha = remember { Animatable(0f) }
+    val cardY = remember { Animatable(40f) }
+    val cardRotate = remember { Animatable(-4f) }
+    LaunchedEffect(Unit) {
+        launch {
+            mask.animateTo(
+                0.353f,
+                tween(animDuration(200, LauncherPrefs.animSpeed), easing = LinearEasing)
+            )
+        }
+        delay(animDuration(60, LauncherPrefs.animSpeed).toLong())
+        launch {
+            cardAlpha.animateTo(
+                1f,
+                tween(animDuration(120, LauncherPrefs.animSpeed), easing = LinearEasing)
+            )
+        }
+        launch {
+            cardY.animateTo(0f, tween(animDuration(300, LauncherPrefs.animSpeed), easing = BackOut2))
+        }
+        launch {
+            cardRotate.animateTo(0f, tween(animDuration(300, LauncherPrefs.animSpeed), easing = FluentOut2))
+        }
+    }
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.58f))
-            .clickable(interactionSource = interaction, indication = null) { },
+            .background(Color.Black.copy(alpha = mask.value))
+            .clickable(interactionSource = cardInteraction, indication = null) {},
         contentAlignment = Alignment.Center
     ) {
+        val cardMaxHeight = minOf(maxHeight - if (compact) 16.dp else 24.dp, 620.dp)
         Column(
             Modifier
-                .widthIn(max = 430.dp)
-                .fillMaxWidth(0.88f)
-                .clip(shape)
-                .background(TclColors.cardBrush)
-                .border(1.dp, TclColors.CardBorder, shape)
-                .padding(22.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TclLoading(size = 44.dp)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    TclText(
-                        Lang.translate("正在准备运行环境"),
-                        15f,
-                        TclColors.Text,
-                        FontWeight.Bold,
-                        maxLines = 1
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    TclText(
-                        Lang.translate(message).ifBlank { Lang.translate("下载中") },
-                        10.5f,
-                        TclColors.TextSecondary,
-                        maxLines = 2,
-                        lineHeight = 15f
-                    )
+                .widthIn(max = 410.dp)
+                .fillMaxWidth(if (compact) 0.96f else 0.92f)
+                .heightIn(max = cardMaxHeight)
+                .graphicsLayer {
+                    alpha = cardAlpha.value
+                    translationY = cardY.value * density
+                    rotationZ = cardRotate.value
+                    transformOrigin = TransformOrigin(0f, 0.5f)
                 }
-                Spacer(Modifier.width(10.dp))
+                .shadow(
+                    20.dp,
+                    RoundedCornerShape(7.dp),
+                    ambientColor = TclColors.Text.copy(alpha = 0.8f),
+                    spotColor = TclColors.Text.copy(alpha = 0.8f)
+                )
+                .clip(RoundedCornerShape(7.dp))
+                .background(TclColors.DialogBg)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    start = if (compact) 14.dp else 22.dp,
+                    end = if (compact) 14.dp else 22.dp,
+                    top = if (compact) 16.dp else 22.dp,
+                    bottom = if (compact) 14.dp else 18.dp
+                )
+        ) {
+            DialogTitle(title)
+            Spacer(Modifier.height(14.dp))
+            TclText(
+                Lang.translate(message).ifBlank { Lang.translate("正在下载") },
+                12.5f,
+                TclColors.TextSecondary,
+                maxLines = 2,
+                lineHeight = 18f
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TclProgress(shown, Modifier.weight(1f))
+                Spacer(Modifier.width(12.dp))
                 TclText(
                     "${(shown * 100).roundToInt()}%",
-                    24f,
+                    13f,
                     TclColors.Accent,
                     FontWeight.Bold,
                     maxLines = 1
                 )
             }
-            Spacer(Modifier.height(16.dp))
-            TclProgress(shown, Modifier.fillMaxWidth())
             Spacer(Modifier.height(14.dp))
+            DividerLine()
+            Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth()) {
                 RuntimeStat(
                     Lang.translate("速度"),
@@ -496,7 +517,7 @@ private fun RuntimeProgressOverlay(message: String, progress: Float) {
                     Modifier.weight(0.7f)
                 )
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             TclText(
                 Lang.translate("安装完成前请勿退出应用。"),
                 10f,
@@ -517,88 +538,51 @@ private fun RuntimeStat(label: String, value: String, modifier: Modifier = Modif
 }
 
 @Composable
-private fun SetupSection(title: String, content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
+private fun SetupTopBar(step: Int, onLanguage: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(bottom = 12.dp)
-            .clip(shape)
-            .background(TclColors.cardBrush)
-            .border(1.dp, TclColors.CardBorder, shape)
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .background(TclColors.titleBrush)
+            .statusBarsPadding()
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .width(3.dp)
-                    .height(12.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(TclColors.Accent)
-            )
-            Spacer(Modifier.width(8.dp))
-            TclText(title, 12.5f, TclColors.Text, FontWeight.Bold, maxLines = 1)
-        }
-        Spacer(Modifier.height(10.dp))
-        content()
-    }
-}
-
-@Composable
-private fun SetupRail(step: Int) {
-    Column(
-        Modifier
-            .width(152.dp)
-            .fillMaxHeight()
-            .padding(start = 16.dp, end = 14.dp, top = 16.dp, bottom = 14.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TclPic(R.drawable.logo, 24.dp)
-            Spacer(Modifier.width(8.dp))
-            Column {
-                TclText("TCraft", 14f, TclColors.Text, FontWeight.Bold, maxLines = 1)
-                TclText(Lang.translate("初始设置"), 9.5f, TclColors.TextTertiary, maxLines = 1)
-            }
-        }
-        Spacer(Modifier.height(24.dp))
-        SetupRailItem(1, Lang.translate("访问权限"), step == STEP_PERMISSION)
-        SetupRailItem(2, Lang.translate("运行环境"), step == STEP_RUNTIME)
-        Spacer(Modifier.weight(1f))
-        TclText("v${BuildConfig.VERSION_NAME}", 9f, TclColors.TextFaint, maxLines = 1)
-    }
-}
-
-@Composable
-private fun SetupRailItem(index: Int, title: String, active: Boolean) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(48.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
+        Row(
             Modifier
-                .width(2.dp)
-                .height(26.dp)
-                .background(if (active) TclColors.Accent else Color.Transparent)
-        )
-        Spacer(Modifier.width(10.dp))
-        Column {
+                .fillMaxWidth()
+                .height(LauncherPrefs.titleBarHeight.dp)
+                .padding(start = 19.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TclPic(R.drawable.logo, 24.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                TclText("TCraft", 14f, Color.White, FontWeight.Bold, lineHeight = 18f, maxLines = 1)
+                TclText(
+                    Lang.translate("初始设置"),
+                    9.5f,
+                    Color.White.copy(alpha = 0.72f),
+                    lineHeight = 12f,
+                    maxLines = 1
+                )
+            }
+            TclIconButton(TclIcons.languages, 26.dp, 15.dp, Color.White, onClick = onLanguage)
+            Spacer(Modifier.width(10.dp))
             TclText(
-                "0$index",
-                8.5f,
-                if (active) TclColors.Accent else TclColors.TextFaint,
-                maxLines = 1
-            )
-            TclText(
-                title,
-                12.5f,
-                if (active) TclColors.Text else TclColors.TextSecondary,
-                if (active) FontWeight.Bold else FontWeight.Normal,
+                "${step + 1} / $STEP_COUNT",
+                10.5f,
+                Color.White.copy(alpha = 0.86f),
                 maxLines = 1
             )
         }
     }
+}
+
+@Composable
+private fun SetupSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    GlassCard(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        title = title,
+        content = content
+    )
 }
 
 @Composable
@@ -608,7 +592,17 @@ private fun PermissionStep(
     onStorage: () -> Unit,
     onNotification: () -> Unit
 ) {
-    SetupSection(Lang.translate("访问权限")) {
+    SetupSection(Lang.translate("界面语言")) {
+        TclText(
+            Lang.translate("默认跟随系统语言；如果界面显示不正常，可在这里手动选择。"),
+            10.5f,
+            TclColors.TextTertiary,
+            lineHeight = 15f
+        )
+        Spacer(Modifier.height(8.dp))
+        TclLanguageChips()
+    }
+    SetupSection(Lang.translate("存储与通知")) {
         TclText(
             Lang.translate("授权后，新实例会写入共享目录；未授权则退回应用私有目录，之后可在设置中更改。"),
             11f,
@@ -718,7 +712,7 @@ private fun RuntimeStep(
     onInstallJava: (Int) -> Unit
 ) {
     val context = LocalContext.current
-    SetupSection(Lang.translate("运行环境")) {
+    SetupSection(Lang.translate("设备与原生库")) {
         EnvRow(
             icon = TclIcons.cpu,
             title = Lang.translate("设备架构"),
@@ -786,6 +780,7 @@ private fun RuntimeStep(
     Spacer(Modifier.height(10.dp))
     SetupSection(Lang.translate("图形后端")) {
         RendererPolicy.GLOBAL_OPTIONS.forEach { option ->
+            val builtIn = RendererPolicy.isBuiltInAvailable(context, option)
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -793,6 +788,13 @@ private fun RuntimeStep(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TclRadio(renderer == option, RendererPolicy.globalLabel(option)) { onSelectRenderer(option) }
+                Spacer(Modifier.weight(1f))
+                TclText(
+                    if (builtIn) Lang.translate("内置可用") else Lang.translate("内置缺失"),
+                    9.5f,
+                    if (builtIn) TclColors.Green else TclColors.RedDark,
+                    maxLines = 1
+                )
             }
         }
         TclText(

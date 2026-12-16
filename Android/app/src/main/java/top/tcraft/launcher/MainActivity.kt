@@ -11,12 +11,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        installCrashLogger()
         val exited = intent.getStringExtra(GameLauncher.EXTRA_GAME_EXIT)
         if (!exited.isNullOrBlank()) {
             GameLauncher.onGameExit(exited)
             intent.removeExtra(GameLauncher.EXTRA_GAME_EXIT)
         }
         LauncherPrefs.init(this)
+        Lang.reloadFromPrefs()
         handleInstanceShortcut(intent)
         WindowMode.apply(this)
         setContent {
@@ -54,6 +56,7 @@ class MainActivity : ComponentActivity() {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         LauncherPrefs.refreshSystemDarkMode()
+        Lang.reloadFromPrefs()
     }
 
     override fun onResume() {
@@ -70,5 +73,20 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         TerracottaController.clearPending()
         super.onDestroy()
+    }
+
+    // Save uncaught exceptions for the next launch before the default handler ends the process.
+    private fun installCrashLogger() {
+        if (crashLoggerInstalled) return
+        crashLoggerInstalled = true
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching { CrashReporter.record(applicationContext, thread, error) }
+            previous?.uncaughtException(thread, error)
+        }
+    }
+
+    private companion object {
+        var crashLoggerInstalled = false
     }
 }

@@ -1,6 +1,10 @@
 package top.tcraft.launcher
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -707,13 +711,21 @@ object ModrinthService {
                     onProgress("解压 $relative", done, total)
                 }
             }
-            for ((path, url) in downloads) {
-                onProgress("下载 $path", done, total)
-                val target = File(base, path)
-                target.parentFile?.mkdirs()
-                download(url, target)
-                done++
-                onProgress("下载 $path", done, total)
+            val finished = java.util.concurrent.atomic.AtomicInteger(done)
+            val semaphore = kotlinx.coroutines.sync.Semaphore(6)
+            coroutineScope {
+                downloads.map { (path, url) ->
+                    async {
+                        semaphore.withPermit {
+                            val target = File(base, path)
+                            target.parentFile?.mkdirs()
+                            onProgress("下载 $path", finished.get(), total)
+                            download(url, target)
+                            val count = finished.incrementAndGet()
+                            onProgress("下载 $path", count, total)
+                        }
+                    }
+                }.awaitAll()
             }
         }
         onProgress("应用覆盖文件", total, total)

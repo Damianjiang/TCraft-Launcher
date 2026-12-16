@@ -40,4 +40,32 @@ object PickaxeStage {
     const val STRIKE_MS = 600f
     const val LIFT_MS = 1450f
     const val DEBRIS_MS = 220f
+
+    // Piecewise motion shared by every pickaxe loader so the Compose and View
+    // renderers play identical frames from a single linear time driver
+    fun angleAt(t: Float): Float {
+        val c = ((t % CYCLE_MS) + CYCLE_MS) % CYCLE_MS
+        return when {
+            c <= REST_MS -> REST_ANGLE
+            c <= STRIKE_MS -> lerp(REST_ANGLE, STRIKE_ANGLE, easeIn((c - REST_MS) / (STRIKE_MS - REST_MS)))
+            c <= LIFT_MS -> lerp(STRIKE_ANGLE, LIFT_ANGLE, easeOut((c - STRIKE_MS) / (LIFT_MS - STRIKE_MS)))
+            else -> lerp(LIFT_ANGLE, REST_ANGLE, easeOutCubic((c - LIFT_MS) / (CYCLE_MS - LIFT_MS)))
+        }
+    }
+
+    fun debrisAt(t: Float): Float {
+        val c = t % CYCLE_MS
+        return if (c <= STRIKE_MS) 0f else ((c - STRIKE_MS) / DEBRIS_MS).coerceIn(0f, 1f)
+    }
+
+    fun flashAt(t: Float): Float {
+        val c = t % CYCLE_MS
+        if (c < STRIKE_MS || c > STRIKE_MS + 150f) return 0f
+        return 1f - (c - STRIKE_MS) / 150f
+    }
+
+    private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+    private fun easeIn(t: Float) = t * t
+    private fun easeOut(t: Float) = 1f - (1f - t) * (1f - t)
+    private fun easeOutCubic(t: Float) = 1f - Math.pow((1f - t).toDouble(), 3.0).toFloat()
 }

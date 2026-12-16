@@ -172,23 +172,49 @@ object TerracottaController {
     }
 
     private fun fetchPublicNodes(): List<String> {
+        // Align with the desktop EasyTier.node source: the same official uptime node list,
+        // keeping only active + approved nodes tagged both “国内” and “MC中继”,
+        // ordered by load (non-relay first, then relays).
         return runCatching {
-            val connection = (java.net.URL("https://terracotta.glavo.site/nodes").openConnection()
+            val connection = (java.net.URL("https://uptime.easytier.cn/api/nodes?page=1&per_page=1000").openConnection()
                     as java.net.HttpURLConnection).apply {
                 connectTimeout = 6000
                 readTimeout = 6000
                 setRequestProperty("User-Agent", "TCraft-Launcher-Android/${top.tcraft.launcher.BuildConfig.VERSION_NAME}")
+                setRequestProperty("Accept", "application/json")
             }
             try {
                 if (connection.responseCode !in 200..299) return@runCatching emptyList()
                 val text = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val array = org.json.JSONArray(text)
-                buildList {
-                    for (i in 0 until array.length()) {
-                        val url = array.optJSONObject(i)?.optString("url").orEmpty().trim()
-                        if (url.isNotEmpty()) add(url)
-                    }
+                val items = JSONObject(text).optJSONObject("data")?.optJSONArray("items")
+                    ?: return@runCatching emptyList()
+                val random = java.util.concurrent.ThreadLocalRandom.current()
+                val found = mutableListOf<Triple<String, Boolean, Double>>() // address, allowRelay, load
+                for (i in 0 until items.length()) {
+                    val m = items.optJSONObject(i) ?: continue
+                    if (!m.optBoolean("is_active", false) || !m.optBoolean("is_approved", false)) continue
+                    val address = m.optString("address", "").trim()
+                    if (address.isEmpty()) continue
+                    val usage = m.optDouble("usage_percentage", 0.0)
+                    if (usage <= 0.0 && random.nextInt(100) != 0) continue
+                    val tags = m.optJSONArray("tags")
+                    val tagText = if (tags != null) {
+                        val parts = mutableListOf<String>()
+                        for (j in 0 until tags.length()) {
+                            val one = tags.opt(j)?.toString()
+                            if (!one.isNullOrEmpty()) parts.add(one)
+                        }
+                        parts.joinToString(" ")
+                    } else ""
+                    if (!tagText.contains("国内") || !tagText.contains("MC中继")) continue
+                    val load = usage * (110.0 - m.optDouble("health_percentage_24h", 0.0))
+                    found.add(Triple(address, m.optBoolean("allow_relay", false), load))
                 }
+                found.sortBy { it.third }
+                val out = mutableListOf<String>()
+                for (c in found) if (!c.second && c.first !in out) out.add(c.first)
+                for (c in found) if (c.second && c.first !in out) out.add(c.first)
+                out
             } finally {
                 connection.disconnect()
             }

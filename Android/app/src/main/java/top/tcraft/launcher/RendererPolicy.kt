@@ -108,24 +108,36 @@ object RendererPolicy {
     }
 
     fun label(renderer: Int): String = when (renderer) {
-        GL4ES -> "GL4ES"
-        VGPU -> "VGPU"
-        MOBILE_GLUES -> "MobileGlues"
+        GL4ES -> "GL4ES（内置）"
+        VGPU -> "VGPU（内置）"
+        MOBILE_GLUES -> "MobileGlues（内置）"
         AUTO -> "自动选择"
         FOLLOW_GLOBAL -> "跟随全局"
         else -> "自动选择"
     }
 
+    fun libraryName(renderer: Int): String? = when (renderer) {
+        GL4ES -> GL4ES_LIB
+        VGPU -> VGPU_LIB
+        MOBILE_GLUES -> MG_LIB
+        else -> null
+    }
+
+    fun isBuiltInAvailable(context: Context, renderer: Int): Boolean {
+        val name = libraryName(renderer) ?: return false
+        return File(context.applicationInfo.nativeLibraryDir, name).isFile
+    }
+
     fun globalLabel(renderer: Int): String = when (renderer) {
-        GL4ES -> "GL4ES（兼容优先）"
-        VGPU -> "VGPU（实验）"
-        else -> "MobileGlues（默认）"
+        GL4ES -> "GL4ES（内置）"
+        VGPU -> "VGPU（内置）"
+        else -> "MobileGlues（内置）"
     }
 
     fun instanceLabel(renderer: Int): String = when (renderer) {
-        GL4ES -> "GL4ES（兼容优先）"
-        VGPU -> "VGPU（实验）"
-        MOBILE_GLUES -> "MobileGlues（默认）"
+        GL4ES -> "GL4ES（内置）"
+        VGPU -> "VGPU（内置）"
+        MOBILE_GLUES -> "MobileGlues（内置）"
         FOLLOW_GLOBAL -> "跟随全局"
         else -> "自动选择（按版本）"
     }

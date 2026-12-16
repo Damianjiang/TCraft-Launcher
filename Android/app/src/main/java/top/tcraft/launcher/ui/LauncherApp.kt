@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,10 +65,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -97,6 +100,7 @@ import top.tcraft.launcher.ui.components.DialogButtons
 import top.tcraft.launcher.ui.components.DialogTitle
 import top.tcraft.launcher.ui.components.DividerLine
 import top.tcraft.launcher.ui.components.ImportPanelHost
+import top.tcraft.launcher.ui.components.LanguageMenuOverlay
 import top.tcraft.launcher.ui.components.LocalSidebarOnRight
 import top.tcraft.launcher.ui.components.SearchField
 import top.tcraft.launcher.ui.components.TclButton
@@ -104,8 +108,6 @@ import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclIcon
 import top.tcraft.launcher.ui.components.TclIconButton
 import top.tcraft.launcher.ui.components.TclPic
-import top.tcraft.launcher.ui.components.TclPopupMenu
-import top.tcraft.launcher.ui.components.TclPopupMenuRow
 import top.tcraft.launcher.ui.components.TclRadio
 import top.tcraft.launcher.ui.components.TaskOrb
 import top.tcraft.launcher.ui.components.TclText
@@ -125,6 +127,7 @@ import top.tcraft.launcher.ui.pages.NideLoginDialog
 import top.tcraft.launcher.ui.pages.OfflineLoginDialog
 import top.tcraft.launcher.ui.pages.OtherPage
 import top.tcraft.launcher.ui.pages.SettingsPage
+import top.tcraft.launcher.ui.pages.TaskCenter
 import top.tcraft.launcher.ui.pages.YggdrasilLoginDialog
 import androidx.compose.ui.layout.onGloballyPositioned
 import top.tcraft.launcher.ui.theme.TclColors
@@ -138,6 +141,22 @@ private val mainTabs = listOf(
     Triple("other", "更多", TclIcons.grid_2x2)
 )
 
+// feature hiding from the desktop setup page: read per-tab UiHidden* flags
+private fun mainTabHidden(key: String): Boolean {
+    val hideKey = when (key) {
+        "launch" -> "UiHiddenLaunch"
+        "instance" -> "UiHiddenInstance"
+        "download" -> "UiHiddenDownload"
+        "link" -> "UiHiddenLink"
+        "other" -> "UiHiddenOther"
+        else -> null
+    } ?: return false
+    return LauncherPrefs.settingBool(hideKey, false)
+}
+
+private fun visibleMainTabs(): List<Triple<String, String, Int>> =
+    mainTabs.filter { !mainTabHidden(it.first) }.ifEmpty { mainTabs }
+
 private val EaseOutCss = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 
 @Composable
@@ -148,13 +167,22 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
     val firstFrameReported = remember { AtomicBoolean(false) }
     var route by remember { mutableStateOf("launch") }
     var lastMain by remember { mutableStateOf("launch") }
+    // if the current tab was hidden by settings, move to the first visible tab so we never rest on an unreachable entry.
+    if (route in mainTabs.map { it.first } && mainTabHidden(route)) {
+        route = visibleMainTabs().first().first
+    }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val selected = InstanceStore.selected
     var instanceSection by remember { mutableStateOf("overview") }
     var settingsSection by remember { mutableStateOf("ui") }
     var otherSection by remember { mutableStateOf("about") }
     var downloadCategory by remember { mutableStateOf("原版游戏") }
+    // drill-down pages nested inside the download page (resource detail / version install) are
+    // not top-level routes, so hoist their state here to keep the top bar consistent.
+    var downloadDrill by remember { mutableStateOf("") }
+    var downloadDrillBack by remember { mutableStateOf<(() -> Unit)?>(null) }
     var searchOpen by remember { mutableStateOf(false) }
+    var languageMenuOpen by remember { mutableStateOf(false) }
     val initialLegal = remember { LauncherPrefs.legalNeedsAcceptance() }
     var legalVisible by remember { mutableStateOf(initialLegal) }
     // Read synchronously so the first frame already has the correct overlay state.
@@ -166,13 +194,21 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
     var frameStarted by remember { mutableStateOf(!startWithIntro) }
     var logoStarted by remember { mutableStateOf(!startWithIntro) }
 
-    val inSub = route == "instanceDetail" || route == "account" || route == "versions" || route == "tasks"
-    val subTitle = when (route) {
-        "instanceDetail" -> Lang.translate("版本设置") + " · " + (selected?.name ?: "")
-        "versions" -> Lang.translate("版本选择")
-        "account" -> Lang.translate("账户管理")
-        "tasks" -> Lang.translate("任务管理")
+    val inSub = route == "instanceDetail" || route == "account" || route == "versions" ||
+        route == "tasks" || route == "settings" ||
+        (route == "download" && downloadDrill.isNotEmpty())
+    val subTitle = when {
+        route == "download" && downloadDrill.isNotEmpty() -> downloadDrill
+        route == "instanceDetail" -> Lang.translate("版本设置") + " · " + (selected?.name ?: "")
+        route == "versions" -> Lang.translate("版本选择")
+        route == "account" -> Lang.translate("账户管理")
+        route == "tasks" -> Lang.translate("任务管理")
+        route == "settings" -> Lang.translate("设置")
         else -> ""
+    }
+    LaunchedEffect(route) {
+        downloadDrill = ""
+        downloadDrillBack = null
     }
     val introAlpha by animateFloatAsState(
         targetValue = if (introStarted) 1f else 0.4f,
@@ -238,6 +274,12 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
     }
 
     fun back() {
+        if (route == "download" && downloadDrill.isNotEmpty()) {
+            downloadDrill = ""
+            downloadDrillBack?.invoke()
+            downloadDrillBack = null
+            return
+        }
         route = when (route) {
             "instanceDetail" -> "instance"
             "settings" -> lastMain
@@ -251,6 +293,18 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
         route = "tasks"
     }
 
+    // Match desktop PageTasks: when the last task settles, linger a second then return
+    var taskCompletionHandled by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(InstallManager.completedAt, InstallManager.running) {
+        val at = InstallManager.completedAt
+        if (at <= 0L || at == taskCompletionHandled || InstallManager.running) return@LaunchedEffect
+        taskCompletionHandled = at
+        kotlinx.coroutines.delay(1000L)
+        if (route != "tasks") return@LaunchedEffect
+        ui.toast("任务已完成", "所有任务已结束，已返回")
+        route = lastMain
+    }
+
     LaunchedEffect(Unit) {
         LauncherPrefs.addLaunch()
     }
@@ -259,6 +313,17 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
     LaunchedEffect(legalVisible, setupVisible) {
         if (legalVisible || setupVisible) return@LaunchedEffect
         top.tcraft.launcher.UpdateCenter.startup(context)
+    }
+
+    // Show the pending crash report once after startup dialogs are gone.
+    var crashChecked by remember { mutableStateOf(false) }
+    LaunchedEffect(legalVisible, setupVisible) {
+        if (legalVisible || setupVisible || crashChecked) return@LaunchedEffect
+        crashChecked = true
+        val pending = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            top.tcraft.launcher.CrashReporter.takePending(context)
+        }
+        if (pending != null) ui.show(TclDialog.CrashReport(pending.first, pending.second))
     }
 
     LaunchedEffect(Unit) {
@@ -471,6 +536,7 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                         }
                     },
                     onTasks = { openTasks() },
+                    onLanguage = { languageMenuOpen = !languageMenuOpen },
                     onMinimize = {
                         val home = Intent(Intent.ACTION_MAIN).apply {
                             addCategory(Intent.CATEGORY_HOME)
@@ -488,10 +554,6 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                         .padding(start = safeLeft, end = safeRight, bottom = bottomInset)
                 ) {
                     Column(Modifier.fillMaxSize()) {
-                        // In-page back bar lives inside the content area; the top bar stays global.
-                        if (inSub) {
-                            SubPageBar(title = subTitle, onBack = { back() })
-                        }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                     val pageEnterOffset = with(density) { 10.dp.roundToPx() }
                     val pageExitOffset = with(density) { 10.dp.roundToPx() }
@@ -599,6 +661,10 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                             "download" -> DownloadPage(
                                 category = downloadCategory,
                                 onCategory = { downloadCategory = it },
+                                onDrill = { title, backAction ->
+                                    downloadDrill = title
+                                    downloadDrillBack = backAction
+                                },
                                 showDialog = ui::show,
                                 onToast = ui::toast
                             )
@@ -651,15 +717,15 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                                 showDialog = ui::show,
                                 onToast = ui::toast
                             )
-                            "tasks" -> OtherPage(
-                                section = "tasks",
-                                onSection = {},
-                                onOpenSettings = { route = "settings" },
-                                onOpenAccount = { route = "account" },
-                                standalone = true,
-                                showDialog = ui::show,
-                                onToast = ui::toast
-                            )
+                            "tasks" -> {
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 12.dp)
+                                ) {
+                                    TaskCenter()
+                                }
+                            }
                             "account" -> AccountPage(
                                 showDialog = ui::show,
                                 onToast = ui::toast
@@ -831,18 +897,28 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                 onFinished = {
                     LauncherPrefs.completeSetup()
                     setupVisible = false
-                }
+                },
+                onLanguage = { languageMenuOpen = true }
             )
             BackHandler(enabled = true) { }
         }
 
         ImportPanelHost()
         UpdateDialogHost()
+        if (languageMenuOpen) {
+            BackHandler { languageMenuOpen = false }
+            LanguageMenuOverlay(
+                topOffset = topInset + LauncherPrefs.titleBarHeight.dp + 4.dp,
+                endOffset = safeRight + 10.dp,
+                onDismiss = { languageMenuOpen = false }
+            )
+        }
         ToastHost(ui)
 
         BackHandler(enabled = !legalVisible && !setupVisible) {
             when {
                 ui.dialog != null -> ui.close()
+                languageMenuOpen -> languageMenuOpen = false
                 searchOpen -> searchOpen = false
                 inSub -> back()
                 route == "settings" -> back()
@@ -877,10 +953,10 @@ private fun TitleBar(
     onSearch: () -> Unit,
     onMusic: () -> Unit,
     onTasks: () -> Unit,
+    onLanguage: () -> Unit,
     onMinimize: () -> Unit,
     onClose: () -> Unit
 ) {
-    var languageOpen by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val baseHeight = LauncherPrefs.titleBarHeight.dp
     BoxWithConstraints(
@@ -910,6 +986,7 @@ private fun TitleBar(
                     onTab = onTab,
                     onAccount = onAccount,
                     onSearch = onSearch,
+                    onLanguage = onLanguage,
                     onMinimize = onMinimize,
                     onClose = onClose
                 )
@@ -923,6 +1000,19 @@ private fun TitleBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(Modifier.fillMaxSize()) {
+                if (inSub) {
+                    // Desktop alignment: sub pages swap the main tabs for a back arrow plus page title
+                    Row(
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TclIconButton(TclIcons.arrow_left, 28.dp, 17.dp, Color.White, onClick = onBack)
+                        Spacer(Modifier.width(5.dp))
+                        TclText(subTitle, 15f, Color.White, FontWeight.SemiBold, Modifier.weight(1f), 1)
+                    }
+                } else {
                 Row(
                     Modifier
                         .align(Alignment.CenterStart)
@@ -990,7 +1080,7 @@ private fun TitleBar(
                         horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        mainTabs.forEach { (key, label, icon) ->
+                        visibleMainTabs().forEach { (key, label, icon) ->
                             TitleTab(
                                 label,
                                 icon,
@@ -1000,6 +1090,7 @@ private fun TitleBar(
                             ) { onTab(key) }
                         }
                     }
+                }
 
                 Row(
                     Modifier
@@ -1009,26 +1100,7 @@ private fun TitleBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TclIconButton(TclIcons.search, 28.dp, 16.dp, Color.White, onClick = onSearch)
-                    Box {
-                        TclIconButton(TclIcons.languages, 28.dp, 17.dp, Color.White) { languageOpen = true }
-                        TclPopupMenu(
-                            expanded = languageOpen,
-                            onDismissRequest = { languageOpen = false },
-                            width = 210.dp,
-                            alignment = Alignment.TopEnd
-                        ) {
-                            val languageNames = listOf("简体中文", "English", "繁體中文")
-                            languageNames.forEachIndexed { index, name ->
-                                TclPopupMenuRow(
-                                    text = (if (index == Lang.activeMode()) "✓  " else "") + name,
-                                    selected = index == Lang.activeMode()
-                                ) {
-                                    languageOpen = false
-                                    Lang.switchTo(index)
-                                }
-                            }
-                        }
-                    }
+                    TclIconButton(TclIcons.languages, 28.dp, 17.dp, Color.White, onClick = onLanguage)
                     TclIconButton(TclIcons.minus, 28.dp, 16.dp, Color.White, onClick = onMinimize)
                     TclIconButton(TclIcons.x, 28.dp, 16.dp, Color.White, onClick = onClose)
                 }
@@ -1052,10 +1124,10 @@ private fun TinyTitleBar(
     onTab: (String) -> Unit,
     onAccount: () -> Unit,
     onSearch: () -> Unit,
+    onLanguage: () -> Unit,
     onMinimize: () -> Unit,
     onClose: () -> Unit
 ) {
-    var languageOpen by remember { mutableStateOf(false) }
     Column(
         Modifier
             .fillMaxSize()
@@ -1065,79 +1137,60 @@ private fun TinyTitleBar(
             Modifier.fillMaxWidth().height(baseHeight).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-                if (LauncherPrefs.logoType != 0) {
-                    Box(Modifier.alpha(logoAlpha)) {
-                        if (LauncherPrefs.logoType == 3) {
-                            TclPic(R.drawable.logo, 22.dp)
-                        } else {
-                            TclText(
-                                if (LauncherPrefs.logoType == 2) LauncherPrefs.logoText else "TCL",
-                                15f,
-                                Color.White,
-                                FontWeight.Bold,
-                                maxLines = 1
-                            )
+                if (!inSub) {
+                    if (LauncherPrefs.logoType != 0) {
+                        Box(Modifier.alpha(logoAlpha)) {
+                            if (LauncherPrefs.logoType == 3) {
+                                TclPic(R.drawable.logo, 22.dp)
+                            } else {
+                                TclText(
+                                    if (LauncherPrefs.logoType == 2) LauncherPrefs.logoText else "TCL",
+                                    15f,
+                                    Color.White,
+                                    FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
                         }
+                        Spacer(Modifier.width(6.dp))
                     }
-                    Spacer(Modifier.width(6.dp))
-                }
-                if (LauncherPrefs.accountBadge) {
-                    AccountBadge(AccountStore.current, onAccount, showName = false)
+                    if (LauncherPrefs.accountBadge) {
+                        AccountBadge(AccountStore.current, onAccount, showName = false)
+                    }
                 }
                 Spacer(Modifier.weight(1f))
             TclIconButton(TclIcons.search, 26.dp, 15.dp, Color.White, onClick = onSearch)
-            Box {
-                TclIconButton(TclIcons.languages, 26.dp, 16.dp, Color.White) { languageOpen = true }
-                TclPopupMenu(
-                    expanded = languageOpen,
-                    onDismissRequest = { languageOpen = false },
-                    width = 210.dp,
-                    alignment = Alignment.TopEnd
-                ) {
-                    listOf("简体中文", "English", "繁體中文").forEachIndexed { index, name ->
-                        TclPopupMenuRow(
-                            text = (if (index == Lang.activeMode()) "✓  " else "") + name,
-                            selected = index == Lang.activeMode()
-                        ) {
-                            languageOpen = false
-                            Lang.switchTo(index)
-                        }
-                    }
-                }
-            }
+            TclIconButton(TclIcons.languages, 26.dp, 16.dp, Color.White, onClick = onLanguage)
             TclIconButton(TclIcons.minus, 26.dp, 15.dp, Color.White, onClick = onMinimize)
             TclIconButton(TclIcons.x, 26.dp, 15.dp, Color.White, onClick = onClose)
         }
         Row(
-            Modifier.fillMaxWidth().weight(1f),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            mainTabs.forEach { (key, label, icon) ->
-                TitleTab(
-                    label,
-                    icon,
-                    route == key,
-                    compact = true,
-                    iconOnly = true
-                ) { onTab(key) }
+            if (inSub) {
+                // Desktop alignment: sub pages swap the main tabs for a back arrow plus page title
+                TclIconButton(TclIcons.arrow_left, 26.dp, 15.dp, Color.White, onClick = onBack)
+                Spacer(Modifier.width(4.dp))
+                TclText(subTitle, 14f, Color.White, FontWeight.SemiBold, Modifier.weight(1f), 1)
+            } else {
+                Row(
+                    Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    visibleMainTabs().forEach { (key, label, icon) ->
+                        TitleTab(
+                            label,
+                            icon,
+                            route == key,
+                            compact = true,
+                            iconOnly = true
+                        ) { onTab(key) }
+                    }
+                }
             }
         }
-    }
-}
-
-// Back bar belongs to the sub page; the global top bar never swaps into a title bar.
-@Composable
-private fun SubPageBar(title: String, onBack: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        TclIconButton(TclIcons.arrow_left, 28.dp, 17.dp, TclColors.TextSecondary, onClick = onBack)
-        Spacer(Modifier.width(7.dp))
-        TclText(title, 15f, TclColors.Text, FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -1222,7 +1275,7 @@ private fun SearchOverlay(
         add(SearchHit("任务管理", "下载与安装任务", TclIcons.layout_list) { onOpenOtherSection("tasks") })
         add(SearchHit("新闻", "更多 → Minecraft 新闻", TclIcons.newspaper) { onOpenOtherSection("news") })
         add(SearchHit("实用工具", "更多 → 实用工具", TclIcons.tool_case) { onOpenOtherSection("tools") })
-        add(SearchHit("中文引擎", "更多 → 中文引擎", TclIcons.languages) { onOpenOtherSection("engine") })
+        if (Lang.activeMode() != 1) add(SearchHit("中文引擎", "更多 → 中文引擎", TclIcons.languages) { onOpenOtherSection("engine") })
         add(SearchHit("插件", "更多 → 插件", TclIcons.puzzle) { onOpenOtherSection("plugins") })
         add(SearchHit("今日人品", "实用工具", TclIcons.coffee) { onOpenOtherSection("tools") })
         add(SearchHit("关于", "更多 → 关于", TclIcons.info) { onOpenOtherSection("about") })
@@ -1273,6 +1326,7 @@ private fun SearchOverlay(
             "中文引擎" to "engine"
         )
         settingNames.forEach { (label, section) ->
+            if (section == "engine" && Lang.activeMode() == 1) return@forEach
             if (none { it.title == "设置 - $label" }) {
                 add(SearchHit("设置 - $label", "设置", TclIcons.settings) {
                     if (section == "engine") onOpenOtherSection("engine") else onOpenSettingsSection(section)
@@ -1507,8 +1561,6 @@ private fun DialogHost(
                 is TclDialog.OfflineLogin -> OfflineLoginDialog(ui)
                 is TclDialog.YggdrasilLogin -> YggdrasilLoginDialog(ui, dialog.server)
                 is TclDialog.NideLogin -> NideLoginDialog(ui)
-                is TclDialog.CreateRoom -> CreateRoomDialog(ui)
-                is TclDialog.JoinRoom -> JoinRoomDialog(ui)
                 is TclDialog.VersionSelect -> VersionSelectDialog(
                     selected = selected,
                     onSelect = onSelectInstance,
@@ -1558,97 +1610,40 @@ private fun DialogHost(
                     }
                 }
                 is TclDialog.FileBrowser -> FileBrowserDialog(ui, dialog)
+                is TclDialog.CrashReport -> {
+                    val clipboard = LocalClipboardManager.current
+                    DialogTitle("启动器上次崩溃")
+                    Spacer(Modifier.height(10.dp))
+                    TclText(
+                        "很抱歉，上次运行发生异常。可以复制下面的信息发给开发者协助排查。",
+                        11.5f,
+                        TclColors.TextSecondary,
+                        lineHeight = 17f
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 180.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(TclColors.fieldBg)
+                            .border(1.dp, TclColors.AccentPale, RoundedCornerShape(6.dp))
+                            .verticalScroll(rememberScrollState())
+                            .padding(10.dp)
+                    ) {
+                        TclText(dialog.summary, 10.5f, TclColors.Text, lineHeight = 16f)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    DialogButtons {
+                        TclButton("关闭", TclButtonType.Normal, Modifier.height(34.dp)) { ui.close() }
+                        TclButton("复制给开发者", TclButtonType.Highlight, Modifier.height(34.dp)) {
+                            clipboard.setText(AnnotatedString(dialog.report))
+                            ui.toast("已复制崩溃信息", "请发送给开发者")
+                        }
+                    }
+                }
             }
         }
-    }
-}
-
-@Composable
-private fun CreateRoomDialog(ui: UiController) {
-    val context = LocalContext.current
-    DialogTitle("创建房间")
-    TclText("房间已创建，把联机码发给朋友即可加入。", 12f, TclColors.TextSecondary)
-    Spacer(Modifier.height(10.dp))
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(TclColors.AccentPale2.copy(alpha = 0.55f))
-            .padding(vertical = 14.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        TclText(LinkStore.roomCode, 22f, TclColors.AccentDark, FontWeight.Bold)
-    }
-    Spacer(Modifier.height(10.dp))
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier
-                .size(6.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(TclColors.Green)
-        )
-        Spacer(Modifier.width(6.dp))
-        TclText("等待好友加入 · 房间人数 ${LinkStore.peers.size}/8", 11f, TclColors.TextSecondary)
-    }
-    Spacer(Modifier.height(14.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TclButton("复制联机码", TclButtonType.Theme) {
-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            cm.setPrimaryClip(android.content.ClipData.newPlainText("联机码", LinkStore.roomCode))
-            ui.toast("已复制", "联机码 ${LinkStore.roomCode}")
-        }
-        TclButton("打开联机设置", TclButtonType.Normal) {
-            ui.close()
-            ui.toast("联机设置", "可在 设置 → 联机 中调整")
-        }
-        Spacer(Modifier.weight(1f))
-        TclButton("关闭", TclButtonType.Normal) { ui.close() }
-    }
-}
-
-@Composable
-private fun JoinRoomDialog(ui: UiController) {
-    val context = LocalContext.current
-    var code by remember { mutableStateOf("TCL-") }
-    DialogTitle("加入房间")
-    TclText("粘贴朋友发给你的联机码。", 12f, TclColors.TextSecondary)
-    Spacer(Modifier.height(10.dp))
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 38.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color.White)
-            .border(1.dp, TclColors.Accent.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 10.dp, vertical = 10.dp),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        BasicTextField(
-            value = code,
-            onValueChange = { code = it },
-            singleLine = true,
-            textStyle = TextStyle(fontSize = 13.sp, color = TclColors.Text, fontWeight = FontWeight.Medium),
-            cursorBrush = SolidColor(TclColors.Accent),
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-    Spacer(Modifier.height(8.dp))
-    TclText("联机码区分大小写，请确认没有多余空格。", 10.5f, TclColors.TextTertiary)
-    Spacer(Modifier.height(14.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TclButton("加入房间", TclButtonType.Theme) {
-            val activity = context.findActivity()
-            if (activity == null) {
-                ui.toast("无法加入", "当前环境无法申请 VPN 权限")
-            } else if (TerracottaController.beginGuest(activity, code, AccountStore.current?.name ?: "TCraftPlayer")) {
-                ui.close()
-                ui.toast("正在加入房间", code.trim().uppercase())
-            } else {
-                ui.toast("联机码无效", TerracottaController.lastError ?: "请检查联机码格式")
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        TclButton("取消", TclButtonType.Normal) { ui.close() }
     }
 }
 

@@ -407,29 +407,9 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
         override fun onDraw(canvas: Canvas) {
             if (height <= 0 || width <= 0) return
             val t = animator.animatedValue as? Float ?: 0f
-            val angle = when {
-                t <= PickaxeStage.REST_MS -> PickaxeStage.REST_ANGLE
-                t <= PickaxeStage.STRIKE_MS -> lerp(
-                    PickaxeStage.REST_ANGLE,
-                    PickaxeStage.STRIKE_ANGLE,
-                    easeIn((t - PickaxeStage.REST_MS) / (PickaxeStage.STRIKE_MS - PickaxeStage.REST_MS))
-                )
-                t <= PickaxeStage.LIFT_MS -> lerp(
-                    PickaxeStage.STRIKE_ANGLE,
-                    PickaxeStage.LIFT_ANGLE,
-                    easeOut((t - PickaxeStage.STRIKE_MS) / (PickaxeStage.LIFT_MS - PickaxeStage.STRIKE_MS))
-                )
-                else -> lerp(
-                    PickaxeStage.LIFT_ANGLE,
-                    PickaxeStage.REST_ANGLE,
-                    easeOut3((t - PickaxeStage.LIFT_MS) / (PickaxeStage.CYCLE_MS - PickaxeStage.LIFT_MS))
-                )
-            }
-            val debris = if (t <= PickaxeStage.STRIKE_MS) 0f
-            else ((t - PickaxeStage.STRIKE_MS) / PickaxeStage.DEBRIS_MS).coerceIn(0f, 1f)
-            val flash = if (t >= PickaxeStage.STRIKE_MS && t <= PickaxeStage.STRIKE_MS + 150f) {
-                1f - (t - PickaxeStage.STRIKE_MS) / 150f
-            } else 0f
+            val angle = PickaxeStage.angleAt(t)
+            val debris = PickaxeStage.debrisAt(t)
+            val flash = PickaxeStage.flashAt(t)
 
             val k = (height - 2f) / PickaxeStage.H
             val stageW = PickaxeStage.W * k
@@ -508,11 +488,6 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
             canvas.drawPath(shard, sparkPaint)
             canvas.restore()
         }
-
-        private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
-        private fun easeIn(t: Float) = t * t
-        private fun easeOut(t: Float) = 1f - (1f - t) * (1f - t)
-        private fun easeOut3(t: Float) = 1f - Math.pow((1f - t).toDouble(), 3.0).toFloat()
     }
 
     companion object {

@@ -69,6 +69,7 @@ import top.tcraft.launcher.ApkUpdater
 import top.tcraft.launcher.AppLog
 import top.tcraft.launcher.DownloadMonitor
 import top.tcraft.launcher.BuildConfig
+import top.tcraft.launcher.EngineManager
 import top.tcraft.launcher.GameLauncher
 import top.tcraft.launcher.GamePaths
 import top.tcraft.launcher.InstanceStore
@@ -117,6 +118,20 @@ private data class SettingsNav(val key: String, val label: String, val icon: Int
 
 private val resettableSections = setOf("launch", "link", "ui", "system", "java", "log", "network", "mobile")
 
+// feature hiding: a hidden settings category disappears from the sidebar
+private val setupHiddenFlags = mapOf(
+    "launch" to "UiHiddenSetupLaunch",
+    "link" to "UiHiddenSetupLink",
+    "ui" to "UiHiddenSetupUi",
+    "system" to "UiHiddenSetupSystem"
+)
+
+private fun visibleSettingsNavs(): List<SettingsNav> =
+    settingsNavs.filter { nav ->
+        val flag = setupHiddenFlags[nav.key] ?: return@filter true
+        !top.tcraft.launcher.LauncherPrefs.settingBool(flag, false)
+    }.ifEmpty { listOf(settingsNavs.first()) }
+
 private val settingsNavs = listOf(
     SettingsNav("launch", "启动", TclIcons.play),
     SettingsNav("link", "联机", TclIcons.globe),
@@ -124,6 +139,7 @@ private val settingsNavs = listOf(
     SettingsNav("system", "系统", TclIcons.cpu),
     SettingsNav("mobile", "手机", TclIcons.smartphone),
     SettingsNav("runtime", "运行环境", TclIcons.cpu),
+    SettingsNav("control", "控制", TclIcons.sliders_horizontal),
     SettingsNav("java", "Java", TclIcons.coffee),
     SettingsNav("log", "日志", TclIcons.scroll_text),
     SettingsNav("cache", "存储与清理", TclIcons.trash_2),
@@ -159,7 +175,7 @@ fun SettingsPage(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    settingsNavs.filter { search.isEmpty() || it.label.contains(search) }.forEach { nav ->
+                    visibleSettingsNavs().filter { search.isEmpty() || it.label.contains(search) }.forEach { nav ->
                         SideNavItem(
                             title = nav.label,
                             icon = nav.icon,
@@ -179,7 +195,6 @@ fun SettingsPage(
                         ) { onSection(nav.key) }
                     }
                 }
-                SideNavItem("返回", TclIcons.arrow_left, height = 34.dp, onClick = onBack)
             }) {
             AnimatedSectionHost(section, Modifier.weight(1f).fillMaxHeight()) { current ->
                 Column(
@@ -193,18 +208,21 @@ fun SettingsPage(
                             bottom = 30.dp
                         )
                 ) {
-                    when (current) {
-                        "launch" -> AutoCascadeContent(current) { LaunchSettings(showDialog, onToast) }
-                        "link" -> AutoCascadeContent(current) { LinkSettings(showDialog, onToast) }
-                        "system" -> AutoCascadeContent(current) { SystemSettings(showDialog, onToast) }
-                        "mobile" -> AutoCascadeContent(current) { MobileSettings(showDialog, onToast, activity) }
-                        "runtime" -> AutoCascadeContent(current) { RuntimeSettings(showDialog, onToast) }
-                        "java" -> AutoCascadeContent(current) { JavaSettings(showDialog, onToast) }
-                        "log" -> AutoCascadeContent(current) { LogSettings(showDialog, onToast) }
-                        "cache" -> AutoCascadeContent(current) { CacheSettings(onToast) }
-                        "network" -> AutoCascadeContent(current) { NetworkSettings(showDialog, onToast) }
-                        "more" -> AutoCascadeContent(current) { MoreSettings(showDialog, onToast, activity) }
-                        else -> AutoCascadeContent(current) { UiSettings(showDialog, onToast) }
+                    // fall back to a visible category if the active one was hidden, so the page never strands on a hidden section
+                    val safe = if (visibleSettingsNavs().any { it.key == current }) current else visibleSettingsNavs().first().key
+                    when (safe) {
+                        "launch" -> AutoCascadeContent(safe) { LaunchSettings(showDialog, onToast) }
+                        "link" -> AutoCascadeContent(safe) { LinkSettings(showDialog, onToast) }
+                        "system" -> AutoCascadeContent(safe) { SystemSettings(showDialog, onToast) }
+                        "mobile" -> AutoCascadeContent(safe) { MobileSettings(showDialog, onToast, activity) }
+                        "runtime" -> AutoCascadeContent(safe) { RuntimeSettings(showDialog, onToast) }
+                        "control" -> AutoCascadeContent(safe) { ControlsSettings(showDialog, onToast) }
+                        "java" -> AutoCascadeContent(safe) { JavaSettings(showDialog, onToast) }
+                        "log" -> AutoCascadeContent(safe) { LogSettings(showDialog, onToast) }
+                        "cache" -> AutoCascadeContent(safe) { CacheSettings(onToast) }
+                        "network" -> AutoCascadeContent(safe) { NetworkSettings(showDialog, onToast) }
+                        "more" -> AutoCascadeContent(safe) { MoreSettings(showDialog, onToast, activity) }
+                        else -> AutoCascadeContent(safe) { UiSettings(showDialog, onToast) }
                     }
                 }
             }
@@ -597,6 +615,10 @@ private fun UiSettings(showDialog: (TclDialog) -> Unit, onToast: (String, String
         TclCheckbox(left, "标题栏内容居左") {
             top.tcraft.launcher.LauncherPrefs.updateTitleLeft(it)
         }
+    }
+    Spacer(Modifier.height(16.dp))
+    GlassCard(title = "功能隐藏") {
+        HiddenFeatureCard(showDialog = showDialog, onToast = onToast)
     }
     Spacer(Modifier.height(16.dp))
     GlassCard(title = "字体") {
@@ -1035,7 +1057,7 @@ private fun LaunchSettings(
         SliderRow("触控控件透明度", touchOpacity.toFloat(), 30f, 100f, "%") { value ->
             LauncherPrefs.setSetting("LaunchTouchOpacity", value.roundToInt().coerceIn(30, 100))
         }
-        ChoiceSetting("渲染器", "下次启动游戏生效", rendererItems, renderer, showDialog = showDialog, width = 190.dp) { index ->
+        ChoiceSetting("渲染器", "下次启动游戏生效", rendererItems, renderer, showDialog = showDialog, width = 210.dp) { index ->
             LauncherPrefs.setSetting("LaunchAdvanceRenderer", RendererPolicy.GLOBAL_OPTIONS.getOrElse(index) { RendererPolicy.MOBILE_GLUES })
         }
         TclText(
@@ -1121,7 +1143,8 @@ private fun SystemSettings(
     val communitySource = LauncherPrefs.settingInt("SystemToolDownloadMod", 0).coerceIn(0, 2)
     val modNameStyle = LauncherPrefs.settingInt("SystemToolModLocalNameStyle", 0).coerceIn(0, 1)
     val fileNameStyle = LauncherPrefs.settingInt("SystemToolDownloadTranslateV2", 0).coerceIn(0, 4)
-    val language = LauncherPrefs.settingInt("SystemLanguage", 0).coerceIn(0, 3)
+    @Suppress("UNUSED_VARIABLE")
+    val languageRevision = Lang.version
     val lowMemory = LauncherPrefs.settingString("SystemLowMemoryMode", "auto")
     val lowMemoryIndex = when (lowMemory) {
         "on" -> 1
@@ -1163,8 +1186,8 @@ private fun SystemSettings(
         ) { i -> LauncherPrefs.setSetting("SystemDownloadMode", i) }
         TextSetting(
             "最大线程数",
-            "1–32，默认 16",
-            LauncherPrefs.settingString("SystemMaxThreads", "16"),
+            "1–64，默认 32",
+            LauncherPrefs.settingString("SystemMaxThreads", "32"),
             80.dp
         ) { value -> LauncherPrefs.setSetting("SystemMaxThreads", value.filter { it.isDigit() }.take(2)) }
         TextSetting(
@@ -1211,12 +1234,12 @@ private fun SystemSettings(
     }
     Spacer(Modifier.height(12.dp))
     GlassCard(title = "辅助功能") {
-        val langOptions = listOf("简体中文", "English", "繁體中文", "跟随系统")
+        val langOptions = top.tcraft.launcher.Lang.languageLabels()
         SettingRow(
             "界面语言",
-            "切换后立即生效，内置简体中文、繁體中文、English 与跟随系统"
+            "切换后立即生效；默认跟随系统语言，也可手动锁定简体中文、繁體中文或 English"
         ) {
-            TclDropdown(langOptions, top.tcraft.launcher.Lang.mode, width = 120.dp) { i ->
+            TclDropdown(langOptions, top.tcraft.launcher.Lang.mode, width = 180.dp) { i ->
                 top.tcraft.launcher.Lang.switchTo(i)
                 onToast("界面语言已切换", langOptions.getOrElse(i) { "简体中文" })
             }
@@ -2241,6 +2264,7 @@ private fun NetworkSettings(
     showDialog: (TclDialog) -> Unit,
     onToast: (String, String) -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var testing by remember { mutableStateOf(false) }
     var testingProxy by remember { mutableStateOf(false) }
@@ -2361,7 +2385,44 @@ private fun NetworkSettings(
             TclColors.TextTertiary
         )
     }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "TCL 检查更新") {
+        TclCheckbox(
+            LauncherPrefs.settingBool("ChineseEngineAutoCheck", true),
+            "进入下载页时静默检查中文引擎更新"
+        ) { LauncherPrefs.setSetting("ChineseEngineAutoCheck", it) }
+        Spacer(Modifier.height(5.dp))
+        TclText(
+            "中文引擎在后台检查，不显示检查过程；发现新版本时才弹出更新窗口。",
+            11.5f,
+            TclColors.TextTertiary,
+            lineHeight = 16f
+        )
+    }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "中文引擎") {
+        val engineVersion = remember { EngineManager.installedVersion(context) }
+        KVRow("状态", if (engineVersion > 0) "已安装 · v$engineVersion" else "未安装", 72.dp)
+        ChoiceSetting(
+            "下载源",
+            null,
+            engineSourceLabels,
+            engineSourceKeys.indexOf(LauncherPrefs.settingString("SystemEngineSource", "auto")).coerceAtLeast(0),
+            showDialog,
+            width = 170.dp
+        ) { index -> LauncherPrefs.setSetting("SystemEngineSource", engineSourceKeys[index]) }
+        Spacer(Modifier.height(4.dp))
+        TclText(
+            "自动测速会并发检查全部引擎源，选响应最快的下载；也可以指定单一源，指定源失败时请切换其他源。",
+            11.5f,
+            TclColors.TextTertiary,
+            lineHeight = 16f
+        )
+    }
 }
+
+private val engineSourceKeys = listOf("auto", "cdn", "raw", "ghfast", "ghproxy")
+private val engineSourceLabels = listOf("自动（最快）", "jsDelivr CDN", "GitHub Raw", "ghfast.top", "gh-proxy.com")
 
 @Composable
 private fun MoreSettings(
@@ -2502,6 +2563,94 @@ private fun MoreSettings(
                     onToast("已恢复默认设置", "所有设置已重置")
                 }
             )
+        }
+    }
+}
+
+@Composablefun HiddenFeatureCard(showDialog: (TclDialog) -> Unit, onToast: (String, String) -> Unit) {
+    val pageDefs = listOf(
+        "启动页" to "UiHiddenLaunch",
+        "实例页" to "UiHiddenInstance",
+        "下载页" to "UiHiddenDownload",
+        "联机页" to "UiHiddenLink",
+        "更多页" to "UiHiddenOther"
+    )
+    val functionDefs = listOf(
+        "版本选择" to "UiHiddenFunctionSelect",
+        "Mod 更新" to "UiHiddenFunctionModUpdate",
+        "版本修改" to "UiHiddenFunctionInstanceModify",
+        "设置入口" to "UiHiddenPageSetup"
+    )
+    val setupDefs = listOf(
+        "启动" to "UiHiddenSetupLaunch",
+        "联机" to "UiHiddenSetupLink",
+        "个性化" to "UiHiddenSetupUi",
+        "系统" to "UiHiddenSetupSystem"
+    )
+
+    fun togglePage(label: String, key: String, willHide: Boolean) {
+        // keep at least one main tab reachable
+        if (willHide) {
+            val visible = pageDefs.count { def ->
+                val hiddenNow = def.second == key && willHide ||
+                    def.second != key && top.tcraft.launcher.LauncherPrefs.settingBool(def.second, false)
+                !hiddenNow
+            }
+            if (visible == 0) {
+                onToast("至少保留一个页面", "不能隐藏全部导航页")
+                return
+            }
+        }
+        top.tcraft.launcher.LauncherPrefs.setSetting(key, willHide)
+        onToast("已更新", "「$label」${if (willHide) "已隐藏" else "已显示"}")
+    }
+
+    fun toggleSetup(label: String, key: String, willHide: Boolean) {
+        if (willHide) {
+            val visible = setupDefs.count { def ->
+                val hiddenNow = def.second == key && willHide ||
+                    def.second != key && top.tcraft.launcher.LauncherPrefs.settingBool(def.second, false)
+                !hiddenNow
+            }
+            if (visible == 0) {
+                onToast("至少保留一个设置分类", "不能隐藏全部设置分类")
+                return
+            }
+        }
+        top.tcraft.launcher.LauncherPrefs.setSetting(key, willHide)
+        onToast("已更新", "「$label」${if (willHide) "已隐藏" else "已显示"}")
+    }
+
+    TclText("隐藏后对应入口不再显示；至少保留一个页面与一个设置分类。", 11.5f, TclColors.TextTertiary, lineHeight = 16f)
+    Spacer(Modifier.height(6.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f)) {
+            TclText("页面", 12f, TclColors.TextSecondary, FontWeight.SemiBold)
+            pageDefs.forEach { (label, key) ->
+                TclCheckbox(top.tcraft.launcher.LauncherPrefs.settingBool(key, false), label) {
+                    togglePage(label, key, it)
+                }
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            TclText("设置分类", 12f, TclColors.TextSecondary, FontWeight.SemiBold)
+            setupDefs.forEach { (label, key) ->
+                TclCheckbox(top.tcraft.launcher.LauncherPrefs.settingBool(key, false), "设置-$label") {
+                    toggleSetup(label, key, it)
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f)) {
+            TclText("功能", 12f, TclColors.TextSecondary, FontWeight.SemiBold)
+            functionDefs.forEach { (label, key) ->
+                TclCheckbox(top.tcraft.launcher.LauncherPrefs.settingBool(key, false), label) {
+                    top.tcraft.launcher.LauncherPrefs.setSetting(key, it)
+                    onToast("已更新", "「$label」${if (it) "已隐藏" else "已显示"}")
+                }
+            }
         }
     }
 }

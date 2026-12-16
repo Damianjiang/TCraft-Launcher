@@ -30,15 +30,13 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -107,6 +105,8 @@ import top.tcraft.launcher.ui.components.TclButton
 import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclCheckbox
 import top.tcraft.launcher.ui.components.TclIcon
+import top.tcraft.launcher.ui.components.TclLoadCard
+import top.tcraft.launcher.ui.components.TclLoading
 import top.tcraft.launcher.ui.components.TclProgress
 import top.tcraft.launcher.ui.components.TclText
 import top.tcraft.launcher.ui.components.clickNoRipple
@@ -148,6 +148,8 @@ fun OtherPage(
         LaunchedEffect(Unit) {
             withContext(Dispatchers.IO) { PortablePlugins.reload(context) }
         }
+        // The engine entry exists only in Chinese UI, same as the desktop sidebar.
+        val chineseUi = Lang.version.let { Lang.activeMode() != 1 }
         SidebarScaffold(sideWidth, compactLabel = "功能菜单", sidebar = {
                 Spacer(Modifier.height(12.dp))
                 SideNavItem("关于", TclIcons.info, selected = section == "about", height = 36.dp) {
@@ -156,14 +158,13 @@ fun OtherPage(
                 SideNavItem("实用工具", TclIcons.wrench, selected = section == "tools", height = 36.dp) {
                     onSection("tools")
                 }
-                SideNavItem("中文引擎", TclIcons.languages, selected = section == "engine", height = 36.dp) {
-                    onSection("engine")
-                }
-                SideNavItem("Minecraft 新闻", TclIcons.newspaper, selected = section == "news", height = 36.dp) {
-                    onSection("news")
-                }
                 SideNavItem("插件", TclIcons.puzzle, selected = section == "plugins" || section.startsWith("plugin:"), height = 36.dp) {
                     onSection("plugins")
+                }
+                if (chineseUi) {
+                    SideNavItem("中文引擎", TclIcons.languages, selected = section == "engine", height = 36.dp) {
+                        onSection("engine")
+                    }
                 }
                 PortablePlugins.plugins.filter { !it.desktopOnly && PortablePlugins.isEnabled(it.id) }.forEach { plugin ->
                     plugin.pages.forEach { page ->
@@ -173,8 +174,13 @@ fun OtherPage(
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                SideNavItem("设置", TclIcons.settings, height = 36.dp, onClick = onOpenSettings)
+                SideNavItem("Minecraft 新闻", TclIcons.newspaper, selected = section == "news", height = 36.dp) {
+                    onSection("news")
+                }
+                if (!top.tcraft.launcher.LauncherPrefs.settingBool("UiHiddenPageSetup", false)) {
+                    Spacer(Modifier.height(8.dp))
+                    SideNavItem("设置", TclIcons.settings, height = 36.dp, onClick = onOpenSettings)
+                }
             }) {
             AnimatedSectionHost(section, Modifier.weight(1f).fillMaxHeight()) { current ->
                 Column(
@@ -193,7 +199,10 @@ fun OtherPage(
                         "tools" -> AutoCascadeContent(current) {
                             ToolsContent(showDialog, onToast, onSection, onOpenAccount)
                         }
-                        "engine" -> AutoCascadeContent(current) { EngineContent(showDialog, onToast) }
+                        "engine" -> AutoCascadeContent(current) {
+                            if (chineseUi) EngineContent(showDialog, onToast)
+                            else ToolsContent(showDialog, onToast, onSection, onOpenAccount)
+                        }
                         "news" -> AutoCascadeContent(current) { NewsContent(onToast) }
                         "plugins" -> AutoCascadeContent(current) {
                             PluginManagerPage(onSection, showDialog, onToast)
@@ -246,21 +255,32 @@ private fun AboutContent(
     val context = androidx.compose.ui.platform.LocalContext.current
     PageHeader("关于", "TCraft Launcher · TCraftLauncher 开发组")
     var legalOpen by remember { mutableStateOf(false) }
+    val legalAnimMs = top.tcraft.launcher.ui.theme.animDuration(240, top.tcraft.launcher.LauncherPrefs.animSpeed)
     GlassCard(
         title = "法律声明",
         contentPadding = if (legalOpen) null else PaddingValues(0.dp),
         trailing = {
+            val chevronRotation by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (legalOpen) 180f else 0f,
+                animationSpec = androidx.compose.animation.core.tween(legalAnimMs),
+                label = "legalChevron"
+            )
             TclIcon(
                 TclIcons.chevron_down,
                 14.dp,
                 TclColors.TextTertiary,
-                modifier = Modifier.rotate(if (legalOpen) 180f else 0f)
+                modifier = Modifier.rotate(chevronRotation)
             )
         },
         onHeaderClick = { legalOpen = !legalOpen }
     ) {
-        if (legalOpen) {
-            TclText(
+        AnimatedVisibility(
+            visible = legalOpen,
+            enter = fadeIn(animationSpec = tween(legalAnimMs)),
+            exit = fadeOut(animationSpec = tween(legalAnimMs))
+        ) {
+            Column(Modifier.animateContentSize()) {
+                TclText(
                 "NOT AN OFFICIAL MINECRAFT PRODUCT.\nNOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.\n" +
                     "非 MINECRAFT 官方产品。未经 MOJANG 或 MICROSOFT 批准，也不与 MOJANG 或 MICROSOFT 关联。",
                 12f,
@@ -299,6 +319,7 @@ private fun AboutContent(
                 TclColors.TextSecondary,
                 lineHeight = 18f
             )
+            }
         }
     }
     Spacer(Modifier.height(16.dp))
@@ -729,9 +750,9 @@ private fun showLuck(showDialog: (TclDialog) -> Unit) {
     val value = java.util.Random(hash).nextInt(101)
     val date = day.format(java.time.format.DateTimeFormatter.ofPattern("yyyy/M/d"))
     val message = if (value >= 60) {
-        "今日人品：$value 分！\n评价：${luckRating(value)}"
+        "今日人品：$value 分！\n评价：${Lang.translate(luckRating(value))}"
     } else {
-        "今日人品：$value 分。\n评价：${luckRating(value)}"
+        "今日人品：$value 分。\n评价：${Lang.translate(luckRating(value))}"
     }
     showDialog(TclDialog.Info("今日人品 · $date", message))
 }
@@ -751,110 +772,190 @@ private fun luckRating(value: Int): String = when {
 private fun EngineContent(showDialog: (TclDialog) -> Unit, onToast: (String, String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val dir = EngineManager.dir(context)
+    // Observe the language revision so derived status text follows a switch.
+    val languageRevision = Lang.version
     var version by remember { mutableIntStateOf(EngineManager.installedVersion(context)) }
-    var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("") }
-    var counts by remember { mutableStateOf(0 to 0) }
+    var sizeBytes by remember { mutableStateOf(EngineManager.installedBytes(context)) }
+    var updated by remember { mutableStateOf(EngineManager.installedUpdated(context)) }
+    var counts by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var prompt by remember { mutableStateOf<EnginePrompt?>(null) }
+    var cancelled by remember { mutableStateOf(false) }
     val installed = version > 0
+
+    fun refreshState() {
+        version = EngineManager.installedVersion(context)
+        sizeBytes = EngineManager.installedBytes(context)
+        updated = EngineManager.installedUpdated(context)
+    }
+
     LaunchedEffect(version) {
-        counts = withContext(Dispatchers.IO) {
-            EngineManager.termCount(context) to EngineManager.projectCount(context)
-        }
-    }
-
-    fun install(force: Boolean) {
-        if (busy) return
-        busy = true
-        status = if (force) "正在重新安装…" else "正在读取引擎信息…"
-        scope.launch {
-            if (force) {
-                withContext(Dispatchers.IO) {
-                    EngineManager.dataFile(context).delete()
-                    File(dir, "version.txt").delete()
-                }
+        counts = if (version <= 0) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                EngineManager.termCount(context) to EngineManager.projectCount(context)
             }
-            val result = runCatching { EngineManager.update(context) { status = it } }
-            busy = false
-            status = ""
-            version = EngineManager.installedVersion(context)
-            result.onSuccess { onToast(if (force) "中文引擎已重装" else "中文引擎已就绪", "v$it") }
-                .onFailure { onToast("中文引擎安装失败", it.message ?: "请检查网络") }
         }
     }
 
-    fun checkUpdate() {
-        if (busy) return
-        busy = true
-        status = "正在读取引擎信息…"
+    fun loadOffer() {
+        cancelled = false
+        prompt = EnginePrompt.Loading
         scope.launch {
             val result = runCatching { EngineManager.latestManifest() }
-            busy = false
-            status = ""
+            if (cancelled) return@launch
             result.onSuccess { manifest ->
-                if (manifest.version > version) {
+                val current = EngineManager.installedVersion(context)
+                if (current > 0 && manifest.version <= current) {
+                    prompt = null
                     val kb = (manifest.size + 1023) / 1024
-                    showDialog(
-                        TclDialog.Confirm(
-                            "更新中文引擎",
-                            "发现新版本 v${manifest.version}，当前版本 v$version。\n" +
-                                "下载页支持中文搜索 Mod、整合包与资源包。\n" +
-                                "引擎只保存在本地，不会写入游戏目录。（$kb KB）",
-                            "更新",
-                            false
-                        ) { install(false) }
-                    )
+                    onToast("中文引擎已是最新版本", "v$current · $kb KB")
                 } else {
-                    onToast("中文引擎已是最新版本", "v$version")
+                    prompt = EnginePrompt.Offer(manifest, current > 0)
                 }
             }.onFailure {
-                onToast("无法获取引擎信息", it.message ?: "请检查网络后重试")
+                prompt = null
+                onToast("无法获取引擎信息", it.message ?: "网络错误")
             }
         }
     }
 
-    PageHeader("中文引擎", "让下载页支持中文搜索，并显示 Mod、整合包与资源包的中文名称。")
-    GlassCard(title = "状态") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .width(6.dp)
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(if (installed) TclColors.Green else TclColors.TextTertiary)
-            )
-            Spacer(Modifier.width(6.dp))
-            TclText(
-                when {
-                    busy -> status.ifBlank { "正在处理…" }
-                    installed -> "已安装 v$version"
-                    else -> "未安装"
-                },
-                12.5f,
-                if (installed) TclColors.Green else TclColors.TextTertiary,
-                FontWeight.SemiBold
-            )
-            Spacer(Modifier.weight(1f))
-            if (installed) {
-                TclText("${counts.first} 词条 · ${counts.second} 项目", 11.5f, TclColors.TextTertiary)
+    fun startDownload(manifest: EngineManager.Manifest, update: Boolean) {
+        cancelled = false
+        prompt = EnginePrompt.Downloading(manifest, update, 0f, "正在测速引擎源…")
+        scope.launch {
+            val result = runCatching {
+                EngineManager.update(
+                    context,
+                    onProgress = { progress ->
+                        val current = prompt
+                        if (current is EnginePrompt.Downloading) {
+                            val totalKb = (current.manifest.size + 1023) / 1024
+                            val readKb = (current.manifest.size * progress).toLong() / 1024
+                            prompt = current.copy(
+                                progress = progress,
+                                status = if (progress > 0f) "$readKb / $totalKb KB" else current.status
+                            )
+                        }
+                    }
+                ) { status ->
+                    val current = prompt
+                    if (current is EnginePrompt.Downloading) {
+                        val text = when {
+                            status.contains("读取引擎信息") -> "正在测速引擎源…"
+                            status.contains("正在下载引擎") -> "正在下载引擎…"
+                            else -> status
+                        }
+                        prompt = current.copy(status = text)
+                    }
+                }
+            }
+            result.onSuccess { installedVersion ->
+                prompt = null
+                refreshState()
+                onToast("中文引擎已就绪", "正在后台建立词库索引…")
+                EngineManager.warmUp(context)
+                val terms = EngineManager.termCount(context)
+                val projects = EngineManager.projectCount(context)
+                onToast("中文引擎已加载", "v$installedVersion · $terms 个词条 · $projects 个项目")
+                refreshState()
+            }.onFailure {
+                if (cancelled) return@onFailure
+                val current = prompt
+                if (current is EnginePrompt.Downloading) {
+                    prompt = EnginePrompt.Failed(manifest, update, it.message ?: "下载失败")
+                }
             }
         }
-        Spacer(Modifier.height(4.dp))
-        KVRow("词库目录", dir.absolutePath, 64.dp)
-        KVRow("跟随启动器检查", if (LauncherPrefs.settingBool("ChineseEngineAutoCheck", true)) "开启" else "关闭", 84.dp)
-        Spacer(Modifier.height(6.dp))
+    }
+
+    val countText = counts?.let { pair ->
+        String.format(java.util.Locale.ROOT, Lang.translate("%d 个词条 · %d 个项目"), pair.first, pair.second)
+    } ?: "正在统计…"
+
+    PageHeader("中文引擎", "本地中文词库，让下载页支持中文搜索。")
+    GlassCard(title = "运行状态") {
+        KVRow("状态", if (installed) "已安装" else "未安装", 72.dp)
+        if (installed) {
+            KVRow("版本", "v$version", 72.dp)
+            KVRow("大小", "${(sizeBytes + 1023) / 1024} KB", 72.dp)
+            if (updated.isNotBlank()) {
+                KVRow("更新时间", updated, 72.dp)
+            }
+            KVRow("词库", countText, 72.dp)
+        }
+        Spacer(Modifier.height(10.dp))
         ButtonFlow {
-            TclButton(
-                if (busy) "处理中…" else if (installed) "检查更新" else "立即安装",
-                TclButtonType.Highlight
-            ) {
-                if (installed) checkUpdate() else install(false)
+            TclButton(if (installed) "检查更新" else "下载引擎", TclButtonType.Highlight) {
+                if (prompt == null) loadOffer() else onToast("正在下载引擎", "")
             }
-            TclButton("重新安装", TclButtonType.Normal) { install(true) }
-            TclCheckbox(LauncherPrefs.settingBool("ChineseEngineAutoCheck", true), "跟随启动器自动检查") { checked ->
-                LauncherPrefs.setSetting("ChineseEngineAutoCheck", checked)
+            if (installed) {
+                TclButton("删除本地引擎", TclButtonType.Red) {
+                    showDialog(
+                        TclDialog.Confirm(
+                            "删除本地引擎",
+                            "删除后中文搜索将不可用，可随时重新下载。",
+                            "删除",
+                            true
+                        ) {
+                            val ok = EngineManager.uninstall(context)
+                            EngineManager.resetPrompt()
+                            refreshState()
+                            if (ok) onToast("已删除本地引擎", "")
+                            else onToast("删除失败", "请关闭占用引擎文件的程序后重试")
+                        }
+                    )
+                }
             }
         }
+    }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "工作方式") {
+        TclText(
+            "中文查询先在本地分词，再转换成英文检索词，随后请求 Modrinth 与 CurseForge。已收录的项目会直接定位并优先展示，结果中的中文名也来自本地词库。",
+            12f,
+            TclColors.TextSecondary,
+            lineHeight = 19f
+        )
+        Spacer(Modifier.height(8.dp))
+        TclText(
+            "引擎只在简体和繁体中文界面启用；英文或其他语言界面不会加载，也不会弹窗。词库只保存在启动器目录，不写入游戏目录。",
+            12f,
+            TclColors.TextSecondary,
+            lineHeight = 19f
+        )
+    }
+    Spacer(Modifier.height(12.dp))
+    GlassCard(title = "独立更新") {
+        TclText(
+            "词库与启动器分开更新，不占安装包体积。新增词条后只需更新 engine 目录并提升版本号，启动器会在「检查更新」时拉取新版本。",
+            12f,
+            TclColors.TextSecondary,
+            lineHeight = 19f
+        )
+        Spacer(Modifier.height(8.dp))
+        TclText(
+            "开启「进入下载页时静默检查中文引擎更新」后，进入下载页会在后台检查；检查过程不显示提示，发现新版本才会弹出更新窗口。该开关位于 设置 → 网络 → TCL 检查更新。",
+            12f,
+            TclColors.TextSecondary,
+            lineHeight = 19f
+        )
+    }
+    prompt?.let { state ->
+        EnginePromptDialog(
+            state = state,
+            installedVersion = EngineManager.installedVersion(context),
+            onDownload = { manifest, update -> startDownload(manifest, update) },
+            onRetry = { manifest, update ->
+                if (manifest != null) startDownload(manifest, update) else loadOffer()
+            },
+            onDismiss = {
+                val downloading = state is EnginePrompt.Downloading
+                if (downloading) EngineManager.cancelDownload()
+                if (state == EnginePrompt.Loading) cancelled = true
+                prompt = null
+            }
+        )
     }
 }
 
@@ -1047,7 +1148,9 @@ private fun NewsContent(onToast: (String, String) -> Unit) {
     PageHeader("Minecraft 新闻", "来自 Mojang 官方启动器内容接口。")
     val shown = news.take(12)
     when {
-        loading -> NewsSkeleton()
+        loading -> Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+            TclLoadCard(Lang.translate("正在获取新闻"), Lang.translate("连接 Mojang 内容接口…"))
+        }
         error != null -> GlassCard {
             TclText("加载失败：$error", 12f, TclColors.RedDark)
             Spacer(Modifier.height(6.dp))
@@ -1060,79 +1163,6 @@ private fun NewsContent(onToast: (String, String) -> Unit) {
             }
             if (index != shown.lastIndex) Spacer(Modifier.height(14.dp))
         }
-    }
-}
-
-@Composable
-private fun NewsSkeleton() {
-    val pulse = rememberInfiniteTransition(label = "newsSkeleton")
-    val alpha by pulse.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.45f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(750, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "newsSkeletonAlpha"
-    )
-    repeat(5) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .graphicsLayer { this.alpha = alpha }
-                .clip(RoundedCornerShape(8.dp))
-                .background(TclColors.cardBg)
-                .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 18.dp)
-        ) {
-            Column(Modifier.fillMaxWidth()) {
-                SkeletonBar(Modifier.width(150.dp).height(14.dp), 4.dp)
-                Spacer(Modifier.height(10.dp))
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(120.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(TclColors.Line),
-                    contentAlignment = Alignment.Center
-                ) { SkeletonSpinner() }
-                Spacer(Modifier.height(10.dp))
-                SkeletonBar(Modifier.fillMaxWidth(0.6f).height(11.dp), 4.dp)
-                Spacer(Modifier.height(8.dp))
-                SkeletonBar(Modifier.fillMaxWidth(0.48f).height(11.dp), 4.dp)
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-    }
-}
-
-@Composable
-private fun SkeletonBar(modifier: Modifier, radius: Dp) {
-    Box(modifier.clip(RoundedCornerShape(radius)).background(TclColors.Line))
-}
-
-@Composable
-private fun SkeletonSpinner() {
-    val spin = rememberInfiniteTransition(label = "newsSkeletonSpin")
-    val angle by spin.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "newsSkeletonAngle"
-    )
-    androidx.compose.foundation.Canvas(Modifier.size(22.dp)) {
-        drawArc(
-            color = TclColors.Text.copy(alpha = 0.35f),
-            startAngle = angle,
-            sweepAngle = 270f,
-            useCenter = false,
-            style = androidx.compose.ui.graphics.drawscope.Stroke(
-                width = 2.5.dp.toPx(),
-                cap = androidx.compose.ui.graphics.StrokeCap.Round
-            )
-        )
     }
 }
 
@@ -1230,6 +1260,8 @@ private fun NewsImage(url: String) {
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
+        } else {
+            TclLoading(size = 44.dp)
         }
     }
 }
