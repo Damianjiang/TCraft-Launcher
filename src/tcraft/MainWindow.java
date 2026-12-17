@@ -164,7 +164,10 @@ public final class MainWindow {
     private boolean musicAvailable;
     private ScrollPane currentScroll;
     private ChangeListener<Number> scrollListener;
-    private Timeline shellTimer;
+    // 用单线程调度代替常驻 Timeline：静止时不触发 JavaFX 脉冲，空闲 CPU 和常驻内存更低
+    private java.util.concurrent.ScheduledExecutorService shellPump;
+    private volatile boolean shellPaused;
+    private PauseTransition focusTrimTask;
     private Timeline wallpaperTimer;
 
     private boolean suppressPageEnter;
@@ -264,6 +267,7 @@ public final class MainWindow {
         lastScreenSignature = screenSignature();
         installToastHoverGuard(scene);
         installResize(scene);
+        installWindowDrag(scene);
         installDropTarget(scene);
         scene.addEventFilter(KeyEvent.KEY_PRESSED, e -> {
             if (e.isShortcutDown() && e.getCode() == KeyCode.K) {
@@ -437,17 +441,56 @@ public final class MainWindow {
     }
 
     private void startShellTimer() {
-        shellTimer = new Timeline(new KeyFrame(Duration.millis(250), e -> updateExtras()));
-        shellTimer.setCycleCount(Timeline.INDEFINITE);
-        shellTimer.play();
+        long period = Resources.lowMemory() ? 1000 : 500;
+        shellPump = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "TCL-ShellTick");
+            t.setDaemon(true);
+            return t;
+        });
+        shellPump.scheduleWithFixedDelay(() -> {
+            if (shellPaused || closing) return;
+            try {
+                javafx.application.Platform.runLater(() -> {
+                    if (closing) return;
+                    try {
+                        updateExtras();
+                    } catch (Throwable ignored) {
+                        // 单个轮询异常不应终止整个调度
+                    }
+                });
+            } catch (Throwable ignored) {
+                // FX 已退出
+            }
+        }, period, period, java.util.concurrent.TimeUnit.MILLISECONDS);
         stage.iconifiedProperty().addListener((o, a, b) -> syncShellTimer());
         stage.showingProperty().addListener((o, a, b) -> syncShellTimer());
+        stage.focusedProperty().addListener((o, a, focused) -> {
+            if (focused) {
+                if (focusTrimTask != null) {
+                    focusTrimTask.stop();
+                    focusTrimTask = null;
+                }
+            } else {
+                scheduleFocusTrim();
+            }
+        });
     }
 
     private void syncShellTimer() {
-        if (shellTimer == null) return;
-        if (stage.isIconified() || !stage.isShowing()) shellTimer.pause();
-        else shellTimer.play();
+        shellPaused = stage.isIconified() || !stage.isShowing();
+    }
+
+    // 窗口失焦一段时间后回收一次：用户切到游戏/浏览器时把启动器工作集换出
+    private void scheduleFocusTrim() {
+        if (closing || focusTrimTask != null) return;
+        focusTrimTask = new PauseTransition(Duration.seconds(15));
+        focusTrimTask.setOnFinished(e -> {
+            focusTrimTask = null;
+            if (closing || stage.isFocused() || stage.isIconified() || !stage.isShowing()) return;
+            RemoteImages.trimMemory();
+            Memory.trimIdle();
+        });
+        focusTrimTask.play();
     }
 
     private void installBackgroundTrim() {
@@ -518,7 +561,7 @@ public final class MainWindow {
         PackIcons.clearCache();
         CurseForge.clearCache();
         Modrinth.clearCache();
-        Memory.trim();
+        Memory.trimIdle();
     }
 
     private void updateExtras() {
@@ -537,6 +580,8 @@ public final class MainWindow {
         if (taskVisible) {
             double p = Tasks.INSTANCE.overall();
             if (taskLiquid != null) taskLiquid.setProgress(p);
+        } else if (taskLiquid != null) {
+            taskLiquid.pause();
         }
         if (btnExtraMusic != null) setExtraVisible(btnExtraMusic, musicAvailable);
         if (musicProgressArc != null && musicAvailable) {
@@ -1355,12 +1400,6 @@ public final class MainWindow {
         badgeName = null;
         badgeBox = buildAccountBadge();
         left.getChildren().addAll(logo, badgeBox);
-        left.addEventHandler(MouseEvent.MOUSE_PRESSED, e -> {
-            if (e.getTarget() == left) {
-                dragX = e.getScreenX() - stage.getX();
-                dragY = e.getScreenY() - stage.getY();
-            }
-        });
 
         navBox = new HBox(10);
         navBox.setMinWidth(0);
@@ -1395,12 +1434,6 @@ public final class MainWindow {
                 Ui.iconButtonWhite("x", 28, 16, "关闭", this::requestClose)
         );
         refreshPluginActions();
-        right.addEventHandler(MouseEvent.MOUSE_PRESSED, e -> {
-            if (e.getTarget() == right) {
-                dragX = e.getScreenX() - stage.getX();
-                dragY = e.getScreenY() - stage.getY();
-            }
-        });
 
         titleInner = new HBox(7);
         titleInner.setAlignment(Pos.CENTER_LEFT);
@@ -1444,20 +1477,7 @@ public final class MainWindow {
             });
         });
 
-        bar.addEventHandler(MouseEvent.MOUSE_PRESSED, e -> {
-            titleDrag = !isInteractive(e.getTarget(), bar);
-            if (titleDrag) {
-                dragX = e.getScreenX() - stage.getX();
-                dragY = e.getScreenY() - stage.getY();
-            }
-        });
         Platform.runLater(this::adaptTitleTabs);
-        bar.addEventHandler(MouseEvent.MOUSE_DRAGGED, e -> {
-            if (titleDrag && e.getButton() == MouseButton.PRIMARY && !closing) {
-                moveWindowTo(e.getScreenX() - dragX, e.getScreenY() - dragY);
-            }
-        });
-        bar.addEventHandler(MouseEvent.MOUSE_RELEASED, e -> titleDrag = false);
         return bar;
 
     }
@@ -3940,12 +3960,17 @@ public final class MainWindow {
         });
     }
 
-    private static boolean isInteractive(Object target, javafx.scene.Node stop) {
+    private static boolean isInteractive(Object target) {
         javafx.scene.Node node = target instanceof javafx.scene.Node n ? n : null;
-        while (node != null && node != stop) {
-            if (node instanceof javafx.scene.control.Control) return true;
+        while (node != null) {
             if (node.getCursor() == javafx.scene.Cursor.HAND) return true;
             if (node.getOnMouseClicked() != null) return true;
+            // 纯文本不拦截拖拽，按钮等控件才拦截
+            if (node instanceof javafx.scene.control.Label) {
+                node = node.getParent();
+                continue;
+            }
+            if (node instanceof javafx.scene.control.Control) return true;
             node = node.getParent();
         }
         return false;
@@ -4624,7 +4649,8 @@ public final class MainWindow {
             // Flush synchronously on exit; a queued async save would be lost right after System.exit
             data.flushSave();
             stopVideo();
-            if (shellTimer != null) shellTimer.stop();
+            if (shellPump != null) shellPump.shutdownNow();
+            if (focusTrimTask != null) focusTrimTask.stop();
             if (wallpaperTimer != null) wallpaperTimer.stop();
             if (toastWatchdog != null) toastWatchdog.stop();
             if (launchProgressAnim != null) launchProgressAnim.stop();
@@ -4712,6 +4738,33 @@ public final class MainWindow {
 
     private void hideDropHint() {
         if (dropLayer != null) dropLayer.setVisible(false);
+    }
+
+    // 标题栏拖拽走 scene 过滤层：启动遮罩、页快照、启动面板存在时也要能拖动窗口
+    private void installWindowDrag(Scene scene) {
+        scene.addEventFilter(MouseEvent.MOUSE_PRESSED, e -> {
+            titleDrag = false;
+            if (closing || e.getButton() != MouseButton.PRIMARY || titleBar == null) return;
+            // 弹窗/搜索层打开时，按下应交给遮罩处理（点击外部关闭）
+            if (modalLayer != null && modalLayer.isVisible()) return;
+            if (searchLayer != null && searchLayer.isVisible()) return;
+            javafx.geometry.Point2D p = titleBar.sceneToLocal(e.getSceneX(), e.getSceneY());
+            // 布局完成前取 stage 尺寸兜底，保证启动阶段也能拖
+            double barW = titleBar.getWidth() > 1 ? titleBar.getWidth() : stage.getWidth();
+            double barH = titleBar.getHeight() > 1 ? titleBar.getHeight() : titleBarHeight();
+            // 标题栏以外、或顶部 8px 缩放边不参与窗口拖拽
+            if (p.getX() < 0 || p.getX() > barW) return;
+            if (p.getY() < 8 || p.getY() > barH) return;
+            if (isInteractive(e.getTarget())) return;
+            titleDrag = true;
+            dragX = e.getScreenX() - stage.getX();
+            dragY = e.getScreenY() - stage.getY();
+        });
+        scene.addEventFilter(MouseEvent.MOUSE_DRAGGED, e -> {
+            if (!titleDrag || closing) return;
+            moveWindowTo(e.getScreenX() - dragX, e.getScreenY() - dragY);
+        });
+        scene.addEventFilter(MouseEvent.MOUSE_RELEASED, e -> titleDrag = false);
     }
 
     private void installResize(Scene scene) {

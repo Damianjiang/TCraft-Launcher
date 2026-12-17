@@ -21,6 +21,57 @@ public final class Memory {
         System.gc();
     }
 
+    private static final java.util.concurrent.atomic.AtomicBoolean IDLE_TRIM =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    // 空闲或最小化时调用：低内存模式先强制回收堆，再把本进程工作集换出到待机列表，
+    // 任务管理器里的活动内存会从 150MB 左右降到几十 MB。
+    public static void trimIdle() {
+        if (!IDLE_TRIM.compareAndSet(false, true)) return;
+        Thread t = new Thread(() -> {
+            try {
+                Runtime runtime = Runtime.getRuntime();
+                long max = runtime.maxMemory();
+                long used = runtime.totalMemory() - runtime.freeMemory();
+                if (Resources.lowMemory() || (max > 0 && used >= max / 10 * 7)) {
+                    System.gc();
+                }
+                trimWorkingSet();
+            } finally {
+                IDLE_TRIM.set(false);
+            }
+        }, "TCL-Idle-Trim");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    // 只换出本进程的工作集，不动其它程序；用独立 PowerShell 进程调用 psapi，
+    // 避免为一次系统调用引入 JNI/JNA 依赖。
+    private static void trimWorkingSet() {
+        if (!Shell.windows()) return;
+        try {
+            String script = """
+$ErrorActionPreference='Stop'
+Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class TCLWSTrim{[DllImport("psapi.dll")]public static extern bool EmptyWorkingSet(IntPtr h);[DllImport("kernel32.dll")]public static extern IntPtr OpenProcess(uint a,bool i,int p);[DllImport("kernel32.dll")]public static extern bool CloseHandle(IntPtr h);}'
+$h=[TCLWSTrim]::OpenProcess(0x500,$false,[int]$env:TCL_TRIM_PID)
+if($h -ne [IntPtr]::Zero){[TCLWSTrim]::EmptyWorkingSet($h)|Out-Null;[TCLWSTrim]::CloseHandle($h)|Out-Null}
+""";
+            String encoded = Base64.getEncoder().encodeToString(
+                    script.getBytes(StandardCharsets.UTF_16LE));
+            ProcessBuilder pb = new ProcessBuilder("powershell", "-NoProfile", "-NonInteractive",
+                    "-WindowStyle", "Hidden", "-EncodedCommand", encoded)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD);
+            pb.environment().put("TCL_TRIM_PID", Long.toString(ProcessHandle.current().pid()));
+            Process p = pb.start();
+            if (!p.waitFor(12, java.util.concurrent.TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+            }
+        } catch (Throwable ignored) {
+            // 没有 PowerShell 或权限受限时跳过，不影响正常使用
+        }
+    }
+
     public record Result(int beforeLoad, int afterLoad, long freedMb, boolean standbyCleared,
                          boolean executed) {
         public String describe() {

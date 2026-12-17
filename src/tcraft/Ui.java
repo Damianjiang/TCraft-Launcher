@@ -2494,6 +2494,7 @@ public final class Ui {
         private double sloshVelocity;
         private double phase;
         private long lastNanos;
+        private boolean active;
         private Color frontColor = Color.web("#ffffff", 0.32);
         private Color backColor = Color.web("#ffffff", 0.14);
 
@@ -2530,6 +2531,7 @@ public final class Ui {
             double delta = p - target;
             if (Math.abs(delta) > 0.0005) sloshVelocity += delta * 22;
             target = p;
+            active = true;
             syncTimer();
             draw();
         }
@@ -2538,8 +2540,15 @@ public final class Ui {
             return target;
         }
 
+        // 父级按钮隐藏时调用，暂停常驻动画，避免隐藏节点持续触发脉冲
+        public void pause() {
+            active = false;
+            timer.stop();
+            lastNanos = 0;
+        }
+
         private void syncTimer() {
-            boolean run = getScene() != null && isVisible();
+            boolean run = active && getScene() != null && branchVisible();
             if (run) {
                 if (lastNanos == 0) lastNanos = System.nanoTime();
                 timer.start();
@@ -2549,7 +2558,18 @@ public final class Ui {
             }
         }
 
+        private boolean branchVisible() {
+            for (javafx.scene.Node n = this; n != null; n = n.getParent()) {
+                if (!n.isVisible()) return false;
+            }
+            return true;
+        }
+
         private void tick(long now) {
+            if (!active || !branchVisible()) {
+                stopTimerOnly();
+                return;
+            }
             if (lastNanos == 0) {
                 lastNanos = now;
                 return;
@@ -2563,6 +2583,11 @@ public final class Ui {
             slosh += sloshVelocity * dt;
             phase += dt * 3.1;
             draw();
+        }
+
+        private void stopTimerOnly() {
+            timer.stop();
+            lastNanos = 0;
         }
 
         private void draw() {
