@@ -155,8 +155,9 @@ public class App extends Application {
         Updates.checkOnStartup(window);
         startStartupInstance();
 
-        PauseTransition memoryTrim = new PauseTransition(Duration.seconds(25));
-        memoryTrim.setOnFinished(e -> Memory.trim());
+        // 启动动画和首屏缓存落定后做一次空闲回收 + 工作集归位
+        PauseTransition memoryTrim = new PauseTransition(Duration.seconds(10));
+        memoryTrim.setOnFinished(e -> Memory.trimIdle());
         memoryTrim.play();
 
         if (Boolean.getBoolean("tcl.time")) {

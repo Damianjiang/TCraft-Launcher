@@ -20,7 +20,7 @@ final class ModIcons {
     private static final long MAX_BYTES = 8L * 1024 * 1024;
     private static final long MAX_META = 2L * 1024 * 1024;
     private static final int MAX_ENTRIES = 20000;
-    private static final int MAX_CACHE = 48;
+    private static final int MAX_CACHE = Resources.lowMemory() ? 24 : 48;
 
     private static final String[] ROOT_NAMES = {
             "logo.png", "icon.png", "logo.jpg", "icon.jpg", "logo.jpeg", "icon.jpeg"
