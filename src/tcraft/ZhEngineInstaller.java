@@ -185,6 +185,8 @@ public final class ZhEngineInstaller {
 
     public static void promptIfMissing(MainWindow win) {
         if (!ZhEngine.chineseUi() || ZhEngine.installed() || sessionPrompted || busy) return;
+        // 用户关闭过一次后不再主动弹出，需要时可在 更多 → 中文引擎 手动下载
+        if (Data.get().getBool("ZhEnginePromptDismissed", false)) return;
         sessionPrompted = true;
         if (win.hasOpenModal()) {
             sessionPrompted = false;
@@ -305,6 +307,7 @@ public final class ZhEngineInstaller {
         HBox actions = new HBox(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         StackPane cancel = Ui.button(Lang.t("以后再说"), Ui.BTN_NORMAL, () -> {
+            dismissPromptForever();
             cancelled.set(true);
             win.setModalCloseHook(null);
             win.closeModal();
@@ -313,7 +316,17 @@ public final class ZhEngineInstaller {
 
         card.getChildren().addAll(title, line, body, bar, actions);
         win.showModal(card, false);
-        win.setModalCloseHook(() -> cancelled.set(true));
+        win.setModalCloseHook(() -> {
+            dismissPromptForever();
+            cancelled.set(true);
+        });
+    }
+
+    // 记住“不再提示”，配置写入后重启也不会再弹
+    private static void dismissPromptForever() {
+        if (Data.get().getBool("ZhEnginePromptDismissed", false)) return;
+        Data.get().set("ZhEnginePromptDismissed", true);
+        Data.get().log("已记录：不再自动提示下载中文引擎");
     }
 
     private static void showCard(MainWindow win, Manifest m, String error, boolean update,
@@ -371,6 +384,7 @@ public final class ZhEngineInstaller {
         HBox actions = new HBox(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         StackPane cancel = Ui.button(Lang.t("以后再说"), Ui.BTN_NORMAL, () -> {
+            if (missing) dismissPromptForever();
             win.setModalCloseHook(null);
             win.closeModal();
         });
@@ -390,7 +404,10 @@ public final class ZhEngineInstaller {
 
         if (error == null) {
             AtomicBoolean cancelled = new AtomicBoolean();
-            win.setModalCloseHook(() -> cancelled.set(true));
+            win.setModalCloseHook(() -> {
+                if (missing) dismissPromptForever();
+                cancelled.set(true);
+            });
             primary.setOnMouseClicked(e -> {
                 e.consume();
                 if (busy) return;
