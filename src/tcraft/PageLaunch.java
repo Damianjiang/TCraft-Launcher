@@ -12,6 +12,7 @@ import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.effect.DropShadow;
+import javafx.scene.image.ImageView;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.*;
 import javafx.scene.paint.Color;
@@ -145,22 +146,42 @@ public class PageLaunch implements Page {
 
     private StackPane buildLaunchButton(Data.Instance instance) {
         StackPane btn = new StackPane();
-        btn.setPrefHeight(54);
-        btn.setMinHeight(54);
-        btn.setMaxHeight(54);
+        btn.setPrefHeight(56);
+        btn.setMinHeight(56);
+        btn.setMaxHeight(56);
         btn.setCursor(Cursor.HAND);
         btn.setEffect(Theme.shadow(10, 3, 0.25, Color.web("#1a2233")));
 
         boolean has = instance != null;
-        Label main = Ui.semi(has ? "启动游戏" : "下载游戏", 14, Color.WHITE);
-        main.setTranslateY(-7.5);
-        Label version = Ui.label(has ? instance.name : "未找到可用的游戏版本", 11, Color.web("#ffffff", 0.95));
-        version.setMaxWidth(Double.MAX_VALUE);
-        version.setAlignment(Pos.CENTER);
-        version.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
-        StackPane.setAlignment(version, Pos.BOTTOM_CENTER);
-        StackPane.setMargin(version, new Insets(0, 15, 10, 15));
-        btn.getChildren().addAll(main, version);
+        Label main = Ui.semi(has ? "启动游戏" : "下载游戏", 15, Color.WHITE);
+        main.setMaxWidth(Double.MAX_VALUE);
+        main.setAlignment(Pos.CENTER);
+        main.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
+
+        // 副行：实例图标 + MC 版本号（含整合加载器），整体居中且不挤压主标题
+        HBox sub = new HBox(5);
+        sub.setAlignment(Pos.CENTER);
+        sub.setMouseTransparent(true);
+        sub.setMaxWidth(Double.MAX_VALUE);
+        if (has) {
+            ImageView versionIcon = Ui.image(InstanceMeta.icon(instance), 15, 15, true);
+            versionIcon.setMouseTransparent(true);
+            Label ver = Ui.label(versionLine(instance), 11, Color.web("#ffffff", 0.86));
+            ver.setMinWidth(0);
+            ver.setMaxWidth(206);
+            ver.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
+            sub.getChildren().addAll(versionIcon, ver);
+            Ui.tooltip(btn, instance.name + " · " + instance.subtitle());
+        } else {
+            Label none = Ui.label("尚未创建实例", 11, Color.web("#ffffff", 0.82));
+            sub.getChildren().add(none);
+        }
+
+        VBox content = new VBox(2, main, sub);
+        content.setAlignment(Pos.CENTER);
+        content.setMouseTransparent(true);
+        content.setPadding(new Insets(0, 14, 0, 14));
+        btn.getChildren().add(content);
 
         applyBtnBg(btn, Theme.accentDark);
         Ui.animateBg(btn, Theme.accentDark, Theme.accentDark, 1);
@@ -183,6 +204,14 @@ public class PageLaunch implements Page {
         return btn;
     }
 
+    // “1.20.4 · Fabric” 这样的版本标识，原版不追加加载器
+    private static String versionLine(Data.Instance instance) {
+        String version = instance.version == null || instance.version.isBlank() ? "未知版本" : instance.version;
+        String loader = InstanceMeta.loader(instance);
+        if (loader == null || loader.isEmpty() || Data.Instance.VANILLA.equals(loader)) return version;
+        return version + " · " + loader;
+    }
+
     private static void applyBtnBg(StackPane btn, Color c) {
         btn.setBackground(new Background(new BackgroundFill(c, new CornerRadii(8), Insets.EMPTY)));
     }
@@ -194,9 +223,9 @@ public class PageLaunch implements Page {
         bg.setBackground(Ui.fill(Theme.accentDark, 10));
         bg.setEffect(Theme.shadow(10, 3, 0.25, Color.web("#1a2233")));
         StackPane menu = new StackPane(bg, chevron);
-        menu.setPrefSize(48, 54);
-        menu.setMinSize(48, 54);
-        menu.setMaxSize(48, 54);
+        menu.setPrefSize(48, 56);
+        menu.setMinSize(48, 56);
+        menu.setMaxSize(48, 56);
         menu.setCursor(Cursor.HAND);
         Ui.tooltip(menu, "实例管理与版本设置");
         menu.setOnMouseClicked(e -> toggleLaunchMenu(menu));
