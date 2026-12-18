@@ -20,37 +20,6 @@ public final class BootDialog extends javafx.application.Application {
             javafx.application.Application.launch(BootDialog.class);
             return primaryClicked;
         } catch (Throwable t) {
-            // Application.launch can only run once per JVM. Main-window startup
-            // failures reach this path after JavaFX has already been launched,
-            // so fall back to Swing to keep the error dialog reachable.
-            return showSwing();
-        }
-    }
-
-    // Fallback for calls made after the one allowed JavaFX Application.launch.
-    private static boolean showSwing() {
-        try {
-            javax.swing.JTextArea area = new javax.swing.JTextArea(message);
-            area.setEditable(false);
-            area.setLineWrap(true);
-            area.setWrapStyleWord(true);
-            area.setBackground(new java.awt.Color(0xfb, 0xfb, 0xfb));
-            area.setFont(new java.awt.Font("Dialog", java.awt.Font.PLAIN, 12));
-            int lines = Math.max(1, message.split("\\R", -1).length);
-            area.setRows(Math.min(14, Math.max(2, lines)));
-            area.setColumns(44);
-            javax.swing.JScrollPane scroll = new javax.swing.JScrollPane(area);
-            scroll.setPreferredSize(new java.awt.Dimension(460,
-                    Math.min(320, Math.max(80, lines * 18 + 24))));
-            Object[] options = secondaryLabel == null || secondaryLabel.isBlank()
-                    ? new Object[]{primaryLabel}
-                    : new Object[]{primaryLabel, secondaryLabel};
-            int choice = javax.swing.JOptionPane.showOptionDialog(null, scroll, title,
-                    javax.swing.JOptionPane.DEFAULT_OPTION,
-                    javax.swing.JOptionPane.PLAIN_MESSAGE,
-                    null, options, primaryLabel);
-            return choice == 0;
-        } catch (Throwable ignored) {
             return false;
         }
     }

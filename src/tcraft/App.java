@@ -27,6 +27,15 @@ public class App extends Application {
 
     @Override
     public void start(Stage stage) {
+        // startup failures after Application.launch must stay inside JavaFX so the error dialog can show
+        try {
+            startApp(stage);
+        } catch (Throwable t) {
+            showFatal(t);
+        }
+    }
+
+    private void startApp(Stage stage) {
         Log.startSession();
         long tPhase = System.nanoTime();
 
