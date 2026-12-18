@@ -185,7 +185,7 @@ public final class ZhEngineInstaller {
 
     public static void promptIfMissing(MainWindow win) {
         if (!ZhEngine.chineseUi() || ZhEngine.installed() || sessionPrompted || busy) return;
-        // 用户关闭过一次后不再主动弹出，需要时可在 更多 → 中文引擎 手动下载
+        // Stay dismissed once closed; download manually from More → Chinese Engine
         if (Data.get().getBool("ZhEnginePromptDismissed", false)) return;
         sessionPrompted = true;
         if (win.hasOpenModal()) {
@@ -322,7 +322,7 @@ public final class ZhEngineInstaller {
         });
     }
 
-    // 记住“不再提示”，配置写入后重启也不会再弹
+    // Persist the dismissal so the prompt stays hidden after restarts
     private static void dismissPromptForever() {
         if (Data.get().getBool("ZhEnginePromptDismissed", false)) return;
         Data.get().set("ZhEnginePromptDismissed", true);

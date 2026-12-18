@@ -164,7 +164,7 @@ public final class MainWindow {
     private boolean musicAvailable;
     private ScrollPane currentScroll;
     private ChangeListener<Number> scrollListener;
-    // 用单线程调度代替常驻 Timeline：静止时不触发 JavaFX 脉冲，空闲 CPU 和常驻内存更低
+    // Single-thread scheduler instead of an always-on Timeline so idle frames do not pulse
     private java.util.concurrent.ScheduledExecutorService shellPump;
     private volatile boolean shellPaused;
     private PauseTransition focusTrimTask;
@@ -455,11 +455,11 @@ public final class MainWindow {
                     try {
                         updateExtras();
                     } catch (Throwable ignored) {
-                        // 单个轮询异常不应终止整个调度
+                        // One failed poll must not stop the scheduler
                     }
                 });
             } catch (Throwable ignored) {
-                // FX 已退出
+                // FX toolkit already exited
             }
         }, period, period, java.util.concurrent.TimeUnit.MILLISECONDS);
         stage.iconifiedProperty().addListener((o, a, b) -> syncShellTimer());
@@ -480,7 +480,7 @@ public final class MainWindow {
         shellPaused = stage.isIconified() || !stage.isShowing();
     }
 
-    // 窗口失焦一段时间后回收一次：用户切到游戏/浏览器时把启动器工作集换出
+    // Trim once after focus has been lost for a while so the working set pages out
     private void scheduleFocusTrim() {
         if (closing || focusTrimTask != null) return;
         focusTrimTask = new PauseTransition(Duration.seconds(15));
@@ -1861,7 +1861,7 @@ public final class MainWindow {
         pluginFloatBox.setManaged(false);
         extraRight.getChildren().add(pluginFloatBox);
         btnExtraTask = extraButton("layout-list", "任务管理", () -> openPage("tasks", true));
-        // 下载进度用液态填充表示，液面会左右晃动
+        // Download progress uses a liquid fill with a sloshing surface
         taskLiquid = new Ui.LiquidProgress(40);
         taskLiquid.setFill(Color.web("#ffffff", 0.34), Color.web("#ffffff", 0.15));
         btnExtraTask.getChildren().add(0, taskLiquid);
@@ -2472,7 +2472,7 @@ public final class MainWindow {
             left.setScaleX(1);
             left.setScaleY(1);
             left.setCache(false);
-            // 侧栏条目与主内容同一套自上而下的弹跳，幅度略收
+            // Sidebar items share the top-down bounce with a smaller amplitude
             animateBlocks(pageBlocks(left), on, LEFT_BLOCK_RISE);
         }
         enterRight(right, on);
@@ -2481,14 +2481,14 @@ public final class MainWindow {
         settleEnter(left, right);
     }
 
-    // 组件入场：自上而下逐个从上方落下并回弹
+    // Page entry: each block drops from above and bounces, top to bottom
     private static final double BLOCK_RISE = 20;
     private static final double LEFT_BLOCK_RISE = 12;
     private static final int BLOCK_STAGGER_MS = 28;
     private static final int BLOCK_STAGGER_MAX_MS = 280;
     private static final int BLOCK_ANIM_MS = 430;
     private static final int BLOCK_LIMIT = 18;
-    // 组件本身的常态透明度，动画结束后按原值恢复
+    // Original opacity restored after the entry animation ends
     private static final String REST_OPACITY = "tcl.blockRestOpacity";
 
     private void enterRight(Node right, boolean animate) {
@@ -2504,7 +2504,7 @@ public final class MainWindow {
             Node c = blocks.get(i);
             boolean boundOpacity = c.opacityProperty().isBound();
             if (!animate || boundOpacity) {
-                // 未入场时只清掉上一次动画留下的状态，不动组件自身的透明度
+                // Before entry only clear previous animation state; keep component opacity untouched
                 if (!boundOpacity) {
                     Object rest = c.getProperties().remove(REST_OPACITY);
                     if (rest instanceof Double d) setOpacitySafe(c, d);
@@ -2532,7 +2532,7 @@ public final class MainWindow {
         }
     }
 
-    // 把组件恢复到入场后的最终状态
+    // Restore a component to its final post-entry state
     private void resetBlocks(Node root) {
         if (root == null) return;
         for (Node c : pageBlocks(root)) {
@@ -2544,7 +2544,7 @@ public final class MainWindow {
         }
     }
 
-    // 逐层下钻收集真正参与的组件：包装容器继续展开，卡片与控件各自成块
+    // Collect leaf blocks by descending through wrappers; cards and controls become blocks
     private List<Node> pageBlocks(Node root) {
         List<Node> out = new ArrayList<>();
         collectBlocks(root, out, 0);
@@ -2559,7 +2559,7 @@ public final class MainWindow {
             return;
         }
         if (!(node instanceof javafx.scene.layout.Pane pane) || isWidget(node)) {
-            // 纯装饰图形不参与入场，避免零散线条单独飞入
+            // Skip decorative shapes so stray lines do not fly in alone
             if (!(node instanceof javafx.scene.shape.Shape)
                     && !(node instanceof javafx.scene.canvas.Canvas)) {
                 out.add(node);
@@ -2636,7 +2636,7 @@ public final class MainWindow {
         return !Performance.lowEnd() && data.getInt("UiAnimSpeed", 100) > 0;
     }
 
-    // 页面切换动画只跟随用户的动画开关，低内存机器也保留
+    // Page transitions follow the user animation setting and stay enabled in low-memory mode
     private boolean pageAnimOn() {
         return data.getInt("UiAnimSpeed", 100) > 0;
     }
@@ -3965,7 +3965,7 @@ public final class MainWindow {
         while (node != null) {
             if (node.getCursor() == javafx.scene.Cursor.HAND) return true;
             if (node.getOnMouseClicked() != null) return true;
-            // 纯文本不拦截拖拽，按钮等控件才拦截
+            // Plain labels stay draggable; controls capture the drag
             if (node instanceof javafx.scene.control.Label) {
                 node = node.getParent();
                 continue;
@@ -4036,7 +4036,7 @@ public final class MainWindow {
         launchGame(null);
     }
 
-    // 主页连按两次 Enter 直接启动当前选择的实例
+    // Double-press Enter on Home to launch the selected instance
     private boolean handleLaunchEnter() {
         if (!"launch".equals(currentKey) || launching) return false;
         if ((launchLayer != null && launchLayer.isVisible())
@@ -4740,19 +4740,19 @@ public final class MainWindow {
         if (dropLayer != null) dropLayer.setVisible(false);
     }
 
-    // 标题栏拖拽走 scene 过滤层：启动遮罩、页快照、启动面板存在时也要能拖动窗口
+    // Title-bar drag lives on a scene filter so overlays and snapshots cannot block it
     private void installWindowDrag(Scene scene) {
         scene.addEventFilter(MouseEvent.MOUSE_PRESSED, e -> {
             titleDrag = false;
             if (closing || e.getButton() != MouseButton.PRIMARY || titleBar == null) return;
-            // 弹窗/搜索层打开时，按下应交给遮罩处理（点击外部关闭）
+            // Open modals and search layers keep their own outside-click handling
             if (modalLayer != null && modalLayer.isVisible()) return;
             if (searchLayer != null && searchLayer.isVisible()) return;
             javafx.geometry.Point2D p = titleBar.sceneToLocal(e.getSceneX(), e.getSceneY());
-            // 布局完成前取 stage 尺寸兜底，保证启动阶段也能拖
+            // Fall back to stage size before layout so startup dragging works
             double barW = titleBar.getWidth() > 1 ? titleBar.getWidth() : stage.getWidth();
             double barH = titleBar.getHeight() > 1 ? titleBar.getHeight() : titleBarHeight();
-            // 标题栏以外、或顶部 8px 缩放边不参与窗口拖拽
+            // Skip clicks outside the title bar or on the top 8px resize edge
             if (p.getX() < 0 || p.getX() > barW) return;
             if (p.getY() < 8 || p.getY() > barH) return;
             if (isInteractive(e.getTarget())) return;

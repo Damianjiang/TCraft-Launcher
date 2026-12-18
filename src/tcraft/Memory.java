@@ -24,8 +24,8 @@ public final class Memory {
     private static final java.util.concurrent.atomic.AtomicBoolean IDLE_TRIM =
             new java.util.concurrent.atomic.AtomicBoolean();
 
-    // 空闲或最小化时调用：低内存模式先强制回收堆，再把本进程工作集换出到待机列表，
-    // 任务管理器里的活动内存会从 150MB 左右降到几十 MB。
+    // Called when idle or minimized: in low-memory mode collect the heap and page out
+    // the working set so active memory drops from about 150 MB to tens of MB.
     public static void trimIdle() {
         if (!IDLE_TRIM.compareAndSet(false, true)) return;
         Thread t = new Thread(() -> {
@@ -45,8 +45,8 @@ public final class Memory {
         t.start();
     }
 
-    // 只换出本进程的工作集，不动其它程序；用独立 PowerShell 进程调用 psapi，
-    // 避免为一次系统调用引入 JNI/JNA 依赖。
+    // Pages out only this process working set through a short PowerShell helper,
+    // avoiding JNI/JNA dependencies for a single system call.
     private static void trimWorkingSet() {
         if (!Shell.windows()) return;
         try {
@@ -68,28 +68,27 @@ if($h -ne [IntPtr]::Zero){[TCLWSTrim]::EmptyWorkingSet($h)|Out-Null;[TCLWSTrim]:
                 p.destroyForcibly();
             }
         } catch (Throwable ignored) {
-            // 没有 PowerShell 或权限受限时跳过，不影响正常使用
+            // Skip when PowerShell is missing or access is denied
         }
     }
 
     public record Result(int beforeLoad, int afterLoad, long freedMb, boolean standbyCleared,
                          boolean executed) {
         public String describe() {
-            if (!executed) return "清理未完成（授权取消或执行失败）";
-            if (afterLoad <= 0) return "内存清理完成";
-            String text = "内存占用 " + beforeLoad + "% → " + afterLoad + "%";
-            if (freedMb > 0) text += "，释放约 " + freedMb + " MB";
-            return text;
+            if (!executed) return Lang.t("清理未完成（授权取消或执行失败）");
+            if (afterLoad <= 0) return Lang.t("内存清理完成");
+            if (freedMb > 0) return Lang.tf("内存占用 %d%% → %d%%，释放约 %d MB", beforeLoad, afterLoad, freedMb);
+            return Lang.tf("内存占用 %d%% → %d%%", beforeLoad, afterLoad);
         }
     }
 
-    // 当前进程是否已提权，决定深度清理要不要弹 UAC
+    // Whether this process is elevated; decides if deep cleaning shows UAC
     public static boolean isAdmin() {
         try {
             Process p = new ProcessBuilder("whoami", "/groups").redirectErrorStream(true).start();
             String out = new String(Io.read(p.getInputStream(), 256 * 1024), StandardCharsets.UTF_8);
             p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS);
-            // S-1-16-12288 = 高完整性级别，仅管理员提权后出现
+            // S-1-16-12288 is the high integrity level present only when elevated
             return out.contains("S-1-16-12288");
         } catch (Throwable t) {
             return false;
@@ -100,7 +99,7 @@ if($h -ne [IntPtr]::Zero){[TCLWSTrim]::EmptyWorkingSet($h)|Out-Null;[TCLWSTrim]:
         return run(false);
     }
 
-    // 提权再跑一遍：清空待机内存必须管理员权限，UAC 会由系统弹出
+    // Re-run elevated: clearing standby memory needs admin rights; the OS shows UAC
     public static Result deepCleanElevated() {
         return run(true);
     }
@@ -185,7 +184,7 @@ if($h -ne [IntPtr]::Zero){[TCLWSTrim]::EmptyWorkingSet($h)|Out-Null;[TCLWSTrim]:
         return new Result(0, 0, 0, false, false);
     }
 
-    // 深度清理脚本：工作集换出 + 系统文件缓存清空 + 待机内存列表清空
+    // Deep clean script: page out working sets, clear the file cache and standby list
     private static String script(String resultFile) {
         return """
 $ErrorActionPreference = 'SilentlyContinue'

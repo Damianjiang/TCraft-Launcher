@@ -2719,3 +2719,16 @@ TCraft Launcher · TCraftLauncher 开发组	TCraft Launcher · TCraftLauncher De
 插件包大小	Package size	外掛包大小
 查看插件页面	Open plugin page	開啟外掛頁面
 代码插件可以读写文件、联网并执行任意代码；便携插件只使用声明过的权限。只安装你信任的插件。	Code plugins can read files, use the network and run arbitrary code; portable plugins only use the declared permissions. Install only plugins you trust.	程式外掛可讀寫檔案、連網並執行任意程式碼；可攜外掛只使用已宣告的權限。只安裝你信任的外掛。
+再按一次 Enter 启动当前实例	Press Enter again to launch the current instance	再按一次 Enter 啟動目前實例
+清理未完成（授权取消或执行失败）	Cleanup not completed (authorization cancelled or failed)	清理未完成（授權取消或執行失敗）
+内存清理完成	Memory cleanup complete	記憶體清理完成
+内存占用 %d%% → %d%%	Memory usage %d%% → %d%%	記憶體佔用 %d%% → %d%%
+内存占用 %d%% → %d%%，释放约 %d MB	Memory usage %d%% → %d%%, freed about %d MB	記憶體佔用 %d%% → %d%%，釋放約 %d MB
+尚未创建实例	No instances yet	尚未建立實例
+64 位	64-bit	64 位
+32 位	32-bit	32 位
+一键清理内存	Clean Memory	一鍵清理記憶體
+快速释放内存，此操作对机械硬盘用户不友好	Quickly frees memory; not recommended for hard disk drives	快速釋放記憶體，此操作對機械硬碟使用者不友好
+清理内存	Clean Memory	清理記憶體
+深度清理会清空待机内存与系统文件缓存，需要管理员权限，继续会弹出系统授权窗口。\n此操作对机械硬盘用户不友好，是否继续？	Deep cleanup clears standby memory and the system file cache, requires administrator rights and shows a system authorization prompt.\nThis is not recommended for hard disk drives. Continue?	深度清理會清空待機記憶體與系統檔案快取，需要管理員權限，繼續會彈出系統授權視窗。\n此操作對機械硬碟使用者不友好，是否繼續？
+正在深度清理内存…	Deep cleaning memory…	正在深度清理記憶體…

@@ -586,7 +586,7 @@ public class PageOther implements Page {
         page.getChildren().add(update);
     }
 
-    // 归一化 CPU 架构展示：amd64/x86_64 一律算 x64，只有真正 ARM 才标 ARM
+    // Normalize CPU architecture: amd64/x86_64 show as x64; only real ARM shows ARM
     private static String archLabel() {
         String arch = System.getProperty("os.arch", "").toLowerCase(java.util.Locale.ROOT);
         String model = System.getProperty("sun.arch.data.model", "");
@@ -622,7 +622,7 @@ public class PageOther implements Page {
         page.getChildren().add(utilCard);
     }
 
-    // 深度清理内存：工作集换出 + 清空系统文件缓存 + 清空待机内存列表
+    // Deep memory clean: page out working sets, clear the file cache and standby list
     private void freeMemory() {
         if (!Memory.isAdmin()) {
             Dialogs.confirm(win, "清理内存",

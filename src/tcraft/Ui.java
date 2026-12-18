@@ -2484,7 +2484,7 @@ public final class Ui {
         node.getProperties().put("tclTooltip", tip);
     }
 
-    // 安卓风格的液态填充进度：双层液面波动 + 进度跳变后的惯性晃动
+    // Android-style liquid fill: two wave layers plus inertia slosh after progress jumps
     public static final class LiquidProgress extends Region {
         private final Canvas canvas = new Canvas();
         private final AnimationTimer timer;
@@ -2508,7 +2508,7 @@ public final class Ui {
             canvas.setHeight(size);
             canvas.setMouseTransparent(true);
             getChildren().add(canvas);
-            // 圆形裁剪，让液体像装在圆形容器里
+            // Circular clip so the liquid looks contained in a round vessel
             setClip(new Circle(size / 2, size / 2, size / 2));
             timer = new AnimationTimer() {
                 @Override
@@ -2525,7 +2525,7 @@ public final class Ui {
             if (back != null) backColor = back;
         }
 
-        // 进度变化先给液面一个冲量，随后靠阻尼弹簧慢慢晃停
+        // Progress changes kick the surface; a damped spring settles it
         public void setProgress(double value) {
             double p = Math.max(0, Math.min(1, value));
             double delta = p - target;
@@ -2540,7 +2540,7 @@ public final class Ui {
             return target;
         }
 
-        // 父级按钮隐藏时调用，暂停常驻动画，避免隐藏节点持续触发脉冲
+        // Called when the parent button hides to stop the timer and avoid idle FX pulses
         public void pause() {
             active = false;
             timer.stop();
@@ -2576,9 +2576,9 @@ public final class Ui {
             }
             double dt = Math.min(0.05, (now - lastNanos) / 1_000_000_000.0);
             lastNanos = now;
-            // 液面追着目标值走，略微滞后才像真实液体
+            // Surface follows the target with slight lag for a liquid feel
             level += (target - level) * Math.min(1, dt * 7);
-            // 阻尼弹簧：横向晃动由冲量激起，再逐渐停下
+            // Damped spring: impulse drives lateral slosh and gradually settles
             sloshVelocity += (-34 * slosh - 5.4 * sloshVelocity) * dt;
             slosh += sloshVelocity * dt;
             phase += dt * 3.1;
@@ -2599,7 +2599,7 @@ public final class Ui {
             double surface = h * (1 - level);
             if (surface >= h) return;
             double amp = Math.min(3.4, 1.0 + Math.abs(slosh) * 2.2);
-            // 左右晃：中心波动 + 以中线为轴的整体倾斜
+            // Lateral slosh: center wave plus tilt around the midline
             double sway = Math.sin(phase * 0.7) * 1.2 + slosh * 6.0;
             fillWave(gc, w, h, surface - 1.4 + Math.sin(phase * 0.9) * 0.8,
                     amp * 1.35, phase * 0.72, 1.1, backColor, sway * 0.7);

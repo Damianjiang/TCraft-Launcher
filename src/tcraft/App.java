@@ -155,7 +155,7 @@ public class App extends Application {
         Updates.checkOnStartup(window);
         startStartupInstance();
 
-        // 启动动画和首屏缓存落定后做一次空闲回收 + 工作集归位
+        // One idle trim once the startup animation and first-screen caches settle
         PauseTransition memoryTrim = new PauseTransition(Duration.seconds(10));
         memoryTrim.setOnFinished(e -> Memory.trimIdle());
         memoryTrim.play();

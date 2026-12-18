@@ -158,7 +158,7 @@ public class PageLaunch implements Page {
         main.setAlignment(Pos.CENTER);
         main.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
 
-        // 副行：实例图标 + MC 版本号（含整合加载器），整体居中且不挤压主标题
+        // Subtitle row: instance icon and MC version with loader, centered without squeezing the title
         HBox sub = new HBox(5);
         sub.setAlignment(Pos.CENTER);
         sub.setMouseTransparent(true);
@@ -204,7 +204,7 @@ public class PageLaunch implements Page {
         return btn;
     }
 
-    // “1.20.4 · Fabric” 这样的版本标识，原版不追加加载器
+    // Version label like "1.20.4 · Fabric"; vanilla adds no loader suffix
     private static String versionLine(Data.Instance instance) {
         String version = instance.version == null || instance.version.isBlank() ? "未知版本" : instance.version;
         String loader = InstanceMeta.loader(instance);
