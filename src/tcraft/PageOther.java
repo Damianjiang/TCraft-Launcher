@@ -624,7 +624,7 @@ public class PageOther implements Page {
 
     // Deep memory clean: page out working sets, clear the file cache and standby list
     private void freeMemory() {
-        if (!Memory.isAdmin()) {
+        if (Shell.windows() && !Memory.isAdmin()) {
             Dialogs.confirm(win, "清理内存",
                     "深度清理会清空待机内存与系统文件缓存，需要管理员权限，继续会弹出系统授权窗口。\n"
                             + "此操作对机械硬盘用户不友好，是否继续？",

@@ -2732,3 +2732,5 @@ TCraft Launcher · TCraftLauncher 开发组	TCraft Launcher · TCraftLauncher De
 清理内存	Clean Memory	清理記憶體
 深度清理会清空待机内存与系统文件缓存，需要管理员权限，继续会弹出系统授权窗口。\n此操作对机械硬盘用户不友好，是否继续？	Deep cleanup clears standby memory and the system file cache, requires administrator rights and shows a system authorization prompt.\nThis is not recommended for hard disk drives. Continue?	深度清理會清空待機記憶體與系統檔案快取，需要管理員權限，繼續會彈出系統授權視窗。\n此操作對機械硬碟使用者不友好，是否繼續？
 正在深度清理内存…	Deep cleaning memory…	正在深度清理記憶體…
+页面切换弹跳动画（实验）	Page Transition Bounce Animation (Experimental)	頁面切換彈跳動畫（實驗）
+默认关闭；开启后切换页面时组件会自上而下弹跳入场。	Off by default; when enabled, page content drops in and bounces from top to bottom.	預設關閉；開啟後切換頁面時元件會自上而下彈跳入場。

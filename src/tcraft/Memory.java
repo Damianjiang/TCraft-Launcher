@@ -24,8 +24,8 @@ public final class Memory {
     private static final java.util.concurrent.atomic.AtomicBoolean IDLE_TRIM =
             new java.util.concurrent.atomic.AtomicBoolean();
 
-    // Called when idle or minimized: in low-memory mode collect the heap and page out
-    // the working set so active memory drops from about 150 MB to tens of MB.
+    // Called when idle or minimized: collect the heap in low-memory mode or when usage is high.
+    // Pure Java on every OS so no hidden helper process is spawned.
     public static void trimIdle() {
         if (!IDLE_TRIM.compareAndSet(false, true)) return;
         Thread t = new Thread(() -> {
@@ -36,40 +36,12 @@ public final class Memory {
                 if (Resources.lowMemory() || (max > 0 && used >= max / 10 * 7)) {
                     System.gc();
                 }
-                trimWorkingSet();
             } finally {
                 IDLE_TRIM.set(false);
             }
         }, "TCL-Idle-Trim");
         t.setDaemon(true);
         t.start();
-    }
-
-    // Pages out only this process working set through a short PowerShell helper,
-    // avoiding JNI/JNA dependencies for a single system call.
-    private static void trimWorkingSet() {
-        if (!Shell.windows()) return;
-        try {
-            String script = """
-$ErrorActionPreference='Stop'
-Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class TCLWSTrim{[DllImport("psapi.dll")]public static extern bool EmptyWorkingSet(IntPtr h);[DllImport("kernel32.dll")]public static extern IntPtr OpenProcess(uint a,bool i,int p);[DllImport("kernel32.dll")]public static extern bool CloseHandle(IntPtr h);}'
-$h=[TCLWSTrim]::OpenProcess(0x500,$false,[int]$env:TCL_TRIM_PID)
-if($h -ne [IntPtr]::Zero){[TCLWSTrim]::EmptyWorkingSet($h)|Out-Null;[TCLWSTrim]::CloseHandle($h)|Out-Null}
-""";
-            String encoded = Base64.getEncoder().encodeToString(
-                    script.getBytes(StandardCharsets.UTF_16LE));
-            ProcessBuilder pb = new ProcessBuilder("powershell", "-NoProfile", "-NonInteractive",
-                    "-WindowStyle", "Hidden", "-EncodedCommand", encoded)
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    .redirectError(ProcessBuilder.Redirect.DISCARD);
-            pb.environment().put("TCL_TRIM_PID", Long.toString(ProcessHandle.current().pid()));
-            Process p = pb.start();
-            if (!p.waitFor(12, java.util.concurrent.TimeUnit.SECONDS)) {
-                p.destroyForcibly();
-            }
-        } catch (Throwable ignored) {
-            // Skip when PowerShell is missing or access is denied
-        }
     }
 
     public record Result(int beforeLoad, int afterLoad, long freedMb, boolean standbyCleared,
@@ -82,9 +54,15 @@ if($h -ne [IntPtr]::Zero){[TCLWSTrim]::EmptyWorkingSet($h)|Out-Null;[TCLWSTrim]:
         }
     }
 
-    // Whether this process is elevated; decides if deep cleaning shows UAC
+    // Elevated on Windows, or root on macOS/Linux
     public static boolean isAdmin() {
         try {
+            if (!Shell.windows()) {
+                Process p = new ProcessBuilder("id", "-u").redirectErrorStream(true).start();
+                String out = new String(Io.read(p.getInputStream(), 4096), StandardCharsets.UTF_8).trim();
+                p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS);
+                return "0".equals(out);
+            }
             Process p = new ProcessBuilder("whoami", "/groups").redirectErrorStream(true).start();
             String out = new String(Io.read(p.getInputStream(), 256 * 1024), StandardCharsets.UTF_8);
             p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS);
@@ -105,10 +83,7 @@ if($h -ne [IntPtr]::Zero){[TCLWSTrim]::EmptyWorkingSet($h)|Out-Null;[TCLWSTrim]:
     }
 
     private static Result run(boolean elevated) {
-        if (!Shell.windows()) {
-            System.gc();
-            return new Result(0, 0, 0, false, true);
-        }
+        if (!Shell.windows()) return runUnix();
         Path out = null;
         try {
             out = Files.createTempFile("tcl-mem", ".txt");
@@ -152,6 +127,28 @@ if($h -ne [IntPtr]::Zero){[TCLWSTrim]::EmptyWorkingSet($h)|Out-Null;[TCLWSTrim]:
                 }
             }
         }
+    }
+
+    // macOS/Linux deep clean: collect the heap, then clear system caches when permitted
+    private static Result runUnix() {
+        System.gc();
+        if (Shell.linux()) {
+            try {
+                Path drop = Path.of("/proc/sys/vm/drop_caches");
+                if (Files.isWritable(drop)) Files.writeString(drop, "3");
+            } catch (Throwable ignored) {
+            }
+        } else if (Shell.mac() && isAdmin()) {
+            try {
+                Process p = new ProcessBuilder("purge").redirectErrorStream(true)
+                        .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+                if (!p.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly();
+            } catch (Throwable ignored) {
+            }
+        }
+        Result result = new Result(0, 0, 0, false, true);
+        Data.get().log("内存深度清理（" + (Shell.mac() ? "macOS" : "Linux") + "）：" + result.describe());
+        return result;
     }
 
     private static Result parse(String text) {

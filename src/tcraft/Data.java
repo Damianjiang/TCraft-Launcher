@@ -1030,12 +1030,18 @@ public final class Data {
     }
 
     private volatile boolean fallbackVersions = false;
+    private volatile long versionRevision;
 
     public boolean isFallbackVersions() {
         return fallbackVersions;
     }
 
+    public long versionRevision() {
+        return versionRevision;
+    }
+
     private synchronized void seedBuiltinVersions() {
+        boolean changed = !fallbackVersions || versions.isEmpty();
         versions.clear();
         String mark = "离线兜底数据 · 官方清单不可用";
         addVersion("1.21.4", "release", "2024/12/03 10:12", mark);
@@ -1052,6 +1058,7 @@ public final class Data {
         addVersion("20w14∞", "special", "2020/04/01 20:00", Lang.t("愚人节版 · ") + Lang.t(mark));
         versions.sort((a, b) -> b.time.compareTo(a.time));
         fallbackVersions = true;
+        if (changed) versionRevision++;
     }
 
     private void addVersion(String id, String type, String time, String lore) {
@@ -1127,7 +1134,8 @@ public final class Data {
                                 java.util.function.DoubleConsumer progress) {
         final long now = System.currentTimeMillis();
         synchronized (this) {
-            if (!force && now - lastVersionRefresh < 5 * 60 * 1000L && !versions.isEmpty()) {
+            // Fallback versions always retry so entering the download page refreshes them
+            if (!force && !fallbackVersions && now - lastVersionRefresh < 5 * 60 * 1000L && !versions.isEmpty()) {
                 if (onDone != null) runOnFx(onDone);
                 return;
             }
@@ -1140,8 +1148,7 @@ public final class Data {
         }
         Threads.start("TCL-Manifest", () -> {
             try {
-                lastVersionRefresh = System.currentTimeMillis();
-                // 下载策略 0 自动 / 1 仅官方 / 2 镜像优先
+                // Source policy: 0 auto, 1 official only, 2 mirror first
                 String official = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
                 String mirror = "https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json";
                 int src = getInt("SystemVersionSource", 0);
@@ -1172,8 +1179,10 @@ public final class Data {
                     versions.addAll(real);
                     versions.sort((a, b) -> b.time.compareTo(a.time));
                     fallbackVersions = false;
+                    lastVersionRefresh = System.currentTimeMillis();
+                    versionRevision++;
                 }
-                // 版本数量不写盘 仅兜底数据需留痕
+                // Version lists stay in memory; only fallback data is logged
             } catch (Exception e) {
                 log("获取官方版本列表失败，改用标注过的离线兜底数据：" + Log.describe(e));
                 // a transient failure must not replace an already loaded real list with built-ins
@@ -1384,6 +1393,7 @@ public final class Data {
                 props.setProperty("UiLauncherTransparent", "600");
                 props.setProperty("UiWindowRadius", "6");
                 props.setProperty("UiAnimSpeed", "100");
+                props.setProperty("UiPageBounce", "false");
                 props.setProperty("UiMenuAnimation", "true");
                 props.setProperty("UiListButtonsAlwaysShow", "false");
                 props.setProperty("UiTitleAccountBadge", "true");

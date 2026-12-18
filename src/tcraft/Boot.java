@@ -13,7 +13,6 @@ public final class Boot {
 
     private static final String FX = "javafx.application.Application";
     static final long STARTED_AT = System.nanoTime();
-    static StartupWindow startupWindow;
     private static FileChannel instanceLockChannel;
     private static FileLock instanceLock;
     // True when the file lock could not be opened; single-instance protection is degraded in that case
@@ -112,36 +111,49 @@ public final class Boot {
                     + Lang.t("请安装 64 位 Java 17 后重新运行。"), null);
             return;
         }
-        // Without JavaFX the JVM restarts after the download; skip that restart so the card shows at once
-        if (hasFx() && relaunchTuned(args)) return;
+        // Prepare JavaFX first so every UI path runs in a JavaFX-capable JVM
+        if (!hasFx()) {
+            try {
+                Resources.bootstrap(args);
+            } catch (Throwable t) {
+                fail(Lang.t("JavaFX 运行库准备失败：\n\n") + t.getMessage()
+                        + Lang.t("\n\n请检查网络后重试，或删除 ")
+                        + Resources.home().resolve("dependencies") + Lang.t(" 再运行。"), t);
+                return;
+            }
+            if (!hasFx()) {
+                fail(Lang.t("找不到 JavaFX 运行时。\n\n")
+                        + Lang.t("首次启动需要联网下载约 10MB 的 JavaFX 运行库。\n")
+                        + Lang.t("请检查网络后重试，或删除 ")
+                        + Resources.home().resolve("dependencies") + Lang.t(" 再运行。"), null);
+                return;
+            }
+        }
+        if (relaunchTuned(args)) return;
         if (!acquireInstanceLock()) {
             System.err.println("[TCL] 已有实例在运行，本次启动退出");
-            Shell.notifyDesktop("TCraft Launcher", Lang.t("启动器已在运行，请切换到已打开的窗口。"));
+            String notice = Lang.t("启动器已在运行，请切换到已打开的窗口。");
+            if (!showDialog("TCraft Launcher", notice, Lang.t("确定"), null)) {
+                System.err.println("[TCL] " + notice);
+            }
             return;
         }
         cleanupLegacyCache();
-        initDockIcon();
-        // 仅缺 JavaFX/需下载时显示进度窗
-        StartupWindow ui = hasFx() ? StartupWindow.none() : StartupWindow.open();
-        startupWindow = ui;
-        ui.setStatus(Lang.t("正在准备运行环境…"), 5);
         try {
-            // 单文件版首次运行按平台下载 JavaFX
-            Resources.bootstrap(args, ui);
+            Resources.bootstrap(args);
         } catch (Throwable t) {
-            ui.close();
             fail(Lang.t("JavaFX 运行库准备失败：\n\n") + t.getMessage()
                     + Lang.t("\n\n请检查网络后重试，或删除 ")
                     + Resources.home().resolve("dependencies") + Lang.t(" 再运行。"), t);
+            return;
         }
         if (!hasFx()) {
-            ui.close();
             fail(Lang.t("找不到 JavaFX 运行时。\n\n")
                     + Lang.t("首次启动需要联网下载约 10MB 的 JavaFX 运行库。\n")
                     + Lang.t("请检查网络后重试，或删除 ")
                     + Resources.home().resolve("dependencies") + Lang.t(" 再运行。"), null);
+            return;
         }
-        ui.setCreep(Lang.t("正在启动主界面…"));
         try {
             javafx.application.Application.launch(App.class, args);
         } catch (Throwable t) {
@@ -360,20 +372,10 @@ public final class Boot {
         return 0;
     }
 
-    // set macOS dock icon before JavaFX; Stage icons cover windows only
-    private static void initDockIcon() {
-        if (!Shell.mac()) return;
-        try {
-            System.setProperty("apple.awt.application.name", "TCraft Launcher");
-            java.awt.Taskbar taskbar = java.awt.Taskbar.getTaskbar();
-            if (!taskbar.isSupported(java.awt.Taskbar.Feature.ICON_IMAGE)) return;
-            java.net.URL url = Theme.resUrl("images/icon-256.png");
-            if (url == null) return;
-            java.awt.Image icon = javax.imageio.ImageIO.read(url);
-            if (icon != null) taskbar.setIconImage(icon);
-        } catch (Throwable ignored) {
-            // non-mac/headless keep platform default
-        }
+    // JavaFX dialog helper; BootDialog is only loaded once JavaFX is available.
+    private static boolean showDialog(String title, String text, String primary, String secondary) {
+        if (!hasFx()) return false;
+        return BootDialog.show(title, text, primary, secondary);
     }
 
     private static boolean hasFx() {
@@ -450,15 +452,9 @@ public final class Boot {
                 + "旧数据没有被删除，已尽量快照到 .tcl.pre-import-*。\n"
                 + "请检查磁盘权限和剩余空间后重试。";
         System.err.println("[TCL] " + text);
-        if (Shell.mac()) {
+        if (!showDialog("TCraft Launcher", text, Lang.t("确定"), null)) {
             try {
-                Shell.macAlert("TCraft Launcher", text);
-            } catch (Throwable ignored) {
-            }
-        } else {
-            try {
-                javax.swing.JOptionPane.showMessageDialog(null, text, "TCraft Launcher",
-                        javax.swing.JOptionPane.ERROR_MESSAGE);
+                Log.error(text);
             } catch (Throwable ignored) {
             }
         }
@@ -541,30 +537,18 @@ public final class Boot {
     }
 
     private static void fail(String text, Throwable t) {
-        if (startupWindow != null) startupWindow.close();
         Path crash = t == null ? null : writeCrash(t);
         String full = text + (crash == null ? "" : Lang.t("\n\n详细堆栈已写入：\n") + crash)
                 + Lang.t("\n\n请不要发送截图，点「导出错误报告」保存日志，再把文件发到 TCL 交流群（1131373915）。");
-        if (Shell.mac()) {
-            // 已带 JavaFX 时用系统对话框 不再起 Swing
-            System.err.println(full);
-            Shell.macAlert(Lang.t("TCraft Launcher 启动失败"), full);
-            try {
-                Shell.openFolder(Resources.logDir().toString());
-            } catch (Throwable ignored) {
-            }
-            System.exit(1);
-        }
         System.err.println(full);
         try {
-            // 退出是联机语境 程序退出用退出程序
-            Object[] options = {Lang.t("导出错误报告"), Lang.t("退出程序")};
-            int res = javax.swing.JOptionPane.showOptionDialog(null, full, Lang.t("TCraft Launcher 启动失败"),
-                    javax.swing.JOptionPane.DEFAULT_OPTION, javax.swing.JOptionPane.ERROR_MESSAGE,
-                    null, options, options[0]);
-            if (res == 0) exportReport(full, t);
+            Log.error(full);
         } catch (Throwable ignored) {
         }
+        // Terminal actions use the exit wording
+        boolean export = showDialog(Lang.t("TCraft Launcher 启动失败"), full,
+                Lang.t("导出错误报告"), Lang.t("退出程序"));
+        if (export) exportReport(full, t);
         System.exit(1);
     }
 

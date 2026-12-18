@@ -2463,7 +2463,7 @@ public final class MainWindow {
     private void enterPage(Page page, boolean animate) {
         if (page == null) return;
         stopEnterAnims();
-        boolean on = animate && pageAnimOn();
+        boolean on = animate && pageBounceOn();
         Node left = curLeft;
         Node right = curRight;
         if (left != null) {
@@ -2639,6 +2639,11 @@ public final class MainWindow {
     // Page transitions follow the user animation setting and stay enabled in low-memory mode
     private boolean pageAnimOn() {
         return data.getInt("UiAnimSpeed", 100) > 0;
+    }
+
+    // Experimental page bounce, opt-in from personalization
+    private boolean pageBounceOn() {
+        return pageAnimOn() && data.getBool("UiPageBounce", false);
     }
 
     private void stopEnterAnims() {

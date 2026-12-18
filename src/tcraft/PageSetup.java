@@ -168,6 +168,7 @@ public class PageSetup implements Page {
                 data.set("UiMenuAnimation", true);
                 data.set("UiListButtonsAlwaysShow", false);
                 data.set("UiAnimSpeed", 100);
+                data.set("UiPageBounce", false);
                 data.set("UiTitleAccountBadge", true);
                 data.set("UiRememberWindowPos", false);
                 data.set("UiBackgroundType", 0);
@@ -776,6 +777,11 @@ public class PageSetup implements Page {
         sliderRow(detail, "动画速度", 0, 200, data.getInt("UiAnimSpeed", 100), v -> {
             data.set("UiAnimSpeed", v.intValue());
         }, "%");
+        Ui.Check pageBounce = Ui.checkBox("页面切换弹跳动画（实验）", false);
+        pageBounce.setSelected(data.getBool("UiPageBounce", false));
+        pageBounce.setOnAction(() -> data.set("UiPageBounce", pageBounce.isSelected()));
+        detail.add(pageBounce);
+        detail.add(Ui.label("默认关闭；开启后切换页面时组件会自上而下弹跳入场。", 12, Theme.gray3));
         sliderRow(detail, "滚轮 / 列表滚动速度", 25, 300, data.getInt("UiScrollWheelSpeed", 100), v -> {
             data.set("UiScrollWheelSpeed", v.intValue());
         }, "%");

@@ -199,9 +199,12 @@ public class PageDownload implements Page {
             vanillaBox.getChildren().add(box);
         }
         final Ui.LoadCard loadRef = versionLoad;
+        final long revBefore = data.versionRevision();
         data.refreshVersions(false, () -> {
             if (win.currentPageNode() != this) return;
             if (inSelectPage) return;
+            // Rebuild only when the list really changed, so a failed retry cannot loop
+            if (data.versionRevision() == revBefore) return;
             if ("download".equals(win.currentKey) && "原版游戏".equals(data.downloadCategory)) {
                 win.refreshRight();
             }

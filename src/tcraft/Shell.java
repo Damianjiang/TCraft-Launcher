@@ -186,58 +186,6 @@ public final class Shell {
         runHidden(10, cmd);
     }
 
-    // macOS 无 GUI 时用系统提示
-    public static void macAlert(String title, String message) {
-        if (!isMac()) return;
-        try {
-            String text = message == null ? "" : message;
-            if (text.length() > 1800) text = text.substring(0, 1800) + "…";
-            String esc = text.replace("\\", "\\\\").replace("\"", "\\\"")
-                    .replace("\r", "").replace("\n", "\\n");
-            String head = (title == null ? "TCraft Launcher" : title)
-                    .replace("\\", "\\\\").replace("\"", "\\\"");
-            Process p = new ProcessBuilder("osascript", "-e", "display dialog \"" + esc
-                    + "\" with title \"" + head + "\" buttons {\"好\"} default button 1 with icon stop")
-                    .redirectErrorStream(true)
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-            if (!p.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly();
-        } catch (Throwable ignored) {
-        }
-    }
-
-    // Linux 通知 缺 notify-send 跳过
-    public static void linuxNotify(String title, String message) {
-        if (!linux()) return;
-        try {
-            Process p = new ProcessBuilder("notify-send",
-                    title == null ? "TCraft Launcher" : title,
-                    message == null ? "" : message)
-                    .redirectErrorStream(true)
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-            if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly();
-        } catch (Throwable ignored) {
-        }
-    }
-
-    // Boot has no JavaFX yet; Windows uses Swing for the same running-instance notice
-    public static void notifyDesktop(String title, String message) {
-        if (isMac()) {
-            macAlert(title, message);
-            return;
-        }
-        if (linux()) {
-            linuxNotify(title, message);
-            return;
-        }
-        try {
-            javax.swing.JOptionPane.showMessageDialog(null,
-                    message == null ? "" : message,
-                    title == null ? "TCraft Launcher" : title,
-                    javax.swing.JOptionPane.INFORMATION_MESSAGE);
-        } catch (Throwable ignored) {
-        }
-    }
-
     // Linux/macOS 的 open 不能只看进程起来了 等退出码才算成功
     private static boolean openExternally(String... cmd) {
         try {
@@ -298,22 +246,7 @@ public final class Shell {
             return openExternally("xdg-open", url) || openExternally("gio", "open", url);
         }
         if (!windows()) return false;
-        try {
-            if (java.awt.Desktop.isDesktopSupported()) {
-                java.awt.Desktop d = java.awt.Desktop.getDesktop();
-                if (d.isSupported(java.awt.Desktop.Action.BROWSE)) {
-                    try {
-                        d.browse(java.net.URI.create(url));
-                        return true;
-                    } catch (Exception ignored) {
-                        // URI 未转义时走 rundll32
-                    }
-                }
-            }
-            return openExternally("rundll32", "url.dll,FileProtocolHandler", url);
-        } catch (Exception e) {
-            return false;
-        }
+        return openExternally("rundll32", "url.dll,FileProtocolHandler", url);
     }
 
     public static boolean openFolder(String path) {
@@ -326,34 +259,18 @@ public final class Shell {
         if (isMac()) return openExternally("open", f.getAbsolutePath());
         if (linux()) {
             return openExternally("xdg-open", f.getAbsolutePath())
-                    || openExternally("gio", "open", f.getAbsolutePath())
-                    || desktopOpen(f);
+                    || openExternally("gio", "open", f.getAbsolutePath());
         }
         if (!windows()) return false;
         try {
-            if (desktopOpen(f)) return true;
-            // 不走 cmd.exe &|^ 会被当命令分隔符
+            // Avoid cmd.exe so &|^ cannot act as separators
             if (f.isDirectory()) {
                 new ProcessBuilder("explorer.exe", f.getAbsolutePath()).redirectErrorStream(true)
                         .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-            } else {
-                return openExternally("rundll32.exe", "url.dll,FileProtocolHandler", f.getAbsolutePath());
+                return true;
             }
-            return true;
+            return openExternally("rundll32.exe", "url.dll,FileProtocolHandler", f.getAbsolutePath());
         } catch (Exception e) {
-            return false;
-        }
-    }
-
-    private static boolean desktopOpen(File f) {
-        try {
-            if (!java.awt.Desktop.isDesktopSupported()) return false;
-            java.awt.Desktop d = java.awt.Desktop.getDesktop();
-            if (!d.isSupported(java.awt.Desktop.Action.OPEN)) return false;
-            d.open(f);
-            return true;
-        } catch (Throwable e) {
-            // 无图形环境时 Desktop 会抛错
             return false;
         }
     }

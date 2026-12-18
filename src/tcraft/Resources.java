@@ -265,8 +265,8 @@ public final class Resources {
         return Resources.class.getClassLoader().getResource("org/glavo/webp/WebPImage.class") != null;
     }
 
-    // 首启补 WebP 库 失败不拦启动
-    private static boolean ensureWebp(StartupWindow ui) {
+    // Optional first-run WebP decoder; failures never block startup
+    private static boolean ensureWebp() {
         Path target = webpJar();
         Path tmp = null;
         try {
@@ -279,7 +279,6 @@ public final class Resources {
             Files.createDirectories(target.getParent());
             // Unique temp so two launcher processes cannot write the same file
             tmp = Files.createTempFile(target.getParent(), "webp-", ".part");
-            ui.setStatus(Lang.t("正在下载 WebP 解码库…"), 94);
             String[] urls = {
                     "https://mirrors.cloud.tencent.com/nexus/repository/maven-public/org/glavo/webp/0.2.0/webp-0.2.0.jar",
                     "https://repo1.maven.org/maven2/org/glavo/webp/0.2.0/webp-0.2.0.jar"
@@ -314,14 +313,13 @@ public final class Resources {
         }
     }
 
-    public static void bootstrap(String[] args, StartupWindow ui) throws Exception {
-        if (jar() == null) return; // 开发模式由 IDE 提供 JavaFX
-        ui.setStatus(Lang.t("检查运行环境…"), 10);
+    public static void bootstrap(String[] args) throws Exception {
+        if (jar() == null) return; // Dev mode gets JavaFX from the IDE
         Path deps = home().resolve("dependencies").resolve(platform()).resolve("openjfx");
         boolean deployedReady = false;
         boolean fxReady = fxPresent();
         if (fxReady) {
-            // classpath 已有 JavaFX 原生库可能被误删 缺了就重新解压
+            // Re-extract natives when a deployed copy lost files
             try {
                 if (Files.isDirectory(deps) && nativesPresent(deps, platform(), JFX_VERSION)) {
                     boolean jars = true;
@@ -339,23 +337,20 @@ public final class Resources {
             }
         }
         if (!fxReady) {
-            // 只有内置 JavaFX 缺失时才需要下载运行库
-            Path rt = ensureJavaFx(ui);
-            // WebP 只是可选解码库 失败不能拦 JavaFX 重启
-            ensureWebp(ui);
-            ui.setCreep(Lang.t("正在启动主界面…"));
+            // Only download the runtime when the JVM has no JavaFX
+            Path rt = ensureJavaFx();
+            // WebP is optional; failures must not block the JavaFX relaunch
+            ensureWebp();
             relaunch(jar(), rt, platform(), args);
         } else {
-            // 已有 JavaFX 直接起 WebP 不在 classpath 或运行库不全时重拉
-            boolean webpReady = ensureWebp(ui);
+            // JavaFX is present; relaunch when WebP or deployed runtime files need refreshing
+            boolean webpReady = ensureWebp();
             if (deployedReady && (webpReady || (!webpOnClasspath()
                     && !Boolean.getBoolean("tcl.webpRetry")
                     && Files.isRegularFile(webpJar())))) {
-                ui.setCreep(Lang.t("正在启动主界面…"));
                 relaunchBuiltin(jar(), args);
             }
         }
-        ui.setCreep(Lang.t("正在启动主界面…"));
     }
 
     public static Path iconFile(String name) {
@@ -511,6 +506,12 @@ public final class Resources {
         return 0;
     }
 
+    private static void addMacDockOptions(List<String> cmd) {
+        cmd.add("-Xdock:name=TCraft Launcher");
+        Path icon = iconFile("icon-256.png");
+        if (icon != null) cmd.add("-Xdock:icon=" + icon);
+    }
+
     static List<String> directLaunchCommand(Path app, String... appArgs) throws IOException {
         String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
         String exe = os.contains("windows") ? "javaw.exe" : "java";
@@ -521,7 +522,7 @@ public final class Resources {
         cmd.add("-Dtcraft.dir=" + home());
         String self = System.getProperty("tcraft.exe", "");
         if (!self.isEmpty()) cmd.add("-Dtcraft.exe=" + self);
-        if (os.contains("mac") || os.contains("darwin")) cmd.add("-Xdock:name=TCraft Launcher");
+        if (os.contains("mac") || os.contains("darwin")) addMacDockOptions(cmd);
         String plat = platform();
         Path deps = home().resolve("dependencies").resolve(plat).resolve("openjfx");
         boolean builtinFx = fxPresent()
@@ -595,8 +596,7 @@ public final class Resources {
         return cmd;
     }
 
-    private static Path ensureJavaFx(StartupWindow ui) throws Exception {
-        ui.setStatus(Lang.t("检查 JavaFX 运行库…"), 15);
+    private static Path ensureJavaFx() throws Exception {
         String plat = platform();
         String classifier = switch (plat) {
             case "win" -> "win";
@@ -639,7 +639,6 @@ public final class Resources {
             if (!marker.equals(readyText)) {
                 Files.writeString(ready, marker);
             }
-            ui.setStatus(Lang.t("运行库检查完成"), 70);
             return dir;
         }
         // 17 和 21 混用起不来
@@ -652,8 +651,7 @@ public final class Resources {
             Path target = dir.resolve(jarName(module, classifier, version));
             if (!Files.isRegularFile(target) || Files.size(target) == 0) missing.add(module);
         }
-        if (!missing.isEmpty()) downloadModules(dir, missing, classifier, version, ui);
-        ui.setStatus(Lang.t("正在解压运行库…"), 92);
+        if (!missing.isEmpty()) downloadModules(dir, missing, classifier, version);
         extractAllNatives(dir, classifier, version);
         Files.writeString(ready, marker);
         return dir;
@@ -789,22 +787,18 @@ public final class Resources {
     }
 
     // Four jars come from one host, so serial downloads just add up the wait.
-    private static void downloadModules(Path dir, List<String> modules, String classifier, String version,
-                                        StartupWindow ui) throws Exception {
+    private static void downloadModules(Path dir, List<String> modules, String classifier, String version)
+            throws Exception {
         int count = modules.size();
-        String label = Lang.t("正在下载 JavaFX 运行库…");
-        ui.setStatus(label, 20);
-        BatchProgress batch = new BatchProgress(ui, count, 20, 70, label);
         java.util.concurrent.atomic.AtomicReference<Exception> failure =
                 new java.util.concurrent.atomic.AtomicReference<>();
         List<Thread> threads = new ArrayList<>();
         for (int i = 0; i < count; i++) {
-            final int index = i;
             final String module = modules.get(i);
             Thread t = new Thread(() -> {
                 try {
                     downloadArtifact(module, classifier, version,
-                            dir.resolve(jarName(module, classifier, version)), batch, index);
+                            dir.resolve(jarName(module, classifier, version)));
                 } catch (Exception e) {
                     failure.compareAndSet(null, e);
                 }
@@ -816,53 +810,6 @@ public final class Resources {
         for (Thread t : threads) t.join();
         Exception error = failure.get();
         if (error != null) throw error;
-    }
-
-    // Shared progress for parallel downloads; the bar shows summed bytes.
-    private static final class BatchProgress {
-        private final StartupWindow ui;
-        private final long[] done;
-        private final long[] total;
-        private final int base;
-        private final int span;
-        private final String label;
-        private long lastPublish;
-        private int lastPercent;
-
-        BatchProgress(StartupWindow ui, int count, int base, int span, String label) {
-            this.ui = ui;
-            this.done = new long[count];
-            this.total = new long[count];
-            this.base = base;
-            this.span = span;
-            this.label = label;
-        }
-
-        synchronized void bytes(int index, long doneBytes, long totalBytes) {
-            if (index >= 0 && index < done.length) {
-                done[index] = doneBytes;
-                if (totalBytes > 0) total[index] = totalBytes;
-            }
-            long now = System.currentTimeMillis();
-            if (now - lastPublish < 80) return;
-            lastPublish = now;
-            publish();
-        }
-
-        private void publish() {
-            long sumDone = 0;
-            long sumTotal = 0;
-            for (int i = 0; i < done.length; i++) {
-                sumDone += done[i];
-                sumTotal += total[i];
-            }
-            if (sumTotal <= 0) return;
-            int p = base + (int) Math.min(span, sumDone * span / sumTotal);
-            // Later Content-Length makes the ratio dip; keep the bar from going back.
-            if (p < lastPercent) p = lastPercent;
-            lastPercent = p;
-            ui.setDownload(label, sumDone, sumTotal, p);
-        }
     }
 
     private static final String[] REPOS = {
@@ -885,8 +832,8 @@ public final class Resources {
         return true;
     }
 
-    private static void downloadArtifact(String module, String classifier, String version, Path target,
-                                         BatchProgress batch, int index) throws Exception {
+    private static void downloadArtifact(String module, String classifier, String version, Path target)
+            throws Exception {
         List<String> repos = new ArrayList<>();
         for (String repo : REPOS) {
             if (!isDeadRepo(repo)) repos.add(repo);
@@ -898,7 +845,7 @@ public final class Resources {
             String url = repo + "/org/openjfx/javafx-" + module + "/" + version + "/"
                     + jarName(module, classifier, version);
             try {
-                download(url, target, batch, index);
+                download(url, target);
                 DEAD_REPOS.remove(repo);
                 return;
             } catch (Exception e) {
@@ -915,7 +862,7 @@ public final class Resources {
         return msg != null && msg.startsWith("HTTP ");
     }
 
-    private static void download(String url, Path target, BatchProgress batch, int index) throws Exception {
+    private static void download(String url, Path target) throws Exception {
         Path tmp = target.resolveSibling(target.getFileName() + ".part");
         long have = 0;
         try {
@@ -939,15 +886,12 @@ public final class Resources {
             }
             boolean resume = code == 206 && have > 0;
             if (code != 200 && !resume) throw new IOException("HTTP " + code);
-            long total = c.getContentLengthLong();
-            if (total > 0 && resume) total += have;
             long done = resume ? have : 0;
             // Fetch the checksum in parallel so it does not add to the wait
             java.util.concurrent.CompletableFuture<String> sum = new java.util.concurrent.CompletableFuture<>();
             Thread sha = new Thread(() -> sum.complete(fetchText(url + ".sha1")), "TCL-JFX-Sum");
             sha.setDaemon(true);
             sha.start();
-            long lastUi = 0;
             try (InputStream in = c.getInputStream();
                  OutputStream out = resume
                          ? Files.newOutputStream(tmp, java.nio.file.StandardOpenOption.APPEND)
@@ -958,14 +902,8 @@ public final class Resources {
                     out.write(buf, 0, n);
                     done += n;
                     if (done > 80L * 1024 * 1024) throw new IOException(Lang.t("文件过大"));
-                    long now = System.currentTimeMillis();
-                    if (now - lastUi > 80) {
-                        lastUi = now;
-                        batch.bytes(index, done, total);
-                    }
                 }
             }
-            batch.bytes(index, done, total);
             String expected = sum.get(15, java.util.concurrent.TimeUnit.SECONDS);
             // 无 .sha1 视为坏源换仓 无校验不落盘
             if (expected == null) throw new IOException(Lang.t("拿不到 .sha1 校验值：") + url);
@@ -1064,7 +1002,7 @@ public final class Resources {
         cmd.add("-Dtcraft.dir=" + home());
         String self = System.getProperty("tcraft.exe", "");
         if (!self.isEmpty()) cmd.add("-Dtcraft.exe=" + self);
-        if (os.contains("mac") || os.contains("darwin")) cmd.add("-Xdock:name=TCraft Launcher");
+        if (os.contains("mac") || os.contains("darwin")) addMacDockOptions(cmd);
         cmd.add("-Dfile.encoding=UTF-8");
         cmd.add("-Djava.library.path=" + rt);
         cmd.add("--module-path=" + modulePath(rt, plat));

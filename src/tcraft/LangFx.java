@@ -20,7 +20,7 @@ import javafx.scene.control.TreeTableColumn;
 import javafx.scene.control.TreeTableView;
 import javafx.scene.text.Text;
 
-/// JavaFX-only localization. Kept out of Lang so StartupWindow can load before JavaFX exists.
+// JavaFX-only localization for dynamically rebuilt pages.
 public final class LangFx {
 
     private LangFx() {
