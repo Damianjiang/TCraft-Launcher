@@ -3103,7 +3103,7 @@ public class PageInstanceSetup implements Page {
 
     private static final java.util.LinkedHashMap<String, javafx.scene.image.Image> SCREENSHOT_CACHE =
             new java.util.LinkedHashMap<>(32, 0.75f, true);
-    private static final int SCREENSHOT_CACHE_LIMIT = 60;
+    private static final int SCREENSHOT_CACHE_LIMIT = Resources.lowMemory() ? 24 : 60;
 
     private static javafx.scene.image.Image cachedScreenshot(Path p) throws java.io.IOException {
         String key = p.toAbsolutePath() + "|" + Files.getLastModifiedTime(p).toMillis();

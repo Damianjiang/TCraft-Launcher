@@ -437,18 +437,23 @@ public final class Resources {
     private static final String[] LAUNCHER_JVM_OPTIONS = {
             "-XX:CICompilerCount=2",
             "-XX:ActiveProcessorCount=2",
+            // Serial GC keeps native GC metadata at a few hundred KB instead of G1's ~40 MB
+            "-XX:+UseSerialGC",
+            // return collected heap pages to the OS instead of keeping them committed
+            "-XX:MaxHeapFreeRatio=10",
+            "-XX:MinHeapFreeRatio=5",
             "-XX:-UsePerfData",
             "-Djava.net.preferIPv4Stack=true",
             "-Dtcl.jvmTuned=true"
     };
 
-    // low-memory mode caps the pools that G1 and C2 would otherwise grow
+    // low-memory mode caps the pools that C2, metaspace and direct buffers would otherwise grow
     private static final String[] LOW_MEMORY_JVM_OPTIONS = {
             "-XX:MaxMetaspaceSize=40m",
-            "-XX:ReservedCodeCacheSize=48m",
-            "-XX:MaxDirectMemorySize=32m",
-            "-XX:MaxHeapFreeRatio=15",
-            "-XX:MinHeapFreeRatio=5"
+            "-XX:ReservedCodeCacheSize=20m",
+            "-XX:MaxDirectMemorySize=16m",
+            // the launcher UI is not throughput bound; C1 halves the code cache footprint
+            "-XX:TieredStopAtLevel=1"
     };
 
     private static final String[] SOFTWARE_RENDER_JVM_OPTIONS = {
@@ -466,30 +471,20 @@ public final class Resources {
         boolean softwareRender = Boolean.getBoolean("tcl.disableHardwareAcceleration");
         cmd.addAll(java.util.Arrays.asList(LAUNCHER_JVM_OPTIONS));
         // the old 96m cap left the render thread cycling through young-gen collections
-        cmd.add(low ? "-Xms16m" : "-Xms48m");
+        cmd.add(low ? "-Xms8m" : "-Xms32m");
         cmd.add("-Xmx" + launcherHeapMb() + "m");
         if (low) {
             cmd.addAll(java.util.Arrays.asList(LOW_MEMORY_JVM_OPTIONS));
         } else {
-            cmd.add("-XX:MaxMetaspaceSize=96m");
+            cmd.add("-XX:MaxMetaspaceSize=64m");
             // C2 needs code cache; 10m fills up and stops compiling, the UI slows down over time
-            cmd.add("-XX:ReservedCodeCacheSize=64m");
+            cmd.add("-XX:ReservedCodeCacheSize=48m");
             // JavaFX textures and video use direct memory
-            cmd.add("-XX:MaxDirectMemorySize=64m");
+            cmd.add("-XX:MaxDirectMemorySize=48m");
         }
         String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
         // C2 inlines more code per frame; keep enough stack for deep layouts
         cmd.add(os.contains("windows") ? "-Xss512k" : "-Xss640k");
-        if (low || softwareRender) {
-            // Serial keeps the footprint lowest on low-memory and software-render machines
-            cmd.add("-XX:+UseSerialGC");
-        } else {
-            // G1 splits long full collections into short pauses
-            cmd.add("-XX:+UseG1GC");
-            cmd.add("-XX:MaxGCPauseMillis=20");
-            // Memory.trim's System.gc becomes a concurrent cycle instead of a full freeze
-            cmd.add("-XX:+ExplicitGCInvokesConcurrent");
-        }
         if (softwareRender) {
             cmd.addAll(java.util.Arrays.asList(SOFTWARE_RENDER_JVM_OPTIONS));
         }
@@ -499,9 +494,9 @@ public final class Resources {
     private static int launcherHeapMb() {
         if (lowMemory()) return 160;
         long ram = totalRamMb();
-        if (ram >= 8L * 1024) return 384;
-        if (ram >= 4L * 1024) return 256;
-        return 192;
+        if (ram >= 8L * 1024) return 256;
+        if (ram >= 4L * 1024) return 192;
+        return 160;
     }
 
     private static long totalRamMb() {
