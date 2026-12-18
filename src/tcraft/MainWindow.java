@@ -1055,7 +1055,7 @@ public final class MainWindow {
         // UiMusicStop/Start 键义为游戏期暂停/继续
         if (data.getBool("UiMusicStop", false)) Music.pauseForGame();
         else if (data.getBool("UiMusicStart", false)) Music.resumeAfterGame();
-        int visibility = data.getInt("LaunchVisibility", 0);
+        int visibility = data.getInt("LaunchVisibility", 5);
         boolean closeOnExit = visibility == 2;
         if (visibility == 4) {
             stage.setIconified(true);
@@ -1067,6 +1067,8 @@ public final class MainWindow {
                 data.log("已根据设置，在启动后关闭启动器");
                 Platform.exit();
             });
+        } else if (visibility == 5) {
+            data.log("已根据设置，启动后保持启动器打开");
         }
         Thread watcher = new Thread(() -> {
             // PS 等待进程 勿占 FX

@@ -128,7 +128,7 @@ public class PageSetup implements Page {
                 data.set("LaunchIsolation", 4);
                 data.set("LaunchWindowTitle", "");
                 data.set("LaunchCustomInfo", "TCL");
-                data.set("LaunchVisibility", 0);
+                data.set("LaunchVisibility", 5);
                 data.set("LaunchPriority", 1);
                 data.set("LaunchWindowType", 1);
                 data.set("LaunchWindowWidth", "854");
@@ -275,7 +275,8 @@ public class PageSetup implements Page {
     private static final int[] VISIBILITY_VALUES = {0, 2, 3, 4, 5};
     private static final String[] VISIBILITY_ITEMS = {
             "游戏启动后立即关闭", "游戏启动后隐藏，游戏退出后自动关闭",
-            "游戏启动后隐藏，游戏退出后重新打开", "游戏启动后最小化", "游戏启动后仍保持不变"};
+            "游戏启动后隐藏，游戏退出后重新打开", "游戏启动后最小化",
+            "游戏启动成功后不关闭启动器"};
     private static final String[] PRIORITY_ITEMS = {
             "高（优先保证游戏运行，游戏性能更佳，但可能造成其他程序卡顿）", "中（平衡）",
             "低（优先保证其他程序运行，但可能让游戏卡顿，适合挂机时使用）",
@@ -305,13 +306,14 @@ public class PageSetup implements Page {
                 + "libraries 与 assets 仍然共用，不会重复占空间。", 0));
         textRow(arg, "游戏窗口标题", "默认", data.get("LaunchWindowTitle", ""), s -> data.set("LaunchWindowTitle", s));
         textRow(arg, "自定义信息", "TCL", data.get("LaunchCustomInfo", "TCL"), s -> data.set("LaunchCustomInfo", s));
-        int visValue = data.getInt("LaunchVisibility", 0);
+        int visValue = data.getInt("LaunchVisibility", 5);
         int visIndex = 4;
         for (int i = 0; i < VISIBILITY_VALUES.length; i++) {
             if (VISIBILITY_VALUES[i] == visValue) visIndex = i;
         }
         comboRow(arg, "启动器可见性", VISIBILITY_ITEMS, visIndex,
                 i -> data.set("LaunchVisibility", VISIBILITY_VALUES[i]));
+        arg.add(Ui.hint("默认在游戏成功启动后保持启动器打开；需要释放内存时可改为关闭或隐藏。", 0));
         comboRow(arg, "进程优先级", PRIORITY_ITEMS, data.getInt("LaunchPriority", 1),
                 i -> data.set("LaunchPriority", i));
         if (Shell.windows()) {
@@ -1490,7 +1492,7 @@ public class PageSetup implements Page {
         other.add(Ui.hint(Lang.t(
                 "低内存模式只限制堆占用和后台线程，不再关闭硬件加速；"
                         + "需要兼容老显卡或远程桌面时，请勾选下面的禁用硬件加速。"
-                        + "启动游戏后默认关闭启动器，重启生效。"), 0));
+                        + "启动游戏后默认保持启动器打开，重启生效。"), 0));
         other.add(directCheck("禁用硬件加速（下次启动生效，远程桌面/老显卡可用）",
                 "SystemDisableHardwareAcceleration", false));
         other.add(Ui.hint("进入下载页时从 GitHub Releases 读取最新版本与更新日志；发现新版本会弹窗提示，无法连接时不会影响下载页使用。", 0));

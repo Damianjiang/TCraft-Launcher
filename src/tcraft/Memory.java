@@ -132,21 +132,29 @@ public final class Memory {
     // macOS/Linux deep clean: collect the heap, then clear system caches when permitted
     private static Result runUnix() {
         System.gc();
+        boolean executed = false;
         if (Shell.linux()) {
             try {
                 Path drop = Path.of("/proc/sys/vm/drop_caches");
-                if (Files.isWritable(drop)) Files.writeString(drop, "3");
+                if (Files.isWritable(drop)) {
+                    Files.writeString(drop, "3");
+                    executed = true;
+                }
             } catch (Throwable ignored) {
             }
         } else if (Shell.mac() && isAdmin()) {
             try {
                 Process p = new ProcessBuilder("purge").redirectErrorStream(true)
                         .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-                if (!p.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly();
+                if (p.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)) {
+                    executed = p.exitValue() == 0;
+                } else {
+                    p.destroyForcibly();
+                }
             } catch (Throwable ignored) {
             }
         }
-        Result result = new Result(0, 0, 0, false, true);
+        Result result = new Result(0, 0, 0, false, executed);
         Data.get().log("内存深度清理（" + (Shell.mac() ? "macOS" : "Linux") + "）：" + result.describe());
         return result;
     }
