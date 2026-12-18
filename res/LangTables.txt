@@ -298,7 +298,7 @@ Cleanroom（仅支持 1.12.2，点击下载安装器）	Cleanroom (1.12.2 only, 
 自适应方式	Adaptive mode	自適應方式
 渲染器	Renderer	渲染器
 组件半透明	Component Translucency	組件半透明
-游戏启动后仍保持不变	Stay unchanged after launch	遊戲啟動後仍保持不變
+游戏启动成功后不关闭启动器	Keep launcher open after launch	遊戲啟動成功後不關閉啟動器
 标准 G1GC	Standard G1GC	標準 G1GC
 杏阳黄	Apricot Gold	杏陽黃
 全选	Select All	全選
@@ -2110,7 +2110,7 @@ TCL/Videos 里没有可用视频，请放入 mp4/m4v/mov。	No usable video in T
 低内存模式	Low memory mode	低記憶體模式
 自动（8GB 及以下开启）	Auto (on at 8 GB or less)	自動（8GB 及以下開啟）
 开启	On	開啟
-低内存模式只限制堆占用和后台线程，不再关闭硬件加速；需要兼容老显卡或远程桌面时，请勾选下面的禁用硬件加速。启动游戏后默认关闭启动器，重启生效。	Low memory mode only limits heap and background threads and no longer disables hardware acceleration; use the option below for old GPUs or remote desktop. The launcher closes after the game starts by default; restart to apply.	低記憶體模式只限制堆佔用與背景執行緒，不再關閉硬體加速；需要相容舊顯卡或遠端桌面時，請勾選下方的停用硬體加速。啟動遊戲後預設關閉啟動器，重新啟動生效。
+低内存模式只限制堆占用和后台线程，不再关闭硬件加速；需要兼容老显卡或远程桌面时，请勾选下面的禁用硬件加速。启动游戏后默认保持启动器打开，重启生效。	Low memory mode only limits heap and background threads and no longer disables hardware acceleration; use the option below for old GPUs or remote desktop. The launcher stays open after the game starts by default; restart to apply.	低記憶體模式只限制堆佔用與背景執行緒，不再關閉硬體加速；需要相容舊顯卡或遠端桌面時，請勾選下方的停用硬體加速。啟動遊戲後預設保持啟動器開啟，重新啟動生效。
 TCL 检查更新	TCL update check	TCL 檢查更新
 启动时自动检查更新	Check for updates on startup	啟動時自動檢查更新
 资源镜像	Resource mirrors	資源鏡像
@@ -2734,3 +2734,4 @@ TCraft Launcher · TCraftLauncher 开发组	TCraft Launcher · TCraftLauncher De
 正在深度清理内存…	Deep cleaning memory…	正在深度清理記憶體…
 页面切换弹跳动画（实验）	Page Transition Bounce Animation (Experimental)	頁面切換彈跳動畫（實驗）
 默认关闭；开启后切换页面时组件会自上而下弹跳入场。	Off by default; when enabled, page content drops in and bounces from top to bottom.	預設關閉；開啟後切換頁面時元件會自上而下彈跳入場。
+默认在游戏成功启动后保持启动器打开；需要释放内存时可改为关闭或隐藏。	The launcher stays open after a successful launch by default; choose close or hide to free memory.	預設在遊戲成功啟動後保持啟動器開啟；需要釋放記憶體時可改為關閉或隱藏。
