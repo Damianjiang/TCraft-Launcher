@@ -27,7 +27,7 @@ public final class Dialogs {
         confirm(win, title, message, onOk, warn, null);
     }
 
-    // onCancel 非空时禁用遮罩关闭
+    // A non-null onCancel disables closing via the mask
     public static void confirm(MainWindow win, String title, String message, Runnable onOk,
                                boolean warn, Runnable onCancel) {
         VBox card = textCard(title, message, warn);
@@ -39,7 +39,7 @@ public final class Dialogs {
                     onOk.run();
                 }
                 : () -> {
-                    // 先清钩子 避免误判取消
+                    // Clear the hook first so the close is not treated as cancel
                     win.setModalCloseHook(null);
                     onOk.run();
                     win.closeModal();
@@ -53,7 +53,7 @@ public final class Dialogs {
                 }));
         card.getChildren().add(actions);
         win.showModal(card, onCancel == null, warn ? Theme.warnMask : null);
-        // 被顶掉时放行等待方
+        // Release waiters when this dialog is replaced
         if (onCancel != null) win.setModalCloseHook(onCancel);
     }
 
@@ -99,6 +99,37 @@ public final class Dialogs {
                 warn ? Ui.BTN_RED : Ui.BTN_HIGHLIGHT, win::closeModal));
         card.getChildren().add(actions);
         win.showModal(card, dismissable, warn ? Theme.warnMask : null);
+    }
+
+    // Version manifest failure dialog: retry, open download source settings, or dismiss
+    public static void versionSourceError(MainWindow win, String title, String message,
+                                          Runnable onRefresh, Runnable onSettings) {
+        VBox card = msgCard(title);
+        Label t = (Label) card.getChildren().get(0);
+        t.setTextFill(Theme.red);
+        Region line = (Region) card.getChildren().get(1);
+        line.setBackground(Ui.fill(Theme.red, 0));
+        VBox body = new VBox(10);
+        body.setPadding(new Insets(15, 7, 10, 7));
+        Label text = Ui.label(message, 13.5, Theme.text);
+        text.setWrapText(true);
+        text.setMaxWidth(360);
+        body.getChildren().add(text);
+        card.getChildren().add(body);
+        HBox actions = new HBox(12);
+        actions.setAlignment(Pos.CENTER_RIGHT);
+        actions.setPadding(new Insets(6, 7, 0, 7));
+        StackPane settings = Ui.button("前往设置", Ui.BTN_THEME, () -> {
+            win.closeModal();
+            if (onSettings != null) onSettings.run();
+        });
+        StackPane refresh = Ui.button("刷新", Ui.BTN_HIGHLIGHT, () -> {
+            win.closeModal();
+            if (onRefresh != null) onRefresh.run();
+        });
+        actions.getChildren().addAll(Ui.button("取消", Ui.BTN_NORMAL, win::closeModal), settings, refresh);
+        card.getChildren().add(actions);
+        win.showModal(card, true, Theme.warnMask);
     }
 
     public static void input(MainWindow win, String title, String hint, String defaultValue,
@@ -450,7 +481,7 @@ public final class Dialogs {
         d.save();
         win.refreshAccountBadge();
         win.closeModal();
-        // 正版登录不解锁主题
+        // Official login does not unlock themes
         win.openPage(win.currentKey, false);
         win.toast("登录成功", name, 1);
     }
@@ -651,10 +682,10 @@ public final class Dialogs {
             actions.setAlignment(Pos.CENTER_RIGHT);
             box.getChildren().add(actions);
             card.getChildren().add(box);
-            // 顶掉登录弹窗时不要触发登录取消
+            // Do not trigger login cancel when replacing the login dialog
             win.setModalCloseHook(null);
             win.showModal(card);
-            // 遮罩/ESC 关闭也放行
+            // Closing via mask or ESC also releases waiters
             win.setModalCloseHook(latch::countDown);
         });
         latch.await(120, java.util.concurrent.TimeUnit.SECONDS);
@@ -740,7 +771,7 @@ public final class Dialogs {
                         a.loginName = usr;
                         d.accounts.add(a);
                         d.selectedAccount = d.accounts.size() - 1;
-                        // 保存服务器码以拼注册链接
+                        // Keep the server code to build the registration link
                         if (!c.isEmpty()) d.set("CacheNideServer", c);
                         d.save();
                         win.refreshAccountBadge();
@@ -1076,7 +1107,7 @@ public final class Dialogs {
                                     javafx.scene.control.TextField apiField,
                                     String[] skinRes, Skin3D viewer, Data.Account account,
                                     boolean readonly, javafx.stage.Stage stage) {
-        int prev = type[0]; // 取消选文件时回退用
+        int prev = type[0]; // Restore when the file picker is cancelled
         type[0] = t;
         for (int i = 0; i < items.length; i++) items[i].setSelected(i == t);
         switch (t) {
@@ -1172,9 +1203,9 @@ public final class Dialogs {
     private static String fetchMojangSkin(String nameOrUuid, String accountName) throws Exception {
         String id = nameOrUuid.trim();
         String uuid;
-        // parseInt 会溢出 用正则判 32 位 UUID
+        // parseInt overflows; validate 32-char UUIDs with a regex
         if (id.matches("[0-9a-fA-F]{32}")) {
-            // Locale.ROOT: 土耳其语环境下 "I".toLowerCase() 会变成 "ı"，破坏 UUID。
+            // Locale.ROOT: in Turkish "I".toLowerCase() becomes "ı" and breaks UUIDs
             uuid = id.toLowerCase(java.util.Locale.ROOT);
         } else {
             uuid = mojangUuidFromName(id);
@@ -1192,7 +1223,7 @@ public final class Dialogs {
             j = httpGetString("https://api.mojang.com/users/profiles/minecraft/"
                     + java.net.URLEncoder.encode(name, "UTF-8"));
         } catch (Exception e) {
-            // 不存在的玩家返回 204 Http 会抛异常
+            // Missing players return 204 and Http throws
             throw new Exception(Lang.t("查不到这个正版玩家：") + name + Lang.t("（ID 不存在或网络不通）"));
         }
         String id = Json.str(Json.obj(Json.parse(j)), "id", "");
@@ -1263,7 +1294,7 @@ public final class Dialogs {
     }
 
     private static byte[] httpGetBytes(String url) throws Exception {
-        // 共享连接池 5xx 自动重试
+        // Shared pool retries 5xx automatically
         return Http.getBytes(url);
     }
 

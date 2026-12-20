@@ -83,7 +83,7 @@ public final class Data {
             return sb.toString();
         }
 
-        // description 摘要存中文 显示层重拼
+        // Description summary is stored in Chinese and reassembled for display
         private static final java.util.regex.Pattern SUMMARY_P =
                 java.util.regex.Pattern.compile("^(正式版|预览版|愚人节版|远古版) (\\S+)，已安装 (.+)$");
 
@@ -240,9 +240,10 @@ public final class Data {
     public final List<McVersion> versions = new java.util.concurrent.CopyOnWriteArrayList<>();
     public final List<Favorite> favorites = new java.util.concurrent.CopyOnWriteArrayList<>();
     public int selectedAccount = 0;
-    public int selectedInstance = 0;
+    // Written from download threads and read on the FX thread
+    public volatile int selectedInstance = 0;
     public String gameDir;
-    // 扫描线程补写 volatile 保可见
+    // Scan threads fill this volatile field for visibility
     public volatile String javaPath = "";
     public String downloadCategory = "原版游戏";
     public String otherSection = "about";
@@ -251,11 +252,12 @@ public final class Data {
     public final List<String> log = new LogRing(2000);
     public final LogRing launchLog = new LogRing(500);
     private volatile long lastVersionRefresh;
+    private volatile long lastVersionAttemptAt;
     private boolean versionRefreshRunning;
     private final java.util.List<Runnable> versionWaiters = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     public void launchLog(String line) {
-        // 500 行供崩溃分析
+        // Keep 500 lines for crash analysis
         String raw = line == null ? "" : line;
         if (raw.length() > 8192) raw = raw.substring(0, 8192) + "…";
         launchLog.add(Redact.apply("[" + LocalDateTime.now().toLocalTime().withNano(0) + "] " + raw));
@@ -264,7 +266,7 @@ public final class Data {
     private final Properties props = new Properties();
     private final Path configPath;
 
-    // 崩溃残留 .tmp 含明文 token 启动时清理
+    // Remove leftover .tmp files that may contain plaintext tokens
     private void cleanupConfigTmp() {
         String name = configPath.getFileName().toString();
         for (String suffix : new String[]{".tmp", ".import.tmp"}) {
@@ -286,12 +288,12 @@ public final class Data {
         pruneInstances();
         if (instances.isEmpty()) seedInstances();
         if (folders.isEmpty()) folders.add(new FolderItem("当前文件夹", gameDir));
-        // exe 外壳选定的 Java 优先级最高
+        // Java selected by the exe shell has top priority
         String forcedJava = System.getProperty("tcraft.java", "");
         if (!forcedJava.isEmpty() && usableJavaFast(forcedJava)) {
             javaPath = forcedJava;
         } else {
-            // Windows 外壳把选择结果写在 launcher.cfg
+            // The Windows shell writes its Java choice to launcher.cfg
             try {
                 Path cfg = configPath.getParent().resolve("launcher.cfg");
                 if (Files.isRegularFile(cfg)) {
@@ -306,7 +308,7 @@ public final class Data {
             }
         }
         if (javaPath == null || javaPath.isEmpty()) {
-            // 构造期不逐盘探测 先取缓存
+            // Do not scan disks during construction; use the cached path first
             javaPath = cachedJavaPath();
             if (javaPath.isEmpty()) startJavaScanFill();
         }
@@ -352,9 +354,14 @@ public final class Data {
             }
         }
         if (hidden > 0) {
+            Instance selected = selectedInstance >= 0 && selectedInstance < instances.size()
+                    ? instances.get(selectedInstance) : null;
             instances.clear();
             instances.addAll(keep);
-            if (selectedInstance >= instances.size()) selectedInstance = Math.max(0, instances.size() - 1);
+            // Keep pointing at the same instance object instead of shifting to its neighbour
+            int kept = selected == null ? -1 : instances.indexOf(selected);
+            if (kept >= 0) selectedInstance = kept;
+            else if (selectedInstance >= instances.size()) selectedInstance = Math.max(0, instances.size() - 1);
             dataLogHidden(hidden);
         }
     }
@@ -379,19 +386,19 @@ public final class Data {
             try {
                 Path p = Paths.get(custom.trim()).toAbsolutePath().normalize();
                 String rawPath = p.toString();
-                // 自定义缓存目录不接受 UNC 网络共享 避免启动或清理时访问远端
+                // Reject UNC shares for the custom cache folder so startup and cleanup stay local
                 if (rawPath.startsWith("\\\\") || rawPath.startsWith("//")) {
                     throw new IllegalArgumentException("UNC cache path");
                 }
                 Path base = baseDir().toAbsolutePath().normalize();
                 Path game = Paths.get(gameDir).toAbsolutePath().normalize();
-                // 缓存根与配置/游戏目录隔离
+                // Keep the cache root separate from config and game folders
                 if (p.getNameCount() > 1 && !Files.isSymbolicLink(p)
                         && !p.startsWith(base) && !p.startsWith(game)
                         && !base.startsWith(p) && !game.startsWith(p)
                         && !p.equals(base) && !p.equals(game)) {
                     Files.createDirectories(p);
-                    // 无标记目录不自动认领
+                    // Never claim a folder without the cache marker
                     ensureCacheMarker(p, false);
                     if (hasCacheMarker(p)) return p;
                 }
@@ -421,7 +428,7 @@ public final class Data {
         }
     }
 
-    // 破坏性清理前确认目录标记
+    // Confirm the cache marker before destructive cleanup
     public static boolean hasCacheMarker(Path cacheRoot) {
         if (cacheRoot == null) return false;
         try {
@@ -622,7 +629,7 @@ public final class Data {
         }
     }
 
-    // 设置页免等扫描
+    // Settings page avoids waiting for a full scan
     public boolean hasJavaScanCache() {
         return javaScanCache != null && System.currentTimeMillis() - javaScanAt < 300_000;
     }
@@ -635,7 +642,7 @@ public final class Data {
         return list.isEmpty() ? "" : list.get(0).path;
     }
 
-    // 只读扫描缓存 绝不起进程
+    // Read-only scan cache; never starts processes
     private String cachedJavaPath() {
         List<JavaRuntime> cached = javaScanCache;
         if (cached == null || cached.isEmpty()) return "";
@@ -666,7 +673,7 @@ public final class Data {
         t.start();
     }
 
-    // java -version 只能在后台调
+    // java -version may only run in the background
     public static boolean usableJava(String path) {
         if (path == null || path.isBlank()) return false;
         try {
@@ -676,7 +683,7 @@ public final class Data {
         }
     }
 
-    // 不起进程的 usableJava 无 release 判 false
+    // usableJava without a release file cannot spawn a process and returns false
     public static boolean usableJavaFast(String path) {
         if (path == null || path.isBlank()) return false;
         try {
@@ -717,7 +724,7 @@ public final class Data {
         }
     }
 
-    // 设置页搜索目录用 找到的会并入扫描缓存
+    // Used by the settings folder picker; results join the scan cache
     public List<JavaRuntime> scanJavaIn(Path dir, int maxDepth) {
         List<String> candidates = new ArrayList<>();
         if (dir != null && Files.isDirectory(dir)) {
@@ -747,7 +754,7 @@ public final class Data {
         return found;
     }
 
-    // 起进程读版本 须并行
+    // Reading versions spawns processes and must run in parallel
     private static List<JavaRuntime> probeAll(List<String> candidates) {
         java.util.LinkedHashMap<String, JavaRuntime> found = new java.util.LinkedHashMap<>();
         List<String> unique = new ArrayList<>();
@@ -802,7 +809,7 @@ public final class Data {
 
         addJavaExes(out, System.getProperty("java.home"), win, mac);
         addJavaExes(out, System.getenv("JAVA_HOME"), win, mac);
-        // 启动器下载的 Java
+        // Java downloaded by the launcher
         try {
             addJavaRoot(out, Resources.home().resolve("java").resolve(JavaInstaller.platformKey()), win, mac);
         } catch (Throwable ignored) {
@@ -832,7 +839,7 @@ public final class Data {
                 addJavaRoot(out, Paths.get(programData, "chocolatey", "lib"), win, mac);
             }
             if (appData != null && !appData.isBlank()) {
-                // 官方启动器下载的运行时
+                // Runtimes downloaded by the official launcher
                 addJavaRoot(out, Paths.get(appData, ".minecraft", "runtime"), win, mac);
             }
             String user = System.getProperty("user.home");
@@ -841,7 +848,7 @@ public final class Data {
                 addJavaRoot(out, Paths.get(user, ".gradle", "jdks"), win, mac);
                 addJavaRoot(out, Paths.get(user, "scoop", "apps"), win, mac);
             }
-            // 其它盘根目录下的常见开发目录
+            // Common dev folders on other drive roots
             for (char drive = 'C'; drive <= 'Z'; drive++) {
                 Path root = Paths.get(drive + ":\\");
                 if (!Files.isDirectory(root)) continue;
@@ -860,7 +867,7 @@ public final class Data {
         }
         String userHome = System.getProperty("user.home");
         if (!win && userHome != null) {
-            // JetBrains / SDKMAN 常在用户目录
+            // JetBrains and SDKMAN live under the user home
             addJavaRoot(out, Paths.get(userHome, ".jdks"), win, mac);
             addJavaRoot(out, Paths.get(userHome, ".sdkman", "candidates", "java"), win, mac);
             if (mac) addJavaRoot(out, Paths.get(userHome, "Library", "Java", "JavaVirtualMachines"), win, mac);
@@ -902,7 +909,7 @@ public final class Data {
 
     private static void addJavaExes(List<String> out, Path home, boolean win, boolean mac) {
         if (home == null) return;
-        // WindowsApps 是商店占位别名 运行会弹商店
+        // WindowsApps is a Store alias that opens the Store when executed
         String lower = home.toString().toLowerCase(java.util.Locale.ROOT);
         if (win && (lower.contains("\\windowsapps") || lower.contains("/windowsapps"))) return;
         String exe = win ? "javaw.exe" : "java";
@@ -936,7 +943,7 @@ public final class Data {
     }
 
     public static String offlineUuid(String name) {
-        // 按原版离线 UUID 算法生成
+        // Generate the offline UUID using the vanilla algorithm
         return UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8)).toString();
     }
 
@@ -958,11 +965,11 @@ public final class Data {
             }
         } catch (Exception ignored) {
         }
-        // release 缺失按 64 位 32 位启动时自会报错
+        // Missing release file is tolerated; 32-bit JVMs fail at launch
         return true;
     }
 
-    // java -version 最多等 5s 仅后台调用
+    // java -version waits at most 5 s and only runs in the background
     private static final java.util.regex.Pattern JAVA_VERSION_P =
             java.util.regex.Pattern.compile("version \"([^\"]+)\"");
 
@@ -971,7 +978,7 @@ public final class Data {
         if (fast > 0) return fast;
         try {
             Path exe = Paths.get(javaExe);
-            // javaw 无控制台 探测都用同目录 java.exe
+            // javaw has no console; probes use java.exe from the same folder
             String name = exe.getFileName() == null ? ""
                     : exe.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
             if (name.equals("javaw.exe") && exe.getParent() != null) {
@@ -980,7 +987,7 @@ public final class Data {
             }
             Process p = new ProcessBuilder(exe.toString(), "-version").redirectErrorStream(true).start();
             try (java.io.InputStream in = p.getInputStream()) {
-                // 卡死的 Java 最多等 5 秒
+                // Wait at most 5 s for a hung Java process
                 if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
                     p.destroyForcibly();
                     return 0;
@@ -995,7 +1002,7 @@ public final class Data {
         return 0;
     }
 
-    // 只读 release 认版本 不起进程 无则 0
+    // Read the version from the release file without spawning a process; 0 when unknown
     public static int javaMajorFast(String javaExe) {
         try {
             Path exe = Paths.get(javaExe);
@@ -1031,6 +1038,10 @@ public final class Data {
 
     private volatile boolean fallbackVersions = false;
     private volatile long versionRevision;
+    private volatile String versionLoadError = "";
+    private volatile boolean versionErrorFromMirror;
+    private long versionErrorSeq;
+    private long versionErrorPromptedSeq;
 
     public boolean isFallbackVersions() {
         return fallbackVersions;
@@ -1038,6 +1049,17 @@ public final class Data {
 
     public long versionRevision() {
         return versionRevision;
+    }
+
+    // Returns the latest manifest failure once so the download page prompts a single time
+    public synchronized String consumeVersionLoadError() {
+        if (versionLoadError.isEmpty() || versionErrorSeq == versionErrorPromptedSeq) return "";
+        versionErrorPromptedSeq = versionErrorSeq;
+        return versionLoadError;
+    }
+
+    public boolean versionErrorFromMirror() {
+        return versionErrorFromMirror;
     }
 
     private synchronized void seedBuiltinVersions() {
@@ -1134,6 +1156,11 @@ public final class Data {
                                 java.util.function.DoubleConsumer progress) {
         final long now = System.currentTimeMillis();
         synchronized (this) {
+            // Rapid refresh clicks must not hammer the mirror into rate limiting
+            if (force && now - lastVersionAttemptAt < 1500) {
+                if (onDone != null) runOnFx(onDone);
+                return;
+            }
             // Fallback versions always retry so entering the download page refreshes them
             if (!force && !fallbackVersions && now - lastVersionRefresh < 5 * 60 * 1000L && !versions.isEmpty()) {
                 if (onDone != null) runOnFx(onDone);
@@ -1144,18 +1171,58 @@ public final class Data {
                 return;
             }
             versionRefreshRunning = true;
+            lastVersionAttemptAt = now;
             if (onDone != null) versionWaiters.add(onDone);
         }
         Threads.start("TCL-Manifest", () -> {
+            boolean mirrorFailed = false;
+            String mirrorError = "";
+            String mirrorRaw = "";
             try {
-                // Source policy: 0 auto, 1 official only, 2 mirror first
+                // Source policy: 0 mirror first, 1 official first with mirror fallback, 2 official only
                 String official = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
-                String mirror = "https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json";
+                String mirror = Downloader.bmcl() + "/mc/game/version_manifest_v2.json";
                 int src = getInt("SystemVersionSource", 0);
-                String text = src == 0 ? Downloader.getText(progress, mirror, official)
-                        : src == 2 ? Downloader.getText(progress, official)
-                        : Downloader.getText(progress, official, mirror);
-                java.util.Map<String, Object> m = Json.obj(Json.parse(text));
+                List<String> urls = src == 0 ? List.of(mirror, official)
+                        : src == 2 ? List.of(official) : List.of(official, mirror);
+                // Parse per source so a malformed or truncated mirror response falls back to the next source
+                java.util.Map<String, Object> m = null;
+                Exception lastError = null;
+                for (String url : urls) {
+                    boolean mirrorSource = !url.equals(official);
+                    String sourceError = "";
+                    String sourceRaw = "";
+                    for (int attempt = 0; attempt < 2; attempt++) {
+                        try {
+                            String text = Downloader.getText(progress, url);
+                            java.util.Map<String, Object> candidate = Json.obj(Json.parse(text));
+                            if (Json.arr(candidate.get("versions")).isEmpty()) {
+                                lastError = new java.io.IOException(Lang.t("官方版本列表为空"));
+                                sourceError = friendlyVersionError(lastError);
+                                sourceRaw = Log.describe(lastError);
+                                break;
+                            }
+                            m = candidate;
+                            break;
+                        } catch (Exception e) {
+                            lastError = e;
+                            sourceError = friendlyVersionError(e);
+                            sourceRaw = Log.describe(e);
+                            // A truncated mirror response is often transient; retry once before giving up
+                            if (attempt == 0 && mirrorSource && e instanceof Json.MalformedException) continue;
+                            break;
+                        }
+                    }
+                    if (m != null) break;
+                    if (mirrorSource) {
+                        mirrorFailed = true;
+                        mirrorError = sourceError;
+                        mirrorRaw = sourceRaw;
+                    }
+                }
+                if (m == null) {
+                    throw lastError != null ? lastError : new java.io.IOException(Lang.t("官方版本列表为空"));
+                }
                 List<Object> vs = Json.arr(m.get("versions"));
                 List<McVersion> real = new ArrayList<>();
                 for (Object o : vs) {
@@ -1181,10 +1248,23 @@ public final class Data {
                     fallbackVersions = false;
                     lastVersionRefresh = System.currentTimeMillis();
                     versionRevision++;
+                    // A failed mirror still needs a prompt so the user can change the source in settings
+                    versionLoadError = mirrorFailed ? mirrorError : "";
+                    versionErrorFromMirror = mirrorFailed;
+                    if (mirrorFailed) {
+                        versionErrorSeq++;
+                        log("镜像源获取版本清单失败，已回退官方源：" + mirrorRaw);
+                    }
                 }
                 // Version lists stay in memory; only fallback data is logged
             } catch (Exception e) {
                 log("获取官方版本列表失败，改用标注过的离线兜底数据：" + Log.describe(e));
+                synchronized (this) {
+                    versionLoadError = mirrorFailed && !mirrorError.isEmpty()
+                            ? mirrorError : friendlyVersionError(e);
+                    versionErrorFromMirror = mirrorFailed;
+                    versionErrorSeq++;
+                }
                 // a transient failure must not replace an already loaded real list with built-ins
                 if (!fallbackVersions && !versions.isEmpty()) return;
                 seedBuiltinVersions();
@@ -1198,6 +1278,19 @@ public final class Data {
                 for (Runnable r : waiters) runOnFx(r);
             }
         });
+    }
+
+    // Short readable reason for the dialog; full details go to the log
+    private static String friendlyVersionError(Throwable e) {
+        String msg = e == null || e.getMessage() == null ? "" : e.getMessage().trim();
+        String raw = Log.describe(e);
+        String lower = raw.toLowerCase(java.util.Locale.ROOT);
+        if (msg.contains("429")) return Lang.t("镜像源请求过于频繁（HTTP 429）");
+        if (e instanceof Json.MalformedException || lower.contains("json")) return Lang.t("镜像源返回的数据不完整");
+        if (lower.contains("timed out") || lower.contains("timeout") || msg.contains("超时")) return Lang.t("请求超时");
+        if (msg.contains("HTTP 5")) return Lang.t("镜像源服务器错误");
+        String one = raw.replace('\n', ' ').trim();
+        return one.length() > 100 ? one.substring(0, 100) + "…" : one;
     }
 
     private static void runOnFx(Runnable r) {
@@ -1248,7 +1341,7 @@ public final class Data {
         return props.getProperty(key, def);
     }
 
-    // 合并短时间内的连续改动 保证最后一次一定会落盘
+    // Coalesce bursts of changes while guaranteeing the last one is saved
     private final java.util.Timer saveTimer = new java.util.Timer("TCL-ConfigSave", true);
     private java.util.TimerTask saveTask;
     private boolean saveDirty;
@@ -1382,7 +1475,7 @@ public final class Data {
         String javaPathSnap = javaPath;
         int langSnap = Lang.setting;
         try {
-            // 清旧键 防导入残留叠加
+            // Clear stale keys so imported leftovers do not stack
             props.clear();
             if (!Files.exists(configPath)) {
                 props.setProperty("UiThemePreset", "-1");
@@ -1573,7 +1666,7 @@ public final class Data {
 
 
 
-    // 配置里的路径文本可能来自旧版本或手工编辑，非法字符不能拖垮启动
+    // Config paths may come from old versions or manual edits; invalid text must not break startup
     private static boolean validPath(String text) {
         try {
             Paths.get(text);
@@ -1673,7 +1766,7 @@ public final class Data {
     private synchronized byte[] buildPayload() {
         byte[] payload;
         try {
-            // 先取快照 FX 线程可能正在增删这些列表
+            // Snapshot first because the FX thread may mutate these lists
             List<Account> accountSnap = new ArrayList<>(accounts);
             List<Instance> instanceSnap = new ArrayList<>(instances);
             List<Instance> orphanSnap = new ArrayList<>(orphanInstances);
@@ -1701,7 +1794,7 @@ public final class Data {
             props.setProperty("instance.count", String.valueOf(persisted.size()));
             for (int i = 0; i < persisted.size(); i++) {
                 Instance ins = persisted.get(i);
-                // 按 | 切分 文本字段须过 esc
+                // Fields are split by |, so text fields must be escaped
                 props.setProperty("instance." + i, Favorite.esc(ins.name) + "|" + Favorite.esc(ins.version) + "|"
                         + Favorite.esc(ins.loader) + "|" + Favorite.esc(ins.loaderVersion) + "|"
                         + Favorite.esc(ins.description) + "|" + Favorite.esc(ins.icon) + "|" + ins.lastPlayed + "|"
@@ -1719,7 +1812,7 @@ public final class Data {
             for (int i = 0; i < favoriteSnap.size(); i++) {
                 props.setProperty("favorite." + i, favoriteSnap.get(i).encode());
             }
-            // 删除已移除账户和实例的旧配置键 防止令牌残留
+            // Remove keys of deleted accounts and instances so tokens do not linger
             pruneIndexed("account.", accountSnap.size());
             pruneIndexed("instance.", persisted.size());
             pruneIndexed("folder.", folderSnap.size());
@@ -1732,7 +1825,7 @@ public final class Data {
             Errors.error("保存配置失败（账户、实例与设置可能不会被保留）", e);
             return null;
         } catch (RuntimeException e) {
-            // 并发改动等 记日志不外抛
+            // Concurrent edits are logged, not thrown
             Errors.error("保存配置时发生异常（本次改动可能未写入）", e);
             return null;
         }
@@ -1740,7 +1833,7 @@ public final class Data {
     }
 
     private boolean writePayload(byte[] payload, long seq) {
-        // saveWriteLock 只保证 .tmp 替换原子性
+        // saveWriteLock only guarantees atomic .tmp replacement
         Path tmp = null;
         try {
             synchronized (saveWriteLock) {
@@ -1792,7 +1885,7 @@ public final class Data {
         return true;
     }
 
-    // 先按 600/仅当前用户建临时文件再写令牌 普通流会先按 umask 建 644
+    // Create the temp file owner-only before writing tokens; normal streams apply umask first
     private static OutputStream privateOutput(Path tmp) throws IOException {
         try {
             Files.deleteIfExists(tmp);
@@ -1803,7 +1896,7 @@ public final class Data {
             Files.createFile(tmp, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
                     java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")));
         } catch (UnsupportedOperationException e) {
-            // Windows 无 POSIX 权限 建完再用 ACL 收紧
+            // Windows lacks POSIX permissions; tighten with ACLs after creation
             Files.createFile(tmp);
         }
         return Files.newOutputStream(tmp, java.nio.file.StandardOpenOption.WRITE,
@@ -1815,10 +1908,10 @@ public final class Data {
             Files.setPosixFilePermissions(file, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
             return;
         } catch (Exception ignored) {
-            // Windows 无 POSIX 权限 走 ACL
+            // Windows lacks POSIX permissions; use ACLs
         }
         try {
-            // 配置含明文 token ACL 限所有者
+            // Config holds plaintext tokens; restrict ACLs to the owner
             java.nio.file.attribute.AclFileAttributeView acl =
                     Files.getFileAttributeView(file, java.nio.file.attribute.AclFileAttributeView.class);
             if (acl == null) return;
@@ -1847,13 +1940,13 @@ public final class Data {
         try {
             applyProxyProps();
         } finally {
-            // 老连接仍是旧代理配置
+            // Old connections still use the previous proxy settings
             Http.rebuild();
         }
     }
 
     private void applyProxyProps() {
-        // 0 不使用 / 1 跟随系统 / 2 HTTP / 3 SOCKS5
+        // 0 none, 1 system, 2 HTTP, 3 SOCKS5
         int mode = Math.max(0, Math.min(3, getInt("SystemHttpProxyType", 1)));
         System.clearProperty("http.proxyHost");
         System.clearProperty("http.proxyPort");
@@ -1925,7 +2018,7 @@ public final class Data {
         };
     }
 
-    // 子进程代理 -D 参数 无 host 或模式非 2/3 返回空
+    // Proxy -D flags for child processes; empty without host or when mode is not 2/3
     public List<String> proxyJvmArgs() {
         List<String> args = new ArrayList<>();
         int mode = getInt("SystemHttpProxyType", 1);
@@ -1954,7 +2047,7 @@ public final class Data {
         }
         try {
             save();
-            // 导出副本不含令牌与密码 防转发后凭据外流
+            // Exported copies omit tokens and passwords to avoid credential leaks
             Properties out = new Properties();
             out.putAll(props);
             for (String key : out.stringPropertyNames()) {
@@ -1989,7 +2082,7 @@ public final class Data {
     public synchronized boolean importConfig(Path source) {
         Path importTmp = configPath.resolveSibling(configPath.getFileName() + ".import.tmp");
         try {
-            // 先落盘旧改动 再停掉延迟保存 防止旧快照覆盖导入结果
+            // Flush pending changes before stopping deferred saves so an old snapshot cannot overwrite the import
             flushSave();
             if (source == null || !Files.isRegularFile(source)) {
                 log("导入配置失败：文件不存在");
@@ -2003,7 +2096,7 @@ public final class Data {
             try (InputStream in = Files.newInputStream(source)) {
                 incoming.load(in);
             }
-            // 命令/可执行/代理类键拒收
+            // Reject command, executable and proxy keys
             List<String> dropped = new ArrayList<>();
             int sanitizedAccounts = 0;
             for (String key : new ArrayList<>(incoming.stringPropertyNames())) {
@@ -2012,7 +2105,7 @@ public final class Data {
                     incoming.remove(key);
                     dropped.add(key);
                 } else if (hasNetworkPathKey(key, value)) {
-                    // 配置导入不接受网络路径 防启动时向 UNC 主机泄露凭据
+                    // Reject network paths on import so startup never sends credentials to UNC hosts
                     incoming.remove(key);
                     dropped.add(key);
                 } else if (key.matches("account\\.\\d+")) {
@@ -2023,7 +2116,7 @@ public final class Data {
                     }
                 }
             }
-            // 缺特征键 account/instance 等 即非配置文件
+            // Missing account/instance keys means it is not a config file
             if (!incoming.containsKey("account.count") && !incoming.containsKey("instance.count")
                     && !incoming.containsKey("folder.count") && !incoming.containsKey("UiThemePreset")) {
                 log("导入配置失败：文件不包含启动器配置项");
@@ -2055,7 +2148,7 @@ public final class Data {
         }
     }
 
-    // 导入配置里的目录不接受 UNC / 网络共享路径
+    // Reject UNC and network share paths in imported config
     static boolean hasNetworkPathKey(String key, String value) {
         if (key == null || value == null || value.isEmpty()) return false;
         String k = key.toLowerCase(java.util.Locale.ROOT);
@@ -2075,7 +2168,7 @@ public final class Data {
         return path.startsWith("\\\\") || path.startsWith("//");
     }
 
-    // 账号条目去掉令牌与认证服务器 只保留身份信息
+    // Strip tokens and auth servers from account entries; keep identity only
     private static String sanitizeAccountSecrets(String raw) {
         String[] p = raw.split("\\|", -1);
         if (p.length >= 5) p[4] = "";
@@ -2085,34 +2178,34 @@ public final class Data {
         return String.join("|", p);
     }
 
-    // 导入黑名单 命令 可执行 源 代理 凭据
+    // Import blacklist: commands, executables, sources, proxies, credentials
     static boolean isImportBlockedKey(String key) {
         if (key == null || key.isEmpty()) return false;
         String k = key.toLowerCase(java.util.Locale.ROOT);
-        // 启动命令交给 cmd / sh 执行
+        // Launch commands run through cmd or sh
         if (k.contains("command")) return true;
-        // 指向任意可执行文件的路径
+        // Paths that can point at any executable
         if (k.equals("java.path")) return true;
-        // legacy 键与实例变体都落到 java.executable
+        // Legacy keys and instance variants both map to java.executable
         if (k.equals("instancejava") || (k.startsWith("instance.") && k.endsWith(".java"))) return true;
-        // classpath 头最先加载 等于任意代码执行
+        // Classpath head loads first, which is arbitrary code execution
         if (k.endsWith("classpathhead")) return true;
-        // 缓存根重定向可删任意目录
+        // Redirected cache root can delete arbitrary folders
         if (k.equals("systemsystemcache")) return true;
-        // 源与代理可重定向下载
+        // Sources and proxies can redirect downloads
         if (k.equals("systembmclroot")) return true;
         if (k.contains("proxy")) return true;
-        // 镜像可接管接口与文件下载 配合 Key 会外流凭据
+        // Mirrors can hijack API and file downloads; combined with keys they leak credentials
         if (k.contains("mirror")) return true;
-        // 第三方 Key 与代理密码不进导入文件
+        // Third-party keys and proxy passwords are excluded from imports
         if (k.equals("systemcursekey")) return true;
-        // 自动进服会把会话送到配置指定的服务器
+        // Auto-join sends the session to a server from config
         if (k.equals("serverenter") || (k.startsWith("instance.") && k.endsWith(".serverenter"))) return true;
-        // -javaagent 等是任意代码执行入口
+        // -javaagent and similar flags are arbitrary code execution
         return k.endsWith("jvmargs") || k.endsWith("gameargs");
     }
 
-    // 运行日志 内存一份 异步写 launcher.log
+    // Runtime log kept in memory and written to launcher.log asynchronously
     public void log(String line) {
         String raw = line == null ? "" : line;
         if (raw.length() > 8192) raw = raw.substring(0, 8192) + "…";

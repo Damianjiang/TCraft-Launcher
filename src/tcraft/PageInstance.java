@@ -345,7 +345,7 @@ public class PageInstance implements Page {
         return list;
     }
 
-    // 旧配置无 addedAt 用 lastPlayed
+    // Old configs lack addedAt; fall back to lastPlayed
     private static long addedAtOf(Data.Instance ins) {
         return ins.addedAt > 0 ? ins.addedAt : ins.lastPlayed;
     }
@@ -420,8 +420,28 @@ public class PageInstance implements Page {
         return card;
     }
 
+    // Resolve a stale row to the same instance by name and folder instead of silently picking index 0
+    static int indexOfInstance(Data data, Data.Instance ins) {
+        int idx = data.instances.indexOf(ins);
+        if (idx >= 0 || ins == null) return idx;
+        for (int i = 0; i < data.instances.size(); i++) {
+            Data.Instance other = data.instances.get(i);
+            if (other.name == null || !other.name.equals(ins.name)) continue;
+            String left = ins.folder == null || ins.folder.isEmpty() ? data.gameDir : ins.folder;
+            String right = other.folder == null || other.folder.isEmpty() ? data.gameDir : other.folder;
+            if (Data.samePath(left, right)) return i;
+        }
+        return -1;
+    }
+
     private void chooseInstance(Data.Instance ins) {
-        data.selectedInstance = Math.max(0, data.instances.indexOf(ins));
+        int index = indexOfInstance(data, ins);
+        if (index < 0) {
+            win.toast("实例列表已更新", "请重新选择实例。", 2);
+            refreshList();
+            return;
+        }
+        data.selectedInstance = index;
         data.save();
         if (selectMode) {
             win.toast("版本选择", Lang.t("已选择 ") + ins.name, 1);
@@ -437,18 +457,28 @@ public class PageInstance implements Page {
         Ui.menuCard(anchor, instanceRows(anchor, ins).toArray(new Ui.MenuRow[0]));
     }
 
-    // 返回时原地重建
+    // Rebuild in place on return
     private List<Ui.MenuRow> instanceRows(Node anchor, Data.Instance ins) {
         List<Ui.MenuRow> rows = new ArrayList<>();
         rows.add(Ui.MenuRow.of("启动游戏", "play", () -> {
-            data.selectedInstance = data.instances.indexOf(ins);
+            int index = indexOfInstance(data, ins);
+            if (index < 0) {
+                win.toast("实例列表已更新", "请重新选择实例。", 2);
+                return;
+            }
+            data.selectedInstance = index;
             data.save();
             win.launchGame();
         }));
         rows.add(Ui.MenuRow.separator());
         if (!data.getBool("UiHiddenFunctionInstanceModify", false)) {
             rows.add(Ui.MenuRow.of("实例设置", "settings", () -> {
-                data.selectedInstance = data.instances.indexOf(ins);
+                int index = indexOfInstance(data, ins);
+                if (index < 0) {
+                    win.toast("实例列表已更新", "请重新选择实例。", 2);
+                    return;
+                }
+                data.selectedInstance = index;
                 data.instanceSection = "overview";
                 data.save();
                 win.openInstanceSetup();
@@ -584,7 +614,7 @@ public class PageInstance implements Page {
         Ui.swapMenuCard(popup, content, 210);
     }
 
-    // 卡片内换回一级菜单
+    // Swap back to the top-level menu in the same card
     private Ui.ListItem backRow(javafx.stage.Popup popup, Node anchor, Data.Instance ins) {
         Ui.ListItem back = new Ui.ListItem(Theme.icon("arrow-left", 16, Theme.text), "返回", null, 34);
         back.setOnMouseClicked(e -> Ui.swapMenuCard(popup,
@@ -729,6 +759,13 @@ public class PageInstance implements Page {
         java.nio.file.Path newJson = dir.resolve(newId + ".json");
         java.nio.file.Files.writeString(newJson, updated, java.nio.charset.StandardCharsets.UTF_8);
         if (!oldJson.equals(newJson)) java.nio.file.Files.delete(oldJson);
+        // The client jar name follows the version id; rename it so the copy can still launch
+        java.nio.file.Path oldJar = dir.resolve(oldId + ".jar");
+        java.nio.file.Path newJar = dir.resolve(newId + ".jar");
+        if (java.nio.file.Files.isRegularFile(oldJar) && !oldJar.equals(newJar)
+                && !java.nio.file.Files.exists(newJar)) {
+            java.nio.file.Files.move(oldJar, newJar);
+        }
     }
 
     private String validateInstanceName(String name, String folder) {
@@ -764,14 +801,14 @@ public class PageInstance implements Page {
     }
 
     private void createInstanceShortcut(Data.Instance ins) {
-        // PS 等待进程 勿占 FX
+        // PowerShell waits for the process; keep it off the FX thread
         Threads.start("TCL-Shortcut", () -> {
             try {
                 String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
                 boolean windows = os.contains("windows");
                 boolean mac = os.contains("mac") || os.contains("darwin");
                 java.nio.file.Path script = Resources.launchTarget();
-                // 裸 jar 回退到当前 Java 运行 覆盖 Windows/Linux/macOS
+                // Bare jar fallback uses the current Java on Windows, Linux and macOS
                 java.nio.file.Path jar = script == null ? Resources.jar() : null;
                 if (script == null && jar == null) {
                     throw new Exception(Lang.t("找不到启动器程序（TCraftLauncher.exe / TCraftLauncher.sh），请确认使用的是完整版程序。"));
@@ -805,7 +842,7 @@ public class PageInstance implements Page {
                     pb.redirectErrorStream(true);
                     Process p = pb.start();
                     try (java.io.InputStream in = p.getInputStream()) {
-                        // 先等退出再读输出 防挂死
+                        // Wait for exit before reading output to avoid hanging
                         if (!p.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)) {
                             p.destroyForcibly();
                             throw new Exception(Lang.t("WScript.Shell 创建快捷方式超时"));
@@ -819,7 +856,7 @@ public class PageInstance implements Page {
                     }
                 } else if (mac) {
                     link = uniquePath(desktop, baseName, ".command");
-                    // 用 sh 调脚本，避免发布包下载后丢失可执行位
+                    // Run the script through sh so a lost executable bit does not break it
                     String run = script != null
                             ? "/bin/sh " + shellQuote(script.toAbsolutePath().toString())
                             : shellQuote(javaExe) + " -jar " + shellQuote(jar.toAbsolutePath().toString());
@@ -843,7 +880,7 @@ public class PageInstance implements Page {
                             + "Terminal=false\nCategories=Game;\n";
                     java.nio.file.Files.writeString(link, entry, java.nio.charset.StandardCharsets.UTF_8);
                     link.toFile().setExecutable(true);
-                    // GNOME 42+ 需 trusted 标记
+                    // GNOME 42+ needs the trusted metadata flag
                     try {
                         Process gio = new ProcessBuilder("gio", "set", link.toString(),
                                 "metadata::trusted", "true").redirectErrorStream(true)
@@ -871,7 +908,7 @@ public class PageInstance implements Page {
     private static java.nio.file.Path uniquePath(java.nio.file.Path dir, String base, String ext) {
         java.nio.file.Path candidate = dir.resolve(base + ext);
         int index = 2;
-        // NOFOLLOW 断链符号链接也算已存在 不能顺它写外部文件
+        // NOFOLLOW counts dangling symlinks as existing so nothing is written outside
         while (java.nio.file.Files.exists(candidate, java.nio.file.LinkOption.NOFOLLOW_LINKS)
                 && index <= 999) {
             candidate = dir.resolve(base + " (" + index + ")" + ext);
@@ -910,7 +947,7 @@ public class PageInstance implements Page {
         chooser.setInitialFileName(ins.name + "-备份-"
                 + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
                 + ".zip");
-        // OS 对话框里的过滤器描述
+        // Filter description shown in the OS dialog
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("压缩包"), "*.zip"));
         File out = chooser.showSaveDialog(win.stage);
         if (out == null) return;
@@ -937,10 +974,10 @@ public class PageInstance implements Page {
                                 && !p.toAbsolutePath().normalize().equals(outPath))
                         .forEach(f -> {
                     try {
-                        // 输出文件本身不能进压缩包
+                        // The output archive must not include itself
                         java.nio.file.Path current = f.toAbsolutePath().normalize();
                         if (current.equals(outPath) || current.equals(partZip)) return;
-                        // .tcl/config.properties 含令牌 日志也不进可转发备份
+                        // .tcl/config.properties holds tokens; logs stay out of shareable backups
                         if (current.startsWith(launcherHome)) {
                             skipped.incrementAndGet();
                             return;
@@ -1081,7 +1118,7 @@ public class PageInstance implements Page {
             try {
                 info = Modpacks.readInfo(packPath);
             } catch (Throwable t) {
-                // 深嵌套可能 SOE
+                // Deep nesting can throw StackOverflowError
                 javafx.application.Platform.runLater(() ->
                         Dialogs.confirm(win, "预读整合包失败",
                                 Lang.tf("读取整合包时出错：%s", t.getMessage() == null ? t.toString() : t.getMessage()),
@@ -1091,7 +1128,7 @@ public class PageInstance implements Page {
             }
             javafx.application.Platform.runLater(() -> {
                 if (!info.valid) {
-                    // 前缀随语言变化 空串视为未识别
+                    // Error prefix changes with language; empty means unrecognized
                     boolean broken = info.readError != null && !info.readError.isEmpty()
                             && !info.readError.equals(Modpacks.unrecognizedError());
                     Dialogs.confirm(win, broken ? "整合包读取失败" : "无法识别整合包",

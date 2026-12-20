@@ -105,6 +105,7 @@ public class PageDownload implements Page {
         page.setMaxWidth(Double.MAX_VALUE);
         scroll.setContent(page);
         buildContent(page);
+        javafx.application.Platform.runLater(this::promptVersionErrorIfAny);
         if (ZhEngine.chineseUi()) {
             if (!ZhEngine.installed()) {
                 javafx.application.Platform.runLater(() -> ZhEngineInstaller.promptIfMissing(win));
@@ -177,7 +178,7 @@ public class PageDownload implements Page {
         Label statusLabel;
         StackPane clearBtn;
         VBox list;
-        String error; // 错误文案 null 表示正常
+        String error; // Error text; null means OK
         boolean failed;
         boolean available = true;
         java.util.List<String> versions;
@@ -204,10 +205,13 @@ public class PageDownload implements Page {
             if (win.currentPageNode() != this) return;
             if (inSelectPage) return;
             // Rebuild only when the list really changed, so a failed retry cannot loop
-            if (data.versionRevision() == revBefore) return;
-            if ("download".equals(win.currentKey) && "原版游戏".equals(data.downloadCategory)) {
-                win.refreshRight();
+            if (data.versionRevision() != revBefore) {
+                if ("download".equals(win.currentKey) && "原版游戏".equals(data.downloadCategory)) {
+                    win.refreshRight();
+                }
+                return;
             }
+            promptVersionErrorIfAny();
         }, p -> {
             if (loadRef == null) return;
             javafx.application.Platform.runLater(() -> {
@@ -392,7 +396,7 @@ public class PageDownload implements Page {
         card.header.setPrefHeight(40);
         card.header.setMaxHeight(40);
         Label t = card.titleLabel();
-        // 标题列 112 对齐 长标题不截断
+        // Title column is 112 wide; long titles are not truncated
         t.setMinWidth(112);
         t.setMaxWidth(Region.USE_PREF_SIZE);
         lc.statusIcon = Ui.image(blockImg, 18, 18, true);
@@ -440,7 +444,7 @@ public class PageDownload implements Page {
             try {
                 java.util.List<String> v = Loaders.versions(lc.loaderKey, mc);
                 javafx.application.Platform.runLater(() -> {
-                    // 切走版本或又有新请求后丢弃旧结果
+                    // Drop stale results after a version change or a newer request
                     String now = selectVersion == null ? "" : selectVersion.id;
                     if (seq != lc.requestSeq || !now.equals(mc)) return;
                     lc.versions = v;
@@ -456,7 +460,7 @@ public class PageDownload implements Page {
                 javafx.application.Platform.runLater(() -> {
                     String now = selectVersion == null ? "" : selectVersion.id;
                     if (seq != lc.requestSeq || !now.equals(mc)) return;
-                    lc.versions = null; // 下次展开时重试
+                    lc.versions = null; // Retry on next expand
                     lc.failed = true;
                     lc.error = e.getMessage() == null ? Lang.t("获取失败") : Lang.t(e.getMessage());
                     lc.fetched = false;
@@ -637,7 +641,7 @@ public class PageDownload implements Page {
             case Loaders.FABRIC: return drop > 130;
             case Loaders.LITELOADER: return !mc.isEmpty() && drop < 130;
             case Loaders.LEGACYFABRIC:
-                // 无可用版本才折叠
+                // Collapse only when no version is available
                 return !(lc.versions != null && lc.versions.isEmpty() && lc.error == null);
             case Loaders.FABRICAPI: return !sel.getOrDefault(Loaders.FABRIC, "").isEmpty();
             case Loaders.OPTIFABRIC:
@@ -799,7 +803,7 @@ public class PageDownload implements Page {
         }
         refreshAll();
         enterSelectPage();
-        // 版本列表按展开的加载器逐个拉取，避免一次性预取十份清单把堆顶满
+        // Fetch loader lists only when expanded to keep the heap low
     }
 
     private void enterSelectPage() {
@@ -1142,7 +1146,7 @@ public class PageDownload implements Page {
             fetchRef[0].run();
         };
         sourceCombo.setOnAction(e -> {
-            // 一个 ComboBox 只挂一个回调
+            // Attach only one handler per ComboBox
             Data.get().set("ToolDownloadMod", sourceCombo.getSelectionModel().getSelectedIndex());
             searchAction.run();
         });
@@ -1220,9 +1224,9 @@ public class PageDownload implements Page {
         };
     }
 
-    // 仅最新请求可写界面
+    // Only the latest request may update the UI
     private int resourceRequestGen;
-    // 分类页来回切换时先显示上次结果，避免重复请求和空白卡片。
+    // Show cached results when switching categories to avoid refetching and blank cards
     private static final java.util.Map<String, java.util.List<Resource>> RESOURCE_CACHE =
             java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(16, 0.75f, true) {
                 @Override
@@ -1230,7 +1234,7 @@ public class PageDownload implements Page {
                     return size() > 24;
                 }
             });
-    // 资源搜索串行执行：快速切换分类时旧请求先退出，避免多个搜索同时占满 HTTP 池和堆
+    // Run resource searches serially so stale requests exit and cannot exhaust the HTTP pool
     private static final java.util.concurrent.ExecutorService RESOURCE_EXECUTOR =
             java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
                 Thread t = new Thread(r, "TCL-Resource-Search");
@@ -1244,6 +1248,37 @@ public class PageDownload implements Page {
     private static volatile long CURSEFORGE_RETRY_AT;
     private static volatile Thread RESOURCE_ACTIVE;
     private volatile Thread pageWorker;
+
+    // Version manifest failures show a dialog with retry and download source settings actions
+    private void promptVersionErrorIfAny() {
+        if (win.currentPageNode() != this) return;
+        if (!"download".equals(win.currentKey) || !"原版游戏".equals(data.downloadCategory)) return;
+        String error = data.consumeVersionLoadError();
+        if (error.isEmpty()) return;
+        boolean fallback = data.isFallbackVersions();
+        boolean mirror = data.versionErrorFromMirror();
+        String title;
+        StringBuilder message = new StringBuilder();
+        if (fallback) {
+            title = Lang.t("版本清单获取失败");
+            message.append(Lang.t("版本清单获取失败，当前显示离线兜底数据，版本与时间可能不完整。"));
+        } else if (mirror) {
+            title = Lang.t("镜像源异常");
+            message.append(Lang.t("镜像源获取版本清单失败，已自动改用官方源。"));
+        } else {
+            title = Lang.t("版本清单获取失败");
+            message.append(Lang.t("版本清单获取失败，仍在使用上次获取的版本列表。"));
+        }
+        message.append("\n").append(Lang.t("可点击「刷新」重试，或前往「设置 → 系统 → 下载 → 版本列表源」切换下载源。"));
+        if (!error.isEmpty()) message.append("\n").append(Lang.t("错误信息：")).append(error);
+        Dialogs.versionSourceError(win, title, message.toString(),
+                () -> data.refreshVersions(true, () -> {
+                    if ("download".equals(win.currentKey) && "原版游戏".equals(data.downloadCategory)) {
+                        win.refreshRight(false);
+                    }
+                }),
+                () -> win.openSetup("system"));
+    }
 
     @Override
     public void onHide() {
@@ -1345,7 +1380,7 @@ public class PageDownload implements Page {
         javafx.application.Platform.runLater(() -> searchLoad.setStage(
                 source.equals("全部") ? Lang.t("并发请求 Modrinth 与 CurseForge…")
                         : Lang.t("请求 ") + source + "…"));
-        // 请求期间禁用翻页
+        // Disable paging while a request is running
         prev.setDisable(true);
         next.setDisable(true);
         final int requestSeq = RESOURCE_SEQ.incrementAndGet();
@@ -1359,7 +1394,7 @@ public class PageDownload implements Page {
             final ZhEngine.Plan plan = ZhEngine.plan(query, projectType);
             final boolean needsEngine = plan == null && ZhEngine.chineseUi()
                     && !ZhEngine.installed() && ZhEngine.hasHan(query);
-            // 没装引擎时中文原样发给 CurseForge/Modrinth 只会得到空列表，先显示热门内容并提示下载。
+            // Without the Chinese engine, Chinese queries return nothing; show popular items and prompt to download it
             final String apiQuery = plan == null ? (needsEngine ? "" : query) : plan.englishQuery;
             List<Resource> list = java.util.Collections.synchronizedList(new ArrayList<>());
             if (cacheHit) list.addAll(cached);
@@ -1468,8 +1503,8 @@ public class PageDownload implements Page {
                 });
             }
             try {
-                // 首个源返回后只给另一源短暂合并窗口，慢源不再拖住整页结果。
-                // 世界分类只有 CurseForge，公共镜像冷请求约 20 秒，必须单独放宽等待。
+                // Give the second source a short merge window after the first returns
+                // The Worlds category only has CurseForge and mirror cold starts take about 20 s, so allow a longer wait
                 if (!first.await(slowWorld ? 24 : 8, java.util.concurrent.TimeUnit.SECONDS)) {
                     latch.await(4, java.util.concurrent.TimeUnit.SECONDS);
                 } else if (list.isEmpty()) {
@@ -1540,7 +1575,7 @@ public class PageDownload implements Page {
                             || !"download".equals(win.currentKey)
                             || !category.equals(data.downloadCategory)) return;
                     if (fList.isEmpty()) {
-                        // fError 查表回退
+                        // Fallback for fError lookups
                         status.setText(needsEngine ? Lang.t("中文搜索需要中文引擎")
                                 : slowWorld && fError != null
                                 ? Lang.t("CurseForge 公共镜像超时，可在设置 → 网络填写 API Key 后重试。")

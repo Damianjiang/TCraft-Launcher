@@ -118,7 +118,7 @@ public class PageInstanceSetup implements Page {
 
     private Node nav(String title, String icon, String key) {
         Ui.ListItem item = new Ui.ListItem(Theme.icon(icon, 17, Theme.text), title, null, 34);
-        item.setUserData(key); // refreshRight 同步左栏选中态用
+        item.setUserData(key); // Used by refreshRight to sync the left selection
         item.setSelected(key.equals(data.instanceSection));
         item.setOnMouseClicked(e -> {
             if (key.equals(data.instanceSection)) return;
@@ -243,7 +243,7 @@ public class PageInstanceSetup implements Page {
         if (ins.loader != null && !ins.loader.isEmpty() && !"原版".equals(ins.loader)) {
             tags.getChildren().add(tag(ins.loader + (ins.loaderVersion == null || ins.loaderVersion.isEmpty() ? "" : " " + ins.loaderVersion), Theme.green));
         }
-        if (ins.favorite) tags.getChildren().add(tag("收藏", Theme.orange));
+        if (ins.favorite) tags.getChildren().add(tag(Lang.t("收藏"), Theme.orange));
         info.getChildren().addAll(name, sub, tags);
         hero.getChildren().addAll(iconBox, info);
 
@@ -253,7 +253,12 @@ public class PageInstanceSetup implements Page {
         FlowPane buttons = new FlowPane(10, 8);
         buttons.getChildren().addAll(
                 Ui.button("启动游戏", Ui.BTN_THEME, () -> {
-                    data.selectedInstance = data.instances.indexOf(ins);
+                    int index = PageInstance.indexOfInstance(data, ins);
+                    if (index < 0) {
+                        win.toast("实例列表已更新", "请返回实例页重新选择。", 2);
+                        return;
+                    }
+                    data.selectedInstance = index;
                     data.save();
                     win.launchGame();
                 }),
@@ -473,7 +478,7 @@ public class PageInstanceSetup implements Page {
         Path target = diagSourcePaths.get(index);
         diagPath.setText(target.toString());
         diagStatus.setText(Lang.t("正在读取…"));
-        // 代次防旧结果覆盖
+        // Generation guard keeps stale results from overwriting
         final int gen = ++diagLoadGen;
         Thread t = new Thread(() -> {
             java.util.List<String[]> result = new ArrayList<>();
@@ -1679,7 +1684,7 @@ public class PageInstanceSetup implements Page {
         return box;
     }
 
-    // 读盘须后台 元数据限长 防恶意条目撑爆堆
+    // Disk reads stay off the FX thread; metadata is size-capped against hostile entries
     private static String readZipText(java.util.zip.ZipFile zip, java.util.zip.ZipEntry entry, long max)
             throws Exception {
         if (entry == null) return "";
@@ -1848,7 +1853,7 @@ public class PageInstanceSetup implements Page {
 
     private void deleteFile(Path file, String kind) {
         Dialogs.confirm(win, Lang.tf("删除%s", Lang.t(kind)), Lang.tf("确定要删除 %s 吗？文件将移入回收站。", file.getFileName()), () -> {
-            // 回收站等待 PS 勿占 FX
+            // Recycle bin waits on PowerShell; keep it off the FX thread
             Thread worker = new Thread(() -> {
                 boolean ok = Shell.deleteToRecycleBin(file.toString());
                 javafx.application.Platform.runLater(() -> {
@@ -1889,7 +1894,7 @@ public class PageInstanceSetup implements Page {
                             win.toast("已是最新版本", display + " · " + cur[1], 1));
                     return;
                 }
-                // 四段拼接用完整键
+                // Four-part concatenation needs the full key
                 javafx.application.Platform.runLater(() -> Dialogs.confirm(win, "发现更新",
                         Lang.tf("%s 有新版本：%s\n新文件：%s\n\n新版本 Mod 可能不兼容旧存档或者其他 Mod，这可能导致游戏崩溃，甚至永久损坏存档。"
                                 + "\n如果你在游玩整合包，请千万不要自行更新 Mod。更新前请先备份存档。"
@@ -2228,7 +2233,7 @@ public class PageInstanceSetup implements Page {
             Path target;
             try {
                 target = save.resolveSibling(name.trim()).toAbsolutePath().normalize();
-                // normalize 后须仍落在存档目录内
+                // Normalized path must stay inside the saves folder
                 if (!target.startsWith(save.getParent().toAbsolutePath().normalize())) {
                     win.toast("重命名失败", "目标路径超出了存档目录。", 3);
                     return;
@@ -3469,7 +3474,7 @@ public class PageInstanceSetup implements Page {
     }
 
     private void applyPing(Label status, Servers.PingResult r) {
-        // 旧标签脱场景后不回写
+        // Old labels must not write back after leaving the scene
         if (status.getScene() == null) return;
         if (r.online) {
             status.setText(Lang.t("在线 · ") + r.players + "/" + r.maxPlayers + " · " + r.latency + "ms · "
@@ -3732,7 +3737,7 @@ public class PageInstanceSetup implements Page {
             String lower = url.toLowerCase(java.util.Locale.ROOT);
             if (!lower.startsWith("https://")) {
                 Dialogs.confirm(win, "不安全的下载地址",
-                        // 整句成键 半句拼接查不到
+                        // Keys are whole sentences; concatenated fragments miss the table
                         Lang.t(lower.startsWith("http://")
                                 ? "这个文件的下载地址是 http 明文链接，下载内容可能被中途篡改。\n\n仍要继续下载吗？"
                                 : "这个文件的下载地址不是 https，下载内容可能被中途篡改。\n\n仍要继续下载吗？"),
@@ -3797,7 +3802,7 @@ public class PageInstanceSetup implements Page {
         jijCombo = new ComboBox<>();
         for (Path p : modJars) jijCombo.getItems().add(p.getFileName().toString());
         jijCombo.setPrefWidth(340);
-        // 先 select 再挂监听
+        // Select first, then attach the listener
         jijCombo.getSelectionModel().select(0);
         jijCombo.setOnAction(e -> {
             int idx = jijCombo.getSelectionModel().getSelectedIndex();
@@ -3847,7 +3852,7 @@ public class PageInstanceSetup implements Page {
         });
     }
 
-    // 顺父流读嵌套 jar 的 fabric.mod.json 不整包载入也不关父流
+    // Read fabric.mod.json from nested jars via the parent stream without loading whole jars or closing the parent
     private static String[] jijReadNestedInfo(java.io.InputStream raw) {
         java.io.InputStream nonClosing = new java.io.FilterInputStream(raw) {
             @Override
@@ -3873,7 +3878,7 @@ public class PageInstanceSetup implements Page {
     }
 
     private void jijApplyJars(Path modPath, String error, List<String[]> jars) {
-        // 入口比对防旧结果
+        // Compare the entry to reject stale results
         if (modPath != jijCurrentMod) return;
         if (error != null) {
             jijTip.setText(Lang.t("读取失败：") + error);
@@ -4183,7 +4188,7 @@ public class PageInstanceSetup implements Page {
         Ui.Card options = addCard(page, "导出内容列表");
         exportChecked.clear();
         for (ExportOption opt : EXPORT_OPTIONS) {
-            if (opt.hidden()) continue; // 游戏本体始终包含 不能取消
+            if (opt.hidden()) continue; // The game itself is always included
             boolean hasLoader = hasModLoader(ins);
             if (opt.requireModLoader() && !hasLoader) continue;
             if (opt.requireOptiFine() && !hasOptiFine(ins)) continue;
@@ -4311,7 +4316,7 @@ public class PageInstanceSetup implements Page {
             if (r.isEmpty() || r.startsWith("#")) continue;
             boolean revert = r.startsWith("!");
             if (revert) r = r.substring(1);
-            // 目录规则按前缀匹配
+            // Folder rules match by prefix
             String pattern = r.endsWith("/") ? globToRegex(r) + ".*" : globToRegex(r);
             if (lower.matches(pattern)) keep = !revert;
         }
@@ -4906,7 +4911,7 @@ public class PageInstanceSetup implements Page {
             if (segments.length > 2) {
                 for (String line : segments[2].split("\r?\n")) extraFiles.add(line);
             }
-            // 外部输入先确认再生效
+            // External input takes effect only after confirmation
             StringBuilder warn = new StringBuilder();
             if (!packPath.isEmpty()) {
                 warn.append(Lang.t("· 导出位置被固定为：")).append(packPath).append('\n');
@@ -4974,7 +4979,7 @@ public class PageInstanceSetup implements Page {
 
     private void packLauncherFiles(Path payloadRoot) throws Exception {
         Path base = Resources.appDir();
-        // 发布包使用带版本号的文件名；另复制短名，用户可直接双击
+        // Release packages use versioned names; also copy a short name for double-clicking
         Path script = Resources.launchTarget();
         Path self = Resources.jar();
         if (script != null && Files.isRegularFile(script)) {
@@ -4987,7 +4992,7 @@ public class PageInstanceSetup implements Page {
             Files.copy(script, dst, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             if (!Shell.windows()) dst.toFile().setExecutable(true);
             if (lower.endsWith(".bat")) {
-                // 批处理外壳通常只负责转调 jar，单独复制会缺运行体
+                // Batch shells only forward to the jar; copying one alone misses the runtime payload
                 Path jar = Resources.jar();
                 if (jar != null && Files.isRegularFile(jar) && !jar.equals(script)
                         && jar.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".jar")) {
@@ -4996,7 +5001,7 @@ public class PageInstanceSetup implements Page {
                 }
             } else if (self != null && Files.isRegularFile(self) && !self.equals(script)
                     && self.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".jar")) {
-                // 瘦外壳旁边补一份 jar，避免导出包缺运行体
+                // Put a jar next to thin shells so exported packs keep a runnable payload
                 Files.copy(self, payloadRoot.resolve("TCraftLauncher.jar"),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             }

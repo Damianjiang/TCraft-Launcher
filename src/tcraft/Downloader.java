@@ -78,7 +78,7 @@ public final class Downloader {
         win.toast("开始下载", version.id + " · " + Lang.t(loader), 0);
         Data data = Data.get();
         data.log("开始安装 " + version.id + "（" + loader + "）");
-        // 本次安装新建的版本目录：取消时整目录清掉，否则残留会让「下载游戏」以为已经装过
+        // Fresh version folder created by this install; delete it on cancel so the download page does not treat it as installed
         final java.nio.file.Path gamePath = gameDirOverride != null
                 ? gameDirOverride : java.nio.file.Paths.get(data.gameDir);
         final java.nio.file.Path versionPath = gamePath.resolve("versions").resolve(version.id);
@@ -100,9 +100,12 @@ public final class Downloader {
                     final String realVersion = actual;
                     javafx.application.Platform.runLater(() -> onInstalled.accept(realVersion));
                 }
-                        javafx.application.Platform.runLater(() -> {
+                javafx.application.Platform.runLater(() -> {
                     String key = win.currentKey;
-                    if ("download".equals(key) || "instance".equals(key)) win.openPage(key, false);
+                    // The launch page must be rebuilt because the selected instance may have changed
+                    if ("download".equals(key) || "instance".equals(key) || "launch".equals(key)) {
+                        win.openPage(key, false);
+                    }
                 });
             } catch (Throwable e) {
                 // Catch Error too so the task never stays RUNNING forever
@@ -127,7 +130,7 @@ public final class Downloader {
                     try {
                         javafx.application.Platform.runLater(onFinished);
                     } catch (Throwable ignored) {
-                        // 启动器正在退出时不再回调
+                        // Skip callbacks while the launcher is exiting
                     }
                 }
             }
@@ -155,7 +158,7 @@ public final class Downloader {
                 : !inst.neoforge.isEmpty() ? inst.neoforge
                 : !inst.liteLoader.isEmpty() ? inst.liteLoader
                 : !inst.legacyFabric.isEmpty() ? inst.legacyFabric : "";
-        // 装当前游戏目录 隔离在启动时决定
+        // Install into the current game folder; isolation is decided at launch
         startInstall(win, version, loader, (java.nio.file.Path) null, loaderVersion, inst, null, onFinished);
     }
 
@@ -183,7 +186,7 @@ public final class Downloader {
 
         int source = data.getInt("SystemDownloadSource", 2);
         String manifestBmcl = bmcl() + "/mc/game/version_manifest_v2.json";
-        // 0/2 都镜像优先，只有 1 是仅官方
+        // Modes 0 and 2 prefer mirrors; only mode 1 is official-only
         String manifestText = source == 1 ? getText(MANIFEST)
                 : getText(manifestBmcl, MANIFEST);
         Map<String, Object> manifest = Json.obj(Json.parse(manifestText));
@@ -203,7 +206,7 @@ public final class Downloader {
         Files.createDirectories(versionDir);
         Path versionJson = versionDir.resolve(version.id + ".json");
         String versionUrl = Json.str(entry, "url", "");
-        // 带 sha1 防版本 JSON 被换
+        // Verify sha1 so the version JSON cannot be swapped
         String versionSha1 = Json.str(entry, "sha1", "");
         if (source == 1) downloadTo(task, versionUrl, "", versionJson, 0.03, 0.08, versionSha1);
         else downloadTo(task, bmcl() + "/version/" + version.id + "/json", versionUrl, versionJson, 0.03, 0.08, versionSha1);
@@ -257,7 +260,7 @@ public final class Downloader {
             if (libPath != null && !url.isEmpty()) {
                 libFiles.add(new Object[]{url, libPath, sha1});
             }
-            // 旧版 natives 仅当前平台
+            // Legacy natives only for the current platform
             Map<String, Object> nativesMap = Json.obj(lib.get("natives"));
             if (!nativesMap.isEmpty()) {
                 String nativeOs = nativeOsName();
@@ -365,7 +368,7 @@ public final class Downloader {
             for (Object value : objects.values()) {
                 Map<String, Object> obj = Json.obj(value);
                 String hash = Json.str(obj, "hash", "");
-                // 非 40 位 hex 跳过
+                // Skip hashes that are not 40 hex chars
                 if (!HASH_40.matcher(hash).matches()) continue;
                 long expectedSize = (long) Json.parseNum(Json.str(obj, "size", "0"), 0);
                 Path target = game.resolve("assets").resolve("objects").resolve(hash.substring(0, 2)).resolve(hash);
@@ -482,13 +485,21 @@ public final class Downloader {
                 instanceIcon(loader, version),
                 System.currentTimeMillis(), false, game.toString(), Isolation.FOLLOW);
         int selected = -1;
-        // 同名实例按目录区分
+        // Same-name instance in the same game folder is updated in place so its version never stays stale
         String gameNorm = game.toString().replace('\\', '/').toLowerCase(java.util.Locale.ROOT);
         for (int i = 0; i < data.instances.size(); i++) {
             Data.Instance ex = data.instances.get(i);
             String exFolder = ex.folder == null || ex.folder.isEmpty() ? game.toString() : ex.folder;
             if (instance.name.equals(ex.name) && exFolder.replace('\\', '/')
-                    .toLowerCase(java.util.Locale.ROOT).equals(gameNorm)) { selected = i; break; }
+                    .toLowerCase(java.util.Locale.ROOT).equals(gameNorm)) {
+                selected = i;
+                ex.version = instance.version;
+                ex.loader = instance.loader;
+                ex.loaderVersion = instance.loaderVersion;
+                ex.description = instance.description;
+                ex.icon = instance.icon;
+                break;
+            }
         }
         if (selected < 0) {
             data.instances.add(instance);
@@ -587,7 +598,7 @@ public final class Downloader {
     private static final long[] DIRECT_BACKOFF_MS = {200, 500, 1000, 2000, 3000};
     private static final long MAX_FILE_BYTES = 4L * 1024 * 1024 * 1024;
 
-    // 断点续传 校验 退避重试
+    // Resume, verify and retry with backoff
     private static void transferWithProgress(java.util.function.DoubleConsumer progress, String url,
                                              Path part, Path target, String sha1) throws IOException {
         java.security.MessageDigest digest = null;
@@ -598,7 +609,7 @@ public final class Downloader {
                 throw new IOException(Lang.t("SHA-1 不可用"), e);
             }
         }
-        // 与 Fetch.PART_LOCKS 同锁 防 .part 双写
+        // Share Fetch.PART_LOCKS to prevent double writes to .part
         String lockKey = part.toAbsolutePath().toString();
         Object lock = new Object();
         if (Fetch.PART_LOCKS.putIfAbsent(lockKey, lock) != null) {
@@ -611,7 +622,7 @@ public final class Downloader {
             long done = 0;
             if (Files.isRegularFile(part)) {
                 done = Files.size(part);
-                // 续传先续算摘要
+                // Recompute the digest of existing bytes before resuming
                 if (digest != null && done > 0) {
                     try (InputStream rin = Files.newInputStream(part)) {
                         byte[] rbuf = new byte[65536];
@@ -670,7 +681,7 @@ public final class Downloader {
                             continue;
                         }
                     }
-                    // 无哈希只认 zip 魔数
+                    // Without a hash only the zip magic is checked
                     if (sha1 == null && !jarLooksValid(part, target)) {
                         Files.deleteIfExists(part);
                         done = 0;
@@ -681,7 +692,7 @@ public final class Downloader {
                     return;
                 } catch (IOException e) {
                     last = e;
-                    // 按类型识别 416
+                    // Detect HTTP 416 explicitly
                     if (e instanceof Http.StatusException se && se.code == 416) {
                         Files.deleteIfExists(part);
                         if (digest != null) digest.reset();
@@ -738,11 +749,11 @@ public final class Downloader {
             } finally {
                 out.close();
             }
-            // 长度不符交给外层重试
+            // Length mismatch is retried by the caller
             if (body.length >= 0 && written != body.length) {
                 throw new IOException(Lang.t("下载不完整：") + written + " / " + body.length);
             }
-            // 空响应不能当成功，否则会落盘 0 字节文件
+            // An empty response must fail instead of writing a zero-byte file
             if (written == 0) {
                 throw new IOException(Lang.t("响应为空：") + url);
             }
@@ -758,7 +769,7 @@ public final class Downloader {
                 return t;
             });
 
-    // 无数据超时断开
+    // Drop stalled connections after the idle timeout
     private static final class IdleCloser {
         private final InputStream in;
         private final long timeoutMs;
@@ -801,7 +812,7 @@ public final class Downloader {
         if (os.contains("windows")) return "windows";
         if (os.contains("mac") || os.contains("darwin")) return "osx";
         if (os.contains("linux")) return "linux";
-        // 未知系统不冒充 Linux，避免装错 LWJGL 原生库
+        // Unknown OS must not pretend to be Linux and fetch the wrong LWJGL natives
         return "";
     }
 
@@ -884,7 +895,7 @@ public final class Downloader {
         Path installer = game.resolve("TCL").resolve("installers")
                 .resolve(loader.toLowerCase(java.util.Locale.ROOT) + "-" + mc + "-installer.jar");
         task.stage = "下载 " + Lang.t(loader) + " 安装器";
-        // 安装器会被执行 无 .sha1 即中止
+        // The installer will be executed; abort when no .sha1 is published
         String installerSha1 = fetchRemoteSha1(installerUrl);
         if (installerSha1 == null) {
             String mirrorSha1 = mirrorSha1Url(installerUrl);
@@ -900,7 +911,7 @@ public final class Downloader {
             throw new IOException(Lang.t("未找到可用的 Java 运行时，无法运行 ") + Lang.t(loader) + Lang.t(" 安装器"));
         }
         task.stage = "正在运行 " + Lang.t(loader) + " 安装器";
-        // 安装器靠 launcher_profiles.json 定位游戏目录
+        // The installer locates the game folder through launcher_profiles.json
         Path profiles = game.resolve("launcher_profiles.json");
         if (!Files.isRegularFile(profiles)) {
             Files.writeString(profiles,
@@ -920,7 +931,7 @@ public final class Downloader {
         Path bridgeCp = bridgeClassPath(self);
         boolean bridge = prefetch.modern && bridgeCp != null;
         if (bridge) {
-            // 桥接类只依赖 JDK 反射，和安装器 jar 一起进 classpath
+            // The bridge only uses JDK reflection and joins the installer on the classpath
             cmd.add("-cp");
             cmd.add(bridgeCp + File.pathSeparator + installer);
             cmd.add(ForgeInstallerBridge.class.getName());
@@ -929,14 +940,14 @@ public final class Downloader {
             cmd.add(installerMirrorUrl());
             cmd.add(prefetch.mojmapsReady ? "1" : "0");
         } else {
-            // 旧 Forge 没有 spec 1 清单，继续用官方安装器入口
+            // Old Forge lacks a spec 1 profile; keep using the official installer entry
             cmd.add("-jar");
             cmd.add(installer.toString());
             cmd.add("--installClient");
             cmd.add(game.toString());
         }
         task.stage = "正在运行 " + Lang.t(loader) + " 安装器" + (bridge ? "（镜像）" : "");
-        // 安装器子进程的下载不计入 NetSpeed，先清掉预下载留下的速度
+        // Installer downloads are not counted by NetSpeed; clear prefetch speed first
         task.speed = "";
         task.remainingFiles = 0;
         task.threads = 0;
@@ -956,7 +967,7 @@ public final class Downloader {
         return findInstalledVersion(game, prefix, mc);
     }
 
-    // bmcl 镜像路径一致
+    // Mirror path layout matches BMCL
     private static String mirrorSha1Url(String installerUrl) {
         String root = bmcl();
         if (installerUrl.contains("maven.minecraftforge.net")) {
@@ -1016,7 +1027,7 @@ public final class Downloader {
             }
             if (self.toString().endsWith(".jar")) return self;
         }
-        // exe 外壳无法直接当 classpath，桥接类单独落到临时目录
+        // The exe shell cannot be used as a classpath; extract the bridge class to a temp folder
         try {
             Path dir = Files.createTempDirectory("tcl-forge-bridge-");
             Path classFile = dir.resolve("tcraft").resolve("ForgeInstallerBridge.class");
@@ -1064,7 +1075,7 @@ public final class Downloader {
             Map<String, Object[]> prefetch = new LinkedHashMap<>();
             addPrefetchLibraries(prefetch, Json.arr(profile.get("libraries")));
             addPrefetchLibraries(prefetch, Json.arr(Json.obj(profile.get("versionInfo")).get("libraries")));
-            // spec 1 的客户端库在 jar 内的 version.json 里
+            // Spec 1 client libraries live in version.json inside the jar
             String jsonPath = Json.str(profile, "json", "");
             if (!jsonPath.isEmpty()) {
                 java.util.zip.ZipEntry versionEntry = zip.getEntry(jsonPath.replaceFirst("^/", ""));
@@ -1112,7 +1123,7 @@ public final class Downloader {
                                 downloadFile(task, (String) p[0], target, 0.97, 0.99, label, sha1);
                             }
                         } catch (Exception e) {
-                            // 预下载失败不拦安装器，桥接安装器会用镜像补齐
+                            // Prefetch failures do not block the installer; the bridge fills gaps from mirrors
                             Data.get().log("预下载失败：" + path + " " + Log.describe(e));
                         }
                         int n = done.incrementAndGet();
@@ -1161,7 +1172,7 @@ public final class Downloader {
             String url = Json.str(artifact, "url", "");
             String sha1 = Json.str(artifact, "sha1", "");
             if (path.isEmpty()) {
-                // 旧 Forge 只有 name + url，坐标里可能带 classifier 或 @zip
+                // Old Forge entries only have name and url; coordinates may carry a classifier or @zip
                 String name = Json.str(lib, "name", "");
                 String base = Json.str(lib, "url", "");
                 if (name.isEmpty() || base.isEmpty()) continue;
@@ -1324,7 +1335,7 @@ public final class Downloader {
         }
         process.destroyForcibly();
         try {
-            // 等子进程真正退出，回收句柄（Windows 下文件锁会随进程释放）
+            // Wait for the child to exit and release handles, including Windows file locks
             process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -1460,14 +1471,14 @@ public final class Downloader {
         String versionName = gameVersion + "-LiteLoader";
         Path versionDir = game.resolve("versions").resolve(versionName);
         Files.createDirectories(versionDir);
-        // LiteLoader 运行库 1.7.10 仅正式版
+        // LiteLoader runtime 1.7.10 only ships for the release version
         String liteVersion = "1.7.10".equals(gameVersion) ? gameVersion : gameVersion + "-SNAPSHOT";
         String libName = "com.mumfrey:liteloader:" + liteVersion;
         String rel = nameToPath(libName);
         String liteUrl = "https://dl.liteloader.com/versions/" + rel;
         Path liteJar = game.resolve("libraries").resolve(rel);
         Files.createDirectories(liteJar.getParent());
-        // jar 落点须匹配坐标路径 否则启动必崩
+        // The jar path must match the coordinate or launch crashes
         downloadFile(task, liteUrl, liteJar, 0.95, 0.99, "LiteLoader " + gameVersion,
                 fetchRemoteSha1(liteUrl));
         String json = "{"
@@ -1541,7 +1552,7 @@ public final class Downloader {
         return id != null && id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}");
     }
 
-    // 版本 ID 会拼进目录和地址 不允许路径字符
+    // Version ids are joined into paths and URLs; reject path characters
     private static boolean safeVersionId(String id) {
         if (id == null || id.isBlank() || id.length() > 128) return false;
         if (id.equals(".") || id.contains("\\") || id.contains("/") || id.contains("..") || id.contains(":")) return false;
@@ -1639,7 +1650,7 @@ public final class Downloader {
     private static final java.util.regex.Pattern SHA1_40 =
             java.util.regex.Pattern.compile("[0-9a-fA-F]{40}");
 
-    // 仅 40 位 hex 视为哈希
+    // Only 40 hex chars count as a hash
     private static String normalizeSha1(String value) {
         if (value == null) return null;
         String v = value.trim();
@@ -1683,7 +1694,7 @@ public final class Downloader {
 
     static int downloadThreads(int max) {
         int threads = Math.max(1, Math.min(max, Data.get().getInt("SystemMaxThreads", 64)));
-        // 串行模式只保留一个下载线程，避免小文件把带宽和磁盘队列打满
+        // Serial mode keeps a single download thread so tiny files do not flood bandwidth and disk queues
         return Data.get().getInt("SystemDownloadMode", 0) == 1 ? 1 : threads;
     }
 
@@ -1783,7 +1794,7 @@ public final class Downloader {
         }
     }
 
-    // 共享秒级配额
+    // Shared per-second quota
     private static final Object LIMIT_LOCK = new Object();
     private static long limitWindowStart;
     private static long limitWindowBytes;
@@ -1827,7 +1838,7 @@ public final class Downloader {
 
     private static String readText(String url, java.util.function.DoubleConsumer progress) throws IOException {
         try (Http.Body body = Http.open(url, java.time.Duration.ofSeconds(25))) {
-            // 响应体也要超时和上限
+            // Response bodies also need timeouts and a size cap
             byte[] bytes = Fetch.readAll(body.in, 20_000, TEXT_LIMIT);
             if (progress != null) progress.accept(1.0);
             return new String(bytes, java.nio.charset.StandardCharsets.UTF_8);

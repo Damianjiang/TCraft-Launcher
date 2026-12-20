@@ -64,7 +64,7 @@ public final class GameLauncher {
         }
     }
 
-    // 版本 JSON 内的 id 也要当成不可信输入
+    // Version ids from JSON are untrusted input
     private static Path safeVersionDir(Path game, String id) {
         if (id == null || id.isBlank()) return null;
         for (int i = 0; i < id.length(); i++) {
@@ -94,7 +94,7 @@ public final class GameLauncher {
         String current = version;
         java.util.Set<String> visited = new java.util.HashSet<>();
         while (current != null && !current.isEmpty()) {
-            // 版本 ID 直接拿来拼路径 带分隔符或 .. 的都当伪造版本处理
+            // Version ids are joined into paths; reject separators and ..
             if (current.contains("\\") || current.contains("/") || current.contains("..") || current.contains(":")) {
                 throw new Exception(Lang.t("版本 ID 含非法字符：") + current);
             }
@@ -118,7 +118,7 @@ public final class GameLauncher {
         return chain;
     }
 
-    // 无 javaVersion 时按版本猜 Java
+    // Guess the Java major version when javaVersion is absent
     private static int guessJava(String version) {
         String v = version == null ? "" : version.toLowerCase(java.util.Locale.ROOT).trim();
         try {
@@ -140,9 +140,9 @@ public final class GameLauncher {
         return 17;
     }
 
-    // 读 JSON 的 Java 主版本 无则 0
+    // Read the Java major version from the version JSON; 0 when absent
     public static int requiredJava(Data.Instance instance) throws Exception {
-        List<Map<String, Object>> chain = readChain(gameDirOf(instance), instance.version);
+        List<Map<String, Object>> chain = readChain(gameDirOf(instance), resolveLaunchVersion(instance));
         int required = 0;
         for (Map<String, Object> j : chain) {
             required = Math.max(required, (int) Json.parseNum(
@@ -151,7 +151,7 @@ public final class GameLauncher {
         return required;
     }
 
-    // 组件代号 8=legacy 17=gamma 21=delta 25=epsilon
+    // Runtime component names: 8=legacy 17=gamma 21=delta 25=epsilon
     private static String componentFor(int required) {
         if (required <= 8) return "jre-legacy";
         if (required <= 17) return "java-runtime-gamma";
@@ -177,13 +177,13 @@ public final class GameLauncher {
         return nearest;
     }
 
-    // 实例指定 > 同版 > 更高版 > 下载
+    // Prefer the instance Java, then exact major, then newer, then download
     public static String resolveJava(Data.Instance instance, java.util.function.Consumer<String> status,
                                      java.util.function.BooleanSupplier cancelled,
                                      java.util.function.DoubleConsumer progress) throws Exception {
         Data data = Data.get();
         int required = requiredJava(instance);
-        if (required <= 0) required = guessJava(instance.version);
+        if (required <= 0) required = guessJava(resolveLaunchVersion(instance));
 
         String explicit = data.getInstance("Java", "");
         if (explicit != null && !explicit.isBlank() && !"@auto".equals(explicit)) {
@@ -221,99 +221,349 @@ public final class GameLauncher {
         return Isolation.run(instance);
     }
 
+    private static final java.util.regex.Pattern SHA1_40 =
+            java.util.regex.Pattern.compile("[0-9a-fA-F]{40}");
+
+    private static boolean safeVersionId(String id) {
+        if (id == null || id.isBlank() || id.length() > 128) return false;
+        if (id.equals(".") || id.contains("\\") || id.contains("/") || id.contains("..") || id.contains(":")) return false;
+        for (int i = 0; i < id.length(); i++) {
+            char c = id.charAt(i);
+            if (c < 32 || c == 127) return false;
+        }
+        return true;
+    }
+
+    private static String loaderLabel(String raw) {
+        String text = raw == null ? "" : raw.trim().toLowerCase(java.util.Locale.ROOT);
+        if (text.isEmpty() || "原版".equals(raw.trim()) || "vanilla".equals(text)) return "";
+        if (text.contains("neoforge") || text.contains("neo-forge")) return "NeoForge";
+        if (text.contains("cleanroom")) return "Cleanroom";
+        if (text.contains("legacyfabric") || text.contains("legacy-fabric")) return "LegacyFabric";
+        if (text.contains("fabric")) return "Fabric";
+        if (text.contains("quilt")) return "Quilt";
+        if (text.contains("forge")) return "Forge";
+        if (text.contains("optifine")) return "OptiFine";
+        if (text.contains("liteloader")) return "LiteLoader";
+        return "";
+    }
+
+    private static boolean loaderMatches(String detected, String wanted) {
+        if (wanted == null || wanted.isEmpty()) return true;
+        if (wanted.equals(detected)) return true;
+        return "LegacyFabric".equals(wanted) && "Fabric".equals(detected);
+    }
+
+    // Find a loader version folder that inherits the base version and matches the wanted loader
+    private static String findLoaderVersion(Path game, String baseVersion, String wanted, String loaderVersion) {
+        Path versions = game.resolve("versions");
+        if (!Files.isDirectory(versions)) return "";
+        String best = "";
+        int bestScore = -1;
+        long bestTime = -1;
+        try (var stream = Files.list(versions)) {
+            for (Path dir : (Iterable<Path>) stream::iterator) {
+                if (!Files.isDirectory(dir)) continue;
+                String name = dir.getFileName().toString();
+                if (name.equals(baseVersion) || !safeVersionId(name)) continue;
+                Path json = dir.resolve(name + ".json");
+                if (!Files.isRegularFile(json)) continue;
+                if (!loaderMatches(InstanceMeta.detectLoader(dir), wanted)) continue;
+                boolean inheritsBase = false;
+                List<Map<String, Object>> chain;
+                try {
+                    chain = readChain(game, name);
+                } catch (Exception e) {
+                    continue;
+                }
+                for (Map<String, Object> j : chain) {
+                    if (baseVersion.equals(Json.str(j, "id", ""))) {
+                        inheritsBase = true;
+                        break;
+                    }
+                }
+                if (!inheritsBase) continue;
+                int score = 0;
+                String lv = loaderVersion == null ? "" : loaderVersion.trim();
+                if (!lv.isEmpty() && (name.contains(lv) || Files.readString(json, StandardCharsets.UTF_8).contains(lv))) {
+                    score += 2;
+                }
+                String lower = name.toLowerCase(java.util.Locale.ROOT);
+                if (lower.startsWith("fabric-loader-") || lower.startsWith("legacy-fabric-loader-")
+                        || lower.startsWith("quilt-loader-") || lower.contains("-forge") || lower.contains("neoforge")
+                        || lower.contains("optifine")) {
+                    score++;
+                }
+                long modified = Files.getLastModifiedTime(json).toMillis();
+                if (score > bestScore || (score == bestScore && modified > bestTime)) {
+                    best = name;
+                    bestScore = score;
+                    bestTime = modified;
+                }
+            }
+        } catch (Exception e) {
+            Data.get().log("查找加载器版本失败：" + Log.describe(e));
+        }
+        return best;
+    }
+
+    // Resolve the version folder to launch; repairs stale configs that keep the vanilla id for a loader instance
+    public static String resolveLaunchVersion(Data.Instance instance) {
+        if (instance == null) return "";
+        String version = instance.version == null ? "" : instance.version.trim();
+        if (!safeVersionId(version)) return version;
+        Path game = gameDirOf(instance);
+        String wanted = loaderLabel(instance.loader);
+        Path json = game.resolve("versions").resolve(version).resolve(version + ".json");
+        if (Files.isRegularFile(json)) {
+            if (!wanted.isEmpty() && !loaderMatches(InstanceMeta.detectLoader(game.resolve("versions").resolve(version)), wanted)) {
+                String fixed = findLoaderVersion(game, version, wanted, instance.loaderVersion);
+                if (!fixed.isEmpty() && !fixed.equals(version)) {
+                    Data.get().log("实例 " + instance.name + " 的版本从 " + version + " 修正为 " + fixed);
+                    instance.version = fixed;
+                    Data.get().save();
+                    return fixed;
+                }
+            }
+            return version;
+        }
+        if (!wanted.isEmpty()) {
+            String fixed = findLoaderVersion(game, version, wanted, instance.loaderVersion);
+            if (!fixed.isEmpty()) {
+                Data.get().log("实例 " + instance.name + " 的版本目录缺失，改用 " + fixed);
+                instance.version = fixed;
+                Data.get().save();
+                return fixed;
+            }
+        }
+        return version;
+    }
+
+    // Version ids referenced by inheritsFrom whose JSON is missing on disk
+    private static List<String> missingChainIds(Path game, String version) {
+        List<String> missing = new ArrayList<>();
+        String current = version;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        while (current != null && !current.isEmpty() && seen.add(current) && seen.size() <= 16) {
+            if (!safeVersionId(current)) break;
+            Path p = game.resolve("versions").resolve(current).resolve(current + ".json");
+            if (!Files.isRegularFile(p)) {
+                missing.add(current);
+                break;
+            }
+            try {
+                Map<String, Object> json = Json.obj(Json.parse(readTextLimited(p, 10L * 1024 * 1024)));
+                current = Json.str(json, "inheritsFrom", "");
+            } catch (Exception e) {
+                break;
+            }
+        }
+        return missing;
+    }
+
+    private static String readTextLimited(Path file, long max) throws Exception {
+        try (java.io.InputStream in = Files.newInputStream(file)) {
+            String text = new String(Io.read(in, max), StandardCharsets.UTF_8);
+            return text.startsWith("\uFEFF") ? text.substring(1) : text;
+        }
+    }
+
+    private static Map<String, Object> versionManifestEntry(String id) {
+        String official = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+        String mirror = Downloader.bmcl() + "/mc/game/version_manifest_v2.json";
+        int src = Data.get().getInt("SystemVersionSource", 0);
+        // Parse per source so a broken mirror response falls back to the official manifest
+        List<String> urls = src == 0 ? List.of(mirror, official)
+                : src == 2 ? List.of(official) : List.of(official, mirror);
+        for (String url : urls) {
+            try {
+                String text = Downloader.getText(url);
+                for (Object o : Json.arr(Json.obj(Json.parse(text)).get("versions"))) {
+                    Map<String, Object> v = Json.obj(o);
+                    if (id.equals(Json.str(v, "id", ""))) return v;
+                }
+            } catch (Exception e) {
+                Data.get().log("获取版本清单失败：" + Log.describe(e));
+            }
+        }
+        return null;
+    }
+
+    private static void queueIfBroken(Map<Path, MissingFile> out, Path target, String url,
+                                      String sha1, long size, boolean deep, String desc) {
+        if (target == null || url == null || url.isEmpty()) return;
+        if (!needsDownload(target, sha1, size, deep)) return;
+        out.putIfAbsent(target.toAbsolutePath().normalize(),
+                new MissingFile(url, target, size, desc, sha1));
+    }
+
+    private static boolean needsDownload(Path file, String sha1, long size, boolean deep) {
+        try {
+            if (!Files.isRegularFile(file)) return true;
+            long actual = Files.size(file);
+            if (actual <= 0) return true;
+            if (size > 0 && actual != size) return true;
+            if (!deep) return false;
+            if (sha1 != null && SHA1_40.matcher(sha1).matches()
+                    && !sha1Of(file).equalsIgnoreCase(sha1)) {
+                return true;
+            }
+            String name = file.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+            if (name.endsWith(".jar") || name.endsWith(".zip") || name.endsWith(".litemod")) {
+                try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(file.toFile())) {
+                    zip.size();
+                } catch (Exception e) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
     public static List<MissingFile> scanMissing(Data.Instance instance) throws Exception {
+        return scanMissing(instance, false);
+    }
+
+    // Collect every missing or damaged file needed to launch: parent version JSONs, libraries,
+    // natives, client jar, asset index and asset objects
+    public static List<MissingFile> scanMissing(Data.Instance instance, boolean deep) throws Exception {
         Path game = gameDirOf(instance);
         Map<Path, MissingFile> out = new java.util.LinkedHashMap<>();
-        List<Map<String, Object>> chain = readChain(game, instance.version);
-        if (chain.isEmpty()) throw new Exception(Lang.t("版本 JSON 无效或不存在：") + instance.version);
+        String version = resolveLaunchVersion(instance);
+        List<Map<String, Object>> chain = readChain(game, version);
+        if (chain.isEmpty()) throw new Exception(Lang.t("版本 JSON 无效或不存在：") + version);
+        for (String missingId : missingChainIds(game, version)) {
+            Map<String, Object> entry = versionManifestEntry(missingId);
+            if (entry == null) continue;
+            Path dir = safeVersionDir(game, missingId);
+            if (dir == null) continue;
+            Path json = dir.resolve(missingId + ".json");
+            out.putIfAbsent(json.toAbsolutePath().normalize(), new MissingFile(
+                    Json.str(entry, "url", ""), json,
+                    (long) Json.parseNum(Json.str(entry, "size", "0"), 0),
+                    Lang.t("版本描述 ") + missingId + ".json", Json.str(entry, "sha1", "")));
+        }
         List<String> allLibNames = new ArrayList<>();
         for (Map<String, Object> j : chain) {
             for (Object o : Json.arr(j.get("libraries"))) {
                 allLibNames.add(Json.str(Json.obj(o), "name", ""));
             }
         }
+        Map<String, Map<String, Object>> libs = new java.util.LinkedHashMap<>();
         for (Map<String, Object> j : chain) {
             for (Object o : Json.arr(j.get("libraries"))) {
                 Map<String, Object> lib = Json.obj(o);
-                if (!rulesAllow(lib)) continue;
                 String libName = Json.str(lib, "name", "");
-                if (libName.contains(":natives-") && !nativeArtifactMatches(libName, allLibNames)) continue;
-                Map<String, Object> downloads = Json.obj(lib.get("downloads"));
-                Map<String, Object> artifact = Json.obj(downloads.get("artifact"));
-                String path = Json.str(artifact, "path", "");
-                String url = Json.str(artifact, "url", "");
-                if (path.isEmpty()) {
-                    // 旧式库按 maven 拼路径
-                    String base = Json.str(lib, "url", "");
-                    if (!base.isEmpty() && !libName.isEmpty()) {
-                        if (!base.endsWith("/")) base += "/";
-                        path = nameToPath(libName);
-                        url = base + path;
-                    }
-                }
+                if (!libName.isEmpty()) libs.put(libName, lib);
+            }
+        }
+        for (Map<String, Object> lib : libs.values()) {
+            if (!rulesAllow(lib)) continue;
+            String libName = Json.str(lib, "name", "");
+            if (libName.contains(":natives-") && !nativeArtifactMatches(libName, allLibNames)) continue;
+            Map<String, Object> downloads = Json.obj(lib.get("downloads"));
+            Map<String, Object> artifact = Json.obj(downloads.get("artifact"));
+            String base = Json.str(lib, "url", "");
+            if (!base.isEmpty() && !base.endsWith("/")) base += "/";
+            String path = Json.str(artifact, "path", "");
+            String url = Json.str(artifact, "url", "");
+            String sha1 = Json.str(artifact, "sha1", "");
+            long size = (long) Json.parseNum(Json.str(artifact, "size", "0"), 0);
+            if (path.isEmpty() && !libName.isEmpty()) path = nameToPath(libName);
+            if (url.isEmpty() && !base.isEmpty() && !path.isEmpty()) url = base + path;
+            if (sha1.isEmpty()) sha1 = Json.str(lib, "sha1", "");
+            if (size <= 0) size = (long) Json.parseNum(Json.str(lib, "size", "0"), 0);
+            if (!path.isEmpty() && !url.isEmpty()) {
                 Path libFile = Downloader.libraryPath(game, path);
-                if (libFile != null && !url.isEmpty() && !Files.isRegularFile(libFile)) {
-                    out.putIfAbsent(libFile.toAbsolutePath().normalize(),
-                            new MissingFile(url, libFile,
-                                    (long) Json.parseNum(Json.str(artifact, "size", "0"), 0), "依赖库 " + path,
-                                    Json.str(artifact, "sha1", "")));
-                }
-                Map<String, Object> nativesMap = Json.obj(lib.get("natives"));
-                if (!nativesMap.isEmpty()) {
-                    String classifier = Json.str(nativesMap, osName(), "")
-                            .replace("${arch}", is64Bit() ? "64" : "32");
-                    if (!classifier.isEmpty()) {
-                        Map<String, Object> nat = Json.obj(
-                                Json.obj(downloads.get("classifiers")).get(classifier));
-                        String rel = Json.str(nat, "path", "");
+                queueIfBroken(out, libFile, url, sha1, size, deep, Lang.t("依赖库 ") + path);
+            }
+            // Legacy natives jars are extracted into java.library.path
+            Map<String, Object> nativesMap = Json.obj(lib.get("natives"));
+            if (!nativesMap.isEmpty()) {
+                String classifier = Json.str(nativesMap, osName(), "")
+                        .replace("${arch}", is64Bit() ? "64" : "32");
+                if (!classifier.isEmpty()) {
+                    Map<String, Object> nat = Json.obj(Json.obj(downloads.get("classifiers")).get(classifier));
+                    String rel = Json.str(nat, "path", "");
+                    if (rel.isEmpty() && !libName.isEmpty()) rel = nameToPath(libName + ":" + classifier);
+                    String nurl = Json.str(nat, "url", "");
+                    if (nurl.isEmpty() && !base.isEmpty() && !rel.isEmpty()) nurl = base + rel;
+                    if (!rel.isEmpty() && !nurl.isEmpty()) {
                         Path nativeFile = Downloader.libraryPath(game, rel);
-                        if (nativeFile != null && !Files.isRegularFile(nativeFile)) {
-                            String nativeUrl = Json.str(nat, "url", "");
-                            out.putIfAbsent(nativeFile.toAbsolutePath().normalize(),
-                                    new MissingFile(nativeUrl, nativeFile,
-                                            (long) Json.parseNum(Json.str(nat, "size", "0"), 0), "依赖库 " + rel,
-                                            Json.str(nat, "sha1", "")));
-                        }
+                        queueIfBroken(out, nativeFile, nurl, Json.str(nat, "sha1", ""),
+                                (long) Json.parseNum(Json.str(nat, "size", "0"), 0), deep,
+                                Lang.t("依赖库 ") + rel);
                     }
                 }
             }
         }
         boolean clientOk = false;
-        for (Map<String, Object> j : chain) {
+        MissingFile clientMissing = null;
+        for (int i = chain.size() - 1; i >= 0; i--) {
+            Map<String, Object> j = chain.get(i);
             String id = Json.str(j, "id", "");
             Path dir = safeVersionDir(game, id);
-            if (dir != null && Files.isRegularFile(dir.resolve(id + ".jar"))) {
+            if (dir == null) continue;
+            Path jar = dir.resolve(id + ".jar");
+            Map<String, Object> client = Json.obj(Json.obj(j.get("downloads")).get("client"));
+            String url = Json.str(client, "url", "");
+            String sha1 = Json.str(client, "sha1", "");
+            long size = (long) Json.parseNum(Json.str(client, "size", "0"), 0);
+            if (Files.isRegularFile(jar) && !needsDownload(jar, sha1, size, deep)) {
                 clientOk = true;
                 break;
             }
-        }
-        if (!clientOk) {
-            for (Map<String, Object> j : chain) {
-                String id = Json.str(j, "id", instance.version);
-                Path dir = safeVersionDir(game, id);
-                if (dir == null) continue;
-                Map<String, Object> client = Json.obj(Json.obj(j.get("downloads")).get("client"));
-                String url = Json.str(client, "url", "");
-                if (!url.isEmpty()) {
-                    out.putIfAbsent(dir.resolve(id + ".jar").toAbsolutePath().normalize(),
-                            new MissingFile(url, dir.resolve(id + ".jar"),
-                                    (long) Json.parseNum(Json.str(client, "size", "0"), 0), "客户端 " + id + ".jar",
-                                    Json.str(client, "sha1", "")));
-                    break;
-                }
+            if (!url.isEmpty()) {
+                clientMissing = new MissingFile(url, jar, size, Lang.t("客户端 ") + id + ".jar", sha1);
+                break;
             }
         }
-        for (Map<String, Object> j : chain) {
-            Map<String, Object> assetIndex = Json.obj(j.get("assetIndex"));
+        if (!clientOk && clientMissing != null) {
+            out.putIfAbsent(clientMissing.target.toAbsolutePath().normalize(), clientMissing);
+        }
+        String assetId = "";
+        String assetUrl = "";
+        String assetSha1 = "";
+        long assetSize = 0;
+        for (int i = chain.size() - 1; i >= 0; i--) {
+            Map<String, Object> assetIndex = Json.obj(chain.get(i).get("assetIndex"));
             String id = Json.str(assetIndex, "id", "");
-            String url = Json.str(assetIndex, "url", "");
-            Path file = safeAssetIndex(game, id);
-            if (file != null && !url.isEmpty() && !Files.isRegularFile(file)) {
-                out.putIfAbsent(file.toAbsolutePath().normalize(),
-                        new MissingFile(url, file,
-                                (long) Json.parseNum(Json.str(assetIndex, "size", "0"), 0), "资源索引 " + id + ".json",
-                                Json.str(assetIndex, "sha1", "")));
-                break;
+            if (id.isEmpty()) continue;
+            assetId = id;
+            assetUrl = Json.str(assetIndex, "url", "");
+            assetSha1 = Json.str(assetIndex, "sha1", "");
+            assetSize = (long) Json.parseNum(Json.str(assetIndex, "size", "0"), 0);
+            break;
+        }
+        Path indexPath = safeAssetIndex(game, assetId);
+        if (indexPath != null && !assetUrl.isEmpty()) {
+            queueIfBroken(out, indexPath, assetUrl, assetSha1, assetSize, deep,
+                    Lang.t("资源索引 ") + assetId + ".json");
+        }
+        // Asset objects are only enumerable once the index exists; the next pass covers a fresh index
+        if (indexPath != null && Files.isRegularFile(indexPath)
+                && !out.containsKey(indexPath.toAbsolutePath().normalize())) {
+            try {
+                Map<String, Object> index = Json.obj(Json.parse(readTextLimited(indexPath, 10L * 1024 * 1024)));
+                for (Map.Entry<String, Object> e : Json.obj(index.get("objects")).entrySet()) {
+                    Map<String, Object> obj = Json.obj(e.getValue());
+                    String hash = Json.str(obj, "hash", "");
+                    if (!SHA1_40.matcher(hash).matches()) continue;
+                    long size = (long) Json.parseNum(Json.str(obj, "size", "0"), 0);
+                    Path target = game.resolve("assets").resolve("objects")
+                            .resolve(hash.substring(0, 2)).resolve(hash);
+                    String url = "https://resources.download.minecraft.net/"
+                            + hash.substring(0, 2) + "/" + hash;
+                    queueIfBroken(out, target, url, hash, size, deep, Lang.t("资源 ") + e.getKey());
+                }
+            } catch (Exception e) {
+                Data.get().log("解析资源索引失败：" + Log.describe(e));
+                if (!assetUrl.isEmpty()) {
+                    out.put(indexPath.toAbsolutePath().normalize(), new MissingFile(
+                            assetUrl, indexPath, assetSize, Lang.t("资源索引 ") + assetId + ".json", assetSha1));
+                }
             }
         }
         return new ArrayList<>(out.values());
@@ -340,9 +590,24 @@ public final class GameLauncher {
             for (MissingFile f : files) {
                 futures.add(pool.submit(() -> {
                     if (cancelled.getAsBoolean()) throw new java.util.concurrent.CancellationException(Lang.t("已取消"));
+                    if (f.url == null || f.url.isEmpty()) throw new java.io.IOException(Lang.t("缺少下载地址：") + f.desc);
+                    try {
+                        // Queued files failed existence, size or hash checks, so drop the stale copy first
+                        Files.deleteIfExists(f.target);
+                    } catch (Exception e) {
+                        throw new java.io.IOException(Lang.t("无法清理损坏文件：") + f.desc, e);
+                    }
                     Downloader.downloadFileTo(null, f.url, f.target, f.desc, f.sha1);
+                    long actual = Files.isRegularFile(f.target) ? Files.size(f.target) : -1;
+                    boolean badSize = actual <= 0 || (f.size > 0 && actual != f.size);
+                    boolean badHash = !f.sha1.isEmpty() && SHA1_40.matcher(f.sha1).matches()
+                            && (actual <= 0 || !sha1Of(f.target).equalsIgnoreCase(f.sha1));
+                    if (badSize || badHash) {
+                        Files.deleteIfExists(f.target);
+                        throw new java.io.IOException(Lang.t("文件校验失败：") + f.desc);
+                    }
                     int n = done.incrementAndGet();
-                    progress.accept(n / (double) files.size());
+                    if (progress != null) progress.accept(n / (double) files.size());
                     return null;
                 }));
             }
@@ -360,7 +625,7 @@ public final class GameLauncher {
                         pool.shutdownNow();
                     }
                     if (first == null) {
-                        // 异常类型区分取消
+                        // Keep cancellation as its own exception type
                         first = canceled
                                 ? new java.util.concurrent.CancellationException("已取消")
                                 : e.getCause() instanceof Exception ex ? ex : new Exception(e.getCause());
@@ -375,6 +640,35 @@ public final class GameLauncher {
         if (first != null) throw first;
     }
 
+    private static Path launchMarker(Path run) {
+        return run.resolve("TCL").resolve(".launching");
+    }
+
+    // A leftover marker means the previous game run did not exit cleanly
+    public static boolean isAbnormalLastLaunch(Data.Instance instance) {
+        try {
+            return Files.isRegularFile(launchMarker(runDirOf(instance)));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public static void clearLaunchMarker(Data.Instance instance) {
+        try {
+            Files.deleteIfExists(launchMarker(runDirOf(instance)));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void markLaunching(Path run) {
+        try {
+            Path marker = launchMarker(run);
+            Files.createDirectories(marker.getParent());
+            Files.writeString(marker, String.valueOf(System.currentTimeMillis()), StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+        }
+    }
+
     public static Process launch(Data.Instance instance) throws Exception {
         return launch(instance, null);
     }
@@ -383,10 +677,10 @@ public final class GameLauncher {
         return launch(instance, serverIp, resolveJava(instance, null, null, null));
     }
 
-    // ≤1.12 options.txt 用 ANSI
+    // options.txt on 1.12 and older uses ANSI
     static java.nio.charset.Charset optionsCharset(Path options) {
         try {
-            // 正常 options.txt 只有几百 KB 超大文件不参与探测
+            // Normal options.txt is a few KB; skip oversized files
             if (Files.size(options) > 4L * 1024 * 1024) return java.nio.charset.StandardCharsets.UTF_8;
             byte[] raw = Files.readAllBytes(options);
             try {
@@ -396,7 +690,7 @@ public final class GameLauncher {
                         .decode(java.nio.ByteBuffer.wrap(raw));
                 return java.nio.charset.StandardCharsets.UTF_8;
             } catch (java.nio.charset.CharacterCodingException e) {
-                // native.encoding 对齐旧版 JVM
+                // Match the legacy JVM native.encoding
                 try {
                     return java.nio.charset.Charset.forName(System.getProperty("native.encoding",
                             System.getProperty("sun.jnu.encoding", "UTF-8")));
@@ -478,16 +772,21 @@ public final class GameLauncher {
             throw new Exception(Lang.t("无法创建游戏目录：") + run, e);
         }
         Path versions = game.resolve("versions").normalize();
-        Path versionDir = versions.resolve(instance.version == null ? "" : instance.version).normalize();
+        String launchVersion = resolveLaunchVersion(instance);
+        Path versionDir = versions.resolve(launchVersion == null ? "" : launchVersion).normalize();
         if (versionDir.equals(versions) || !versionDir.startsWith(versions)) {
             throw new Exception(Lang.t("版本目录不合法"));
         }
         applyGameLanguage(run);
-        Path jsonPath = versionDir.resolve(instance.version + ".json");
+        Path jsonPath = versionDir.resolve(launchVersion + ".json");
         if (!Files.isRegularFile(jsonPath)) {
             throw new Exception(Lang.t("未找到版本文件：") + jsonPath);
         }
-        List<Map<String, Object>> chain = readChain(game, instance.version);
+        List<String> missingParents = missingChainIds(game, launchVersion);
+        if (!missingParents.isEmpty()) {
+            throw new Exception(Lang.t("缺少继承版本文件：") + String.join(Lang.t("、"), missingParents));
+        }
+        List<Map<String, Object>> chain = readChain(game, launchVersion);
         if (chain.isEmpty()) throw new Exception(Lang.t("版本 JSON 无效"));
 
         Map<String, Object> merged = new LinkedHashMap<>();
@@ -501,7 +800,7 @@ public final class GameLauncher {
         if (requiredJava > 0) {
             int currentJava = Data.javaMajor(javaExe);
             if (currentJava > 0 && currentJava < requiredJava) {
-                throw new Exception("Minecraft " + instance.version + Lang.t(" 需要 Java ") + requiredJava
+                throw new Exception("Minecraft " + launchVersion + Lang.t(" 需要 Java ") + requiredJava
                         + Lang.t("，自动选择的 Java 为 ") + currentJava);
             }
         }
@@ -538,7 +837,7 @@ public final class GameLauncher {
                     missingLibs.add(path);
                 }
             }
-            // 旧版 natives 解压到 java.library.path
+            // Legacy natives are extracted into java.library.path
             if (!nativesMap.isEmpty()) {
                 String classifier = Json.str(nativesMap, osName(), "")
                         .replace("${arch}", is64Bit() ? "64" : "32");
@@ -554,7 +853,7 @@ public final class GameLauncher {
         }
         if (!missingLibs.isEmpty()) {
             throw new Exception(Lang.t("缺少 ") + missingLibs.size()
-                    + Lang.t(" 个依赖库（重新启动一次将自动补全）：")
+                    + Lang.t(" 个依赖库（请检查网络后重新启动，启动器会自动补全）：")
                     + String.join(Lang.t("、"), missingLibs.subList(0, Math.min(3, missingLibs.size()))));
         }
 
@@ -567,6 +866,15 @@ public final class GameLauncher {
                 break;
             }
         }
+        if (clientJar == null) {
+            // Copied instances may keep the original jar name inside the renamed version folder
+            try (var list = Files.list(versionDir)) {
+                clientJar = list.filter(Files::isRegularFile)
+                        .filter(p -> p.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".jar"))
+                        .sorted().findFirst().orElse(null);
+            } catch (Exception ignored) {
+            }
+        }
         if (clientJar == null) throw new Exception(Lang.t("未找到客户端 jar，请先下载该版本"));
         classpath.add(clientJar);
 
@@ -575,7 +883,7 @@ public final class GameLauncher {
         String assetIndex = Json.str(Json.obj(merged.get("assetIndex")), "id", "legacy");
         String assetsDir = prepareAssetsRoot(game, assetIndex).toAbsolutePath().toString();
         String classpathStr = String.join(File.pathSeparator, classpath.stream().map(Path::toString).toList());
-        // 用户 jar/目录插 classpath 首部
+        // User jars or folders are prepended to the classpath
         String classpathHead = data.getInstance("ClasspathHead",
                 data.get("LaunchAdvanceClasspathHead", ""));
         if (classpathHead != null && !classpathHead.isBlank()) {
@@ -595,7 +903,7 @@ public final class GameLauncher {
                         // Network failure is not proof the token is invalid; keep it
                         data.log("无法验证微软登录状态，将沿用现有令牌：" + Log.describe(net));
                     } catch (Exception e) {
-                        // 校验失败不算有效
+                        // A failed validation is not a valid token
                         valid = false;
                     }
                 }
@@ -683,7 +991,7 @@ public final class GameLauncher {
 
         Map<String, String> vars = new LinkedHashMap<>();
         vars.put("auth_player_name", username);
-        vars.put("version_name", instance.version);
+        vars.put("version_name", launchVersion);
         vars.put("game_directory", run.toAbsolutePath().toString());
         vars.put("assets_root", assetsDir);
         vars.put("game_assets", assetsDir);
@@ -721,7 +1029,7 @@ public final class GameLauncher {
         int xms = lockMemory ? ram : (initialRam > 0 ? Math.min(initialRam, ram) : Math.max(256, ram / 4));
         List<String> cmd = new ArrayList<>();
         cmd.add(javaExe);
-        // macOS 上 LWJGL3 必须运行在进程主线程 LWJGL2 的 AWT 路径反而冲突
+        // LWJGL3 needs the macOS main thread; LWJGL2's AWT path conflicts
         if ("osx".equals(osName()) && needsFirstThread(libs)) cmd.add("-XstartOnFirstThread");
         int renderer = data.getInstanceInt("Renderer", -1);
         if (renderer < 0) renderer = data.getInt("LaunchAdvanceRenderer", 0);
@@ -731,7 +1039,7 @@ public final class GameLauncher {
         }
         cmd.add("-Xmx" + ram + "M");
         cmd.add("-Xms" + xms + "M");
-        // AlwaysPreTouch 预触堆
+        // Pre-touch the heap
         if (lockMemory) cmd.add("-XX:+AlwaysPreTouch");
         cmd.add("-Dfile.encoding=UTF-8");
         int javaMajor = Data.javaMajor(javaExe);
@@ -743,7 +1051,7 @@ public final class GameLauncher {
                 else cmd.add("-XX:+UseG1GC");
             }
             case 1 -> {
-                // ZGenerational 24+ 已废弃
+                // ZGenerational is deprecated on Java 24+
                 if (javaMajor >= 23) {
                     cmd.add("-XX:+UseZGC");
                 } else if (javaMajor >= 21) {
@@ -764,7 +1072,7 @@ public final class GameLauncher {
                 cmd.add("-XX:G1HeapRegionSize=32M");
             }
         }
-        // 0 IPv4 优先 / 1 Java 默认 / 2 IPv6 优先
+        // 0 IPv4 first, 1 Java default, 2 IPv6 first
         switch (data.getInt("LaunchIpStack", 1)) {
             case 0 -> cmd.add("-Djava.net.preferIPv4Stack=true");
             case 2 -> {
@@ -789,7 +1097,7 @@ public final class GameLauncher {
                 && account.server != null && !account.server.isEmpty()) {
             Path authJar = game.resolve("TCL").resolve("authlib-injector.jar");
             ensureAuthlibInjectorJar(authJar);
-            cmd.add("-Dauthlibinjector.side=client"); // 参数顺序跟 nide8auth 一致
+            cmd.add("-Dauthlibinjector.side=client"); // Same argument order as nide8auth
             cmd.add("-javaagent:" + authJar.toAbsolutePath() + "=" + account.server);
         }
         String customTitle = data.getInstance("WindowTitle",
@@ -803,7 +1111,7 @@ public final class GameLauncher {
                 jvmArgs.addAll(Json.arr(Json.obj(argsMap).get("jvm")));
             }
         }
-        // java.library.path 指向 natives
+        // Point java.library.path at the natives folder
         Path javaNativeFolder = nativesDir;
         for (Object o : jvmArgs) {
             String value = o instanceof String s ? s : null;
@@ -862,7 +1170,7 @@ public final class GameLauncher {
             for (String a : Shell.splitArgs(extraGame)) cmd.add(subst(a, vars));
         }
         if (serverIp != null && !serverIp.trim().isEmpty()) {
-            // IPv6 拆解见 Servers.splitAddress
+            // IPv6 parsing lives in Servers.splitAddress
             String[] hp = Servers.splitAddress(serverIp);
             String host = hp[0];
             String port = hp[1].matches("\\d+") ? hp[1] : "";
@@ -893,7 +1201,7 @@ public final class GameLauncher {
                 preProcess = new ProcessBuilder(shell, arg, pre).directory(run.toFile())
                         .redirectErrorStream(true).start();
                 preCommandProcesses.add(preProcess);
-                // 持续排水防管道阻塞
+                // Drain output to keep the pipe from blocking
                 final Process drain = preProcess;
                 Thread consumer = new Thread(() -> {
                     try (BufferedReader br = new BufferedReader(
@@ -949,6 +1257,7 @@ public final class GameLauncher {
             Memory.trim();
         }
         if (stop.getAsBoolean()) throw cancelException();
+        markLaunching(run);
         ProcessBuilder builder = new ProcessBuilder(cmd);
         builder.directory(run.toFile());
         builder.redirectErrorStream(true);
@@ -965,7 +1274,7 @@ public final class GameLauncher {
         }
         data.launchLog("游戏目录：" + run);
         data.launchLog("已启动游戏进程，PID " + process.pid());
-        data.log("启动游戏：" + instance.version + "（PID " + process.pid() + "）");
+        data.log("启动游戏：" + launchVersion + "（PID " + process.pid() + "）");
         Thread reader = new Thread(() -> {
             try (BufferedReader br = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
                 String line;
@@ -1209,7 +1518,7 @@ public final class GameLauncher {
         boolean linVariant = tail.startsWith("linux");
         if (!((winOs && winVariant) || (macOs && macVariant) || (linOs && linVariant))) return false;
         if (arm) {
-            // 有 arm64 变体时排除其他
+            // Exclude other variants when an arm64 build exists
             String key = libName.substring(0, i);
             if (!variantArm) {
                 for (String other : allNames) {
@@ -1242,7 +1551,7 @@ public final class GameLauncher {
 
     private static Path prepareAssetsRoot(Path game, String assetId) {
         Path assets = game.resolve("assets");
-        // assetId 来自版本 JSON 拼进 indexes/virtual 路径 禁分隔符和 .
+        // assetId comes from version JSON and is joined into paths; reject separators and dots
         if (assetId == null || !assetId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")) {
             Data.get().log("资源索引 id 不合法，已忽略：" + assetId);
             return assets;
@@ -1303,7 +1612,7 @@ public final class GameLauncher {
         return group + "/" + artifact + "/" + version + "/" + artifact + "-" + version + classifier + ".jar";
     }
 
-    // 版本 JSON 的 JVM 参数不可信 只允许正常运行所需项
+    // JVM args from version JSON are untrusted; allow only normal launch options
     private static List<String> safeJvmArgs(List<String> args) {
         List<String> out = new ArrayList<>();
         for (int i = 0; i < args.size(); i++) {
@@ -1398,7 +1707,7 @@ public final class GameLauncher {
             }
             throw new Exception(Lang.t("获取统一通行证下载信息失败：") + e.getMessage());
         }
-        // 无校验值时只允许使用本地缓存 不从网络拉取未校验的代码
+        // Without a checksum only use the local cache, never fetch unverified code
         if (jarHash.isEmpty()) {
             if (Files.isRegularFile(jar)) return;
             throw new Exception(Lang.t("统一通行证缺少校验值"));
@@ -1458,7 +1767,7 @@ public final class GameLauncher {
                     "https://bmclapi2.bangbang93.com/mirrors/authlib-injector",
                     "https://authlib-injector.yushi.moe");
             if (official.equals(url)) throw mirrorError;
-            // BMCL authlib 偶发断流，回退官方
+            // BMCL authlib occasionally drops; fall back to official
             Files.deleteIfExists(jar);
             Files.deleteIfExists(jar.resolveSibling(jar.getFileName() + ".part"));
             Modrinth.downloadUrl(null, official, jar, expected);

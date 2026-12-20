@@ -115,7 +115,7 @@ public final class MainWindow {
     private PauseTransition enterSettle;
     private Timeline rightRefreshAnim;
     private int rightRefreshToken;
-    // onHide 只该各调一次
+    // onHide should run once per page
     private Page lastHiddenPage;
     private Runnable modalCloseHook;
 
@@ -124,7 +124,7 @@ public final class MainWindow {
     private double pageLeftWidth;
     private double currentLeftWidth;
     public String currentKey = "launch";
-    // 子页面（设置/账户/任务等）返回时回到进入前的那个主页面
+    // Returning from sub-pages goes back to the main page that opened them
     private String lastMainKey = "launch";
     public String pendingSetupSection = "launch";
     public ResourceInfo pendingResource = null;
@@ -168,7 +168,8 @@ public final class MainWindow {
     private java.util.concurrent.ScheduledExecutorService shellPump;
     private volatile boolean shellPaused;
     private PauseTransition focusTrimTask;
-    private Timeline wallpaperTimer;
+    private java.util.concurrent.ScheduledExecutorService wallpaperPump;
+    private java.util.concurrent.ScheduledFuture<?> wallpaperTask;
 
     private boolean suppressPageEnter;
 
@@ -205,7 +206,7 @@ public final class MainWindow {
         loadThemeFromSettings();
         buildFrame();
         long tFrame = System.nanoTime();
-        // MediaPlayer 只能 FX 线程建
+        // MediaPlayer must be created on the FX thread
         Threads.start("TCL-Music-Init", () -> {
             try {
                 Music.init(data.gameDir);
@@ -238,7 +239,7 @@ public final class MainWindow {
         });
         Theme.onAccentApplied = () -> {
             if (closing || !stage.isShowing()) return;
-            // 入场动画期间延后重建
+            // Defer rebuilds while the entry animation runs
             if (introRunning) {
                 pendingAccentRebuild = true;
                 return;
@@ -259,7 +260,7 @@ public final class MainWindow {
         stage.setMinHeight(MIN_WINDOW_HEIGHT);
         stage.setAlwaysOnTop(false);
         restoreWindowBounds();
-        // 首次显示后按真实屏幕再校一次，避免窗口大于可用桌面被裁掉
+        // Re-fit to the real screen after first show so the window never exceeds the usable desktop
         stage.setOnShown(e -> {
             fitWindowToScreen(true);
             Platform.runLater(() -> fitWindowToScreen(true));
@@ -299,17 +300,17 @@ public final class MainWindow {
                     + " ms，tail " + (System.nanoTime() - tPage) / 1_000_000 + " ms");
         }
 
-        // 每次启动累加 SystemCount 每 99 次解锁一个隐藏主题
+        // Increment SystemCount per launch; every 99 unlocks a hidden theme
         int launches = data.getInt("SystemCount", 0) + 1;
         data.set("SystemCount", launches);
         java.util.List<String> unlockedNow = Theme.applyLaunchUnlocks(launches);
         if (!unlockedNow.isEmpty()) {
-            // toast 对整串查表 拼接串须先分别查
+            // Toast looks up the whole string; translate concatenated parts first
             String names = String.join(Lang.t("、"), unlockedNow.stream().map(Lang::t).toList());
             data.log("隐藏主题已解锁：" + names + "（累计启动 " + launches + " 次）");
             Platform.runLater(() -> toast("隐藏主题已解锁", names + Lang.t(" —— 可在 设置 → 个性化 中选用。"), 1));
         }
-        // 等主窗口就绪再挂错误弹窗
+        // Attach the error dialog once the main window is ready
         Errors.attach(this);
     }
 
@@ -329,13 +330,13 @@ public final class MainWindow {
             px = parseDouble(data.get("Window.X", ""), Double.NaN);
             py = parseDouble(data.get("Window.Y", ""), Double.NaN);
         }
-        // 多屏按坐标所在屏算边界
+        // Use the screen containing the coordinates for bounds
         javafx.geometry.Rectangle2D vb = Double.isNaN(px) || Double.isNaN(py)
                 ? javafx.stage.Screen.getPrimary().getVisualBounds()
                 : screenFor(px, py);
         double maxW = Math.max(320, vb.getWidth() - SCREEN_EDGE_MARGIN);
         double maxH = Math.max(240, vb.getHeight() - SCREEN_EDGE_MARGIN);
-        // 最小尺寸不能超过屏幕
+        // Minimum size must not exceed the screen
         double minW = Math.min(MIN_WINDOW_WIDTH, maxW);
         double minH = Math.min(MIN_WINDOW_HEIGHT, maxH);
         stage.setMinWidth(minW);
@@ -441,27 +442,36 @@ public final class MainWindow {
     }
 
     private void startShellTimer() {
-        long period = Resources.lowMemory() ? 1000 : 500;
         shellPump = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "TCL-ShellTick");
             t.setDaemon(true);
             return t;
         });
-        shellPump.scheduleWithFixedDelay(() -> {
-            if (shellPaused || closing) return;
-            try {
-                javafx.application.Platform.runLater(() -> {
-                    if (closing) return;
-                    try {
-                        updateExtras();
-                    } catch (Throwable ignored) {
-                        // One failed poll must not stop the scheduler
-                    }
-                });
-            } catch (Throwable ignored) {
-                // FX toolkit already exited
+        shellPump.execute(() -> {
+            while (!shellPump.isShutdown()) {
+                // Idle stays at 1 Hz; active downloads, music or a running game need finer updates
+                long period = shellBusy() ? 300 : 1000;
+                try {
+                    Thread.sleep(period);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                if (shellPaused || closing) continue;
+                try {
+                    javafx.application.Platform.runLater(() -> {
+                        if (closing) return;
+                        try {
+                            updateExtras();
+                        } catch (Throwable ignored) {
+                            // One failed poll must not stop the scheduler
+                        }
+                    });
+                } catch (Throwable ignored) {
+                    // FX toolkit already exited
+                }
             }
-        }, period, period, java.util.concurrent.TimeUnit.MILLISECONDS);
+        });
         stage.iconifiedProperty().addListener((o, a, b) -> syncShellTimer());
         stage.showingProperty().addListener((o, a, b) -> syncShellTimer());
         stage.focusedProperty().addListener((o, a, focused) -> {
@@ -478,6 +488,13 @@ public final class MainWindow {
 
     private void syncShellTimer() {
         shellPaused = stage.isIconified() || !stage.isShowing();
+    }
+
+    private boolean shellBusy() {
+        if (launching || Tasks.INSTANCE.hasActive()) return true;
+        if (gameProcess != null && gameProcess.isAlive()) return true;
+        if (musicAvailable && !Music.isPaused()) return true;
+        return toastList != null && !toastList.getChildren().isEmpty();
     }
 
     // Trim once after focus has been lost for a while so the working set pages out
@@ -528,7 +545,7 @@ public final class MainWindow {
         }
     }
 
-    // 最小化或随游戏隐藏后，页面树和图片缓存不再常驻；恢复时按当前页重建。
+    // Minimized or hidden with the game, page trees and image caches are released and rebuilt on restore
     private void trimBackgroundMemory() {
         if (closing || (stage.isShowing() && !stage.isIconified())) return;
         boolean blocked = hasOpenModal()
@@ -565,8 +582,8 @@ public final class MainWindow {
     }
 
     private void updateExtras() {
-        // display topology rarely changes, so probe it every 5 s instead of every second
-        if (shellTick++ % 20 == 0) {
+        // Display topology rarely changes, so probe it roughly every 10 s
+        if (shellTick++ % 10 == 0) {
             String sig = screenSignature();
             boolean screenChanged = !sig.equals(lastScreenSignature);
             lastScreenSignature = sig;
@@ -599,7 +616,7 @@ public final class MainWindow {
         }
         int shown = 0;
         for (Node n : extraRight.getChildren()) if (n.isVisible()) shown++;
-        // 250ms 节流 数量变化才改边距
+        // Only adjust margins when the visible count changes
         if (shown != extraShown) {
             extraShown = shown;
             StackPane.setMargin(toastList, new Insets(0, 20, shown > 0 ? 72 : 20, 0));
@@ -631,7 +648,7 @@ public final class MainWindow {
             st.setToY(0);
             node.getProperties().put("tclExtraHide", st);
             st.setOnFinished(e -> {
-                // 仅当仍是当前隐藏才 setVisible 新的显示请求优先
+                // Hide only if this request is still current; newer show requests win
                 if (node.getProperties().remove("tclExtraHide", st)) {
                     node.setVisible(false);
                     node.setManaged(false);
@@ -675,19 +692,17 @@ public final class MainWindow {
     }
 
     public void startWallpaperRotation() {
-        if (wallpaperTimer != null) {
-            wallpaperTimer.stop();
-            wallpaperTimer = null;
+        if (wallpaperTask != null) {
+            wallpaperTask.cancel(false);
+            wallpaperTask = null;
         }
-        // 0 关 1/5/15/30/60 分钟
+        // 0 off, 1/5/15/30/60 minutes
         int stored = data.getInt("UiBackgroundRotate", 0);
-        // 旧档位 1..5 映射到分钟
         int[] legacy = {0, 1, 5, 15, 30, 60};
         int minutes = (stored == 0 || stored == 1 || stored == 5 || stored == 15
                 || stored == 30 || stored == 60) ? stored : (stored >= 1 && stored <= 5 ? legacy[stored] : 0);
         if (minutes <= 0 || data.getInt("UiBackgroundType", 0) == 1) return;
         Path pictures = Paths.get(data.gameDir, "TCL", "Pictures");
-        // 防止重复 timer
         Threads.start("TCL-Wallpaper-Rotate", () -> {
             long count;
             try (var s = Files.list(pictures)) {
@@ -698,16 +713,26 @@ public final class MainWindow {
             if (count < 2) return;
             javafx.application.Platform.runLater(() -> {
                 if (closing) return;
-                if (wallpaperTimer != null) wallpaperTimer.stop();
-                wallpaperTimer = new Timeline(new KeyFrame(Duration.minutes(minutes), e -> {
-                    if (!Theme.loadCustomWallpaper(pictures)) return;
-                    if (data.getBool("UiAutoThemeFromBackground", true) && data.getInt("UiThemePreset", -1) < 0) {
-                        Theme.applyWallpaperTheme();
-                    }
-                    applyBackground();
-                }));
-                wallpaperTimer.setCycleCount(javafx.animation.Animation.INDEFINITE);
-                wallpaperTimer.play();
+                if (wallpaperTask != null) wallpaperTask.cancel(false);
+                if (wallpaperPump == null) {
+                    wallpaperPump = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                        Thread t = new Thread(r, "TCL-Wallpaper");
+                        t.setDaemon(true);
+                        return t;
+                    });
+                }
+                // A scheduler wakeup does not keep the JavaFX pulse timer running like an endless Timeline
+                wallpaperTask = wallpaperPump.scheduleWithFixedDelay(() -> {
+                    if (closing) return;
+                    javafx.application.Platform.runLater(() -> {
+                        if (closing) return;
+                        if (!Theme.loadCustomWallpaper(pictures)) return;
+                        if (data.getBool("UiAutoThemeFromBackground", true) && data.getInt("UiThemePreset", -1) < 0) {
+                            Theme.applyWallpaperTheme();
+                        }
+                        applyBackground();
+                    });
+                }, minutes, minutes, java.util.concurrent.TimeUnit.MINUTES);
             });
         });
     }
@@ -796,7 +821,7 @@ public final class MainWindow {
         }
         List<Path> files = scanVideos();
         if (files.isEmpty()) {
-            // 视频失败只回落壁纸
+            // Video failures fall back to the wallpaper
             stopVideo();
             applyBackground();
             if (showHint) toast("背景视频", Lang.t("TCL/Videos 里没有可用视频，请放入 mp4/m4v/mov。"), 2);
@@ -820,7 +845,7 @@ public final class MainWindow {
         vidPlayer.setVolume(data.getInt("UiVideoVolume", 500) / 1000.0);
     }
 
-    // 释放播放器与解码资源
+    // Release the player and decoder resources
     void stopVideo() {
         detachVideoView();
         if (vidBack != null) {
@@ -844,7 +869,7 @@ public final class MainWindow {
         setVideoModeEffects(false);
     }
 
-    // 只摘下画面 播放器继续跑
+    // Detach only the view; the player keeps running
     private void detachVideoView() {
         if (vidBack == null) return;
         vidBack.fitWidthProperty().unbind();
@@ -875,7 +900,7 @@ public final class MainWindow {
         Platform.runLater(() -> applyVideoViewport(vidBack));
     }
 
-    // 播放期间关投影
+    // Disable projection while playing
     private void setVideoModeEffects(boolean video) {
         if (frameShadowPlate == null) return;
         frameShadowPlate.setEffect(video ? null : Theme.shadow(22, 6, 0.35, Color.web("#2a3240")));
@@ -995,7 +1020,7 @@ public final class MainWindow {
                 if (iconified) vidPlayer.pause();
                 else vidPlayer.play();
             } catch (Exception ignored) {
-                // 退出过程中媒体引擎可能已销毁
+                // The media engine may already be gone during shutdown
             }
         });
         stage.showingProperty().addListener((o, a, showing) -> {
@@ -1029,7 +1054,7 @@ public final class MainWindow {
             CrashAnalyzer.Result r = CrashAnalyzer.analyzeInstance(run, 600);
             if (!r.found()) return;
             Platform.runLater(() -> {
-                // 模态占用时不顶掉 崩溃写日志
+                // Do not replace an open modal; log the crash instead
                 if (closing || hasOpenModal()) {
                     data.log("游戏异常退出，但弹窗被占用，崩溃报告已写入 latest.log");
                     return;
@@ -1052,7 +1077,7 @@ public final class MainWindow {
         gameStopRequested = false;
         final Data.Instance crashIns = data.instance();
         data.log("游戏进程已启动，PID " + process.pid());
-        // UiMusicStop/Start 键义为游戏期暂停/继续
+        // UiMusicStop/UiMusicStart pause and resume music around the game
         if (data.getBool("UiMusicStop", false)) Music.pauseForGame();
         else if (data.getBool("UiMusicStart", false)) Music.resumeAfterGame();
         int visibility = data.getInt("LaunchVisibility", 5);
@@ -1071,7 +1096,7 @@ public final class MainWindow {
             data.log("已根据设置，启动后保持启动器打开");
         }
         Thread watcher = new Thread(() -> {
-            // PS 等待进程 勿占 FX
+            // PowerShell waits for the process; keep it off the FX thread
             Shell.setProcessPriority(process.pid(), data.getInt("LaunchPriority", 1));
             int code = -1;
             try {
@@ -1089,7 +1114,7 @@ public final class MainWindow {
                         return;
                     }
                     stage.show();
-                    // show 不置顶 须 toFront
+                    // show() does not raise the window; call toFront()
                     stage.toFront();
                     stageWasHidden = false;
                 }
@@ -1097,6 +1122,7 @@ public final class MainWindow {
                 if (data.getBool("UiMusicStop", false)) Music.resumeAfterGame();
                 else if (data.getBool("UiMusicStart", false)) Music.pauseForGame();
                 boolean normalExit = exit == 0 || gameStopRequested;
+                if (normalExit) GameLauncher.clearLaunchMarker(crashIns);
                 gameStopRequested = false;
                 data.log("游戏进程已退出，返回码 " + exit);
                 toast(normalExit ? "游戏已退出" : "游戏异常退出", Lang.t("返回码 ") + exit, normalExit ? 0 : 2);
@@ -1130,7 +1156,7 @@ public final class MainWindow {
         } else if (preset >= 0) {
             Theme.applyPreset(preset);
         } else if (!Theme.applyCachedAccent()) {
-            // preset=-1 跟随壁纸 auto 仅管动态跟随
+            // preset=-1 follows the wallpaper; auto only controls dynamic following
             Theme.applyWallpaperTheme();
         }
     }
@@ -1144,7 +1170,7 @@ public final class MainWindow {
         frameShadowPlate = shadowPlate;
         shadowPlate.setBackground(Ui.fill(windowPlateColor(), windowRadius()));
         shadowPlate.setEffect(Theme.shadow(22, 6, 0.35, Color.web("#2a3240")));
-        // 阴影常驻缓存会多占一块窗口大小的渲染面，交给 Prism 按脏区重绘
+        // A persistent shadow cache costs a full-window surface; let Prism repaint dirty regions
         shadowPlate.setCache(false);
         shadowPlate.setMouseTransparent(true);
         frame.getChildren().add(shadowPlate);
@@ -1271,7 +1297,7 @@ public final class MainWindow {
         } else {
             bgRect.setEffect(null);
         }
-        // 模糊边缘发白 放大裁溢出
+        // Blurred edges wash out; overscale and clip the overflow
         double pad = radius * 1.5;
         if (radius > 0 && w > 2 * pad && h > 2 * pad) {
             bgRect.setScaleX((w + 2 * pad) / w);
@@ -1368,7 +1394,7 @@ public final class MainWindow {
             body.setBackground(new Background(new BackgroundFill(solid, CornerRadii.EMPTY, Insets.EMPTY)));
             return;
         }
-        // 按 accent 缓存渐变
+        // Cache gradients per accent color
         if (panelGradCache == null || panelGradAccent != Theme.accent || panelGradDark != Theme.dark) {
             double hue = Theme.accent.getHue(), sat = Theme.accent.getSaturation() * 0.8;
             panelGradAccent = Theme.accent;
@@ -1623,7 +1649,7 @@ public final class MainWindow {
         return badge;
     }
 
-    // 只刷导航 避免闪窗
+    // Refresh navigation only to avoid flicker
     public void refreshNav() {
         if (navBox == null) return;
         navBox.getChildren().clear();
@@ -1826,7 +1852,7 @@ public final class MainWindow {
         pageHost = new StackPane(content);
         pageHost.setAlignment(Pos.TOP_LEFT);
         pageHost.setPickOnBounds(false);
-        // min 归零 防切页撑大窗口
+        // Zero the minimum so page swaps cannot grow the window
         content.setMinSize(0, 0);
         pageHost.setMinSize(0, 0);
         rightHost.setMinSize(0, 0);
@@ -1889,7 +1915,7 @@ public final class MainWindow {
             }
         });
         btnExtraApril = extraButton("flag", "投降", () -> {
-            // 愚人节只提示并记年份
+            // April Fools only shows a hint and records the year
             toast("=D", "", 1);
             data.set("AprilYear", java.time.LocalDate.now().getYear());
             updateExtras();
@@ -1946,7 +1972,7 @@ public final class MainWindow {
         openPage(key, true);
     }
 
-    // 页面切走后不重建
+    // Skip rebuild when the page is no longer current
     public void reloadPageIf(String key) {
         if (pageHost == null || key == null || !key.equals(currentKey)) return;
         reloadPage();
@@ -2092,7 +2118,7 @@ public final class MainWindow {
             rightRefreshAnim.stop();
             rightRefreshAnim = null;
         }
-        // 旧页面立刻停掉后台扫描/请求，避免转场期间继续改旧树。
+        // Stop background work of the old page immediately so transitions cannot mutate its tree
         hidePage(oldPage);
         final int token = ++rightRefreshToken;
         if (!animate || !animationsOn()) {
@@ -2106,7 +2132,7 @@ public final class MainWindow {
             rightHost.getChildren().removeIf(n -> n != curRight);
         }
         Node old = curRight;
-        // 连点从完整状态退场
+        // Rapid clicks exit from a settled state
         old.setOpacity(1);
         old.setTranslateY(0);
         old.setScaleX(1);
@@ -2115,7 +2141,7 @@ public final class MainWindow {
         old.setCacheHint(javafx.scene.CacheHint.SPEED);
         rightHost.setMouseTransparent(true);
 
-        // 防旧栏先撤时闪空白
+        // Prevent a blank flash while the old pane leaves
         right.setOpacity(0);
         right.setTranslateY(8);
         rightHost.getChildren().add(right);
@@ -2146,7 +2172,7 @@ public final class MainWindow {
         cross.play();
     }
 
-    // 每页只调一次
+    // Run once per page
     private void hidePage(Page page) {
         if (page == null || page == lastHiddenPage) return;
         lastHiddenPage = page;
@@ -2157,7 +2183,7 @@ public final class MainWindow {
         }
     }
 
-    // 清最小尺寸 长文本不撑宽
+    // Clear minimum sizes so long text does not widen the pane
     private void constrainRight(Node right) {
         rightHost.setMinWidth(0);
         rightHost.setMinHeight(0);
@@ -2404,7 +2430,7 @@ public final class MainWindow {
         }
     }
 
-    // 侧栏宽度随窗口实时收缩，避免拉宽后再缩回时右侧被固定侧栏挤没
+    // Sidebar width shrinks with the window so the right pane is never squeezed away
     private void updatePageWidth() {
         if (leftHost == null) return;
         double stageW = stage.getWidth();
@@ -2426,7 +2452,7 @@ public final class MainWindow {
         if (page == null) return;
         leftHost.setMouseTransparent(true);
         rightHost.setMouseTransparent(true);
-        // page.left 重调会生成隐藏新树
+        // Calling page.left again builds a hidden new tree
         Node left = curLeft;
         Node right = curRight;
         if (left != null) {
@@ -2614,7 +2640,7 @@ public final class MainWindow {
         return null;
     }
 
-    // opacity 由绑定驱动 跳过写入
+    // Opacity is bound; skip direct writes
     private static void setOpacitySafe(Node node, double value) {
         if (node == null || node.opacityProperty().isBound()) return;
         node.setOpacity(value);
@@ -2752,7 +2778,7 @@ public final class MainWindow {
         openPage(back == null || back.isEmpty() ? "launch" : back, true);
     }
 
-    // 直接摆终态会先闪一帧
+    // Jumping straight to the final state flashes one frame
     public void prepareIntro() {
         if (isSoftwareRendering()) {
             root.setOpacity(baseOpacity);
@@ -2774,7 +2800,7 @@ public final class MainWindow {
         if (titleLogoNode != null) titleLogoNode.setOpacity(0);
     }
 
-    // 等首帧后再放动画
+    // Wait for the first frame before animating
     public void playIntroWhenReady() {
         if (!introPrepared) return;
         javafx.animation.AnimationTimer timer = new javafx.animation.AnimationTimer() {
@@ -2790,7 +2816,7 @@ public final class MainWindow {
         timer.start();
     }
 
-    // 回弹缓动
+    // Bounce easing
     private static final Interpolator EASE_OUT_BACK = new Interpolator() {
         @Override
         protected double curve(double t) {
@@ -2803,7 +2829,7 @@ public final class MainWindow {
     public void playIntro() {
         if (!introPrepared) return;
         if (Performance.lowEnd()) {
-            // 软件渲染下整窗缩放/旋转会触发全屏重绘，直接落到最终状态。
+            // Under software rendering, window scaling and rotation repaint the whole window; jump to the final state
             frame.setTranslateY(0);
             frame.setRotate(0);
             frame.setScaleX(1);
@@ -2916,7 +2942,7 @@ public final class MainWindow {
             deadlineMs = System.currentTimeMillis() + totalMs;
             pausedRemaining = -1;
             life = new javafx.animation.Timeline(new javafx.animation.KeyFrame(
-                    javafx.util.Duration.millis(50), e -> tick()));
+                    javafx.util.Duration.millis(100), e -> tick()));
             life.setCycleCount(javafx.animation.Animation.INDEFINITE);
             life.play();
             updateBar();
@@ -2978,14 +3004,14 @@ public final class MainWindow {
     public void toast(String rawTitle, String rawMessage, int type) {
         final String title = Lang.t(rawTitle);
         final String message = Lang.t(rawMessage == null ? "" : rawMessage);
-        // 后台调用时切回 FX
+        // Switch back to the FX thread when called in the background
         try {
             if (!javafx.application.Platform.isFxApplicationThread()) {
                 javafx.application.Platform.runLater(() -> toast(rawTitle, rawMessage, type));
                 return;
             }
         } catch (Throwable t) {
-            // 图形环境未就绪 错误已由 Errors 落盘
+            // Toolkit not ready; Errors already logged the failure
             return;
         }
         // toastList created in buildBody; plugin/startup calls can arrive earlier
@@ -3010,7 +3036,7 @@ public final class MainWindow {
         Color c;
         String icon;
         switch (type) {
-            // 1 绿 / 2 橙警告 / 3 红错误 / 默认主题蓝
+            // 1 green, 2 orange warning, 3 red error, default accent
             case 1 -> {
                 c = Theme.green;
                 icon = "circle-check";
@@ -3073,7 +3099,7 @@ public final class MainWindow {
         stack.setMaxWidth(toastMax);
         stack.setOpacity(0);
         stack.setTranslateX(28);
-        // 防 aniMs=0 时 toast 即逝
+        // Keep toasts visible when aniMs is 0
         int duration = 800 + Math.max(5, Math.min(23, (message == null ? 0 : message.length() + title.length())) * 180);
         ActiveToast at = new ActiveToast(stack, card, progress, progressTrack, close, title, message, duration);
         at.expire = () -> dismissToast(stack);
@@ -3323,7 +3349,7 @@ public final class MainWindow {
         showModal(card, true);
     }
 
-    // 自动弹窗不顶掉现有模态
+    // Auto dialogs never replace an existing modal
     public boolean hasOpenModal() {
         return modalContent != null;
     }
@@ -3397,14 +3423,14 @@ public final class MainWindow {
     }
 
     public void showModal(Node card, boolean dismissable, Color mask) {
-        // 连锁弹窗先停旧动画
+        // Chained dialogs stop the previous animation first
         if (maskFade != null) maskFade.stop();
         if (modalExit != null) modalExit.stop();
         if (modalEnter != null) modalEnter.stop();
         Color target = mask == null ? Theme.modalMask : mask;
         dropModalFitListeners();
         Color from = maskColor(modalLayer);
-        // 被顶掉的旧弹窗也要放行等待方
+        // A replaced dialog must still release waiters
         Runnable staleHook = modalCloseHook;
         modalCloseHook = null;
         if (staleHook != null) {
@@ -3415,11 +3441,11 @@ public final class MainWindow {
         }
         modalContent = card;
         modalDismissable = dismissable;
-        solidifyModal(card); // 兜底 弹窗一律不透明
+        solidifyModal(card); // Dialogs are always fully opaque
         if (card instanceof javafx.scene.layout.Region region) {
             double prefW = region.getPrefWidth();
             if (prefW > 0 && !Double.isNaN(prefW)) region.setMaxWidth(prefW);
-            // StackPane 会拉满 Region
+            // StackPane stretches a Region to fill
             region.setMaxHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
             Platform.runLater(() -> {
                 if (region.getWidth() > 0) {
@@ -3433,7 +3459,7 @@ public final class MainWindow {
         StackPane.setAlignment(card, Pos.CENTER);
         modalLayer.setVisible(true);
         modalLayer.setOpacity(1);
-        // 只渐变遮罩底色
+        // Fade only the mask color
         int maskMs = Ui.aniMs(200);
         if (maskMs > 0) {
             maskFade = maskTransition(modalLayer, from, target, maskMs, 0, null);
@@ -3522,14 +3548,14 @@ public final class MainWindow {
     }
 
     public void closeModal() {
-        // 防退场中重复关闭
+        // Ignore duplicate closes during exit
         if (modalLayer == null || !modalLayer.isVisible() || modalContent == null) return;
-        // 先停入场动画
+        // Stop the entry animation first
         if (modalEnter != null) modalEnter.stop();
         if (maskFade != null) maskFade.stop();
         if (modalExit != null) modalExit.stop();
         dropModalFitListeners();
-        // 关闭时推进错误队列
+        // Advance the error queue on close
         Errors.onModalDismissed();
         Runnable hook = modalCloseHook;
         modalCloseHook = null;
@@ -3696,7 +3722,7 @@ public final class MainWindow {
 
     private List<Object[]> searchEntries() {
         List<Object[]> entries = new ArrayList<>();
-        // 6 列 隐藏开关过滤页面与分区
+        // Six columns; hidden switches filter pages and sections
         if (!pageHidden("launch")) entries.add(searchEntry("启动", "主页", "play", (Runnable) () -> openPage("launch", true)));
         if (!data.getBool("UiHiddenFunctionSelect", false)) entries.add(searchEntry("版本选择", "启动 → 版本选择", "layers", (Runnable) () -> openPage("versions", true)));
         if (!pageHidden("instance")) entries.add(searchEntry("实例", "实例管理", "box", (Runnable) () -> openPage("instance", true)));
@@ -3744,7 +3770,7 @@ public final class MainWindow {
         }
         for (Data.Instance ins : data.instances) {
             final Data.Instance target = ins;
-            // 实例名不查表
+            // Instance names are not looked up
             entries.add(new Object[]{ins.name, "实例 · " + ins.version, "box", (Runnable) () -> {
                 data.selectedInstance = data.instances.indexOf(target);
                 data.save();
@@ -3786,12 +3812,12 @@ public final class MainWindow {
 
 
 
-    // 条目 6 列
+    // Entries have six columns
     private Object[] searchEntry(String title, String sub, String icon, Runnable action) {
         return new Object[]{title, sub, icon, action, Lang.t(title), Lang.t(sub)};
     }
 
-    // 隐藏分区不进搜索
+    // Hidden sections stay out of search
     private boolean setupHidden(String section) {
         String gate = switch (section) {
             case "launch" -> "UiHiddenSetupLaunch";
@@ -3848,7 +3874,7 @@ public final class MainWindow {
     }
 
     public void rebuildUi() {
-        // 启动中不重建
+        // Skip rebuilds while launching
         if (launching) {
             pendingRebuild = true;
             return;
@@ -3863,7 +3889,7 @@ public final class MainWindow {
         String keep = currentKey;
         hidePage(currentPage);
         lastHiddenPage = null;
-        // 重建前放行错误队列与等待方
+        // Release the error queue and waiters before rebuilding
         boolean hadModal = modalContent != null;
         Runnable staleHook = modalCloseHook;
         modalContent = null;
@@ -3881,11 +3907,11 @@ public final class MainWindow {
                 }
             }
         }
-        // 播放器不重建 只摘画面再挂回
+        // Do not rebuild the player; detach and reattach the view
         detachVideoView();
         // keep old UI snapshot while removing everything else
         root.getChildren().removeIf(n -> n != snapCover);
-        // 按悬浮按钮数量重算边距
+        // Recompute margins from the visible floating button count
         extraShown = -1;
         loadThemeFromSettings();
         applyRootFont();
@@ -4030,7 +4056,7 @@ public final class MainWindow {
     private Ui.Loading launchLoading;
     private boolean launching;
     private long lastLaunchEnterAt;
-    // 启动代次 旧线程凭 token 退出
+    // Launch generation; stale threads exit by token
     private volatile int launchToken;
     private volatile Process pendingLaunchProcess;
     private volatile boolean launchWindowReady;
@@ -4227,7 +4253,7 @@ public final class MainWindow {
         Label title = Ui.label("你知道吗", 12.5, Theme.gray1);
         title.setOpacity(0.5);
         title.setPadding(new Insets(0, 8, 0, 8));
-        // 标题底色盖住边框 形成缺口
+        // Title background covers the border to form a notch
         title.setBackground(Ui.fill(Theme.panelBg(), 0));
         title.setTranslateY(-8);
         StackPane.setAlignment(title, Pos.TOP_CENTER);
@@ -4331,37 +4357,56 @@ public final class MainWindow {
                 data.launchLog.clear();
                 launchStepText("检查版本文件", 0.08);
                 if (stale(token)) return;
-                // 版本 JSON 在基础目录
+                String launchVersion = GameLauncher.resolveLaunchVersion(ins);
                 java.nio.file.Path json = Isolation.base(ins).resolve("versions")
-                        .resolve(ins.version).resolve(ins.version + ".json");
+                        .resolve(launchVersion).resolve(launchVersion + ".json");
                 if (!java.nio.file.Files.isRegularFile(json)) {
-                    throw new Exception(Lang.t("未找到版本文件 ") + json + Lang.t("，请先在「下载」页安装 ") + ins.version);
+                    throw new Exception(Lang.t("未找到版本文件 ") + json + Lang.t("，请先在「下载」页安装 ") + launchVersion);
                 }
+                data.launchLog("启动版本：" + launchVersion);
                 data.launchLog("游戏目录：" + Isolation.run(ins) + (Isolation.on(ins) ? "（已隔离）" : "（共用）"));
                 hintIsolation(ins);
                 launchStepText("校验资源完整性", 0.3);
                 if (stale(token)) return;
-                java.util.List<GameLauncher.MissingFile> missing = GameLauncher.scanMissing(ins);
-                if (!missing.isEmpty()) {
-                    data.launchLog("启动前补全：" + missing.size() + " 个缺失文件");
-                    launchStepText(Lang.tf("下载缺失文件 %d / %d", 0, missing.size()), 0.35);
+                boolean deep = GameLauncher.isAbnormalLastLaunch(ins);
+                if (deep) data.launchLog("上次启动未正常退出，本次执行完整哈希校验");
+                // Completion runs in passes: a fetched parent JSON or asset index exposes more files on the next pass
+                for (int pass = 0; pass < 3; pass++) {
+                    if (stale(token)) return;
+                    java.util.List<GameLauncher.MissingFile> missing = GameLauncher.scanMissing(ins, deep);
+                    if (missing.isEmpty()) break;
+                    final int total = missing.size();
+                    data.launchLog("启动前补全（第 " + (pass + 1) + " 轮）：" + total + " 个文件");
+                    launchStepText(Lang.tf("下载缺失文件 %d / %d", 0, total), 0.35);
                     final long[] lastPush = {0};
                     GameLauncher.downloadMissing(missing, p -> {
-                        // 100ms 合并回调
+                        // Coalesce UI updates to one per 100 ms
                         long now = System.currentTimeMillis();
                         if (p < 1 && now - lastPush[0] < 100) return;
                         lastPush[0] = now;
                         Platform.runLater(() -> {
                             if (stale(token)) return;
                             setLaunchProgress(0.35 + p * 0.2);
-                            int done = (int) Math.round(p * missing.size());
+                            int done = (int) Math.round(p * total);
                             if (launchStep != null) {
                                 launchStep.setText(Lang.tf("下载缺失文件 %d / %d",
-                                        Math.min(done + 1, missing.size()), missing.size()));
+                                        Math.min(done + 1, total), total));
                             }
                         });
                     }, () -> stale(token));
+                    if (pass == 2) {
+                        java.util.List<GameLauncher.MissingFile> left = GameLauncher.scanMissing(ins, deep);
+                        if (!left.isEmpty()) {
+                            StringBuilder sb = new StringBuilder();
+                            for (int i = 0; i < Math.min(3, left.size()); i++) {
+                                if (i > 0) sb.append(Lang.t("、"));
+                                sb.append(left.get(i).desc);
+                            }
+                            throw new Exception(Lang.tf("启动前补全后仍缺少 %d 个文件：%s", left.size(), sb.toString()));
+                        }
+                    }
                 }
+                GameLauncher.clearLaunchMarker(ins);
                 launchStepText("检查游戏需要的 Java", 0.58);
                 if (stale(token)) return;
                 String resolvedJava = GameLauncher.resolveJava(ins,
@@ -4425,7 +4470,7 @@ public final class MainWindow {
                     wait.play();
                 });
             } catch (Exception ex) {
-                // 取消不报错
+                // Cancellation is not an error
                 if (ex instanceof java.util.concurrent.CancellationException || stale(token)) return;
                 String msg = ex.getMessage() == null ? "未知错误" : ex.getMessage();
                 data.launchLog("启动失败：" + msg);
@@ -4444,7 +4489,7 @@ public final class MainWindow {
         thread.start();
     }
 
-    // 取消或新一轮时旧线程不回写
+    // Old threads must not write back after cancel or a new launch
     private boolean stale(int token) {
         return launchCancelled || token != launchToken;
     }
@@ -4479,7 +4524,7 @@ public final class MainWindow {
     private void setLaunchProgress(double value) {
         if (launchProgressFill == null || launchInner == null) return;
         long now = System.currentTimeMillis();
-        // 节流建 Timeline
+        // Throttle Timeline creation
         if (value < 1 && now - lastLaunchProgressAt < 120) {
             if (Math.abs(value - lastLaunchProgressValue) < 0.03) return;
         }
@@ -4497,7 +4542,7 @@ public final class MainWindow {
     public void cancelLaunch() {
         if (!launching) return;
         launchCancelled = true;
-        // 让旧启动线程立即过期
+        // Expire the old launch thread immediately
         launchToken++;
         Process process = pendingLaunchProcess;
         if (process == null && launchWindowReady) process = gameProcess;
@@ -4586,7 +4631,7 @@ public final class MainWindow {
                 new KeyFrame(Duration.millis(240), new KeyValue(launchPanel.maxWidthProperty(), 0,
                         Interpolator.EASE_IN)));
         close.setOnFinished(e -> {
-            // 新一轮已开始时不清面板
+            // Do not close the panel when a new launch already started
             if (launchPanel != closing || token != launchToken) return;
             launchLayer.getChildren().clear();
             launchLayer.setVisible(false);
@@ -4658,11 +4703,12 @@ public final class MainWindow {
             stopVideo();
             if (shellPump != null) shellPump.shutdownNow();
             if (focusTrimTask != null) focusTrimTask.stop();
-            if (wallpaperTimer != null) wallpaperTimer.stop();
+            if (wallpaperTask != null) wallpaperTask.cancel(false);
+            if (wallpaperPump != null) wallpaperPump.shutdownNow();
             if (toastWatchdog != null) toastWatchdog.stop();
             if (launchProgressAnim != null) launchProgressAnim.stop();
             Platform.exit();
-            // Platform.exit 不退后台线程 延迟强退
+            // Platform.exit leaves background threads running; force exit shortly after
             Thread killer = new Thread(() -> {
                 try {
                     Thread.sleep(350);

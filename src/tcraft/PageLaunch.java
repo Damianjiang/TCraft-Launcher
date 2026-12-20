@@ -196,6 +196,9 @@ public class PageLaunch implements Page {
             if (!has) {
                 win.openPage("download", true);
             } else {
+                // Always launch the instance shown on the button
+                int index = data.instances.indexOf(instance);
+                if (index >= 0) data.selectedInstance = index;
                 win.launchGame();
             }
         });
@@ -206,7 +209,10 @@ public class PageLaunch implements Page {
 
     // Version label like "1.20.4 · Fabric"; vanilla adds no loader suffix
     private static String versionLine(Data.Instance instance) {
-        String version = instance.version == null || instance.version.isBlank() ? "未知版本" : instance.version;
+        String base = InstanceMeta.gameVersion(instance);
+        String version = base == null || base.isBlank()
+                ? (instance.version == null || instance.version.isBlank() ? "未知版本" : instance.version)
+                : base;
         String loader = InstanceMeta.loader(instance);
         if (loader == null || loader.isEmpty() || Data.Instance.VANILLA.equals(loader)) return version;
         return version + " · " + loader;
@@ -257,7 +263,7 @@ public class PageLaunch implements Page {
     private void openLaunchMenu(Node anchor) {
         Data.Instance instance = data.instance();
         boolean hasInstance = instance != null;
-        // 连点时先收上一张
+        // Rapid clicks close the previous popup first
         if (menuPopup != null && menuPopup.isShowing()) menuPopup.hide();
         Popup popup = new Popup();
         popup.setAutoHide(true);
@@ -345,7 +351,7 @@ public class PageLaunch implements Page {
             });
             return;
         }
-        // 重建会重复挂 handler
+        // Rebuilds would attach the handler twice
         if (aprilScene != null && aprilScene.getRoot() != null) aprilScene.getRoot().setOnMouseMoved(null);
         aprilScene = scene;
         scene.getRoot().setOnMouseMoved(e -> {
@@ -383,7 +389,7 @@ public class PageLaunch implements Page {
                 b.getMinX() + btn.getWidth() / 2 + aprilOffset[0].getX(),
                 b.getMinY() + btn.getHeight() / 2 + aprilOffset[0].getY());
         javafx.geometry.Point2D vec = mouse.subtract(center);
-        // 鼠标压在按钮中心时 normalize 出 NaN
+        // normalize() yields NaN when the pointer sits at the button center
         if (vec.magnitude() < 1e-6) return;
         javafx.geometry.Point2D dir = vec.normalize();
         javafx.geometry.Point2D direction = dir.multiply(-1);
@@ -474,7 +480,7 @@ public class PageLaunch implements Page {
             aprilTimer.stop();
             aprilTimer = null;
         }
-        // 清 handler 防页面常驻
+        // Clear the handler so the page can be collected
         if (aprilScene != null) {
             if (aprilScene.getRoot() != null) aprilScene.getRoot().setOnMouseMoved(null);
             aprilScene = null;

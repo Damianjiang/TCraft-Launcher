@@ -18,7 +18,6 @@ import javafx.scene.layout.VBox;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.util.Duration;
-import tcraft.api.CommandContext;
 import tcraft.api.PageView;
 
 import java.io.IOException;
@@ -106,17 +105,6 @@ public final class Portable {
         public Map<String, Object> action;
     }
 
-    // validated package: manifest plus normalized package files
-    public static final class PackageData {
-        public final Plugins.Manifest manifest;
-        public final Map<String, byte[]> files;
-
-        PackageData(Plugins.Manifest manifest, Map<String, byte[]> files) {
-            this.manifest = manifest;
-            this.files = files;
-        }
-    }
-
     // per-plugin runtime state; timers are stopped on detach
     static final class Runtime {
         final Plugins.LoadedPlugin lp;
@@ -140,14 +128,6 @@ public final class Portable {
         final Map<String, String> inputs = new LinkedHashMap<>();
         Timeline timer;
         VBox root;
-    }
-
-    // public static validation entry usable without JavaFX startup
-    public static PackageData validatePackage(Path zip) throws IOException {
-        Map<String, byte[]> files = readZipFiles(zip);
-        Plugins.Manifest m = parseManifest(files);
-        validateManifest(m, files);
-        return new PackageData(m, files);
     }
 
     static Map<String, byte[]> readZipFiles(Path zip) throws IOException {

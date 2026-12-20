@@ -21,9 +21,11 @@ public class PageTasks implements Page {
 
     private static final Pattern RUN_WITH_LOG = Pattern.compile("^运行 (.+) 安装器：(.+)$");
     private static final Pattern RUN_WITH_TIME = Pattern.compile("^运行 (.+) 安装器（(\\d+) 秒，下载依赖较慢请稍候）$");
+    private static final Pattern RUN_WITH_SECONDS = Pattern.compile("^运行 (.+) 安装器（(\\d+) 秒）$");
     private static final Pattern DL_UPDATE = Pattern.compile("^下载更新 v(.+)$");
     private static final String[] COUNT_PREFIXES = {
-            "下载依赖库", "下载资源文件", "补抓失败文件", "下载整合包内容", "正在压缩", "正在复制", "正在备份"
+            "下载依赖库", "下载资源文件", "补抓失败文件", "下载整合包内容", "补抓整合包内容", "解压整合包文件",
+            "正在压缩", "正在复制", "正在备份"
     };
     private static final String[] PREFIXES = {
             "整合包安装：", "Mod 更新 · ", "导出存档 · ", "下载整合包资源 ", "复制实例 · ",
@@ -123,7 +125,7 @@ public class PageTasks implements Page {
 
         timer = new Timeline(new KeyFrame(Duration.millis(300), e -> tick()));
         timer.setCycleCount(Timeline.INDEFINITE);
-        // 节点离开场景即停表
+        // Stop the timer when the node leaves the scene
         page.sceneProperty().addListener((o, oldScene, newScene) -> {
             if (newScene == null) timer.stop();
             else timer.play();
@@ -441,11 +443,17 @@ public class PageTasks implements Page {
         m = RUN_WITH_TIME.matcher(s);
         if (m.matches()) return Lang.tf("运行 %s 安装器（%d 秒，下载依赖较慢请稍候）",
                 m.group(1), Integer.parseInt(m.group(2)));
+        m = RUN_WITH_SECONDS.matcher(s);
+        if (m.matches()) return Lang.tf("运行 %s 安装器（%d 秒）",
+                m.group(1), Integer.parseInt(m.group(2)));
         m = DL_UPDATE.matcher(s);
         if (m.matches()) return Lang.tf("下载更新 v%s", m.group(1));
 
         if (s.startsWith("下载 ") && s.endsWith(" 安装器")) {
             return Lang.t("下载 ") + s.substring(3, s.length() - 4) + Lang.t(" 安装器");
+        }
+        if (s.startsWith("正在运行 ") && s.endsWith(" 安装器（镜像）")) {
+            return Lang.t("正在运行 ") + s.substring(5, s.length() - 8) + Lang.t(" 安装器（镜像）");
         }
         if (s.startsWith("正在运行 ") && s.endsWith(" 安装器")) {
             return Lang.t("正在运行 ") + s.substring(5, s.length() - 4) + Lang.t(" 安装器");
