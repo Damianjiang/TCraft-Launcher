@@ -1272,11 +1272,18 @@ public class PageDownload implements Page {
         message.append("\n").append(Lang.t("可点击「刷新」重试，或前往「设置 → 系统 → 下载 → 版本列表源」切换下载源。"));
         if (!error.isEmpty()) message.append("\n").append(Lang.t("错误信息：")).append(error);
         Dialogs.versionSourceError(win, title, message.toString(),
-                () -> data.refreshVersions(true, () -> {
-                    if ("download".equals(win.currentKey) && "原版游戏".equals(data.downloadCategory)) {
-                        win.refreshRight(false);
-                    }
-                }),
+                () -> {
+                    win.toast("正在刷新", "原版游戏", 0);
+                    data.refreshVersions(true, () -> {
+                        if (win.currentPageNode() != this) return;
+                        if (!"download".equals(win.currentKey) || !"原版游戏".equals(data.downloadCategory)) return;
+                        if (data.isFallbackVersions()) {
+                            promptVersionErrorIfAny();
+                        } else {
+                            win.refreshRight(false);
+                        }
+                    });
+                },
                 () -> win.openSetup("system"));
     }
 

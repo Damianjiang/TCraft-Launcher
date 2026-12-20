@@ -252,7 +252,6 @@ public final class Data {
     public final List<String> log = new LogRing(2000);
     public final LogRing launchLog = new LogRing(500);
     private volatile long lastVersionRefresh;
-    private volatile long lastVersionAttemptAt;
     private boolean versionRefreshRunning;
     private final java.util.List<Runnable> versionWaiters = new java.util.concurrent.CopyOnWriteArrayList<>();
 
@@ -1156,9 +1155,9 @@ public final class Data {
                                 java.util.function.DoubleConsumer progress) {
         final long now = System.currentTimeMillis();
         synchronized (this) {
-            // Rapid refresh clicks must not hammer the mirror into rate limiting
-            if (force && now - lastVersionAttemptAt < 1500) {
-                if (onDone != null) runOnFx(onDone);
+            // A refresh already in flight is the retry; wait for its result instead of starting another
+            if (versionRefreshRunning) {
+                if (onDone != null) versionWaiters.add(onDone);
                 return;
             }
             // Fallback versions always retry so entering the download page refreshes them
@@ -1166,12 +1165,7 @@ public final class Data {
                 if (onDone != null) runOnFx(onDone);
                 return;
             }
-            if (versionRefreshRunning) {
-                if (onDone != null) versionWaiters.add(onDone);
-                return;
-            }
             versionRefreshRunning = true;
-            lastVersionAttemptAt = now;
             if (onDone != null) versionWaiters.add(onDone);
         }
         Threads.start("TCL-Manifest", () -> {
@@ -1262,7 +1256,8 @@ public final class Data {
                 synchronized (this) {
                     versionLoadError = mirrorFailed && !mirrorError.isEmpty()
                             ? mirrorError : friendlyVersionError(e);
-                    versionErrorFromMirror = mirrorFailed;
+                    // Both sources failed, so the list is not a mirror fallback result
+                    versionErrorFromMirror = false;
                     versionErrorSeq++;
                 }
                 // a transient failure must not replace an already loaded real list with built-ins
