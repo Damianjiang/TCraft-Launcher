@@ -97,7 +97,15 @@ object NativeGameLauncher {
         try {
             FCLBridge.init(context)
         } catch (t: Throwable) {
-            onError("原生运行库初始化失败：${t.message ?: t.javaClass.simpleName}")
+            val message = t.message ?: t.javaClass.simpleName
+            if (spec.logPath.isNotBlank()) {
+                runCatching {
+                    val log = File(spec.logPath)
+                    log.parentFile?.mkdirs()
+                    log.appendText("原生运行库初始化失败：$message\n${t.stackTraceToString()}")
+                }
+            }
+            onError("原生运行库初始化失败：$message")
             return
         }
         this.surface = surface
