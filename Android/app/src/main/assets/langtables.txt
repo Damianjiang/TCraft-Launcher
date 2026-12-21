@@ -687,6 +687,8 @@ SOCKS5 代理	SOCKS5 proxy	SOCKS5 代理
 日志已导出（已脱敏）。	Logs exported (sanitized).	日誌已導出（已脫敏）。
 导出失败：	Export failed: 	導出失敗：
 请先加载一份日志。	Load a log first.	請先加載一份日誌。
+上次游戏异常退出	Last game exited abnormally	上次遊戲異常退出
+点击关闭；完整崩溃报告见 实例 → 诊断 → 崩溃分析。	Tap to dismiss. Full crash report: Instance → Diagnostics → Crash analysis.	點擊關閉；完整崩潰報告見 實例 → 診斷 → 崩潰分析。
 没有匹配到已知的崩溃特征。	No known crash signature matched.	沒有匹配到已知的崩潰特徵。
 最近的错误行：	Recent error lines: 	最近的錯誤行：
 这份日志里也没有错误级别的行。	This log has no error-level lines either.	這份日誌裏也沒有錯誤級別的行。

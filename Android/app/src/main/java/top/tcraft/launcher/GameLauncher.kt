@@ -594,7 +594,10 @@ object GameLauncher {
         runningProcess = null
         GameRunState.clear(context)
         lastStatus = if (code == 0) "游戏已退出" else "游戏异常退出（$code）"
-        if (code != 0 && LauncherPrefs.settingBool("LaunchCrashAnalysis", true)) {
+        if (code == 0) {
+            GameRunState.clearCrash(context)
+        } else if (LauncherPrefs.settingBool("LaunchCrashAnalysis", true)) {
+            GameRunState.markCrash(context, instance.name, "游戏异常退出（退出码 $code）")
             Thread {
                 runCatching {
                     val dataRoot = InstancePaths.dataDir(instance)

@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import top.tcraft.launcher.GameRunState
 import top.tcraft.launcher.Haptics
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.model.Instance
@@ -105,8 +106,26 @@ fun HomePage(
     val subShadow = remember { Shadow(Color.Black.copy(alpha = 0.6f), Offset(0.7f, 0.7f), 3f) }
     val density = LocalDensity.current
     val menuLift = remember(density) { with(density) { 10.dp.roundToPx() } }
+    val context = LocalContext.current
+    var pendingCrash by remember {
+        mutableStateOf(GameRunState.pendingCrash(context))
+    }
+    fun dismissCrash() {
+        GameRunState.clearCrash(context)
+        pendingCrash = null
+    }
 
     Box(Modifier.fillMaxSize()) {
+        pendingCrash?.let { crash ->
+            CrashHintCard(
+                instanceName = crash.first,
+                summary = crash.second,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 24.dp, top = 22.dp),
+                onDismiss = ::dismissCrash
+            )
+        }
         if (LauncherPrefs.settingBool("SystemDebugMode", false)) {
             var logLines by remember { mutableStateOf<List<String>>(emptyList()) }
             LaunchedEffect(Unit) {
@@ -380,5 +399,41 @@ private fun MenuRow(icon: Int, text: String, enabled: Boolean = true, onClick: (
         TclIcon(icon, 17.dp, TclColors.Text)
         Spacer(Modifier.width(9.dp))
         TclText(text, 13f, TclColors.Text)
+    }
+}
+
+@Composable
+private fun CrashHintCard(
+    instanceName: String,
+    summary: String,
+    modifier: Modifier,
+    onDismiss: () -> Unit
+) {
+    val lang = top.tcraft.launcher.Lang
+    Row(
+        modifier
+            .widthIn(max = 360.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(TclColors.AccentDark.copy(alpha = 0.92f))
+            .shadow(8.dp, RoundedCornerShape(10.dp))
+            .clickNoRipple(onDismiss)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            TclText(lang.translate("上次游戏异常退出"), 14f, Color.White, FontWeight.SemiBold, lineHeight = 18f)
+            Spacer(Modifier.height(3.dp))
+            val detail = listOf(instanceName, summary).filter { it.isNotBlank() }.joinToString(" · ")
+            if (detail.isNotBlank()) {
+                TclText(detail, 11.5f, Color.White.copy(alpha = 0.9f), maxLines = 2, lineHeight = 15f)
+            }
+            Spacer(Modifier.height(4.dp))
+            TclText(
+                lang.translate("点击关闭；完整崩溃报告见 实例 → 诊断 → 崩溃分析。"),
+                10f,
+                Color.White.copy(alpha = 0.65f)
+            )
+        }
     }
 }

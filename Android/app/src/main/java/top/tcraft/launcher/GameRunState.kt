@@ -6,8 +6,13 @@ import java.io.File
 
 object GameRunState {
     private const val MARKER = ".game-running"
+    private const val CRASH_MARKER = ".last-crash"
 
     private fun marker(context: Context): File = File(context.filesDir, MARKER)
+
+    private fun crashMarker(context: Context): File = File(context.filesDir, CRASH_MARKER)
+
+    private fun crashSummary(context: Context): File = File(context.filesDir, "$CRASH_MARKER.txt")
 
     fun mark(context: Context, instance: String) {
         runCatching {
@@ -21,6 +26,28 @@ object GameRunState {
     }
 
     fun marked(context: Context): Boolean = runCatching { marker(context).isFile }.getOrDefault(false)
+
+    fun markCrash(context: Context, instanceName: String, summary: String) {
+        runCatching {
+            crashMarker(context).parentFile?.mkdirs()
+            crashMarker(context).writeText(instanceName, Charsets.UTF_8)
+            crashSummary(context).writeText(summary, Charsets.UTF_8)
+        }
+    }
+
+    fun clearCrash(context: Context) {
+        runCatching {
+            crashMarker(context).delete()
+            crashSummary(context).delete()
+        }
+    }
+
+    fun pendingCrash(context: Context): Pair<String, String>? = runCatching {
+        if (!crashMarker(context).isFile) return null
+        val name = crashMarker(context).readText(Charsets.UTF_8).trim()
+        val summary = runCatching { crashSummary(context).readText(Charsets.UTF_8).trim() }.getOrDefault("")
+        name to summary
+    }.getOrNull()
 
     fun processAlive(context: Context): Boolean {
         return runCatching {

@@ -11,7 +11,8 @@ data class Instance(
     val gameDir: String = "",
     val collection: String = "",
     val colorTag: Int = 0,
-    val installedAt: Long = 0L
+    val installedAt: Long = 0L,
+    val customIcon: String = ""
 )
 
 data class AccountItem(

@@ -74,6 +74,16 @@ object InstanceStore {
         persist()
     }
 
+    fun updateCustomIcon(instance: Instance, path: String) {
+        val index = indexOf(instance)
+        if (index < 0) return
+        val next = instances.toMutableList()
+        next[index] = next[index].copy(customIcon = path.trim())
+        instances = next
+        if (selected?.name == instance.name) selected = next[index]
+        persist()
+    }
+
     fun updateColor(instance: Instance, colorTag: Int) {
         val index = indexOf(instance)
         if (index < 0) return
@@ -241,18 +251,19 @@ object InstanceStore {
                 val item = array.getJSONObject(i)
                 list.add(
                     Instance(
-                        name = item.optString("name"),
-                        version = item.optString("version"),
-                        loader = item.optString("loader"),
-                        icon = item.optInt("icon"),
-                        lastPlayed = item.optString("lastPlayed"),
-                        favorite = item.optBoolean("favorite", false),
-                        subtitle = item.optString("subtitle"),
-                        gameDir = item.optString("gameDir"),
-                        collection = item.optString("collection"),
-                        colorTag = item.optInt("colorTag"),
-                        installedAt = item.optLong("installedAt", 0L)
-                    )
+                            name = item.optString("name"),
+                            version = item.optString("version"),
+                            loader = item.optString("loader"),
+                            icon = item.optInt("icon"),
+                            lastPlayed = item.optString("lastPlayed"),
+                            favorite = item.optBoolean("favorite", false),
+                            subtitle = item.optString("subtitle"),
+                            gameDir = item.optString("gameDir"),
+                            collection = item.optString("collection"),
+                            colorTag = item.optInt("colorTag"),
+                            installedAt = item.optLong("installedAt", 0L),
+                            customIcon = item.optString("customIcon")
+                        )
                 )
             }
             if (list.isNotEmpty()) {
@@ -286,6 +297,7 @@ object InstanceStore {
                     .put("collection", instance.collection)
                     .put("colorTag", instance.colorTag)
                     .put("installedAt", instance.installedAt)
+                    .put("customIcon", instance.customIcon)
             )
         }
         val chosen = selected

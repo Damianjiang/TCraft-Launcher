@@ -70,6 +70,7 @@ import top.tcraft.launcher.GameLauncher
 import top.tcraft.launcher.Lang
 import top.tcraft.launcher.InstanceBackup
 import top.tcraft.launcher.InstanceConfig
+import top.tcraft.launcher.InstanceIcon
 import top.tcraft.launcher.InstancePaths
 import top.tcraft.launcher.InstanceShortcut
 import top.tcraft.launcher.InstanceStore
@@ -82,6 +83,7 @@ import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.components.AutoCascadeContent
 import top.tcraft.launcher.ui.components.DirectoryPickerDialog
 import top.tcraft.launcher.ui.components.GlassCard
+import top.tcraft.launcher.ui.components.InstanceIconView
 import top.tcraft.launcher.ui.components.KVRow
 import top.tcraft.launcher.ui.components.PageHeader
 import top.tcraft.launcher.ui.components.PageEnterBlock
@@ -173,6 +175,21 @@ fun InstancePage(
     }
 
     var pendingBackup by remember { mutableStateOf<Instance?>(null) }
+    var pendingIcon by remember { mutableStateOf<Instance?>(null) }
+    val iconPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val target = pendingIcon
+        pendingIcon = null
+        if (uri == null || target == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { InstanceIcon.save(context, target, uri) }
+            if (ok) {
+                InstanceStore.updateCustomIcon(target, InstanceIcon.file(target)?.absolutePath.orEmpty())
+                onToast("图标已更新", "已使用相册图片")
+            } else {
+                onToast("图标设置失败", "无法读取所选图片")
+            }
+        }
+    }
     var jobLabel by remember { mutableStateOf<String?>(null) }
     var jobDone by remember { mutableIntStateOf(0) }
     var jobTotal by remember { mutableIntStateOf(0) }
@@ -279,12 +296,27 @@ fun InstancePage(
             }
             "icon" -> {
                 val icons = listOf(R.drawable.grass, R.drawable.anvil, R.drawable.goldblock, R.drawable.commandblock, R.drawable.cobblestone, R.drawable.egg)
-                val labels = listOf("草方块", "铁砧", "金块", "命令方块", "圆石", "鸡蛋")
+                val labels = listOf("草方块", "铁砧", "金块", "命令方块", "圆石", "鸡蛋", "从相册选择", "清除自定义图标")
                 showDialog(
-                    TclDialog.Choice("更换图标", labels, icons.indexOf(instance.icon).coerceAtLeast(0)) { index ->
-                        val icon = icons.getOrNull(index) ?: return@Choice
-                        InstanceStore.updateIcon(instance, icon)
-                        onToast("图标已更换", labels.getOrElse(index) { "" })
+                    TclDialog.Choice("更换图标", labels, if (InstanceIcon.has(instance)) icons.size else icons.indexOf(instance.icon).coerceAtLeast(0)) { index ->
+                        when (index) {
+                            icons.size -> {
+                                pendingIcon = instance
+                                iconPicker.launch("image/*")
+                            }
+                            icons.size + 1 -> {
+                                InstanceIcon.clear(instance)
+                                InstanceStore.updateCustomIcon(instance, "")
+                                onToast("已恢复默认图标", instance.name)
+                            }
+                            else -> {
+                                val icon = icons.getOrNull(index) ?: return@Choice
+                                InstanceIcon.clear(instance)
+                                InstanceStore.updateCustomIcon(instance, "")
+                                InstanceStore.updateIcon(instance, icon)
+                                onToast("图标已更换", labels.getOrElse(index) { "" })
+                            }
+                        }
                     }
                 )
             }
@@ -792,7 +824,7 @@ private fun InstanceGridCard(
                 Modifier.size(38.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
-                TclPic(instance.icon, 38.dp)
+                InstanceIconView(instance, 38.dp)
             }
             Spacer(Modifier.height(5.dp))
             TclText(instance.name, 13f, TclColors.Text, FontWeight.Bold, maxLines = 1)
@@ -980,7 +1012,7 @@ private fun InstanceRow(
                     .size(30.dp)
                     .clip(RoundedCornerShape(4.dp))
             ) {
-                TclPic(instance.icon, 30.dp)
+                InstanceIconView(instance, 30.dp, corner = 4.dp)
             }
             Spacer(Modifier.width(9.dp))
             Column(Modifier.weight(1f)) {
@@ -1385,7 +1417,7 @@ private fun OverviewContent(
 ) {
     PageEnterBlock(0) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TclPic(instance.icon, 62.dp)
+            InstanceIconView(instance, 62.dp)
             Spacer(Modifier.width(16.dp))
             Column {
                 TclText(instance.name, 25f, TclColors.Text, FontWeight.Bold, lineHeight = 30f)

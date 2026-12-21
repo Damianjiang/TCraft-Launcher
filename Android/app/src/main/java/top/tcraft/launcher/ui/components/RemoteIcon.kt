@@ -28,8 +28,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Deferred
 import top.tcraft.launcher.BuildConfig
+import top.tcraft.launcher.InstanceIcon
 import top.tcraft.launcher.LauncherPerformance
 import top.tcraft.launcher.NetworkSettings
+import top.tcraft.launcher.model.Instance
 import top.tcraft.launcher.ui.theme.TclColors
 import java.io.File
 import java.net.URL
@@ -251,6 +253,43 @@ object RemoteIcons {
         var longSide = maxOf(w, h)
         while (longSide / sample > targetPx) sample *= 2
         return sample
+    }
+}
+
+@Composable
+fun InstanceIconView(instance: Instance, size: Dp, corner: Dp = 6.dp, padding: Dp = 0.dp) {
+    if (instance.customIcon.isBlank() || InstanceIcon.file(instance) == null) {
+        RemoteIcon("", size, instance.icon, corner, padding)
+        return
+    }
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val targetPx = with(density) { size.toPx().toInt() }.coerceIn(64, 256)
+    val bitmap by produceState<ImageBitmap?>(
+        initialValue = InstanceIcon.bitmap(instance)?.asImageBitmap(),
+        key1 = instance.name,
+        key2 = targetPx
+    ) {
+        value = InstanceIcon.bitmap(instance)?.asImageBitmap()
+    }
+    val image = bitmap
+    Box(
+        Modifier
+            .size(size)
+            .clip(RoundedCornerShape(corner))
+            .background(if (image == null) TclColors.Accent.copy(alpha = 0.14f) else TclColors.cardBg),
+        contentAlignment = Alignment.Center
+    ) {
+        if (image != null) {
+            Image(
+                bitmap = image,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            TclPic(instance.icon, size - padding * 2 - 6.dp)
+        }
     }
 }
 
