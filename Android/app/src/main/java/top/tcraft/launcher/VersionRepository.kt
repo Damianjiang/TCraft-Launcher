@@ -146,14 +146,18 @@ object VersionRepository {
             .replace("https://meta.quiltmc.org", "$mirror/quilt-meta")
     }
 
-    fun fetchText(url: String): String {
+    fun fetchText(url: String): String = fetchText(url, 2)
+
+    // Source fallbacks already provide retries. Keep per-URL attempts low so a slow
+    // mirror cannot stall the whole download page behind long backoff sleeps.
+    private fun fetchText(url: String, attempts: Int): String {
         var last: Exception? = null
-        for (attempt in 0 until 3) {
+        for (attempt in 0 until attempts.coerceAtLeast(1)) {
             try {
                 return fetchTextOnce(url)
             } catch (e: Exception) {
                 last = e
-                if (attempt < 2) runCatching { Thread.sleep(400L + attempt * 800L) }
+                if (attempt + 1 < attempts) runCatching { Thread.sleep(150L) }
             }
         }
         throw last ?: IllegalStateException("网络请求失败")
@@ -164,12 +168,18 @@ object VersionRepository {
             instanceFollowRedirects = true
             requestMethod = "GET"
             setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
-            setRequestProperty("Accept-Encoding", "identity")
+            // Text responses are small; gzip cuts manifest/list transfer substantially.
+            setRequestProperty("Accept-Encoding", "gzip")
+            connectTimeout = 25_000
+            readTimeout = 25_000
         }
         try {
             val code = connection.responseCode
             if (code !in 200..299) throw IllegalStateException("HTTP $code")
-            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val stream = if (connection.contentEncoding?.equals("gzip", ignoreCase = true) == true) {
+                java.util.zip.GZIPInputStream(connection.inputStream)
+            } else connection.inputStream
+            return stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 .trimStart('\uFEFF')
         } finally {
             connection.disconnect()

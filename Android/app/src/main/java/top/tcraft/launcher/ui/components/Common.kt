@@ -104,24 +104,37 @@ import kotlin.math.roundToInt
 @Composable
 fun PageEnterBlock(index: Int, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val animationsOn = LauncherPerformance.animationsEnabled(LocalContext.current)
+    val bounce = LauncherPrefs.pageBounce
     val alpha = remember { Animatable(if (animationsOn) 0f else 1f) }
     val lift = remember { Animatable(if (animationsOn) 0f else 1f) }
-    LaunchedEffect(animationsOn) {
+    LaunchedEffect(animationsOn, bounce) {
         if (!animationsOn) {
             alpha.snapTo(1f)
             lift.snapTo(1f)
             return@LaunchedEffect
         }
-        delay((index.coerceAtMost(8) * 14).toLong())
-        launch {
-            alpha.animateTo(1f, tween(animDuration(140, LauncherPrefs.animSpeed), easing = FluentOut2))
+        if (bounce) {
+            // Desktop animateBlocks(): 28ms stagger (max 280ms), fade in 180ms fluentOut2,
+            // drop from -20dp to 0 over 430ms with EASE_OUT_BACK_MIDDLE.
+            val delayMs = (index.coerceAtMost(10) * 28).coerceAtMost(280)
+            delay(animDuration(delayMs, LauncherPrefs.animSpeed).toLong())
+            launch {
+                alpha.animateTo(1f, tween(animDuration(180, LauncherPrefs.animSpeed), easing = FluentOut2))
+            }
+            lift.animateTo(1f, tween(animDuration(430, LauncherPrefs.animSpeed), easing = BackOut15))
+        } else {
+            delay(animDuration((index.coerceAtMost(8) * 14), LauncherPrefs.animSpeed).toLong())
+            launch {
+                alpha.animateTo(1f, tween(animDuration(140, LauncherPrefs.animSpeed), easing = FluentOut2))
+            }
+            lift.animateTo(1f, tween(animDuration(260, LauncherPrefs.animSpeed), easing = FluentOut3))
         }
-        lift.animateTo(1f, tween(animDuration(260, LauncherPrefs.animSpeed), easing = FluentOut3))
     }
     val density = LocalDensity.current.density
+    val rise = if (bounce) 20f else 12f
     Box(modifier.graphicsLayer {
         this.alpha = alpha.value
-        translationY = -12f * density * (1f - lift.value)
+        translationY = -rise * density * (1f - lift.value)
     }, content = content)
 }
 
@@ -1076,7 +1089,7 @@ fun TclPopupMenuRow(
             12.5f,
             when {
                 danger -> TclColors.Red
-                selected -> TclColors.AccentDark
+                selected -> TclColors.AccentText
                 else -> TclColors.Text
             },
             if (selected) FontWeight.SemiBold else FontWeight.Normal,

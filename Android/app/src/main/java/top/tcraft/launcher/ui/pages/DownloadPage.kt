@@ -3,7 +3,13 @@ package top.tcraft.launcher.ui.pages
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -39,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,6 +58,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -106,6 +114,13 @@ import top.tcraft.launcher.ui.theme.FluentOut3
 import top.tcraft.launcher.ui.theme.TclColors
 import top.tcraft.launcher.ui.theme.animDuration
 
+private data class DownloadPane(
+    val level: Int,
+    val version: RemoteVersion? = null,
+    val project: ModrinthProject? = null,
+    val projectCategory: String = ""
+)
+
 @Composable
 fun DownloadPage(
     category: String,
@@ -130,6 +145,7 @@ fun DownloadPage(
         }
     }
     val context = LocalContext.current
+    val density = LocalDensity.current
     val engineScope = rememberCoroutineScope()
     var enginePrompt by remember { mutableStateOf<EnginePrompt?>(null) }
     var engineCancelled by remember { mutableStateOf(false) }
@@ -271,37 +287,88 @@ fun DownloadPage(
                 }
             ) {
                 PageEnterBlock(0, Modifier.weight(1f).fillMaxHeight()) {
-                    Column(
-                        Modifier
-                            .fillMaxSize()
-                            .verticalScroll(pageScroll)
-                            .padding(start = edge, end = edge, top = 22.dp, bottom = 24.dp)
-                    ) {
-                        val project = detailProject
-                        if (project != null) {
-                            ResourceDetailPage(
-                                project = project,
-                                category = detailCategory,
-                                onBack = { detailProject = null },
-                                showDialog = showDialog,
-                                onToast = onToast
-                            )
-                        } else if (category == "原版游戏") {
-                            val selectedVersion = installVersion
-                            if (selectedVersion != null) {
-                                VersionInstallPage(
-                                    version = selectedVersion,
-                                    showDialog = showDialog,
-                                    onToast = onToast,
-                                    onStarted = { installVersion = null }
-                                )
+                    val project = detailProject
+                    val selectedVersion = installVersion
+                    val pane = when {
+                        selectedVersion != null -> DownloadPane(2, version = selectedVersion)
+                        project != null -> DownloadPane(1, project = project, projectCategory = detailCategory)
+                        else -> DownloadPane(0)
+                    }
+                    val selectSlide = with(density) { 50.dp.roundToPx() }
+                    val exitMs = animDuration(90, LauncherPrefs.animSpeed)
+                    val enterMs = animDuration(160, LauncherPrefs.animSpeed)
+                    AnimatedContent(
+                        targetState = pane,
+                        transitionSpec = {
+                            // Desktop PageDownload.enterSelectPage: list slides 0 -> -50 then
+                            // config enters 40 -> 0; exit reverses with config going to +50.
+                            val leavingList = initialState.level == 0 && targetState.level == 2
+                            val leavingConfig = initialState.level == 2 && targetState.level == 0
+                            if (leavingList) {
+                                (fadeIn(
+                                    tween(enterMs, delayMillis = exitMs, easing = FluentOut3)
+                                ) + slideInHorizontally(
+                                    tween(enterMs, delayMillis = exitMs, easing = FluentOut3)
+                                ) { selectSlide * 4 / 5 }) togetherWith (
+                                    fadeOut(tween(exitMs, easing = FluentIn2)) +
+                                        slideOutHorizontally(
+                                            tween(exitMs, easing = FluentIn2)
+                                        ) { -selectSlide }
+                                    )
+                            } else if (leavingConfig) {
+                                (fadeIn(
+                                    tween(enterMs, delayMillis = exitMs, easing = FluentOut3)
+                                ) + slideInHorizontally(
+                                    tween(enterMs, delayMillis = exitMs, easing = FluentOut3)
+                                ) { -selectSlide }) togetherWith (
+                                    fadeOut(tween(exitMs, easing = FluentIn2)) +
+                                        slideOutHorizontally(
+                                            tween(exitMs, easing = FluentIn2)
+                                        ) { selectSlide }
+                                    )
                             } else {
-                                VanillaContent(refreshKey) { installVersion = it }
+                                fadeIn(tween(animDuration(180, LauncherPrefs.animSpeed))) togetherWith
+                                    fadeOut(tween(animDuration(120, LauncherPrefs.animSpeed)))
                             }
-                        } else {
-                            ResourceContent(category, refreshKey, showDialog, onToast) { item, type ->
-                                detailProject = item
-                                detailCategory = type
+                        },
+                        label = "downloadPane"
+                    ) { state ->
+                        when (state.level) {
+                            2 -> VersionInstallPage(
+                                version = state.version!!,
+                                showDialog = showDialog,
+                                onToast = onToast,
+                                onBack = { installVersion = null },
+                                onStarted = { installVersion = null }
+                            )
+                            1 -> Column(
+                                Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(pageScroll)
+                                    .padding(start = edge, end = edge, top = 22.dp, bottom = 24.dp)
+                            ) {
+                                ResourceDetailPage(
+                                    project = state.project!!,
+                                    category = state.projectCategory,
+                                    onBack = { detailProject = null },
+                                    showDialog = showDialog,
+                                    onToast = onToast
+                                )
+                            }
+                            else -> Column(
+                                Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(pageScroll)
+                                    .padding(start = edge, end = edge, top = 22.dp, bottom = 24.dp)
+                            ) {
+                                if (category == "原版游戏") {
+                                    VanillaContent(refreshKey) { installVersion = it }
+                                } else {
+                                    ResourceContent(category, refreshKey, showDialog, onToast) { item, type ->
+                                        detailProject = item
+                                        detailCategory = type
+                                    }
+                                }
                             }
                         }
                     }
@@ -420,6 +487,13 @@ private data class LoaderSpec(
     val manual: Boolean = false
 )
 
+private const val LoaderFabric = "Fabric"
+private const val LoaderForge = "Forge"
+private const val LoaderNeoForge = "NeoForge"
+private const val LoaderOptiFine = "OptiFine"
+private const val LoaderFabricApi = "Fabric API"
+private const val LoaderOptiFabric = "OptiFabric"
+
 // Order mirrors the desktop loader cards; only loaders the Android backend can install are listed.
 private val loaderSpecs = listOf(
     LoaderSpec("原版", "原版"),
@@ -475,11 +549,16 @@ private fun VersionInstallPage(
     version: RemoteVersion,
     showDialog: (TclDialog) -> Unit,
     onToast: (String, String) -> Unit,
+    onBack: () -> Unit,
     onStarted: (() -> Unit)? = null
 ) {
-    var seenCompletedAt by remember { mutableStateOf(InstallManager.completedAt) }
+    val context = LocalContext.current
     var instanceName by remember(version.id) { mutableStateOf(version.id) }
     var nameEdited by remember(version.id) { mutableStateOf(false) }
+    val selected = remember(version.id) { mutableStateMapOf<String, String>() }
+    var starting by remember(version.id) { mutableStateOf(false) }
+    var seenCompletedAt by remember { mutableStateOf(InstallManager.completedAt) }
+
     LaunchedEffect(InstallManager.completedAt) {
         val at = InstallManager.completedAt
         if (at <= seenCompletedAt) return@LaunchedEffect
@@ -489,99 +568,193 @@ private fun VersionInstallPage(
             else onToast(it.title, it.message)
         }
     }
-    GlassCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TclPic(R.drawable.grass, 30.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                TclInputField(instanceName, Lang.translate("实例名称（必填）"), Modifier.fillMaxWidth()) {
-                    nameEdited = true
-                    instanceName = it
-                }
-                if (nameEdited && instanceName != version.id) {
-                    Spacer(Modifier.height(3.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TclText(Lang.translate("原名称：") + version.id, 11f, TclColors.TextTertiary, maxLines = 1)
-                        Spacer(Modifier.width(3.dp))
-                        TclIconButton(TclIcons.rotate_ccw, 20.dp, 11.dp) {
-                            nameEdited = false
-                            instanceName = version.id
+
+    // Desktop getSelectName(): the name follows loader selections until the user edits it.
+    fun composedName(): String {
+        var name = version.id
+        val fabric = selected[LoaderFabric].orEmpty()
+        val forge = selected[LoaderForge].orEmpty()
+        val neoforge = selected[LoaderNeoForge].orEmpty()
+        val optiFine = selected[LoaderOptiFine].orEmpty()
+        if (fabric.isNotEmpty()) name += "-Fabric " + fabric.split("+")[0]
+        if (forge.isNotEmpty()) name += "-Forge_$forge"
+        if (neoforge.isNotEmpty()) name += "-NeoForge_" + neoforge.split("+")[0]
+        if (optiFine.isNotEmpty()) name += "-OptiFine_" + optiFine.replace(" ", "_")
+        return name
+    }
+    LaunchedEffect(selected.toMap()) {
+        if (!nameEdited) instanceName = composedName()
+    }
+
+    val warnings = buildList {
+        if (selected[LoaderFabric].orEmpty().isNotEmpty() && selected[LoaderFabricApi].orEmpty().isEmpty()) {
+            add(Lang.translate("如果不安装 Fabric API，大多数 Mod 都会无法使用！"))
+        }
+        if (selected[LoaderFabric].orEmpty().isNotEmpty() && selected[LoaderOptiFine].orEmpty().isNotEmpty()
+            && selected[LoaderOptiFabric].orEmpty().isEmpty()
+        ) {
+            add(Lang.translate("必须安装 OptiFabric 才能正常使用 OptiFine！"))
+        }
+    }
+
+    fun startInstall() {
+        if (starting) return
+        val name = instanceName.trim()
+        if (name.isEmpty()) {
+            onToast(Lang.translate("实例名称不能为空"), "")
+            return
+        }
+        if (InstanceStore.instances.any { it.name == name }) {
+            onToast(Lang.translate("实例名称已存在"), Lang.translate("换一个名称，或先删除同名实例"))
+            return
+        }
+        val primary = loaderSpecs.firstOrNull { selected[it.type].orEmpty().isNotEmpty() }
+        if (primary == null) {
+            starting = true
+            val queued = InstallManager.running
+            val ok = InstallManager.start(context, version, "原版", null, name)
+            starting = false
+            if (ok) {
+                onToast(
+                    if (queued) Lang.translate("已加入任务队列") else Lang.translate("已开始安装"),
+                    version.id
+                )
+                onStarted?.invoke()
+            } else {
+                onToast(Lang.translate("已在任务队列"), Lang.translate("相同任务不会重复添加"))
+            }
+            return
+        }
+        val loaderVersion = selected[primary.type]
+        if (primary.manual) {
+            onToast(Lang.translate("请在下方下载安装器"), primary.title)
+            return
+        }
+        starting = true
+        val queued = InstallManager.running
+        val ok = InstallManager.start(context, version, primary.type, loaderVersion, name)
+        starting = false
+        if (ok) {
+            onToast(
+                if (queued) Lang.translate("已加入任务队列") else Lang.translate("已开始安装"),
+                "${primary.title} ${loaderVersion.orEmpty()}".trim()
+            )
+            onStarted?.invoke()
+        } else {
+            onToast(Lang.translate("已在任务队列"), Lang.translate("相同任务不会重复添加"))
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 90.dp)
+        ) {
+            GlassCard(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TclIconButton(TclIcons.arrow_left, 30.dp, 16.dp, TclColors.Text) { onBack() }
+                    Spacer(Modifier.width(8.dp))
+                    TclPic(
+                        if (version.snapshot) R.drawable.commandblock else R.drawable.grass,
+                        30.dp
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        TclInputField(instanceName, Lang.translate("实例名称（必填）"), Modifier.fillMaxWidth()) {
+                            nameEdited = true
+                            instanceName = it
+                        }
+                        if (nameEdited && instanceName.isNotBlank()) {
+                            Spacer(Modifier.height(3.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TclText(
+                                    Lang.translate("原名称：") + composedName(),
+                                    11f,
+                                    TclColors.TextTertiary,
+                                    maxLines = 1
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                TclIconButton(TclIcons.rotate_ccw, 20.dp, 11.dp) {
+                                    nameEdited = false
+                                    instanceName = composedName()
+                                }
+                            }
                         }
                     }
                 }
             }
+            Spacer(Modifier.height(10.dp))
+            if (warnings.isNotEmpty()) {
+                GlassCard {
+                    warnings.forEachIndexed { index, text ->
+                        if (index > 0) Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TclIcon(TclIcons.triangle_alert, 14.dp, TclColors.Orange)
+                            Spacer(Modifier.width(6.dp))
+                            TclText(text, 11f, TclColors.TextSecondary, lineHeight = 15f)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            loaderSpecs.forEach { spec ->
+                InstallLoaderCard(
+                    spec = spec,
+                    version = version,
+                    instanceName = instanceName,
+                    selected = selected[spec.type].orEmpty(),
+                    onSelect = { value -> if (value == null) selected.remove(spec.type) else selected[spec.type] = value },
+                    showDialog = showDialog,
+                    onToast = onToast
+                )
+                Spacer(Modifier.height(8.dp))
+            }
         }
-    }
-    Spacer(Modifier.height(10.dp))
-    ActiveTaskCard(onToast = onToast)
-    loaderSpecs.forEach { spec ->
-        InstallLoaderCard(
-            spec = spec,
-            version = version,
-            instanceName = instanceName,
-            showDialog = showDialog,
-            onToast = onToast,
-            onStarted = onStarted
-        )
-        Spacer(Modifier.height(8.dp))
+        StartDownloadButton(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+            enabled = instanceName.isNotBlank() && !starting
+        ) { startInstall() }
     }
 }
 
 @Composable
-private fun ActiveTaskCard(onToast: (String, String) -> Unit) {
-    val context = LocalContext.current
-    var stats by remember { mutableStateOf(DownloadMonitor.Stats()) }
-    LaunchedEffect(InstallManager.running) {
-        if (InstallManager.running) {
-            while (InstallManager.running) {
-                stats = DownloadMonitor.snapshot()
-                kotlinx.coroutines.delay(320L)
+private fun StartDownloadButton(
+    modifier: Modifier = Modifier,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val appear by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = 1f,
+        animationSpec = tween(animDuration(330, LauncherPrefs.animSpeed), easing = BackOut2),
+        label = "startDownloadAppear"
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = tween(animDuration(160, LauncherPrefs.animSpeed), easing = BackOut2),
+        label = "startDownloadPress"
+    )
+    Row(
+        modifier
+            .graphicsLayer {
+                scaleX = appear * scale
+                scaleY = appear * scale
+                alpha = if (enabled) appear else appear * 0.55f
             }
-        }
-        stats = DownloadMonitor.Stats()
+            .clip(RoundedCornerShape(20.dp))
+            .background(TclColors.Accent)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        TclIcon(TclIcons.download, 16.dp, Color.White)
+        Spacer(Modifier.width(8.dp))
+        TclText(Lang.translate("开始下载"), 13f, Color.White, FontWeight.Bold)
     }
-    val task = InstallManager.tasks.firstOrNull { !it.finished } ?: return
-    val title = when {
-        task.javaMajor > 0 -> "Java ${task.javaMajor} ${Lang.translate("运行时")}"
-        task.isResource -> task.resourceProject?.title.orEmpty()
-        else -> "${task.version.id} · ${task.type}" +
-            (task.loaderVersion?.takeIf { it.isNotBlank() }?.let { " $it" } ?: "")
-    }
-    val stateText = when (task.state) {
-        InstallManager.STATE_RUNNING -> "${task.status}（${(task.progress * 100).toInt()}%）"
-        InstallManager.STATE_QUEUED -> Lang.translate("排队中")
-        InstallManager.STATE_DONE -> task.result?.message ?: Lang.translate("安装完成")
-        InstallManager.STATE_FAILED -> task.result?.message ?: Lang.translate("安装失败")
-        else -> Lang.translate("已取消")
-    }
-    val stateColor = when (task.state) {
-        InstallManager.STATE_DONE -> TclColors.Green
-        InstallManager.STATE_FAILED -> TclColors.RedDark
-        else -> TclColors.TextSecondary
-    }
-    val netLabel = when {
-        stats.speed > 0L -> DownloadMonitor.formatSpeed(stats.speed) +
-            (if (stats.connections > 0) " · ${stats.connections} " + Lang.translate("线程") else "")
-        stats.bytes > 0L -> DownloadMonitor.formatBytes(stats.bytes)
-        else -> Lang.translate("正在连接…")
-    }
-    GlassCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TclText(title, 14f, TclColors.Text, FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
-            TclText(stateText, 11.5f, stateColor, maxLines = 1)
-            Spacer(Modifier.width(8.dp))
-            TclButton(Lang.translate("取消任务"), TclButtonType.Normal, Modifier.height(28.dp)) {
-                InstallManager.cancel(task.id)
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        TclProgress(task.progress, Modifier.fillMaxWidth())
-        Spacer(Modifier.height(4.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TclText(netLabel, 11f, TclColors.TextSecondary, modifier = Modifier.weight(1f), maxLines = 1)
-        }
-    }
-    Spacer(Modifier.height(10.dp))
 }
 
 @Composable
@@ -589,9 +762,10 @@ private fun InstallLoaderCard(
     spec: LoaderSpec,
     version: RemoteVersion,
     instanceName: String,
+    selected: String,
+    onSelect: (String?) -> Unit,
     showDialog: (TclDialog) -> Unit,
-    onToast: (String, String) -> Unit,
-    onStarted: (() -> Unit)? = null
+    onToast: (String, String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -601,15 +775,13 @@ private fun InstallLoaderCard(
     var downloading by remember(spec.type, version.id) { mutableStateOf(false) }
     var error by remember(spec.type, version.id) { mutableStateOf<String?>(null) }
     var page by remember(spec.type, version.id) { mutableIntStateOf(0) }
-    var selected by remember(spec.type, version.id) { mutableStateOf<String?>(null) }
     var reload by remember(spec.type, version.id) { mutableIntStateOf(0) }
 
     LaunchedEffect(expanded, reload, spec.type, version.id) {
-        if (!expanded || spec.type == "原版") return@LaunchedEffect
+        if (!expanded) return@LaunchedEffect
         loading = true
         error = null
         page = 0
-        selected = null
         runCatching {
             if (spec.manual) {
                 ExtraLoaderService.versions(spec.type, version.id)
@@ -620,7 +792,6 @@ private fun InstallLoaderCard(
             }
         }.onSuccess {
             versions = it
-            selected = it.firstOrNull()
         }.onFailure {
             if (it !is kotlinx.coroutines.CancellationException) {
                 versions = emptyList()
@@ -628,28 +799,6 @@ private fun InstallLoaderCard(
             }
         }
         loading = false
-    }
-
-    fun install(loaderVersion: String?) {
-        if (instanceName.isBlank()) {
-            onToast(Lang.translate("请输入实例名称"), Lang.translate("实例名称不能为空"))
-            return
-        }
-        if (InstanceStore.instances.any { it.name == instanceName.trim() }) {
-            onToast(Lang.translate("实例名称已存在"), Lang.translate("换一个名称，或先删除同名实例"))
-            return
-        }
-        val queued = InstallManager.running
-        if (InstallManager.start(context, version, spec.type, loaderVersion, instanceName.trim())) {
-            onToast(
-                if (queued) Lang.translate("已加入任务队列") else Lang.translate("已开始安装"),
-                "${spec.title} ${loaderVersion ?: ""}".trim()
-            )
-            onStarted?.invoke()
-        } else {
-            onToast(Lang.translate("已在任务队列"), Lang.translate("相同任务不会重复添加"))
-            onStarted?.invoke()
-        }
     }
 
     fun downloadManual(loaderVersion: String?) {
@@ -685,16 +834,18 @@ private fun InstallLoaderCard(
         title = spec.title,
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TclText(
-                    selected ?: Lang.translate("可以添加"),
-                    11.5f,
-                    if (selected != null) TclColors.Text else TclColors.TextTertiary,
-                    maxLines = 1
-                )
-                if (selected != null) {
-                    Spacer(Modifier.width(3.dp))
-                    TclIconButton(TclIcons.x, 22.dp, 11.dp, TclColors.TextSecondary) {
-                        selected = null
+                if (spec.manual) {
+                    TclText(Lang.translate("点击下载安装器"), 11.5f, TclColors.TextTertiary, maxLines = 1)
+                } else {
+                    TclText(
+                        selected.ifEmpty { Lang.translate("可以添加") },
+                        11.5f,
+                        if (selected.isNotEmpty()) TclColors.Text else TclColors.TextTertiary,
+                        maxLines = 1
+                    )
+                    if (selected.isNotEmpty()) {
+                        Spacer(Modifier.width(3.dp))
+                        TclIconButton(TclIcons.x, 22.dp, 11.dp, TclColors.TextSecondary) { onSelect(null) }
                     }
                 }
                 TclIcon(
@@ -717,28 +868,7 @@ private fun InstallLoaderCard(
             Column {
                 Spacer(Modifier.height(8.dp))
                 when {
-                    spec.type == "原版" -> {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TclText(
-                                Lang.translate("安装原版 #").replace("#", version.id),
-                                10.5f,
-                                TclColors.TextTertiary,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1
-                            )
-                            TclButton(
-                                if (InstallManager.running) Lang.translate("加入队列") else Lang.translate("安装"),
-                                TclButtonType.Highlight,
-                                Modifier.height(28.dp),
-                                enabled = instanceName.isNotBlank()
-                            ) {
-                                install(null)
-                            }
-                        }
-                    }
-                    loading -> {
-                        TclLoadCard(spec.title, Lang.translate("拉取版本清单…"))
-                    }
+                    loading -> TclLoadCard(spec.title, Lang.translate("拉取版本清单…"))
                     error != null -> {
                         TclText(Lang.translate("获取失败") + "：" + error, 11f, TclColors.RedDark, lineHeight = 15f)
                         Spacer(Modifier.height(5.dp))
@@ -756,7 +886,7 @@ private fun InstallLoaderCard(
                         val visible = versions.drop(safePage * pageSize).take(pageSize)
                         visible.forEachIndexed { index, loaderVersion ->
                             LoaderVersionRow(loaderVersion, loaderVersion == selected) {
-                                selected = loaderVersion
+                                if (spec.manual) downloadManual(loaderVersion) else onSelect(loaderVersion)
                             }
                             if (index != visible.lastIndex) DividerLine()
                         }
@@ -771,37 +901,11 @@ private fun InstallLoaderCard(
                                     if (safePage > 0) page = safePage - 1
                                 }
                                 Spacer(Modifier.width(8.dp))
-                                TclText("${safePage + 1} / $pages", 11f, TclColors.AccentDark)
+                                TclText("${safePage + 1} / $pages", 11f, TclColors.AccentText)
                                 Spacer(Modifier.width(8.dp))
                                 TclIconButton(TclIcons.chevron_right, 26.dp, 13.dp, TclColors.TextSecondary) {
                                     if (safePage < pages - 1) page = safePage + 1
                                 }
-                            }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TclText(
-                                selected?.let {
-                                    Lang.translate("已选择 # #").replace("#", spec.title).replace("#", it)
-                                } ?: Lang.translate("请选择一个 # 版本").replace("#", spec.title),
-                                10.5f,
-                                TclColors.TextTertiary,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1
-                            )
-                            TclButton(
-                                when {
-                                    downloading -> Lang.translate("下载中…")
-                                    spec.manual -> Lang.translate("下载安装器")
-                                    InstallManager.running -> Lang.translate("加入队列")
-                                    else -> Lang.translate("安装")
-                                },
-                                TclButtonType.Highlight,
-                                Modifier.height(28.dp),
-                                enabled = if (spec.manual) !downloading && selected != null
-                                else instanceName.isNotBlank() && selected != null
-                            ) {
-                                if (spec.manual) downloadManual(selected) else install(selected)
                             }
                         }
                     }
@@ -887,7 +991,7 @@ private fun VersionGroup(
                             TclColors.TextSecondary
                         ) { if (page > 0) page-- }
                         Spacer(Modifier.width(10.dp))
-                        TclText("${safePage + 1} / $pages", 12f, TclColors.AccentDark)
+                        TclText("${safePage + 1} / $pages", 12f, TclColors.AccentText)
                         Spacer(Modifier.width(10.dp))
                         TclIconButton(
                             TclIcons.chevron_right,
@@ -964,7 +1068,7 @@ private fun VersionRow(
                     TclText(
                         Lang.translate(version.group),
                         10.5f,
-                        TclColors.AccentDark,
+                        TclColors.AccentText,
                         maxLines = 1
                     )
                 }
@@ -1277,7 +1381,7 @@ private fun ResourceContent(
                     if (page > 0) page--
                 }
                 Spacer(Modifier.width(10.dp))
-                TclText("${page + 1}", 12f, TclColors.AccentDark)
+                TclText("${page + 1}", 12f, TclColors.AccentText)
                 Spacer(Modifier.width(10.dp))
                 TclIconButton(
                     TclIcons.chevron_right,

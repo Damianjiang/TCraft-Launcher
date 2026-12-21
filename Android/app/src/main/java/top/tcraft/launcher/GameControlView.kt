@@ -104,7 +104,7 @@ class GameControlView(context: Context) : View(context) {
         if (instanceName == name && items.isNotEmpty()) return
         instanceName = name
         Thread {
-            val loaded = ControlLayoutStore.load(context, name)
+            val loaded = loadBoundScheme(name)
             post {
                 releaseAll()
                 items = loaded
@@ -115,8 +115,22 @@ class GameControlView(context: Context) : View(context) {
         }.apply { isDaemon = true; this.name = "tcraft-layout" }.start()
     }
 
+    private fun loadBoundScheme(name: String): MutableList<GameControlItem> {
+        val schemeId = ControlSchemeStore.resolveId(context, name)
+        ControlSchemeStore.load(context, schemeId)?.let { return it.items }
+        ControlSchemeStore.migrateLegacy(context, name)?.let { return it.items }
+        return ControlLayoutStore.load(context, name)
+    }
+
     fun save() {
         if (instanceName.isBlank()) return
+        // In-game edits follow the effective scheme: an instance-bound one, or global.
+        val schemeId = ControlSchemeStore.resolveId(context, instanceName)
+        ControlSchemeStore.load(context, schemeId)?.let {
+            it.items = items.toMutableList()
+            ControlSchemeStore.save(context, it)
+            return
+        }
         ControlLayoutStore.save(context, instanceName, items)
     }
 

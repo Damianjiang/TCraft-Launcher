@@ -62,6 +62,7 @@ class TclPalette(
     val AccentPale: Color,
     val AccentPale2: Color,
     val AccentPale3: Color,
+    val AccentText: Color,
     val titleEdge: Color,
     val titleCenter: Color,
     val titleBrush: Brush,
@@ -76,8 +77,8 @@ class TclPalette(
 ) {
     val Text = if (dark) Color(0xFFE6E8EB) else Color(0xFF343D4A)
     val TextSecondary = if (dark) Color(0xFFA8ADB5) else Color(0xFF737373)
-    val TextTertiary = if (dark) Color(0xFF838991) else Color(0xFF8C8C8C)
-    val TextFaint = if (dark) Color(0xFF6A7078) else Color(0xFFA6A6A6)
+    val TextTertiary = if (dark) Color(0xFF8B939E) else Color(0xFF8C8C8C)
+    val TextFaint = if (dark) Color(0xFF6E757F) else Color(0xFFA6A6A6)
     val Line = if (dark) Color(0xFF3B4047) else Color(0xFFCCCCCC)
 
     val Green = if (dark) Color(0xFF4CC98A) else Color(0xFF2BA55C)
@@ -192,9 +193,12 @@ fun buildPalette(
     val lightP = hsl.light * 100f
     val accentDark = hsl(hsl.hue, satP, (lightP - 10f).coerceAtLeast(if (dark) 30f else 8f))
     val accentLight = hsl(hsl.hue, satP, lightP + 10f)
-    val accentPale = if (dark) hsl(hsl.hue, satP * 0.55f, 28f) else hsl(hsl.hue, satP, lightP + 25f)
-    val accentPale2 = if (dark) hsl(hsl.hue, satP * 0.50f, 34f) else hsl(hsl.hue, satP, lightP + 36f)
-    val accentPale3 = if (dark) hsl(hsl.hue, satP * 0.45f, 40f) else hsl(hsl.hue, satP, lightP + 42f)
+    // Desktop Theme.accentText(): dark text on light surfaces, light text on dark surfaces.
+    val accentText = if (dark) accentLight else accentDark
+    // Desktop dark surfaces keep the accent hue in the translucent pale layers.
+    val accentPale = if (dark) base else hsl(hsl.hue, satP, lightP + 25f)
+    val accentPale2 = if (dark) base.copy(alpha = 0.22f) else hsl(hsl.hue, satP, lightP + 36f)
+    val accentPale3 = if (dark) accentLight else hsl(hsl.hue, satP, lightP + 42f)
 
     val hsb = hsbSat(base)
     var topL = if (dark) 0.38f else 0.54f
@@ -262,6 +266,7 @@ fun buildPalette(
         AccentPale = accentPale,
         AccentPale2 = accentPale2,
         AccentPale3 = accentPale3,
+        AccentText = accentText,
         titleEdge = edge,
         titleCenter = center,
         titleBrush = titleBrush,

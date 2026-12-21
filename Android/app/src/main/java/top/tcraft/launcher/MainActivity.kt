@@ -11,7 +11,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        installCrashLogger()
+        CrashReporter.install(this)
         val exited = intent.getStringExtra(GameLauncher.EXTRA_GAME_EXIT)
         if (!exited.isNullOrBlank()) {
             GameLauncher.onGameExit(exited)
@@ -72,21 +72,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         TerracottaController.clearPending()
+        // A clean finish removes the watchdog; a crash or kill leaves it for the next launch.
+        if (!isChangingConfigurations) CrashReporter.markCleanExit(this)
         super.onDestroy()
     }
 
-    // Save uncaught exceptions for the next launch before the default handler ends the process.
-    private fun installCrashLogger() {
-        if (crashLoggerInstalled) return
-        crashLoggerInstalled = true
-        val previous = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            runCatching { CrashReporter.record(applicationContext, thread, error) }
-            previous?.uncaughtException(thread, error)
-        }
-    }
-
-    private companion object {
-        var crashLoggerInstalled = false
-    }
 }

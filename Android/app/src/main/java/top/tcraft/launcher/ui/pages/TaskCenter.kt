@@ -1,17 +1,16 @@
 package top.tcraft.launcher.ui.pages
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -19,7 +18,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,14 +29,15 @@ import top.tcraft.launcher.InstallManager
 import top.tcraft.launcher.ui.components.EmptyHint
 import top.tcraft.launcher.ui.components.GlassCard
 import top.tcraft.launcher.ui.components.PageHeader
+import top.tcraft.launcher.ui.components.SidebarScaffold
 import top.tcraft.launcher.ui.components.TclButton
 import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclProgress
 import top.tcraft.launcher.ui.components.TclText
 import top.tcraft.launcher.ui.theme.TclColors
 
-// Desktop PageTasks equivalent: stat cells, task-card list, empty hint.
-// Auto-return on completion is handled globally in LauncherApp, matching desktop PageTasks.
+// Desktop PageTasks equivalent: stats occupy the left sidebar (leftWidth 200),
+// the task list fills the right pane. Auto-return on completion is in LauncherApp.
 @Composable
 fun TaskCenter() {
     var stats by remember { mutableStateOf(DownloadMonitor.Stats()) }
@@ -56,25 +55,23 @@ fun TaskCenter() {
     val overall = overallProgress(tasks)
     val downloading = tasks.any { !it.finished }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 760.dp
-        if (wide) {
-            Row(Modifier.fillMaxSize()) {
-                TaskStats(overall, stats, downloading, Modifier.weight(0.42f).padding(start = 18.dp, end = 6.dp, top = 12.dp, bottom = 12.dp))
-                TaskList(overall, tasks, stats, Modifier.weight(1f).padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 12.dp))
-            }
-        } else {
+    SidebarScaffold(
+        width = 200.dp,
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 20.dp),
+        compactLabel = "任务统计",
+        sidebar = { TaskStats(overall, stats, downloading) },
+        content = {
             Column(
                 Modifier
+                    .weight(1f)
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 16.dp)
+                    .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 12.dp)
             ) {
-                TaskStats(overall, stats, downloading, Modifier.fillMaxWidth().padding(bottom = 12.dp))
-                TaskList(overall, tasks, stats, Modifier.fillMaxWidth())
+                TaskList(overall, tasks, stats)
             }
         }
-    }
+    )
 }
 
 private fun overallProgress(tasks: List<InstallManager.Task>): Float {
@@ -84,29 +81,28 @@ private fun overallProgress(tasks: List<InstallManager.Task>): Float {
     return if (tasks.isEmpty()) 1f else 0f
 }
 
+// Desktop bigStat(): centered title, 2px accent rule, bold value, spaced down the sidebar.
 @Composable
-private fun TaskStats(
-    overall: Float,
-    stats: DownloadMonitor.Stats,
-    downloading: Boolean,
-    modifier: Modifier
-) {
+private fun TaskStats(overall: Float, stats: DownloadMonitor.Stats, downloading: Boolean) {
     val speed = if (downloading && stats.speed > 0L) DownloadMonitor.formatSpeed(stats.speed) else "0 B/s"
     val remainingFiles = if (stats.filesTotal > 0) (stats.filesTotal - stats.filesDone).coerceAtLeast(0) else 0
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        StatCell(Modifier.weight(1f), "总进度", "${(overall * 100).toInt()} %")
-        StatCell(Modifier.weight(1f), "下载速度", speed)
-        StatCell(Modifier.weight(1f), "剩余文件", remainingFiles.toString())
-        StatCell(Modifier.weight(1f), "剩余线程", (if (downloading) stats.connections else 0).toString())
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        StatCell("总进度", "${(overall * 100).toInt()} %")
+        StatCell("下载速度", speed)
+        StatCell("剩余文件", remainingFiles.toString())
+        StatCell("剩余线程", (if (downloading) stats.connections else 0).toString())
     }
 }
 
 @Composable
-private fun StatCell(modifier: Modifier, title: String, value: String) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        TclText(title, 13f, TclColors.Accent, maxLines = 1)
-        Spacer(Modifier.height(4.dp))
-        TclText(value, 18f, TclColors.Text, FontWeight.Bold, maxLines = 1)
+private fun StatCell(title: String, value: String) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        TclText(title, 14f, TclColors.AccentText, maxLines = 1)
+        Spacer(Modifier.height(7.dp))
+        Box(Modifier.fillMaxWidth().height(2.dp).background(TclColors.Accent))
+        Spacer(Modifier.height(7.dp))
+        TclText(value, 20f, TclColors.Text, FontWeight.Bold, maxLines = 1)
+        Spacer(Modifier.height(26.dp))
     }
 }
 
@@ -114,35 +110,34 @@ private fun StatCell(modifier: Modifier, title: String, value: String) {
 private fun TaskList(
     overall: Float,
     tasks: List<InstallManager.Task>,
-    stats: DownloadMonitor.Stats,
-    modifier: Modifier
+    stats: DownloadMonitor.Stats
 ) {
-    Column(modifier) {
-        PageHeader(
-            title = "任务管理",
-            subtitle = "下载、安装与解压任务会在这里排队。",
-            action = {
-                if (tasks.any { it.finished }) {
-                    TclButton("清除已完成", TclButtonType.Normal, Modifier.height(28.dp)) {
-                        InstallManager.clearFinished()
-                    }
+    PageHeader(
+        title = "任务管理",
+        subtitle = "下载、安装与解压任务会在这里排队。",
+        action = {
+            if (tasks.any { it.finished }) {
+                TclButton("清除已完成", TclButtonType.Normal, Modifier.height(28.dp)) {
+                    InstallManager.clearFinished()
                 }
             }
-        )
-        Spacer(Modifier.height(12.dp))
-        when {
-            tasks.isEmpty() -> GlassCard {
-                Box(Modifier.fillMaxWidth().padding(vertical = 30.dp), contentAlignment = Alignment.Center) {
+        }
+    )
+    Spacer(Modifier.height(20.dp))
+    when {
+        tasks.isEmpty() -> GlassCard {
+            Box(Modifier.fillMaxWidth().padding(vertical = 60.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     EmptyHint("暂无任务")
+                    Spacer(Modifier.height(10.dp))
+                    TclText("下载或安装游戏时，任务会显示在这里。", 12.5f, TclColors.TextSecondary)
                 }
-                Spacer(Modifier.height(6.dp))
-                TclText("下载或安装游戏时，任务会显示在这里。", 12f, TclColors.TextTertiary, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
-            else -> {
-                tasks.forEachIndexed { index, task ->
-                    TaskCard(task, stats)
-                    if (index != tasks.lastIndex) Spacer(Modifier.height(10.dp))
-                }
+        }
+        else -> {
+            tasks.forEachIndexed { index, task ->
+                TaskCard(task, stats)
+                if (index != tasks.lastIndex) Spacer(Modifier.height(12.dp))
             }
         }
     }
@@ -154,7 +149,7 @@ private fun TaskCard(task: InstallManager.Task, stats: DownloadMonitor.Stats) {
     val stateColor = when (task.state) {
         InstallManager.STATE_DONE -> TclColors.Green
         InstallManager.STATE_FAILED -> TclColors.RedDark
-        else -> TclColors.Accent
+        else -> TclColors.AccentText
     }
     val stateText = when (task.state) {
         InstallManager.STATE_DONE -> "已完成"

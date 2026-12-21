@@ -214,7 +214,7 @@ fun SettingsPage(
                         "launch" -> AutoCascadeContent(safe) { LaunchSettings(showDialog, onToast) }
                         "link" -> AutoCascadeContent(safe) { LinkSettings(showDialog, onToast) }
                         "system" -> AutoCascadeContent(safe) { SystemSettings(showDialog, onToast) }
-                        "mobile" -> AutoCascadeContent(safe) { MobileSettings(showDialog, onToast, activity) }
+                        "mobile" -> AutoCascadeContent(safe) { MobileSettings(showDialog, onToast, activity, onSection) }
                         "runtime" -> AutoCascadeContent(safe) { RuntimeSettings(showDialog, onToast) }
                         "control" -> AutoCascadeContent(safe) { ControlsSettings(showDialog, onToast) }
                         "java" -> AutoCascadeContent(safe) { JavaSettings(showDialog, onToast) }
@@ -246,6 +246,7 @@ private fun UiSettings(showDialog: (TclDialog) -> Unit, onToast: (String, String
     val left = top.tcraft.launcher.LauncherPrefs.titleLeft
     val menuOpacity = top.tcraft.launcher.LauncherPrefs.menuOpacity
     val animSpeed = top.tcraft.launcher.LauncherPrefs.animSpeed
+    val pageBounce = top.tcraft.launcher.LauncherPrefs.pageBounce
     val colorful = top.tcraft.launcher.LauncherPrefs.colorfulBackground
     var refresh by remember { mutableIntStateOf(0) }
     val wallpaper = remember(refresh) { top.tcraft.launcher.WallpaperStore.current(context) }
@@ -562,6 +563,13 @@ private fun UiSettings(showDialog: (TclDialog) -> Unit, onToast: (String, String
         SliderRow("动画速度", animSpeed.toFloat(), 0f, 200f, " %") {
             top.tcraft.launcher.LauncherPrefs.updateAnimSpeed(it.toInt())
         }
+        TclCheckbox(pageBounce, "页面切换弹跳动画（实验）") {
+            top.tcraft.launcher.LauncherPrefs.updatePageBounce(it)
+        }
+        TclText(
+            "默认关闭；开启后切换页面时组件会自上而下弹跳入场，与电脑版一致。",
+            11.5f, TclColors.TextTertiary, lineHeight = 16f
+        )
         TclCheckbox(badge, "在标题栏显示账户头像与名字") {
             top.tcraft.launcher.LauncherPrefs.updateAccountBadge(it)
         }
@@ -722,7 +730,8 @@ private fun UiSettings(showDialog: (TclDialog) -> Unit, onToast: (String, String
 private fun MobileSettings(
     showDialog: (TclDialog) -> Unit,
     onToast: (String, String) -> Unit,
-    activity: android.app.Activity?
+    activity: android.app.Activity?,
+    onSection: (String) -> Unit = {}
 ) {
     val fullscreen = top.tcraft.launcher.LauncherPrefs.fullscreen
     val orientation = top.tcraft.launcher.LauncherPrefs.orientation
@@ -735,8 +744,42 @@ private fun MobileSettings(
     }
     val haptics = top.tcraft.launcher.LauncherPrefs.haptics
     val appScale = top.tcraft.launcher.LauncherPrefs.appScale
+    val rendererItemsMobile = RendererPolicy.GLOBAL_OPTIONS.map { RendererPolicy.globalLabel(it) }
+    val rendererValueMobile = LauncherPrefs.settingInt("LaunchAdvanceRenderer", RendererPolicy.MOBILE_GLUES)
+        .takeIf { it in RendererPolicy.GLOBAL_OPTIONS } ?: RendererPolicy.MOBILE_GLUES
+    val rendererIndexMobile = RendererPolicy.GLOBAL_OPTIONS.indexOf(rendererValueMobile)
 
-    PageHeader("手机", "全屏、刘海、屏幕方向、界面缩放与系统交互，改动立即生效。")
+    PageHeader("手机", "全屏、刘海、屏幕方向、渲染器、界面缩放与系统交互，改动立即生效。")
+    GlassCard(title = "触控布局") {
+        SettingRow("游戏内按键布局", "调整虚拟按键的位置、大小、透明度与按键，支持拖动预览并自动保存") {
+            TclButton("打开布局设置", TclButtonType.Theme, Modifier.height(30.dp)) { onSection("control") }
+        }
+        TclText(
+            "每个实例有独立布局，游戏中也可从菜单进入编辑；编辑后的配置下次启动游戏自动加载。",
+            11.5f, TclColors.TextTertiary, lineHeight = 16f
+        )
+    }
+    Spacer(Modifier.height(16.dp))
+    GlassCard(title = "渲染器") {
+        SettingRow("游戏渲染器", "下次启动游戏生效；旧版本会自动回退到 GL4ES") {
+            TclDropdown(
+                rendererItemsMobile,
+                rendererIndexMobile.coerceAtLeast(0),
+                width = 210.dp
+            ) { i ->
+                LauncherPrefs.setSetting(
+                    "LaunchAdvanceRenderer",
+                    RendererPolicy.GLOBAL_OPTIONS.getOrElse(i) { RendererPolicy.MOBILE_GLUES }
+                )
+                onToast("渲染器已切换", rendererItemsMobile.getOrElse(i) { "" })
+            }
+        }
+        TclText(
+            "MobileGlues 需要 Minecraft 1.17 及以上；低于该版本会自动使用 GL4ES。实例可在自己的设置里独立选择或跟随全局。",
+            11.5f, TclColors.TextTertiary, lineHeight = 16f
+        )
+    }
+    Spacer(Modifier.height(16.dp))
     GlassCard(title = "应用界面") {
         val scales = (75..125 step 5).toList()
         SettingRow(
@@ -2567,7 +2610,9 @@ private fun MoreSettings(
     }
 }
 
-@Composablefun HiddenFeatureCard(showDialog: (TclDialog) -> Unit, onToast: (String, String) -> Unit) {
+@Composable
+
+fun HiddenFeatureCard(showDialog: (TclDialog) -> Unit, onToast: (String, String) -> Unit) {
     val pageDefs = listOf(
         "启动页" to "UiHiddenLaunch",
         "实例页" to "UiHiddenInstance",

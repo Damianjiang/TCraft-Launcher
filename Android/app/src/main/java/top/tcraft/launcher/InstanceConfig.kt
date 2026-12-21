@@ -164,6 +164,12 @@ object InstanceConfig {
         write(name, read(name).put("renderer", value))
     }
 
+    fun controlScheme(name: String): String = read(name).optString("controlScheme", "")
+
+    fun setControlScheme(name: String, schemeId: String) {
+        write(name, read(name).put("controlScheme", schemeId.trim()))
+    }
+
     fun duplicate(oldName: String, newName: String) {
         if (oldName == newName) return
         write(newName, JSONObject(read(oldName).toString()))

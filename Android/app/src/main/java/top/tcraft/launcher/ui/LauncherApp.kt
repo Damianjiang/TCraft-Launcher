@@ -16,8 +16,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -439,7 +441,10 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                 .fillMaxSize()
                 .background(TclColors.bodyBrush)
                 .onGloballyPositioned {
-                    if (firstFrameReported.compareAndSet(false, true)) onFirstFrame()
+                    if (firstFrameReported.compareAndSet(false, true)) {
+                        top.tcraft.launcher.CrashReporter.markStable(context)
+                        onFirstFrame()
+                    }
                 }
         ) {
             Box(
@@ -555,58 +560,31 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                 ) {
                     Column(Modifier.fillMaxSize()) {
                         Box(Modifier.weight(1f).fillMaxWidth()) {
-                    val pageEnterOffset = with(density) { 10.dp.roundToPx() }
-                    val pageExitOffset = with(density) { 10.dp.roundToPx() }
+                    val pageSlide = with(density) { 40.dp.roundToPx() }
                     val exitMs = animDuration(90, LauncherPrefs.animSpeed)
                     val enterMs = animDuration(260, LauncherPrefs.animSpeed)
                     val fadeMs = animDuration(80, LauncherPrefs.animSpeed)
                     AnimatedContent(
                         targetState = route,
                         transitionSpec = {
-                            val root = targetState in mainTabs.map { it.first }
-                            val enterTransition = if (root) {
-                                fadeIn(
-                                    tween(
-                                        fadeMs,
-                                        easing = androidx.compose.animation.core.LinearEasing
-                                    )
-                                ) + scaleIn(
-                                    initialScale = 0.96f,
-                                    animationSpec = tween(
-                                        enterMs,
-                                        easing = top.tcraft.launcher.ui.theme.FluentOut3
-                                    )
-                                )
-                            } else {
-                                fadeIn(
-                                    tween(
-                                        enterMs,
-                                        delayMillis = exitMs,
-                                        easing = top.tcraft.launcher.ui.theme.FluentOut3
-                                    )
-                                ) + scaleIn(
-                                    initialScale = 0.96f,
-                                    animationSpec = tween(
-                                        enterMs,
-                                        delayMillis = exitMs,
-                                        easing = top.tcraft.launcher.ui.theme.FluentOut3
-                                    )
-                                ) + slideInVertically(
-                                    animationSpec = tween(
-                                        enterMs,
-                                        delayMillis = exitMs,
-                                        easing = top.tcraft.launcher.ui.theme.FluentOut3
-                                    )
-                                ) { pageEnterOffset }
-                            }
-                            enterTransition togetherWith (
+                            // Desktop page swap: old pane fades/scales out, new pane enters
+                            // from the right edge and settles with fluent-out easing.
+                            val enter = fadeIn(
+                                tween(enterMs, delayMillis = exitMs, easing = top.tcraft.launcher.ui.theme.FluentOut3)
+                            ) + scaleIn(
+                                initialScale = 0.96f,
+                                animationSpec = tween(enterMs, delayMillis = exitMs, easing = top.tcraft.launcher.ui.theme.FluentOut3)
+                            ) + slideInHorizontally(
+                                animationSpec = tween(enterMs, delayMillis = exitMs, easing = top.tcraft.launcher.ui.theme.FluentOut3)
+                            ) { pageSlide }
+                            enter togetherWith (
                                 fadeOut(tween(exitMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)) +
                                     scaleOut(
                                         targetScale = 0.97f,
                                         animationSpec = tween(exitMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)
-                                    ) + slideOutVertically(
+                                    ) + slideOutHorizontally(
                                         animationSpec = tween(exitMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)
-                                    ) { -pageExitOffset }
+                                    ) { -pageSlide / 2 }
                                 )
                         },
                         label = "page"
@@ -905,14 +883,13 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
 
         ImportPanelHost()
         UpdateDialogHost()
-        if (languageMenuOpen) {
-            BackHandler { languageMenuOpen = false }
-            LanguageMenuOverlay(
-                topOffset = topInset + LauncherPrefs.titleBarHeight.dp + 4.dp,
-                endOffset = safeRight + 10.dp,
-                onDismiss = { languageMenuOpen = false }
-            )
-        }
+        if (languageMenuOpen) BackHandler { languageMenuOpen = false }
+        LanguageMenuOverlay(
+            open = languageMenuOpen,
+            topOffset = topInset + LauncherPrefs.titleBarHeight.dp + 4.dp,
+            endOffset = safeRight + 10.dp,
+            onDismiss = { languageMenuOpen = false }
+        )
         ToastHost(ui)
 
         BackHandler(enabled = !legalVisible && !setupVisible) {
@@ -1615,7 +1592,7 @@ private fun DialogHost(
                     DialogTitle("启动器上次崩溃")
                     Spacer(Modifier.height(10.dp))
                     TclText(
-                        "很抱歉，上次运行发生异常。可以复制下面的信息发给开发者协助排查。",
+                        "很抱歉，上次运行发生异常。下面包含错误堆栈和最近日志，可以复制发给开发者协助排查。",
                         11.5f,
                         TclColors.TextSecondary,
                         lineHeight = 17f
@@ -1631,7 +1608,7 @@ private fun DialogHost(
                             .verticalScroll(rememberScrollState())
                             .padding(10.dp)
                     ) {
-                        TclText(dialog.summary, 10.5f, TclColors.Text, lineHeight = 16f)
+                        TclText(dialog.report, 10.5f, TclColors.Text, lineHeight = 16f)
                     }
                     Spacer(Modifier.height(14.dp))
                     DialogButtons {

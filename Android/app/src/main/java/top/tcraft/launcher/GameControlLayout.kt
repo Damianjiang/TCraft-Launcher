@@ -27,6 +27,286 @@ data class GameControlItem(
     val isVirtual: Boolean get() = chat || command || joystick
 }
 
+
+// A named, reusable control scheme. Mirrors FCL Controller: id/name/version/description
+// plus the control items. Schemes are stored one JSON file per id under controls/schemes/.
+data class ControlScheme(
+    var id: String = UUID.randomUUID().toString(),
+    var name: String = "",
+    var version: String = "1.0",
+    var description: String = "",
+    var items: MutableList<GameControlItem> = mutableListOf()
+)
+
+// Named scheme library shared by all instances. Each instance picks one scheme by id
+// through InstanceConfig.controlScheme(); the game loads that scheme at startup.
+object ControlSchemeStore {
+    private const val SCHEME_VERSION = 1
+    private const val DEFAULT_ID = "default"
+    const val FOLLOW_GLOBAL = "follow_global"
+    private const val GLOBAL_FILE = "global_binding.txt"
+
+    private fun dir(context: Context): File =
+        File(context.filesDir, "controls/schemes").apply { mkdirs() }
+
+    private fun file(context: Context, id: String): File =
+        File(dir(context), "${safe(id)}.json")
+
+    private fun safe(id: String): String =
+        id.replace(Regex("[^A-Za-z0-9._-]"), "_").take(64).ifBlank { DEFAULT_ID }
+
+    fun list(context: Context): MutableList<ControlScheme> {
+        val out = ArrayList<ControlScheme>()
+        dir(context).listFiles()?.filter { it.isFile && it.name.endsWith(".json") }?.forEach { file ->
+            runCatching {
+                val root = JSONObject(file.readText())
+                val id = root.optString("id").ifBlank { file.nameWithoutExtension }
+                val items = ArrayList<GameControlItem>()
+                val array = root.optJSONArray("items") ?: JSONArray()
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    items.add(
+                        GameControlItem(
+                            id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
+                            label = item.optString("label", "?"),
+                            keyCode = item.optInt("key", KeyEvent.KEYCODE_UNKNOWN),
+                            mouseButton = item.optInt("mouse", -1),
+                            chat = item.optBoolean("chat", false),
+                            command = item.optBoolean("command", false),
+                            joystick = item.optBoolean("joystick", false),
+                            repeat = item.optBoolean("repeat", false),
+                            opacity = item.optDouble("opacity", 1.0).toFloat().coerceIn(0.3f, 1f),
+                            x = item.optDouble("x", 0.5).toFloat().coerceIn(0.03f, 0.97f),
+                            y = item.optDouble("y", 0.5).toFloat().coerceIn(0.03f, 0.97f),
+                            size = item.optDouble("size", 1.0).toFloat().coerceIn(0.6f, 1.8f),
+                            visible = item.optBoolean("visible", true)
+                        )
+                    )
+                }
+                out.add(
+                    ControlScheme(
+                        id = id,
+                        name = root.optString("name").ifBlank { id },
+                        version = root.optString("version", "1.0"),
+                        description = root.optString("description", ""),
+                        items = items
+                    )
+                )
+            }
+        }
+        if (out.isEmpty()) {
+            val scheme = ControlScheme(id = DEFAULT_ID, name = "默认布局", items = ControlLayoutStore.defaults())
+            save(context, scheme)
+            out.add(scheme)
+        }
+        return out.sortByName()
+    }
+
+    private fun MutableList<ControlScheme>.sortByName(): MutableList<ControlScheme> {
+        sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        return this
+    }
+
+    fun load(context: Context, id: String): ControlScheme? {
+        val file = file(context, id)
+        if (!file.isFile) return null
+        return runCatching {
+            val root = JSONObject(file.readText())
+            val items = ArrayList<GameControlItem>()
+            val array = root.optJSONArray("items") ?: JSONArray()
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                items.add(
+                    GameControlItem(
+                        id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
+                        label = item.optString("label", "?"),
+                        keyCode = item.optInt("key", KeyEvent.KEYCODE_UNKNOWN),
+                        mouseButton = item.optInt("mouse", -1),
+                        chat = item.optBoolean("chat", false),
+                        command = item.optBoolean("command", false),
+                        joystick = item.optBoolean("joystick", false),
+                        repeat = item.optBoolean("repeat", false),
+                        opacity = item.optDouble("opacity", 1.0).toFloat().coerceIn(0.3f, 1f),
+                        x = item.optDouble("x", 0.5).toFloat().coerceIn(0.03f, 0.97f),
+                        y = item.optDouble("y", 0.5).toFloat().coerceIn(0.05f, 0.95f),
+                        size = item.optDouble("size", 1.0).toFloat().coerceIn(0.6f, 1.8f),
+                        visible = item.optBoolean("visible", true)
+                    )
+                )
+            }
+            ControlScheme(
+                id = root.optString("id").ifBlank { id },
+                name = root.optString("name").ifBlank { id },
+                version = root.optString("version", "1.0"),
+                description = root.optString("description", ""),
+                items = items
+            )
+        }.getOrNull()
+    }
+
+    fun save(context: Context, scheme: ControlScheme) {
+        runCatching {
+            val file = file(context, scheme.id)
+            file.parentFile?.mkdirs()
+            val root = JSONObject()
+                .put("id", scheme.id)
+                .put("name", scheme.name)
+                .put("version", scheme.version)
+                .put("description", scheme.description)
+                .put("controllerVersion", SCHEME_VERSION)
+            val array = JSONArray()
+            scheme.items.forEach { item ->
+                array.put(
+                    JSONObject()
+                        .put("id", item.id)
+                        .put("label", item.label)
+                        .put("key", item.keyCode)
+                        .put("mouse", item.mouseButton)
+                        .put("chat", item.chat)
+                        .put("command", item.command)
+                        .put("joystick", item.joystick)
+                        .put("repeat", item.repeat)
+                        .put("opacity", item.opacity)
+                        .put("x", item.x)
+                        .put("y", item.y)
+                        .put("size", item.size)
+                        .put("visible", item.visible)
+                )
+            }
+            root.put("items", array)
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            FileOutputStream(tmp).use { output ->
+                output.write(root.toString().toByteArray(Charsets.UTF_8))
+                output.fd.sync()
+            }
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
+        }
+    }
+
+    fun duplicate(context: Context, id: String): ControlScheme? {
+        val source = load(context, id) ?: return null
+        val copy = ControlScheme(
+            id = UUID.randomUUID().toString(),
+            name = source.name + " 副本",
+            version = source.version,
+            description = source.description,
+            items = source.items.map { it.copy(id = UUID.randomUUID().toString()) }.toMutableList()
+        )
+        save(context, copy)
+        return copy
+    }
+
+    fun delete(context: Context, id: String) {
+        runCatching { file(context, id).delete() }
+    }
+
+    fun exportJson(context: Context, id: String): String? {
+        val scheme = load(context, id) ?: return null
+        val root = JSONObject()
+            .put("id", scheme.id)
+            .put("name", scheme.name)
+            .put("version", scheme.version)
+            .put("description", scheme.description)
+            .put("controllerVersion", SCHEME_VERSION)
+        val array = JSONArray()
+        scheme.items.forEach { item ->
+            array.put(
+                JSONObject()
+                    .put("id", item.id)
+                    .put("label", item.label)
+                    .put("key", item.keyCode)
+                    .put("mouse", item.mouseButton)
+                    .put("chat", item.chat)
+                    .put("command", item.command)
+                    .put("joystick", item.joystick)
+                    .put("repeat", item.repeat)
+                    .put("opacity", item.opacity)
+                    .put("x", item.x)
+                    .put("y", item.y)
+                    .put("size", item.size)
+                    .put("visible", item.visible)
+            )
+        }
+        root.put("items", array)
+        return root.toString(2)
+    }
+
+    fun importJson(context: Context, text: String): ControlScheme? = runCatching {
+        val root = JSONObject(text)
+        val items = ArrayList<GameControlItem>()
+        val array = root.optJSONArray("items") ?: JSONArray()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            items.add(
+                GameControlItem(
+                    id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
+                    label = item.optString("label", "?"),
+                    keyCode = item.optInt("key", KeyEvent.KEYCODE_UNKNOWN),
+                    mouseButton = item.optInt("mouse", -1),
+                    chat = item.optBoolean("chat", false),
+                    command = item.optBoolean("command", false),
+                    joystick = item.optBoolean("joystick", false),
+                    repeat = item.optBoolean("repeat", false),
+                    opacity = item.optDouble("opacity", 1.0).toFloat().coerceIn(0.3f, 1f),
+                    x = item.optDouble("x", 0.5).toFloat().coerceIn(0.03f, 0.97f),
+                    y = item.optDouble("y", 0.5).toFloat().coerceIn(0.05f, 0.95f),
+                    size = item.optDouble("size", 1.0).toFloat().coerceIn(0.6f, 1.8f),
+                    visible = item.optBoolean("visible", true)
+                )
+            )
+        }
+        val scheme = ControlScheme(
+            id = UUID.randomUUID().toString(),
+            name = root.optString("name").ifBlank { "导入布局" },
+            version = root.optString("version", "1.0"),
+            description = root.optString("description", ""),
+            items = items
+        )
+        save(context, scheme)
+        scheme
+    }.getOrNull()
+
+    // Global default scheme, used by every instance that has not chosen a dedicated one.
+    fun globalId(context: Context): String {
+        val file = File(dir(context), GLOBAL_FILE)
+        val id = runCatching { if (file.isFile) file.readText().trim() else "" }.getOrDefault("")
+        if (id.isNotBlank() && File(dir(context), "${safe(id)}.json").isFile) return id
+        val first = list(context).firstOrNull() ?: return DEFAULT_ID
+        setGlobalId(context, first.id)
+        return first.id
+    }
+
+    fun setGlobalId(context: Context, id: String) {
+        runCatching { File(dir(context), GLOBAL_FILE).writeText(id.trim()) }
+    }
+
+    // Resolve the effective scheme for an instance: dedicated binding, or the global default.
+    fun resolveId(context: Context, instanceName: String): String {
+        val bound = InstanceConfig.controlScheme(instanceName)
+        if (bound == FOLLOW_GLOBAL) return globalId(context)
+        if (bound.isNotBlank() && File(dir(context), "${safe(bound)}.json").isFile) return bound
+        return globalId(context)
+    }
+
+    // Migrate the old per-instance layout file into a named scheme exactly once.
+    fun migrateLegacy(context: Context, instanceName: String): ControlScheme? {
+        val legacy = ControlLayoutStore.file(context, instanceName)
+        if (!legacy.isFile) return null
+        val scheme = ControlScheme(
+            id = UUID.randomUUID().toString(),
+            name = instanceName + " 默认布局",
+            items = ControlLayoutStore.load(context, instanceName)
+        )
+        save(context, scheme)
+        InstanceConfig.setControlScheme(instanceName, scheme.id)
+        runCatching { legacy.renameTo(File(legacy.parentFile, "${legacy.name}.bak")) }
+        return scheme
+    }
+}
+
 object ControlLayoutStore {
     private fun safeName(name: String): String {
         val base = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(32).ifBlank { "default" }
