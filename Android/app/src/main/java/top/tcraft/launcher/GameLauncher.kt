@@ -28,7 +28,12 @@ object GameLauncher {
             requiredJavaMajor(loadVersionWithInheritance(File(instance.gameDir), instance.version))
         }.getOrDefault(21)
 
-    fun preflight(context: Context, instance: top.tcraft.launcher.model.Instance): String? {
+    fun preflight(
+        context: Context,
+        instance: top.tcraft.launcher.model.Instance,
+        merged: org.json.JSONObject? = null,
+        javaMajor: Int? = null
+    ): String? {
         if (!NativeGameLauncher.isSupported(context)) return "当前设备缺少 arm64 原生运行库，无法启动游戏"
         val loginRequirement = InstanceConfig.loginRequire(instance.name)
         if (loginRequirement > 0) {
@@ -60,14 +65,14 @@ object GameLauncher {
                 return "缺少客户端 JAR，请重新下载"
             }
         }
-        val merged = loadVersionWithInheritance(gameRoot, instance.version)
+        val mergedJson = merged ?: loadVersionWithInheritance(gameRoot, instance.version)
             ?: return "版本 JSON 无法解析"
-        val missing = missingLibraries(merged, gameRoot)
+        val missing = missingLibraries(mergedJson, gameRoot)
         if (missing.isNotEmpty()) {
             val sample = missing.take(2).joinToString("、")
             return "缺少 ${missing.size} 个运行库（$sample 等），请在下载页重新安装该版本"
         }
-        val indexId = merged.optJSONObject("assetIndex")?.optString("id").orEmpty()
+        val indexId = mergedJson.optJSONObject("assetIndex")?.optString("id").orEmpty()
         if (indexId.isNotBlank() && !File(gameRoot, "assets/indexes/$indexId.json").isFile) {
             return "缺少资源索引 $indexId.json，请重新下载该版本"
         }
@@ -87,7 +92,7 @@ object GameLauncher {
             return "指定的 Java 路径不可用或文件不完整：$configuredJava"
         }
         if (configuredJava.isBlank()) {
-            val major = requiredJavaMajor(context, instance)
+            val major = javaMajor ?: requiredJavaMajor(context, instance)
             val auto = JreManager.javaPath(context, major)
             if (!JreManager.isComplete(auto)) return "Java $major 运行时尚未就绪，启动时会自动下载并解压"
         }
@@ -108,6 +113,7 @@ object GameLauncher {
         context: Context,
         instance: top.tcraft.launcher.model.Instance,
         extraArgs: List<String> = emptyList(),
+        onProgress: (String) -> Unit = {},
         onResult: (String?, String) -> Unit
     ) {
         Thread {
@@ -151,17 +157,18 @@ object GameLauncher {
                         onResult("Java $major 还没下载好，请到设置 → Java 重新下载", "")
                     }
                 } else {
-                    launchInternal(appContext, instance, major, extraArgs) { error, log ->
+                    launchInternal(appContext, instance, major, extraArgs, { error, log ->
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
                             onResult(error, log)
                         }
+                    }) { text ->
+                        android.os.Handler(android.os.Looper.getMainLooper()).post { onProgress(text) }
                     }
                 }
             }
         }.apply { isDaemon = true; name = "tcl-runtime" }.start()
     }
 
-    // A missing runtime goes through the install queue, no separate progress bar
     private fun ensureJavaForLaunch(context: Context, major: Int): Boolean {
         if (JreManager.installed(context, major)) return true
         InstallManager.startJava(context, major)
@@ -178,21 +185,42 @@ object GameLauncher {
         return JreManager.installed(context, major)
     }
 
+    private fun launchWidth(context: Context, name: String): Int =
+        if (GameMenuOptions.bool(context, GameMenuOptions.FORCE_RESOLUTION))
+            GameMenuOptions.int(context, GameMenuOptions.FORCE_RESOLUTION_WIDTH, 1920)
+        else InstanceConfig.width(name)
+
+    private fun launchHeight(context: Context, name: String): Int =
+        if (GameMenuOptions.bool(context, GameMenuOptions.FORCE_RESOLUTION))
+            GameMenuOptions.int(context, GameMenuOptions.FORCE_RESOLUTION_HEIGHT, 1080)
+        else InstanceConfig.height(name)
+
     private fun launchInternal(
         context: Context,
         instance: top.tcraft.launcher.model.Instance,
         javaMajor: Int,
         extraArgs: List<String>,
-        onResult: (String?, String) -> Unit
+        onResult: (String?, String) -> Unit,
+        onProgress: (String) -> Unit
     ) {
         val repairRoot = File(instance.gameDir)
         val repairJson = loadVersionWithInheritance(repairRoot, instance.version)
         if (repairJson != null) {
             runCatching {
-                runBlocking { VersionRepository.repairLibraries(repairRoot, repairJson) }
+                runBlocking {
+                    var notified = false
+                    VersionRepository.repairGameFiles(repairRoot, instance.version, repairJson) { text ->
+                        if (!notified) {
+                            notified = true
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                onProgress(text)
+                            }
+                        }
+                    }
+                }
             }
         }
-        val problem = preflight(context, instance)
+        val problem = preflight(context, instance, repairJson, javaMajor)
         if (problem != null) {
             onResult(problem, "")
             return
@@ -306,8 +334,8 @@ object GameLauncher {
             "\${user_properties}" to "{}",
             "\${clientid}" to "tcraft",
             "\${auth_xuid}" to (account?.xuid?.ifBlank { "0" } ?: "0"),
-            "\${resolution_width}" to InstanceConfig.width(instance.name).toString(),
-            "\${resolution_height}" to InstanceConfig.height(instance.name).toString(),
+            "\${resolution_width}" to launchWidth(context, instance.name).toString(),
+            "\${resolution_height}" to launchHeight(context, instance.name).toString(),
             "\${natives_directory}" to nativesDir,
             "\${library_directory}" to File(gameRoot, "libraries").absolutePath,
             "\${classpath}" to classpath,
@@ -316,6 +344,7 @@ object GameLauncher {
             "\${launcher_version}" to BuildConfig.VERSION_NAME
         )
 
+        AutoRam.apply(context)
         val jvmArgs = ArrayList<String>()
         jvmArgs.add("-Xmx${InstanceConfig.ram(instance.name)}M")
         val lockMode = InstanceConfig.lockMemoryMode(instance.name)
@@ -482,15 +511,24 @@ object GameLauncher {
         }
         if (!gameArgs.contains("--width")) {
             gameArgs.add("--width")
-            gameArgs.add(InstanceConfig.width(instance.name).toString())
+            gameArgs.add(launchWidth(context, instance.name).toString())
         }
         if (!gameArgs.contains("--height")) {
             gameArgs.add("--height")
-            gameArgs.add(InstanceConfig.height(instance.name).toString())
+            gameArgs.add(launchHeight(context, instance.name).toString())
         }
 
         val logDir = File(dataRoot, "logs").apply { mkdirs() }
         val logFile = File(logDir, "latest.log")
+        runCatching {
+            val profiles = File(dataRoot, "launcher_profiles.json")
+            if (!profiles.isFile) {
+                profiles.writeText(
+                    "{\"profiles\":{\"default\":{\"lastVersionId\":\"latest-release\"}},\"selectedProfile\":\"default\"}",
+                    Charsets.UTF_8
+                )
+            }
+        }
         if (NativeGameLauncher.isSupported(context)) {
             val renderer = RendererPolicy.resolve(
                 global = LauncherPrefs.settingInt("LaunchAdvanceRenderer", RendererPolicy.MOBILE_GLUES),
@@ -506,8 +544,8 @@ object GameLauncher {
                 jvmArgs = jvmArgs,
                 gameArgs = gameArgs,
                 logPath = logFile.absolutePath,
-                width = InstanceConfig.width(instance.name),
-                height = InstanceConfig.height(instance.name),
+                width = launchWidth(context, instance.name),
+                height = launchHeight(context, instance.name),
                 renderer = renderer,
                 javaMajor = javaMajor
             )
@@ -525,7 +563,11 @@ object GameLauncher {
             }
             val visibility = LauncherPrefs.settingInt("LaunchVisibility", 5)
             if (visibility == 0 || visibility == 2) {
-                (context as? android.app.Activity)?.finish()
+                (context as? android.app.Activity)?.let { activity ->
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        activity.finish()
+                    }
+                }
             }
             runningInstance = instance.name
             lastStatus = "游戏窗口已打开"

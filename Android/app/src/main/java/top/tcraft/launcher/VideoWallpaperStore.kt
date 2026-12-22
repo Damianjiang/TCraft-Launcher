@@ -1,6 +1,7 @@
 package top.tcraft.launcher
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -11,8 +12,6 @@ object VideoWallpaperStore {
     var version by mutableIntStateOf(0)
         private set
 
-    // Remote video entries are fetched through the shared Downloader;
-    // only files at or above 6 MB split into ranges.
     suspend fun downloadRemote(url: String, target: File, isCancelled: () -> Boolean = { false }) {
         target.parentFile?.mkdirs()
         Downloader.fetch(
@@ -46,9 +45,22 @@ object VideoWallpaperStore {
         context.contentResolver.openInputStream(uri)?.use { input ->
             target.outputStream().use { output -> input.copyTo(output) }
         } ?: throw IllegalStateException("无法读取视频")
+        if (!isPlayableVideo(target)) {
+            target.delete()
+            throw IllegalStateException("这个文件不是可播放的视频")
+        }
         LauncherPrefs.setSetting("UiVideoWallpaper", target.name)
         version++
         target
+    }
+
+    private fun isPlayableVideo(file: File): Boolean {
+        val retriever = MediaMetadataRetriever()
+        return runCatching {
+            retriever.setDataSource(file.absolutePath)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH) != null &&
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT) != null
+        }.getOrDefault(false).also { runCatching { retriever.release() } }
     }
 
     fun select(file: File) {

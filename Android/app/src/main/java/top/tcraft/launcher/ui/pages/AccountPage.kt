@@ -183,7 +183,6 @@ fun AccountPage(
 
             Spacer(Modifier.height(15.dp))
 
-            // desktop only mounts the skin card for the signed-in Microsoft account
             if (current != null && current.online && current.userType == "microsoft") {
                 PageEnterBlock(2) {
                     SkinCard(

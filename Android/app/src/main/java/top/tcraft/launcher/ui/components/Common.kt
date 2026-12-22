@@ -1,8 +1,17 @@
 package top.tcraft.launcher.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -43,6 +52,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -102,41 +112,57 @@ import top.tcraft.launcher.ui.theme.tclText
 import kotlin.math.roundToInt
 
 @Composable
-fun PageEnterBlock(index: Int, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+fun PageEnterBlock(
+    index: Int,
+    modifier: Modifier = Modifier,
+    rise: Float = 20f,
+    content: @Composable BoxScope.() -> Unit
+) {
     val animationsOn = LauncherPerformance.animationsEnabled(LocalContext.current)
     val bounce = LauncherPrefs.pageBounce
-    val alpha = remember { Animatable(if (animationsOn) 0f else 1f) }
-    val lift = remember { Animatable(if (animationsOn) 0f else 1f) }
-    LaunchedEffect(animationsOn, bounce) {
-        if (!animationsOn) {
+    val enterEnabled = LocalPageEnterEnabled.current
+    val on = animationsOn && enterEnabled
+    val alpha = remember { Animatable(if (on) 0f else 1f) }
+    val lift = remember { Animatable(if (on) 0f else 1f) }
+    LaunchedEffect(animationsOn, enterEnabled) {
+        if (!on) {
             alpha.snapTo(1f)
             lift.snapTo(1f)
             return@LaunchedEffect
         }
-        if (bounce) {
-            // Desktop animateBlocks(): 28ms stagger (max 280ms), fade in 180ms fluentOut2,
-            // drop from -20dp to 0 over 430ms with EASE_OUT_BACK_MIDDLE.
-            val delayMs = (index.coerceAtMost(10) * 28).coerceAtMost(280)
-            delay(animDuration(delayMs, LauncherPrefs.animSpeed).toLong())
-            launch {
-                alpha.animateTo(1f, tween(animDuration(180, LauncherPrefs.animSpeed), easing = FluentOut2))
-            }
-            lift.animateTo(1f, tween(animDuration(430, LauncherPrefs.animSpeed), easing = BackOut15))
-        } else {
-            delay(animDuration((index.coerceAtMost(8) * 14), LauncherPrefs.animSpeed).toLong())
-            launch {
-                alpha.animateTo(1f, tween(animDuration(140, LauncherPrefs.animSpeed), easing = FluentOut2))
-            }
-            lift.animateTo(1f, tween(animDuration(260, LauncherPrefs.animSpeed), easing = FluentOut3))
-        }
+        val delayMs = (index.coerceAtMost(10) * 28).coerceAtMost(280)
+        delay(delayMs.toLong())
+        launch { alpha.animateTo(1f, tween(180, easing = FluentOut2)) }
+        lift.animateTo(1f, tween(430, easing = BackOut15))
     }
     val density = LocalDensity.current.density
-    val rise = if (bounce) 20f else 12f
+    val effectiveRise = if (bounce) rise * 1.4f else rise
     Box(modifier.graphicsLayer {
         this.alpha = alpha.value
-        translationY = -rise * density * (1f - lift.value)
+        translationY = -effectiveRise * density * (1f - lift.value)
     }, content = content)
 }
+
+val LocalPageEnterEnabled = compositionLocalOf { true }
+val LocalPageExit = compositionLocalOf<Animatable<Float, androidx.compose.animation.core.AnimationVector1D>?> { null }
+@Stable
+class SidebarCoverState {
+    val width = Animatable(0f)
+    private val reports = androidx.compose.runtime.mutableStateMapOf<String, Float>()
+
+    fun report(slot: String, px: Float) {
+        reports[slot] = px
+    }
+
+    fun clear(slot: String) {
+        reports.remove(slot)
+    }
+
+    fun target(slot: String): Float = reports[slot] ?: 0f
+}
+
+val LocalSidebarCover = compositionLocalOf<SidebarCoverState?> { null }
+val LocalSidebarCoverSlot = compositionLocalOf<String?> { null }
 
 class CascadeCounter(private val start: Int = 0) {
     private var index = start - 1
@@ -148,6 +174,7 @@ class CascadeCounter(private val start: Int = 0) {
 
 val LocalCascadeCounter = compositionLocalOf<CascadeCounter?> { null }
 val LocalSidebarOnRight = compositionLocalOf { false }
+private val EaseOutCss = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 private val LocalCompactSidebarClose = compositionLocalOf<(() -> Unit)?> { null }
 
 @Composable
@@ -158,8 +185,7 @@ fun AutoCascadeContent(resetKey: Any? = Unit, start: Int = 0, content: @Composab
     }
 }
 
-// Keeps a single section composed: the outgoing pane fades out before the swap,
-// so two section layouts can never share the same scrollable slot.
+// RefreshRight(): one 210ms cross fade, old pane 1->0 / 0->-7 and new pane 0->1 / 8->0.
 @Composable
 fun AnimatedSectionHost(
     section: String,
@@ -167,35 +193,28 @@ fun AnimatedSectionHost(
     content: @Composable (String) -> Unit
 ) {
     val speed = LauncherPrefs.animSpeed
-    var shown by remember { mutableStateOf(section) }
-    val fade = remember { Animatable(1f) }
-    val lift = remember { Animatable(0f) }
-    LaunchedEffect(section) {
-        if (section == shown) {
-            if (fade.value < 0.99f) {
-                fade.animateTo(1f, tween(animDuration(120, speed), easing = FluentOut3))
-                lift.animateTo(0f, tween(animDuration(120, speed), easing = FluentOut3))
-            }
-            return@LaunchedEffect
-        }
-        if (speed <= 0) {
-            shown = section
-            fade.snapTo(1f)
-            lift.snapTo(0f)
-            return@LaunchedEffect
-        }
-        fade.animateTo(0f, tween(animDuration(70, speed), easing = FluentIn2))
-        shown = section
-        lift.snapTo(8f)
-        launch { fade.animateTo(1f, tween(animDuration(200, speed), easing = FluentOut3)) }
-        lift.animateTo(0f, tween(animDuration(240, speed), easing = FluentOut3))
-    }
     val density = LocalDensity.current.density
-    Box(modifier.graphicsLayer {
-        alpha = fade.value
-        translationY = lift.value * density
-    }) {
-        content(shown)
+    AnimatedContent(
+        targetState = section,
+        modifier = modifier,
+        transitionSpec = {
+            if (speed <= 0) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else {
+                val ms = 210
+                val riseIn = (8f * density).roundToInt()
+                val riseOut = (-7f * density).roundToInt()
+                (fadeIn(tween(ms, easing = FluentOut3)) +
+                    slideInVertically(tween(ms, easing = FluentOut3)) { riseIn }) togetherWith
+                    (fadeOut(tween(ms, easing = FluentIn2)) +
+                        slideOutVertically(tween(ms, easing = FluentIn2)) { riseOut })
+            }
+        },
+        label = "section"
+    ) { current ->
+        CompositionLocalProvider(LocalPageEnterEnabled provides false) {
+            content(current)
+        }
     }
 }
 
@@ -656,34 +675,56 @@ fun Sidebar(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val onRight = LocalSidebarOnRight.current
+    val exit = LocalPageExit.current
+    val cover = LocalSidebarCover.current
+    val slot = LocalSidebarCoverSlot.current
+    val widthPx = with(LocalDensity.current) { width.toPx() }
+    val sidebarColor = TclColors.Sidebar
+    LaunchedEffect(widthPx, cover, slot) {
+        if (cover == null || slot == null) return@LaunchedEffect
+        cover.report(slot, widthPx)
+    }
+    androidx.compose.runtime.DisposableEffect(cover, slot) {
+        onDispose {
+            if (cover != null && slot != null) cover.clear(slot)
+        }
+    }
     Box(
         Modifier
             .width(width)
             .fillMaxHeight()
+            .then(if (cover == null) Modifier.background(sidebarColor) else Modifier)
+            .graphicsLayer {
+                val p = exit?.value ?: 0f
+                alpha = 1f - p
+                scaleX = 1f - 0.03f * p
+                scaleY = 1f - 0.03f * p
+            }
     ) {
         Column(
             Modifier
                 .fillMaxSize()
-                .background(TclColors.Sidebar)
                 .padding(contentPadding)
         ) {
             content()
         }
-        Box(
-            Modifier
-                .align(if (onRight) Alignment.CenterStart else Alignment.CenterEnd)
-                .width(5.dp)
-                .fillMaxHeight()
-                .background(
-                    Brush.horizontalGradient(
-                        if (onRight) {
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.05f))
-                        } else {
-                            listOf(Color.Black.copy(alpha = 0.05f), Color.Transparent)
-                        }
+        if (cover == null) {
+            Box(
+                Modifier
+                    .align(if (onRight) Alignment.CenterStart else Alignment.CenterEnd)
+                    .width(5.dp)
+                    .fillMaxHeight()
+                    .background(
+                        Brush.horizontalGradient(
+                            if (onRight) {
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.05f))
+                            } else {
+                                listOf(Color.Black.copy(alpha = 0.05f), Color.Transparent)
+                            }
+                        )
                     )
-                )
-        )
+            )
+        }
     }
 }
 
@@ -696,13 +737,27 @@ fun SidebarScaffold(
     content: @Composable RowScope.() -> Unit
 ) {
     val onRight = LocalSidebarOnRight.current
+    val exit = LocalPageExit.current
+    val exitRise = with(LocalDensity.current) { 10.dp.toPx() }
+    val cascadedSidebar: @Composable ColumnScope.() -> Unit = {
+        AutoCascadeContent { this.sidebar() }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxWidth < 640.dp
         if (!compact) {
             Row(Modifier.fillMaxSize()) {
-                if (!onRight) Sidebar(width, contentPadding, sidebar)
-                Row(Modifier.weight(1f).fillMaxHeight()) { content() }
-                if (onRight) Sidebar(width, contentPadding, sidebar)
+                if (!onRight) Sidebar(width, contentPadding, cascadedSidebar)
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            val p = exit?.value ?: 0f
+                            alpha = 1f - p
+                            translationY = -exitRise * p
+                        }
+                ) { content() }
+                if (onRight) Sidebar(width, contentPadding, cascadedSidebar)
             }
         } else {
             var open by remember { mutableStateOf(false) }
@@ -718,7 +773,16 @@ fun SidebarScaffold(
                     Spacer(Modifier.width(4.dp))
                     TclText(top.tcraft.launcher.Lang.translate(compactLabel), 11.5f, TclColors.TextSecondary, maxLines = 1)
                 }
-                Row(Modifier.weight(1f).fillMaxWidth()) { content() }
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            val p = exit?.value ?: 0f
+                            alpha = 1f - p
+                            translationY = -exitRise * p
+                        }
+                ) { content() }
             }
             if (open) {
                 BackHandler { open = false }
@@ -737,9 +801,11 @@ fun SidebarScaffold(
                         .shadow(10.dp)
                 ) {
                     CompositionLocalProvider(
-                        LocalCompactSidebarClose provides { open = false }
+                        LocalCompactSidebarClose provides { open = false },
+                        LocalSidebarCover provides null,
+                        LocalSidebarCoverSlot provides null
                     ) {
-                        Sidebar(drawerWidth, contentPadding, sidebar)
+                        Sidebar(drawerWidth, contentPadding, cascadedSidebar)
                     }
                 }
             }
@@ -782,56 +848,65 @@ fun SideNavItem(
         ),
         label = "sideItemBg"
     )
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(height)
-            .graphicsLayer {
-                scaleX = listScale.value
-                scaleY = listScale.value
-            }
-            .clip(RoundedCornerShape(4.dp))
-            .background(listBg)
-            .clickable(interactionSource = interaction, indication = null) {
-                Haptics.click(context)
-                closeCompactSidebar?.invoke()
-                onClick()
-            }
-            .padding(end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
+    val counter = LocalCascadeCounter.current
+    val slot = remember(counter) { counter?.next() ?: -1 }
+    val body: @Composable BoxScope.() -> Unit = {
+        Row(
             Modifier
-                .width(5.dp)
-                .fillMaxHeight()
-                .padding(vertical = 6.dp)
-                .clip(RoundedCornerShape(2.5.dp))
-                .background(if (selected) TclColors.Accent else Color.Transparent)
-        )
-        Spacer(Modifier.width(2.dp))
-        Box(Modifier.width(34.dp), contentAlignment = Alignment.Center) {
-            TclIcon(icon, 16.dp, iconTint)
-        }
-        Spacer(Modifier.width(9.dp))
-        Column(Modifier.weight(1f)) {
-            TclText(
-                title,
-                if (height >= 40.dp) 14f else 13f,
-                if (selected) TclColors.Accent else TclColors.Text,
-                FontWeight.Normal,
-                maxLines = 1
+                .fillMaxWidth()
+                .height(height)
+                .graphicsLayer {
+                    scaleX = listScale.value
+                    scaleY = listScale.value
+                }
+                .clip(RoundedCornerShape(4.dp))
+                .background(listBg)
+                .clickable(interactionSource = interaction, indication = null) {
+                    Haptics.click(context)
+                    closeCompactSidebar?.invoke()
+                    onClick()
+                }
+                .padding(end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier
+                    .width(5.dp)
+                    .fillMaxHeight()
+                    .padding(vertical = 6.dp)
+                    .clip(RoundedCornerShape(2.5.dp))
+                    .background(if (selected) TclColors.Accent else Color.Transparent)
             )
-            if (!subtitle.isNullOrEmpty()) {
-                TclText(
-                    subtitle,
-                    11.5f,
-                    if (selected) TclColors.AccentLight else TclColors.TextSecondary,
-                    maxLines = 1,
-                    lineHeight = 13f
-                )
+            Spacer(Modifier.width(2.dp))
+            Box(Modifier.width(34.dp), contentAlignment = Alignment.Center) {
+                TclIcon(icon, 16.dp, iconTint)
             }
+            Spacer(Modifier.width(9.dp))
+            Column(Modifier.weight(1f)) {
+                TclText(
+                    title,
+                    if (height >= 40.dp) 14f else 13f,
+                    if (selected) TclColors.Accent else TclColors.Text,
+                    FontWeight.Normal,
+                    maxLines = 1
+                )
+                if (!subtitle.isNullOrEmpty()) {
+                    TclText(
+                        subtitle,
+                        11.5f,
+                        if (selected) TclColors.AccentLight else TclColors.TextSecondary,
+                        maxLines = 1,
+                        lineHeight = 13f
+                    )
+                }
+            }
+            if (trailing != null && (selected || LauncherPrefs.listButtonsAlways)) trailing()
         }
-        if (trailing != null && (selected || LauncherPrefs.listButtonsAlways)) trailing()
+    }
+    if (slot >= 0) {
+        PageEnterBlock(slot, Modifier.fillMaxWidth(), rise = 12f) { body() }
+    } else {
+        Box(Modifier.fillMaxWidth()) { body() }
     }
 }
 

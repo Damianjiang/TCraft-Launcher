@@ -39,7 +39,7 @@ object InstanceStore {
 
     fun rename(instance: Instance, newName: String): Boolean {
         val clean = newName.trim()
-        if (clean.isEmpty()) return false
+        if (!InstanceName.isValid(clean)) return false
         val index = indexOf(instance)
         if (index < 0 || instances.any { it.name == clean }) return false
         val old = instances[index]
@@ -219,7 +219,6 @@ object InstanceStore {
         val root = runCatching { InstancePaths.dataDir(instance) }.getOrNull() ?: return false
         if (root.absolutePath.isBlank()) return false
         val base = runCatching { File(InstancePaths.root(instance), "instances") }.getOrNull() ?: return false
-        // Resolve symlinks and lexical dots before checking the prefix
         val inside = runCatching {
             root.canonicalFile.toPath().startsWith(base.canonicalFile.toPath())
         }.getOrDefault(false)

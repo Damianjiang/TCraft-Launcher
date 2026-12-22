@@ -69,6 +69,10 @@ object TerracottaController {
         private set
     var lastError by mutableStateOf<String?>(null)
         private set
+
+    fun reportError(message: String) {
+        lastError = message
+    }
     var metadata by mutableStateOf("")
         private set
 
@@ -172,9 +176,6 @@ object TerracottaController {
     }
 
     private fun fetchPublicNodes(): List<String> {
-        // Align with the desktop EasyTier.node source: the same official uptime node list,
-        // keeping only active + approved nodes tagged both “国内” and “MC中继”,
-        // ordered by load (non-relay first, then relays).
         return runCatching {
             val connection = (java.net.URL("https://uptime.easytier.cn/api/nodes?page=1&per_page=1000").openConnection()
                     as java.net.HttpURLConnection).apply {

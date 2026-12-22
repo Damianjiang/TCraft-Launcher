@@ -1,4 +1,4 @@
-﻿下载	Download	下載
+下载	Download	下載
 实用工具	Utilities	實用工具
 连接选项	Connection Options	連線選項
 下载方式	Download Mode	下載方式
@@ -4682,3 +4682,239 @@ gh-proxy.com	gh-proxy.com	gh-proxy.com
 已复制崩溃信息	Crash info copied	已複製崩潰資訊
 请发送给开发者	Please send it to the developer	請傳送給開發者
 无法识别整合包清单。支持 CurseForge、Modrinth、MCBBS 与通用整合包。	Unrecognized modpack manifest. CurseForge, Modrinth, MCBBS and generic modpacks are supported.	無法識別整合包清單。支援 CurseForge、Modrinth、MCBBS 與通用整合包。
+尚未创建实例	No instances yet	尚未建立實例
+页面切换弹跳动画（实验）	Page Transition Bounce Animation (Experimental)	頁面切換彈跳動畫（實驗）
+启用联机功能	Enable Multiplayer	啟用連線功能
+启用该功能	Enable	啟用此功能
+我确认不会将该联机工具用于非法用途	I confirm I will not use this multiplayer tool for illegal purposes	我確認不會將此連線工具用於非法用途
+联机功能尚未启用	Multiplayer not enabled	連線功能尚未啟用
+联机基于 EasyTier 虚拟局域网，仅用于在您已授权的设备之间连通 Minecraft。启用前请先确认以下事项：	Multiplayer uses an EasyTier virtual LAN only to connect Minecraft between your authorized devices. Please confirm the following before enabling:	連線功能基於 EasyTier 虛擬區域網路，僅用於在您已授權的裝置之間連通 Minecraft。啟用前請先確認以下事項：
+启用后，游戏内悬浮球「联机」页签才能创建或加入联机房间；此前该入口不可用。	Only after enabling can the in-game floating menu 联机 tab create or join multiplayer rooms; it is unavailable until then.	啟用後，遊戲內懸浮球「連線」頁籤才能建立或加入連線房間；此前該入口不可用。
+请先在启动器「联机」页完成合规确认并启用该功能，之后才能在此创建或加入联机房间。	Please complete the compliance acknowledgement and enable the feature on the launcher 联机 page first, then you can create or join multiplayer rooms here.	請先在啟動器「連線」頁完成合規確認並啟用此功能，之後才能在此建立或加入連線房間。
+请先在启动器「联机」页完成合规确认并启用联机功能	Please complete the compliance acknowledgement and enable multiplayer on the launcher 联机 page first	請先在啟動器「連線」頁完成合規確認並啟用連線功能
+名称不能包含字符：#	Name cannot contain: #	名稱不能包含字元：#
+X 轴灵敏度	X-axis sensitivity	X 軸靈敏度
+Y 轴灵敏度	Y-axis sensitivity	Y 軸靈敏度
+全屏（忽略刘海）	Fullscreen (ignore notch)	全螢幕（忽略瀏海）
+反转 X 轴	Invert X axis	反轉 X 軸
+反转 Y 轴	Invert Y axis	反轉 Y 軸
+启用陀螺仪	Enable gyroscope	啟用陀螺儀
+将恢复默认控件布局，已保存的自定义布局会被覆盖。	The default control layout will be restored and the saved custom layout will be overwritten.	將恢復預設控制布局，已儲存的自訂布局會被覆蓋。
+强制退出	Force exit	強制退出
+快捷输入 / 命令	Quick input / command	快捷輸入 / 指令
+性能信息（FPS / 内存）	Performance info (FPS / memory)	效能資訊（FPS / 記憶體）
+悬浮球	Floating button	懸浮球
+手势	Gestures	手勢
+手势细节在「编辑控件布局」里逐键设置，改动立即作用于当前游戏。	Gesture details are set per key in "Edit control layout"; changes apply to the running game immediately.	手勢細節在「編輯控制布局」裡逐鍵設定，變更立即作用於目前遊戲。
+抓取模式灵敏度	Grabbed-mode sensitivity	抓取模式靈敏度
+指针模式灵敏度	Pointer-mode sensitivity	指標模式靈敏度
+控件与快捷操作	Controls & quick actions	控制項與快捷操作
+摇杆死区	Stick deadzone	搖桿死區
+最高刷新率	Max refresh rate	最高更新率
+游戏设置	Game settings	遊戲設定
+编辑控件布局	Edit control layout	編輯控制布局
+菜单不透明度	Menu opacity	選單不透明度
+设备无陀螺仪传感器时开关会自动保持关闭。	The switch stays off when the device has no gyroscope sensor.	裝置沒有陀螺儀感測器時開關會自動保持關閉。
+软键盘调整画面	Resize for soft keyboard	軟體鍵盤調整畫面
+迷你悬浮球	Mini floating button	迷你懸浮球
+透明度与配色即时生效；FCL 为固定半透明，此处可随游戏画面调整。	Opacity applies instantly; FCL uses a fixed translucent color, here it can be tuned to the game.	選單透明度即時生效；FCL 為固定半透明，此處可隨遊戲畫面調整。
+重置控件布局	Reset control layout	重設控制布局
+锁定悬浮球位置	Lock floating button position	鎖定懸浮球位置
+锁定时悬浮球不可拖动；迷你化后仍可点击打开菜单。	The button cannot be dragged while locked; it stays clickable when miniaturized.	鎖定時懸浮球無法拖曳；迷你化後仍可點擊開啟選單。
+陀螺仪	Gyroscope	陀螺儀
+安装不完整 · 可重新下载	Incomplete install · download again	安裝不完整 · 可重新下載
+Java 安装失败	Java installation failed	Java 安裝失敗
+复制问题	Copy details	複製問題
+已复制问题信息	Problem details copied	已複製問題資訊
+Java # 没能安装完成。可以复制问题信息发给开发者，或直接重试下载。	Java # could not be installed. Copy the details for the developer, or retry the download.	Java # 未能安裝完成。可複製問題資訊給開發者，或直接重試下載。
+很抱歉，上次运行发生异常。下面包含错误堆栈和最近日志，可以复制发给开发者协助排查。	Sorry, an error occurred last time. The stack trace and recent logs are below; copy them to the developer to help diagnose.	很抱歉，上次執行發生異常。下方包含錯誤堆疊與最近日誌，可複製給開發者協助排查。
+图标已更新	Icon updated	圖示已更新
+图标设置失败	Failed to set icon	圖示設定失敗
+已恢复默认图标	Default icon restored	已恢復預設圖示
+默认关闭；开启后切换页面时组件会自上而下弹跳入场，与电脑版一致。	Off by default. When enabled, components bounce in top-to-bottom on page switches, matching the desktop version.	預設關閉；開啟後切換頁面時元件會自上而下回彈入場，與電腦版一致。
+打开布局设置	Open layout settings	開啟佈局設定
+每个实例有独立布局，游戏中也可从菜单进入编辑；编辑后的配置下次启动游戏自动加载。	Each instance has its own layout. It can also be edited from the in-game menu; the saved layout loads automatically next launch.	每個實例有獨立佈局，遊戲中也可從選單進入編輯；編輯後的設定下次啟動遊戲自動載入。
+渲染器已切换	Renderer switched	渲染器已切換
+存储与后台	Storage & background	儲存與背景
+忽略电池优化	Ignore battery optimization	忽略電池最佳化
+允许启动器在后台继续完成下载与安装	Let the launcher finish downloads and installs in the background	允許啟動器在背景繼續完成下載與安裝
+已允许	Allowed	已允許
+未允许	Not allowed	未允許
+查看	View	檢視
+去允许	Allow	去允許
+下载与安装任务会在通知栏常驻，避免后台被系统回收	Downloads and installs stay in the notification bar so the system does not reclaim the launcher	下載與安裝任務會常駐通知列，避免背景被系統回收
+授权后返回本页会自动刷新；常驻通知可在「设置 → 系统 → 下载」中关闭。	Returning to this page refreshes the status; the ongoing notification can be disabled in Settings → System → Downloads.	授權後返回本頁會自動重新整理；常駐通知可在「設定 → 系統 → 下載」中關閉。
+下载任务常驻通知	Ongoing download notification	下載任務常駐通知
+有下载或安装任务时在通知栏保持一条通知，降低后台被系统回收的概率	Keep a notification while tasks run to reduce the chance of the background process being reclaimed	有下載或安裝任務時在通知列保持一則通知，降低背景被系統回收的機率
+A / 跳跃	A / Jump	A / 跳跃
+B / 潜行	B / Sneak	B / 潜行
+LB / 快捷栏	LB / Hotbar	LB / 快捷欄
+RB / 快捷栏	RB / Hotbar	RB / 快捷欄
+TCraft 崩溃信息	TCraft crash details	TCraft 崩潰信息
+X / 攻击	X / Attack	X / 攻擊
+Y / 使用	Y / Use	Y / 使用
+仅吸附相邻控件	Snap to adjacent controls only	僅吸附相邻控件
+关闭日志窗口	Close log window	關閉日誌窗口
+发送按键	Send key	發送按鍵
+可以复制下面的问题信息发给开发者，或返回启动器重试。	Copy the details below for the developer, or return to the launcher and retry.	可以複製下面的問題信息發給開發者，或返回啟動器重試。
+同时视图控制	Simultaneous view control	同时視圖控製
+启动参数丢失	Launch parameters missing	啟動参數丢失
+和平模式	Peaceful mode	和平模式
+多人游戏服务器列表	Multiplayer server list	多人游戲服務器列表
+导入布局	Imported layout	導入布局
+左 Shift	Left Shift	左 Shift
+已复制服务器地址	Server address copied	已複製服務器地址
+已重置手柄映射	Gamepad mapping reset	已重置手柄映射
+布局编辑	Layout editing	布局编輯
+建造	Build	建造
+强制分辨率	Force resolution	強製分辨率
+强制分辨率宽度	Force resolution width	強製分辨率寬度
+强制分辨率高度	Force resolution height	強製分辨率高度
+快捷输入文本管理	Quick input texts	快捷輸入文本管理
+性能模式	Performance mode	性能模式
+恢复高级选项默认	Reset advanced options	恢複高級選項默認
+战斗	Fight	戰鬥
+手势模式	Gesture mode	手势模式
+手柄按键绑定	Gamepad button binding	手柄按鍵绑定
+手柄输入模式	Gamepad input mode	手柄輸入模式
+抓取指针修饰键	Capture pointer modifier	抓取指針修饰鍵
+抓取指针热键	Capture pointer key	抓取指針热鍵
+指针偏移	Cursor offset	指針偏移
+撤销布局编辑	Undo layout edit	撤銷布局编輯
+日志窗口	Log window	日誌窗口
+时间设置为白天	Set time to day	时間設置為白天
+显示启动进度	Show launch progress	顯示啟動進度
+显示控件边界	Show control boundaries	顯示控件邊界
+显示游戏日志	Show game log	顯示游戲日誌
+暂无日志	No log yet	暫無日誌
+添加快捷文本	Add quick text	添加快捷文本
+游戏内高级选项	In-game advanced options	游戲內高級選項
+滑动	Slide	滑動
+滑动加速	Slide acceleration	滑動加速
+点击	Click	点擊
+物品栏宽度	Item bar width	物品欄寬度
+物品栏高度	Item bar height	物品欄高度
+物理鼠标模式	Physical mouse mode	物理鼠標模式
+禁用左手触摸	Disable left-hand touch	禁用左手觸摸
+禁用手势	Disable gestures	禁用手势
+窗口缩放	Window scale	窗口縮放
+给予 @s diamond 64	Give @s diamond 64	給予 @s diamond 64
+自动显示游戏日志	Auto show game log	自動顯示游戲日誌
+自动贴合	Auto fit	自動貼合
+贴合距离	Snap distance	貼合距離
+距离加速	Distance acceleration	距離加速
+跨组编辑	Cross-group editing	跨組编輯
+输入文本	Enter text	輸入文本
+输入法切换修饰键	IME toggle modifier	輸入法切换修饰鍵
+输入法切换热键	IME toggle key	輸入法切换热鍵
+输入法放大镜自动显示	Auto show input magnifier	輸入法放大镜自動顯示
+还没有保存服务器，可在实例设置的服务器分区添加。	No saved servers yet. Add one in the instance server section.	還沒有保存服務器，可在實例設置的服務器分區添加。
+这些选项在游戏内悬浮球菜单中也可即时调整。	These options can also be changed instantly from the in-game menu.	這些選項在游戲內懸浮球菜單中也可即时調整。
+重做布局编辑	Redo layout edit	重做布局编輯
+重置手柄映射	Reset gamepad mapping	重置手柄映射
+键盘	Keyboard	鍵盤
+隐藏全部控件	Hide all controls	隱藏全部控件
+默认配置	Default profile	默認配置
+鼠标偏移 X	Mouse offset X	鼠標偏移 X
+鼠标偏移 Y	Mouse offset Y	鼠標偏移 Y
+鼠标右键	Right mouse button	鼠標右鍵
+鼠标大小	Mouse size	鼠標大小
+鼠标左键	Left mouse button	鼠標左鍵
+鼠标移动模式	Mouse move mode	鼠標移動模式
+为不同游戏目录保存独立的配置档。	Keep separate profiles for different game directories.	為不同遊戲目錄保存獨立的配置檔。
+分享存档	Share world	分享存檔
+安装器执行失败	Installer failed	安装器執行失敗
+安装器执行完成	Installer finished	安装器執行完成
+已切换配置档	Profile switched	已切換配置檔
+已创建配置档	Profile created	已創建配置檔
+已同步到游戏内列表	Synced to in-game list	已同步到遊戲內列表
+已生成存档压缩包	World archive created	已生成存檔壓縮包
+新建配置档	New profile	新建配置檔
+无法打开所选文件	Cannot open the selected file	無法打開所選文件
+清空收藏夹	Clear favorites	清空收藏夾
+输入配置档名称	Enter profile name	輸入配置檔名稱
+运行本地安装器	Run local installer	運行本地安装器
+配置档	Profile	配置檔
+视图组	View group	視圖組
+控件样式	Control style	控件樣式
+圆角	Rounded	圓角
+圆形	Circle	圓形
+方形	Square	方形
+仅同组控件互相吸附	Snap only within the same group	僅同組控件互相吸附
+圆角、圆形或方形	Rounded, circle or square	圓角、圓形或方形
+布局元数据	Layout metadata	佈局元數據
+控件	Controls	控件
+检测到手柄。可在悬浮球「手柄」分类选择自动、鼠标或键盘输入模式。	Gamepad detected. Choose auto, mouse or keyboard input mode in the in-game menu.	檢測到手柄。可在懸浮球「手柄」分類選擇自動、鼠標或鍵盤輸入模式。
+全局布局（默认）	Global layout (default)	全域佈局（預設）
+在安装前，你需要明白，绝大多数整合包都是给电脑端制作的，所以当你尝试启动时会有极大概率出现崩溃或是其他问题，这往往不是在启动器层面上能解决的问题。所以你需要自己了解相关知识后尝试自己解决，或是寻求其他人帮忙（不要询问启动器开发者！）。	Before installing, note that the vast majority of modpacks are made for desktop. Crashes and other issues are very likely when launching on a phone, and they usually cannot be fixed at the launcher level. You will need to look into it yourself or ask the community (please do not ask the launcher developers).	在安裝前，你需要明白，絕大多數整合包都是給電腦端製作的，所以當你嘗試啟動時會有極大概率出現崩潰或是其他問題，這往往不是在啟動器層面上能解決的問題。所以你需要自己瞭解相關知識後嘗試自己解決，或是尋求其他人幫忙（不要詢問啟動器開發者！）。
+来源：	Source: 	來源：
+简介：	About: 	簡介：
+压缩包损坏或读取失败	Archive is corrupt or cannot be read	壓縮包損壞或讀取失敗
+整合包清单 JSON 损坏	Modpack manifest JSON is malformed	整合包清單 JSON 損壞
+整合包清单文件过大	Modpack manifest file is too large	整合包清單檔案過大
+注意	Notice	注意
+社区作者	Community author	社群作者
+解析整合包	Parsing modpack	解析整合包
+读取整合包时出错	Failed to read modpack	讀取整合包時出錯
+无法完成安装。	Cannot finish the installation.	無法完成安裝。
+插件无法加载	Plugin cannot be loaded	外掛無法載入
+其他格式（移动端保留）	Other formats (mobile only)	其他格式（行動端保留）
+安卓端会把当前启动器安装包 TCraftLauncher.apk 一起打包。	On Android the installed TCraftLauncher.apk is packed with the modpack.	安卓端會把目前啟動器安裝包 TCraftLauncher.apk 一起打包。
+导出内容列表：从配置文件中读取	Content list: read from the config file	匯出內容清單：從設定檔讀取
+配置文件为空	The config file is empty	設定檔為空
+配置文件已保存	Config file saved	設定檔已儲存
+虚拟键盘	Virtual keyboard	虛擬鍵盤
+属性	Properties	屬性
+复制控件	Duplicate control	複製控制項
+编辑工具	Edit tools	編輯工具
+没有可撤销的操作	Nothing to undo	沒有可復原的操作
+没有可重做的操作	Nothing to redo	沒有可重做的操作
+控件操作	Control actions	控制項操作
+拖动悬浮球	Drag the orb	拖動懸浮球
+长按控件可编辑或删除	Long-press a control to edit or delete it	長按控制項可編輯或刪除
+位置 X	Position X	位置 X
+位置 Y	Position Y	位置 Y
+全屏编辑布局	Full-screen layout editor	全螢幕編輯版面
+撤销	Undo	復原
+网格	Grid	網格
+选中	Selected	已選取
+重做	Redo	重做
+全局默认布局，所有未单独设置的实例都使用它	Global default layout, used by every instance without its own binding	全域預設版面，供所有未單獨設定的實例使用
+删除布局	Delete layout	刪除版面
+失败原因	Failure reason	失敗原因
+已删除布局	Layout deleted	已刪除版面
+已复制布局	Layout duplicated	已複製版面
+已导入布局	Layout imported	已匯入版面
+已导出布局	Layout exported	已匯出版面
+已新建布局	Layout created	已新建版面
+布局不存在	Layout does not exist	版面不存在
+布局文件格式不正确	Invalid layout file format	版面檔案格式不正確
+布局方案	Layout schemes	版面方案
+常见原因：Java 版本与游戏版本不匹配、内存分配过大被系统回收、渲染器与设备 GPU 不匹配、模组依赖不完整。	Common causes: Java version mismatch, memory allocation too large, renderer incompatible with the GPU, or missing mod dependencies.	常見原因：Java 版本與遊戲版本不符、記憶體配置過大被系統回收、渲染器與 GPU 不相容、模組依賴不完整。
+当前方案	Current scheme	目前方案
+新布局	New layout	新版面
+新建布局	Create layout	新建版面
+游戏会话	Game session	遊戲工作階段
+游戏运行中	Game is running	遊戲執行中
+点击下载安装器	Tap to download the installer	點擊下載安裝器
+点此返回游戏	Tap here to return to the game	點此返回遊戲
+管理多套具名布局并绑定到当前实例；编辑后可即时保存，下次启动游戏生效。	Manage named layouts and bind one to this instance; edits save immediately and apply on next launch.	管理多套具名版面並綁定到目前實例；編輯後立即儲存，下次啟動遊戲生效。
+至少保留一套布局	Keep at least one layout	至少保留一套版面
+该实例启动游戏时使用的布局	Layout used when launching this instance	此實例啟動遊戲時使用的版面
+请在下方下载安装器	Download the installer below	請在下方下載安裝器
+输入布局名称	Enter layout name	輸入版面名稱
+输入新名称	Enter a new name	輸入新名稱
+重命名布局	Rename layout	重新命名版面
+最后停留阶段	Last reached stage	最後停留階段
+移动样式	Movement style	移動樣式
+切换移动样式	Switch movement style	切換移動樣式
+请先选中摇杆或方向键	Select a joystick or direction pad first	請先選取搖桿或方向鍵
+切换手势模式	Switch gesture mode	切換手勢模式
+当前手势模式：建造	Gesture mode: Build	手勢模式：建造
+当前手势模式：战斗	Gesture mode: Fight	手勢模式：戰鬥
+短按与长按屏幕可代替左右键：建造模式短按右键、长按左键；战斗模式短按左键、长按右键。	Tap or hold the screen instead of the mouse buttons: Build taps right-click and holds left-click; Fight taps left-click and holds right-click.	輕按或長按螢幕可代替左右鍵：建造模式輕按右鍵、長按左鍵；戰鬥模式輕按左鍵、長按右鍵。
+隐藏悬浮球	Hide floating button	隱藏懸浮球
+检测到外接键鼠时自动隐藏控件	Auto-hide controls with external keyboard/mouse	檢測到外接鍵鼠時自動隱藏控件
+检测到外接键鼠，已隐藏触控控件	External keyboard/mouse detected, touch controls hidden	檢測到外接鍵鼠，已隱藏觸控控件
+悬浮球已隐藏，按音量键唤回菜单	Floating button hidden, press a volume key to reopen the menu	懸浮球已隱藏，按音量鍵喚回菜單
+外接键鼠	External keyboard/mouse	外接鍵鼠

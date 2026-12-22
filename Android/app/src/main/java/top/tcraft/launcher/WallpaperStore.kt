@@ -12,8 +12,6 @@ object WallpaperStore {
     var version by mutableIntStateOf(0)
         private set
 
-    // Remote wallpaper entries are fetched through the shared Downloader;
-    // files under 6 MB stay on a single connection.
     suspend fun downloadRemote(url: String, target: File, isCancelled: () -> Boolean = { false }) {
         target.parentFile?.mkdirs()
         Downloader.fetch(
@@ -50,6 +48,7 @@ object WallpaperStore {
             FileOutputStream(target).use { output -> input.copyTo(output) }
         } ?: throw IllegalStateException("无法读取图片")
         LauncherPrefs.setSetting("UiWallpaperFile", target.name)
+        VideoWallpaperStore.clear()
         version++
         target
     }

@@ -11,7 +11,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        CrashReporter.install(this)
         val exited = intent.getStringExtra(GameLauncher.EXTRA_GAME_EXIT)
         if (!exited.isNullOrBlank()) {
             GameLauncher.onGameExit(exited)
@@ -26,8 +25,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Instance list and selection must be settled before the root composes;
-    // a background init could race the startup coroutine and drop the shortcut pick
+    // Instance list and selection must be settled before the root composes.
     private fun handleInstanceShortcut(intent: android.content.Intent) {
         val name = intent.getStringExtra(InstanceShortcut.EXTRA_INSTANCE) ?: return
         InstanceStore.init(applicationContext)
@@ -61,8 +59,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        LauncherPrefs.syncFromDisk()
         GameLauncher.refreshRunning(applicationContext)
         if (LauncherPrefs.isReady()) WindowMode.apply(this)
+        CrashReporter.checkPending(applicationContext)
     }
 
     override fun onTrimMemory(level: Int) {
@@ -72,7 +72,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         TerracottaController.clearPending()
-        // A clean finish removes the watchdog; a crash or kill leaves it for the next launch.
         if (!isChangingConfigurations) CrashReporter.markCleanExit(this)
         super.onDestroy()
     }

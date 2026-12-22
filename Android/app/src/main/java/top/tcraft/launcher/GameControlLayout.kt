@@ -16,20 +16,22 @@ data class GameControlItem(
     var chat: Boolean = false,
     var command: Boolean = false,
     var joystick: Boolean = false,
+    var keyboard: Boolean = false,
+    var directionStyle: Int = 0,
     var repeat: Boolean = false,
     var opacity: Float = 1f,
     var x: Float = 0.5f,
     var y: Float = 0.5f,
     var size: Float = 1f,
-    var visible: Boolean = true
+    var visible: Boolean = true,
+    var group: String = "默认",
+    var style: Int = 0
 ) {
     val isMouse: Boolean get() = mouseButton >= 0
     val isVirtual: Boolean get() = chat || command || joystick
 }
 
 
-// A named, reusable control scheme. Mirrors FCL Controller: id/name/version/description
-// plus the control items. Schemes are stored one JSON file per id under controls/schemes/.
 data class ControlScheme(
     var id: String = UUID.randomUUID().toString(),
     var name: String = "",
@@ -38,8 +40,6 @@ data class ControlScheme(
     var items: MutableList<GameControlItem> = mutableListOf()
 )
 
-// Named scheme library shared by all instances. Each instance picks one scheme by id
-// through InstanceConfig.controlScheme(); the game loads that scheme at startup.
 object ControlSchemeStore {
     private const val SCHEME_VERSION = 1
     private const val DEFAULT_ID = "default"
@@ -74,12 +74,16 @@ object ControlSchemeStore {
                             chat = item.optBoolean("chat", false),
                             command = item.optBoolean("command", false),
                             joystick = item.optBoolean("joystick", false),
+                            keyboard = item.optBoolean("keyboard", false),
+                            directionStyle = item.optInt("directionStyle", 0).coerceIn(0, 1),
                             repeat = item.optBoolean("repeat", false),
                             opacity = item.optDouble("opacity", 1.0).toFloat().coerceIn(0.3f, 1f),
                             x = item.optDouble("x", 0.5).toFloat().coerceIn(0.03f, 0.97f),
                             y = item.optDouble("y", 0.5).toFloat().coerceIn(0.03f, 0.97f),
                             size = item.optDouble("size", 1.0).toFloat().coerceIn(0.6f, 1.8f),
-                            visible = item.optBoolean("visible", true)
+                            visible = item.optBoolean("visible", true),
+                            group = item.optString("group").ifBlank { "默认" },
+                            style = item.optInt("style").coerceIn(0, 2)
                         )
                     )
                 }
@@ -125,12 +129,16 @@ object ControlSchemeStore {
                         chat = item.optBoolean("chat", false),
                         command = item.optBoolean("command", false),
                         joystick = item.optBoolean("joystick", false),
+                        keyboard = item.optBoolean("keyboard", false),
+                        directionStyle = item.optInt("directionStyle", 0).coerceIn(0, 1),
                         repeat = item.optBoolean("repeat", false),
                         opacity = item.optDouble("opacity", 1.0).toFloat().coerceIn(0.3f, 1f),
                         x = item.optDouble("x", 0.5).toFloat().coerceIn(0.03f, 0.97f),
                         y = item.optDouble("y", 0.5).toFloat().coerceIn(0.05f, 0.95f),
                         size = item.optDouble("size", 1.0).toFloat().coerceIn(0.6f, 1.8f),
-                        visible = item.optBoolean("visible", true)
+                        visible = item.optBoolean("visible", true),
+                        group = item.optString("group").ifBlank { "默认" },
+                        style = item.optInt("style").coerceIn(0, 2)
                     )
                 )
             }
@@ -165,12 +173,16 @@ object ControlSchemeStore {
                         .put("chat", item.chat)
                         .put("command", item.command)
                         .put("joystick", item.joystick)
+                        .put("keyboard", item.keyboard)
+                        .put("directionStyle", item.directionStyle)
                         .put("repeat", item.repeat)
                         .put("opacity", item.opacity)
                         .put("x", item.x)
                         .put("y", item.y)
                         .put("size", item.size)
                         .put("visible", item.visible)
+                        .put("group", item.group)
+                        .put("style", item.style)
                 )
             }
             root.put("items", array)
@@ -185,6 +197,8 @@ object ControlSchemeStore {
             }
         }
     }
+
+    fun fileId(id: String): String = safe(id)
 
     fun duplicate(context: Context, id: String): ControlScheme? {
         val source = load(context, id) ?: return null
@@ -222,6 +236,8 @@ object ControlSchemeStore {
                     .put("chat", item.chat)
                     .put("command", item.command)
                     .put("joystick", item.joystick)
+                    .put("keyboard", item.keyboard)
+                    .put("directionStyle", item.directionStyle)
                     .put("repeat", item.repeat)
                     .put("opacity", item.opacity)
                     .put("x", item.x)
@@ -249,6 +265,8 @@ object ControlSchemeStore {
                     chat = item.optBoolean("chat", false),
                     command = item.optBoolean("command", false),
                     joystick = item.optBoolean("joystick", false),
+                    keyboard = item.optBoolean("keyboard", false),
+                    directionStyle = item.optInt("directionStyle", 0).coerceIn(0, 1),
                     repeat = item.optBoolean("repeat", false),
                     opacity = item.optDouble("opacity", 1.0).toFloat().coerceIn(0.3f, 1f),
                     x = item.optDouble("x", 0.5).toFloat().coerceIn(0.03f, 0.97f),
@@ -269,7 +287,6 @@ object ControlSchemeStore {
         scheme
     }.getOrNull()
 
-    // Global default scheme, used by every instance that has not chosen a dedicated one.
     fun globalId(context: Context): String {
         val file = File(dir(context), GLOBAL_FILE)
         val id = runCatching { if (file.isFile) file.readText().trim() else "" }.getOrDefault("")
@@ -283,7 +300,6 @@ object ControlSchemeStore {
         runCatching { File(dir(context), GLOBAL_FILE).writeText(id.trim()) }
     }
 
-    // Resolve the effective scheme for an instance: dedicated binding, or the global default.
     fun resolveId(context: Context, instanceName: String): String {
         val bound = InstanceConfig.controlScheme(instanceName)
         if (bound == FOLLOW_GLOBAL) return globalId(context)
@@ -291,7 +307,6 @@ object ControlSchemeStore {
         return globalId(context)
     }
 
-    // Migrate the old per-instance layout file into a named scheme exactly once.
     fun migrateLegacy(context: Context, instanceName: String): ControlScheme? {
         val legacy = ControlLayoutStore.file(context, instanceName)
         if (!legacy.isFile) return null
@@ -333,6 +348,8 @@ object ControlLayoutStore {
                         chat = item.optBoolean("chat", false),
                         command = item.optBoolean("command", false),
                         joystick = item.optBoolean("joystick", false),
+                        keyboard = item.optBoolean("keyboard", false),
+                        directionStyle = item.optInt("directionStyle", 0).coerceIn(0, 1),
                         repeat = item.optBoolean("repeat", false),
                         opacity = item.optDouble("opacity", 1.0).toFloat().coerceIn(0.3f, 1f),
                         x = item.optDouble("x", 0.5).toFloat().coerceIn(0.03f, 0.97f),
@@ -361,6 +378,8 @@ object ControlLayoutStore {
                         .put("chat", item.chat)
                         .put("command", item.command)
                         .put("joystick", item.joystick)
+                        .put("keyboard", item.keyboard)
+                        .put("directionStyle", item.directionStyle)
                         .put("repeat", item.repeat)
                         .put("opacity", item.opacity)
                         .put("x", item.x)
@@ -381,41 +400,47 @@ object ControlLayoutStore {
         }
     }
 
-    fun defaults(): MutableList<GameControlItem> {
+    private fun legacyDefaults(): MutableList<GameControlItem> {
         val list = mutableListOf<GameControlItem>()
-        // Movement joystick, lower-left
         list.add(GameControlItem(label = "移动", joystick = true, x = 0.15f, y = 0.80f, size = 1.45f))
-        // Upper-left function column
         list.add(GameControlItem(label = "背包", keyCode = KeyEvent.KEYCODE_E, x = 0.07f, y = 0.15f))
         list.add(GameControlItem(label = "丢弃", keyCode = KeyEvent.KEYCODE_Q, x = 0.07f, y = 0.28f))
         list.add(GameControlItem(label = "副手", keyCode = KeyEvent.KEYCODE_F, x = 0.07f, y = 0.41f))
         list.add(GameControlItem(label = "聊天", chat = true, x = 0.07f, y = 0.54f))
         list.add(GameControlItem(label = "命令", command = true, x = 0.07f, y = 0.67f))
-        // Top strip, right side, away from the draggable menu ball
         list.add(GameControlItem(label = "Esc", keyCode = KeyEvent.KEYCODE_ESCAPE, x = 0.93f, y = 0.10f, size = 0.82f))
         list.add(GameControlItem(label = "视角", keyCode = KeyEvent.KEYCODE_F5, x = 0.84f, y = 0.10f, size = 0.82f))
         list.add(GameControlItem(label = "调试", keyCode = KeyEvent.KEYCODE_F3, x = 0.75f, y = 0.10f, size = 0.82f))
         list.add(GameControlItem(label = "隐藏", keyCode = KeyEvent.KEYCODE_F1, x = 0.66f, y = 0.10f, size = 0.82f))
         list.add(GameControlItem(label = "截图", keyCode = KeyEvent.KEYCODE_F2, x = 0.57f, y = 0.10f, size = 0.82f))
         list.add(GameControlItem(label = "全屏", keyCode = KeyEvent.KEYCODE_F11, x = 0.48f, y = 0.10f, size = 0.82f))
-        // Right action cluster
         list.add(GameControlItem(label = "攻击", mouseButton = 0, repeat = true, x = 0.86f, y = 0.60f, size = 1.15f))
         list.add(GameControlItem(label = "使用", mouseButton = 1, x = 0.72f, y = 0.55f, size = 1.05f))
         list.add(GameControlItem(label = "跳跃", keyCode = KeyEvent.KEYCODE_SPACE, x = 0.88f, y = 0.78f, size = 1.12f))
         list.add(GameControlItem(label = "潜行", keyCode = KeyEvent.KEYCODE_SHIFT_LEFT, x = 0.72f, y = 0.84f))
         list.add(GameControlItem(label = "疾跑", keyCode = KeyEvent.KEYCODE_CTRL_LEFT, x = 0.60f, y = 0.84f))
-        // Hotbar slots 1-9 along the bottom center
         for (slot in 1..9) {
-            list.add(
-                GameControlItem(
-                    label = slot.toString(),
-                    keyCode = KeyEvent.KEYCODE_0 + slot,
-                    x = 0.28f + (slot - 1) * 0.035f,
-                    y = 0.94f,
-                    size = 0.72f
-                )
-            )
+            list.add(GameControlItem(label = slot.toString(), keyCode = KeyEvent.KEYCODE_0 + slot,
+                x = 0.28f + (slot - 1) * 0.035f, y = 0.94f, size = 0.72f))
         }
+        return list
+    }
+
+    fun simplifyLegacy(items: List<GameControlItem>): MutableList<GameControlItem> {
+        val legacy = legacyDefaults()
+        val untouched = items.size == legacy.size && items.indices.all { i ->
+            val a = items[i]; val b = legacy[i]
+            a.label == b.label && a.x == b.x && a.y == b.y && a.size == b.size
+        }
+        return if (untouched) defaults() else items.toMutableList()
+    }
+
+    fun defaults(): MutableList<GameControlItem> {
+        val list = mutableListOf<GameControlItem>()
+        list.add(GameControlItem(label = "移动", joystick = true, x = 0.15f, y = 0.80f, size = 1.45f))
+        list.add(GameControlItem(label = "攻击", mouseButton = 0, repeat = true, x = 0.86f, y = 0.60f, size = 1.15f))
+        list.add(GameControlItem(label = "使用", mouseButton = 1, x = 0.72f, y = 0.55f, size = 1.05f))
+        list.add(GameControlItem(label = "Esc", keyCode = KeyEvent.KEYCODE_ESCAPE, x = 0.93f, y = 0.10f, size = 0.82f))
         return list
     }
 }

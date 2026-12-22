@@ -6,14 +6,22 @@ import android.os.Process
 class LauncherApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        // Process start is the earliest safe point: crashes before the activity exists
-        // still leave a report, and the watchdog marks this launch as unfinished.
+        // Process start is the earliest safe point for crash reports.
         AppLog.init(this)
         CrashReporter.install(this)
-        if (isMainProcess()) CrashReporter.markLaunch(this)
+        if (isMainProcess()) {
+            CrashReporter.markLaunch(this)
+        }
+        Thread({ Lang.warmUp(this) }, "tcl-lang-warmup").apply {
+            isDaemon = true
+            start()
+        }
     }
 
     private fun isMainProcess(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            return android.app.Application.getProcessName() == packageName
+        }
         val pid = Process.myPid()
         val manager = getSystemService(ACTIVITY_SERVICE) as? android.app.ActivityManager
         val name = manager?.runningAppProcesses?.firstOrNull { it.pid == pid }?.processName

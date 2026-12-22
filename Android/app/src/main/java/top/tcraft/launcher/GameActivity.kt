@@ -2,7 +2,6 @@ package top.tcraft.launcher
 
 import android.app.Activity
 import android.app.ActivityManager
-import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
@@ -20,6 +19,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.provider.MediaStore
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.PixelCopy
@@ -31,10 +31,11 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
 import android.widget.FrameLayout
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.compose.ui.graphics.toArgb
+import top.tcraft.launcher.ui.theme.TclColors
 import com.tungsten.fclauncher.bridge.FCLBridge
 import com.tungsten.fclauncher.keycodes.AndroidKeycodeMap
 import com.tungsten.fclauncher.keycodes.FCLKeycodes
@@ -45,18 +46,27 @@ import java.io.File
 import java.io.FileOutputStream
 
 class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listener {
+    private var lastLetterboxWidth = -1
+    private var lastLetterboxHeight = -1
+
     private lateinit var surfaceView: SurfaceView
     private lateinit var controlView: GameControlView
+    private lateinit var keyboardInput: android.widget.EditText
+    private var keyboardShown = false
     private lateinit var launchOverlay: GameLaunchOverlay
     private lateinit var root: FrameLayout
-    private lateinit var menuView: GameMenuView
+    private var menuView: GameMenuView? = null
+    private var unregisterExternalInput: (() -> Unit)? = null
     private lateinit var gamepad: GamepadHandler
+    private lateinit var gyro: GyroInput
     private var editBar: View? = null
+    private var logWindow: LogWindow? = null
     private var performanceView: TextView? = null
     private var performanceVisible = false
     private var mouseGrabbed = false
     private var gamepadWanted = true
     private var lookSensitivity = 1f
+    private var cursorSensitivity = 1f
     private val overlayHandler = Handler(Looper.getMainLooper())
     private val screenshotThread = HandlerThread("tcraft-screenshot").apply { start() }
     private val screenshotHandler = Handler(screenshotThread.looper)
@@ -92,9 +102,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     }
     private val launchStageTick3 = Runnable {
         if (launchOverlay.visibility == View.VISIBLE) {
-            menuView.visibility = View.VISIBLE
-            menuView.setGameInfo(instance.version, RendererPolicy.label(spec.renderer))
-            menuView.setGamepadConnected(gamepad.hasGamepad(this@GameActivity))
+            revealMenu()
             launchOverlay.setStage(Lang.translate("启动时间较长，可点右下角按钮查看日志或退出"))
         }
     }
@@ -104,8 +112,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     private lateinit var instance: Instance
     private var fullscreen = true
     private var launchVisibility = 5
-    private var errorDialog: AlertDialog? = null
-    private val dialogs = mutableListOf<AlertDialog>()
+    private var errorDialog: TclGameDialog? = null
+    private val dialogs = mutableListOf<TclGameDialog>()
     private val killRunnable = Runnable {
         android.os.Process.killProcess(android.os.Process.myPid())
     }
@@ -117,6 +125,19 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
 
         override fun onEditControls() {
             enterControlEdit()
+        }
+
+        override fun onResetControls() {
+            controlView.resetLayout()
+            controlView.save()
+        }
+
+        override fun onCommandInput() {
+            this@GameActivity.onCommand()
+        }
+
+        override fun onOverlaySettingChanged(key: String) {
+            applyOverlaySetting(key)
         }
 
         override fun onChat() {
@@ -135,13 +156,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         override fun onToggleMouse(): Boolean {
             mouseGrabbed = !CallbackBridge.isGrabbing()
             CallbackBridge.nativeSetGrabbing(mouseGrabbed)
-            menuView.setMouseGrabbed(mouseGrabbed)
+            menuView?.setMouseGrabbed(mouseGrabbed)
             return mouseGrabbed
         }
 
         override fun onToggleGamepad(): Boolean {
             gamepadWanted = !gamepadWanted
-            gamepad.enabled = gamepadWanted && !menuView.isMenuOpen()
+            gamepad.enabled = gamepadWanted && menuView?.isMenuOpen() != true
             return gamepadWanted
         }
 
@@ -175,14 +196,23 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             if (::gamepad.isInitialized) gamepad.enabled = gamepadWanted && !open
             if (::controlView.isInitialized) controlView.inputEnabled = !open
             if (open && ::gamepad.isInitialized) {
-                gamepad.refreshSettings()
-                menuView.setGamepadConnected(gamepad.hasGamepad(this@GameActivity))
-                menuView.setTouchControlsVisible(controlView.controlsVisible)
-                menuView.setCrashAvailable(GameErrorReporter.latestReport(this@GameActivity, instance) != null)
+                gamepad.refreshSettings(this@GameActivity)
+                menuView?.setGamepadConnected(gamepad.hasGamepad(this@GameActivity))
+                menuView?.setTouchControlsVisible(controlView.controlsVisible)
+                menuView?.setCrashAvailable(GameErrorReporter.latestReport(this@GameActivity, instance) != null)
             }
         }
 
+        private fun linkFeatureReady(): Boolean {
+            if (LinkFeature.enabled(this@GameActivity)) return true
+            top.tcraft.launcher.terracotta.TerracottaController.reportError(
+                top.tcraft.launcher.Lang.translate("请先在启动器「联机」页完成合规确认并启用联机功能")
+            )
+            return false
+        }
+
         override fun onHostRoom(): Boolean {
+            if (!linkFeatureReady()) return false
             val playerName = AccountStore.current?.name ?: "TCraftPlayer"
             val controller = top.tcraft.launcher.terracotta.TerracottaController
             if (!controller.initialized) return false
@@ -191,12 +221,110 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         }
 
         override fun onJoinRoom(code: String): Boolean {
+            if (!linkFeatureReady()) return false
             val playerName = AccountStore.current?.name ?: "TCraftPlayer"
             return top.tcraft.launcher.terracotta.TerracottaController.beginGuest(this@GameActivity, code, playerName)
         }
 
         override fun onLeaveRoom() {
             top.tcraft.launcher.terracotta.TerracottaController.stop(this@GameActivity)
+        }
+
+        override fun onQuickInputManage() {
+            showQuickInputManager()
+        }
+
+        override fun onSendKey() {
+            showSendKeyDialog()
+        }
+
+        override fun onServerList() {
+            showServerListDialog()
+        }
+
+        override fun onUndoEdit() {
+            if (::controlView.isInitialized) controlView.undo()
+        }
+
+        override fun onRedoEdit() {
+            if (::controlView.isInitialized) controlView.redo()
+        }
+
+        override fun onGamepadBinding() {
+            showGamepadBindingDialog()
+        }
+
+        override fun onGamepadResetMapper() {
+            GamepadMapper.reset(this@GameActivity)
+            if (::gamepad.isInitialized) gamepad.refreshSettings(this@GameActivity)
+            android.widget.Toast.makeText(this@GameActivity, Lang.translate("已重置手柄映射"), android.widget.Toast.LENGTH_SHORT).show()
+        }
+
+        override fun onLogWindow() {
+            val next = !GameMenuOptions.bool(this@GameActivity, GameMenuOptions.SHOW_LOG)
+            GameMenuOptions.set(this@GameActivity, GameMenuOptions.SHOW_LOG, next)
+            syncLogWindow()
+        }
+    }
+
+    private fun ensureMenu(): GameMenuView {
+        menuView?.let { return it }
+        val view = GameMenuView(this).apply {
+            listener = menuListener
+            visibility = View.INVISIBLE
+        }
+        view.setFullscreen(fullscreen)
+        view.setPerformanceVisible(performanceVisible)
+        if (::root.isInitialized) root.addView(view, FrameLayout.LayoutParams(-1, -1))
+        view.setGamepadConnected(gamepad.hasGamepad(this))
+        view.setTouchControlsVisible(controlView.controlsVisible)
+        view.setCrashAvailable(GameErrorReporter.latestReport(this, instance) != null)
+        menuView = view
+        return view
+    }
+
+    // Failure UI lives in :crash so it survives a :game process kill.
+    private fun showCrashActivity(code: Int, stage: String) {
+        LaunchTrace.mark(this, "crash-page", stage)
+        runCatching {
+            if (::instance.isInitialized) GameLauncher.nativeExited(this, instance, code)
+        }
+        runCatching { GameRunState.clear(this) }
+        GameCrashActivity.start(this, code, stage, if (::spec.isInitialized) spec.logPath else "")
+        exitProcessSoon()
+    }
+
+    private fun revealGameSurface() {
+        if (controlView.visibility == View.VISIBLE) return
+        LaunchTrace.mark(this, "reveal-surface")
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
+        surfaceView.alpha = 1f
+        controlView.visibility = View.VISIBLE
+        syncLogWindow()
+    }
+
+    private fun revealMenu() {
+        val view = ensureMenu()
+        view.visibility = View.VISIBLE
+        view.setGameInfo(instance.version, RendererPolicy.label(spec.renderer))
+        view.setMouseGrabbed(CallbackBridge.isGrabbing())
+        view.setGamepadConnected(gamepad.hasGamepad(this))
+        startExternalInputWatch()
+    }
+
+    private fun startExternalInputWatch() {
+        if (unregisterExternalInput != null) return
+        var lastHidden = false
+        unregisterExternalInput = ExternalInputDetector.register(this) { state ->
+            val wanted = state.present && GameMenuOptions.bool(this, GameMenuOptions.AUTO_HIDE_EXTERNAL, true)
+            if (::controlView.isInitialized) controlView.setExternalAutoHide(wanted)
+            if (wanted != lastHidden) {
+                lastHidden = wanted
+                if (wanted) {
+                    val label = state.names.firstOrNull().orEmpty().ifBlank { "外接键鼠" }
+                    showToast(Lang.translate("检测到外接键鼠，已隐藏触控控件") + " · " + label)
+                }
+            }
         }
     }
 
@@ -208,18 +336,45 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        LaunchTrace.begin(this)
+        LaunchTrace.mark(this, "onCreate")
+
+        // First frame carries only the launch panel.
+        root = FrameLayout(this)
+        launchOverlay = GameLaunchOverlay(this)
+        root.addView(launchOverlay, FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
+        LaunchTrace.mark(this, "content-set")
+        launchOverlay.showPanel()
+        LaunchTrace.mark(this, "panel-shown")
+        launchOverlay.post {
+            val error = runCatching { initializeAfterFirstFrame() }.exceptionOrNull()
+            if (error != null) {
+                LaunchTrace.mark(this, "post-first-frame-error", error.stackTraceToString().take(400))
+                showCrashActivity(-1, "游戏界面初始化失败：${error.message ?: error.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun initializeAfterFirstFrame() {
+        LaunchTrace.mark(this, "post-first-frame")
         LauncherPrefs.init(this)
         Lang.reloadFromPrefs()
         AccountStore.init(this)
         lookSensitivity = (LauncherPrefs.settingInt("LaunchLookSensitivity", 100).coerceIn(25, 300)) / 100f
+        cursorSensitivity = (LauncherPrefs.settingInt("LaunchCursorSensitivity", 100).coerceIn(25, 300)) / 100f
         InstanceConfig.init(this)
-        HistoryStore.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        applyOverlaySetting("LaunchSoftKeyAdjust")
+        applyOverlaySetting("LaunchMaxRefreshRate")
 
         val payload = intent.getStringExtra(EXTRA_LAUNCH_FILE)
             ?.let { LaunchPayload.read(this, it) }
@@ -258,6 +413,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
                 javaMajor = intent.getIntExtra(EXTRA_JAVA_MAJOR, 21)
             )
         }
+        LaunchTrace.setSession(
+            this, instance.name, instance.version,
+            RendererPolicy.label(spec.renderer), spec.logPath
+        )
+        LaunchTrace.mark(this, "payload", "${if (payload != null) "file" else "extras"}")
         val custom = InstanceConfig.customInfo(instance.name)
             .ifBlank { LauncherPrefs.settingString("LaunchCustomInfo", "TCL").trim() }
         val gameTitle = InstanceConfig.windowTitle(instance.name)
@@ -265,49 +425,59 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         val taskTitle = listOf(gameTitle, custom).filter { it.isNotBlank() }.joinToString(" · ")
             .ifBlank { "Minecraft" }
         setTitle(taskTitle)
+        @Suppress("DEPRECATION")
         setTaskDescription(ActivityManager.TaskDescription(taskTitle))
         if (instance.name.isBlank() || spec.javaPath.isBlank()) {
-            setContentView(TextView(this).apply {
-                text = Lang.translate("启动参数丢失，请返回启动器重试")
-                setTextColor(android.graphics.Color.WHITE)
-                textSize = 18f
-                gravity = Gravity.CENTER
-            })
-            GameRunState.clear(this)
-            finish()
+            showCrashActivity(-1, "启动参数丢失")
             return
         }
         GameRunState.mark(this, instance.name)
+        GameSessionService.start(this)
+        LaunchTrace.mark(this, "game-service")
 
-        root = FrameLayout(this)
         surfaceView = SurfaceView(this)
         surfaceView.holder.setFormat(android.graphics.PixelFormat.RGBA_8888)
         surfaceView.holder.addCallback(this)
+        // The surface must exist for surfaceCreated to fire.
+        surfaceView.alpha = 0f
         controlView = GameControlView(this).apply {
             listener = this@GameActivity
+            visibility = View.INVISIBLE
             setBackgroundColor(Color.TRANSPARENT)
             bind(instance.name)
             alpha = (LauncherPrefs.settingInt("LaunchTouchOpacity", 100).coerceIn(30, 100)) / 100f
         }
-        menuView = GameMenuView(this).apply {
-            listener = menuListener
-            visibility = View.INVISIBLE
-        }
+        gyro = GyroInput(
+            this,
+            isGrabbing = { CallbackBridge.isGrabbing() },
+            onDelta = { dx, dy -> FCLBridge.pushEventLookDelta(dx, dy) }
+        )
+        gyro.apply()
         gamepad = GamepadHandler()
-        launchOverlay = GameLaunchOverlay(this).apply {
-            bind(instance.name)
-            onCancel = { finishGame() }
+        launchOverlay.bind(instance.name)
+        launchOverlay.onCancel = { finishGame() }
+        launchOverlay.onForceReveal = {
+            LaunchTrace.mark(this@GameActivity, "force-reveal")
+            NativeGameLauncher.markGameStarted()
+            revealGameSurface()
+            revealMenu()
         }
-        root.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
-        root.addView(controlView, FrameLayout.LayoutParams(-1, -1))
-        root.addView(launchOverlay, FrameLayout.LayoutParams(-1, -1))
-        root.addView(menuView, FrameLayout.LayoutParams(-1, -1))
-        setContentView(root)
-        launchOverlay.showPanel()
-        menuView.setGamepadConnected(gamepad.hasGamepad(this))
-        menuView.setTouchControlsVisible(controlView.controlsVisible)
-        menuView.setCrashAvailable(GameErrorReporter.latestReport(this, instance) != null)
+        root.addView(surfaceView, 0, FrameLayout.LayoutParams(-1, -1))
+        root.addView(controlView, 1, FrameLayout.LayoutParams(-1, -1))
+        LaunchTrace.mark(this, "views-ready")
+        root.viewTreeObserver.addOnGlobalLayoutListener {
+            val w = root.width
+            val h = root.height
+            if (FCLBridge.FORCE_RESOLUTION && w > 0 &&
+                (w != lastLetterboxWidth || h != lastLetterboxHeight)
+            ) {
+                applyForceResolutionLayout()
+            }
+        }
+        GameMenuOptions.KEYS.forEach { applyMenuOption(it) }
+        setPerformanceVisible(LauncherPrefs.settingBool("LaunchShowPerformance", false))
         applyFullscreen()
+        launchOverlay.post { showGamepadModePromptIfNeeded() }
         if (fullscreen) hideSystemBars()
     }
 
@@ -317,62 +487,44 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             return
         }
         launchOverlay.setStage(Lang.translate("正在加载游戏核心"), 0.08f)
+        LaunchTrace.mark(this, "surface-created")
         try {
             NativeGameLauncher.start(
                 this,
                 holder.surface,
                 spec,
                 onExit = { code ->
+                    LaunchTrace.mark(this, "onExit", "code=$code started=${NativeGameLauncher.gameStarted}")
                     GameLauncher.nativeExited(this, instance, code)
                     GameRunState.clear(this)
-                    if (code == 0) {
+                    if (code == 0 && NativeGameLauncher.gameStarted) {
+                        LaunchTrace.end(this, "游戏正常退出")
                         launchOverlay.hideNow()
                         showToast("游戏已退出")
                         reopenLauncherIfNeeded()
                         exitProcessSoon()
-                    } else {
+                    } else if (code != 0) {
                         launchOverlay.markFailure(Lang.translate("游戏进程异常退出"))
-                        showGameError(
-                            buildFailure(
-                                stage = "游戏进程",
-                                exitCode = code
-                            )
-                        )
+                        showCrashActivity(code, "游戏进程异常退出")
                     }
                 },
                 onError = { message ->
-                    GameLauncher.nativeExited(this, instance, -1)
-                    GameRunState.clear(this)
+                    LaunchTrace.mark(this, "onError", message.take(200))
                     launchOverlay.markFailure(Lang.translate("原生启动失败"))
-                    showGameError(
-                        buildFailure(
-                            stage = "原生启动",
-                            exitCode = -1,
-                            throwable = IllegalStateException(message)
-                        )
-                    )
+                    showCrashActivity(-1, "原生启动失败：$message")
                 },
                 onReady = {
+                    LaunchTrace.mark(this, "onReady")
+                    revealGameSurface()
                     launchOverlay.finish()
-                    menuView.visibility = View.VISIBLE
-                    menuView.setGameInfo(instance.version, RendererPolicy.label(spec.renderer))
-                    menuView.setMouseGrabbed(CallbackBridge.isGrabbing())
-                    menuView.setGamepadConnected(gamepad.hasGamepad(this))
+                    revealMenu()
                 }
             )
             started = true
         } catch (t: Throwable) {
             started = false
-            GameLauncher.nativeExited(this, instance, -1)
-            GameRunState.clear(this)
             launchOverlay.markFailure(Lang.translate("打开游戏画面失败"))
-            showGameError(
-                buildFailure(
-                    stage = "打开游戏画面",
-                    exitCode = -1,
-                    throwable = t
-                )
-            )
+            showCrashActivity(-1, "打开游戏画面失败：${t.message ?: t.javaClass.simpleName}")
             return
         }
         surfaceView.postDelayed(launchStageTick1, 8000)
@@ -381,7 +533,34 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        CallbackBridge.sendScreenSize(width, height)
+        if (FCLBridge.FORCE_RESOLUTION) {
+            CallbackBridge.sendScreenSize(FCLBridge.FORCE_RESOLUTION_WIDTH, FCLBridge.FORCE_RESOLUTION_HEIGHT)
+        } else {
+            CallbackBridge.sendScreenSize(width, height)
+        }
+    }
+
+    private fun applyForceResolutionLayout() {
+        if (!::surfaceView.isInitialized) return
+        val params = surfaceView.layoutParams as? FrameLayout.LayoutParams ?: return
+        val screenWidth = root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val screenHeight = root.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        lastLetterboxWidth = screenWidth
+        lastLetterboxHeight = screenHeight
+        if (FCLBridge.FORCE_RESOLUTION) {
+            FCLBridge.FORCE_RESOLUTION_SCALE = screenHeight.toFloat() / FCLBridge.FORCE_RESOLUTION_HEIGHT
+            params.width = (FCLBridge.FORCE_RESOLUTION_WIDTH * FCLBridge.FORCE_RESOLUTION_SCALE).toInt()
+            params.height = screenHeight
+            FCLBridge.FORCE_RESOLUTION_START_SIZE = (screenWidth - params.width) / 2
+            surfaceView.translationX = FCLBridge.FORCE_RESOLUTION_START_SIZE.toFloat()
+        } else {
+            FCLBridge.FORCE_RESOLUTION_SCALE = -1f
+            FCLBridge.FORCE_RESOLUTION_START_SIZE = -1
+            params.width = FrameLayout.LayoutParams.MATCH_PARENT
+            params.height = FrameLayout.LayoutParams.MATCH_PARENT
+            surfaceView.translationX = 0f
+        }
+        surfaceView.layoutParams = params
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
@@ -413,21 +592,28 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         val input = android.widget.EditText(this).apply {
             hint = Lang.translate("输入聊天内容或命令")
             setSingleLine(true)
-            setTextColor(android.graphics.Color.WHITE)
-            setHintTextColor(android.graphics.Color.LTGRAY)
-            setBackgroundColor(android.graphics.Color.argb(220, 24, 24, 24))
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+            setTextColor(TclColors.Text.toArgb())
+            setHintTextColor(TclColors.TextTertiary.toArgb())
+            setBackgroundColor(TclColors.fieldBg.toArgb())
             setPadding(24, 12, 24, 12)
             if (command) setText("/")
         }
-        val dialog = trackDialog(android.app.AlertDialog.Builder(this)
-            .setTitle(Lang.translate("游戏内聊天"))
-            .setView(input)
-            .setPositiveButton(Lang.translate("发送")) { _, _ -> sendChat(input.text.toString(), command) }
-            .setNegativeButton(Lang.translate("取消"), null)
-            .create())
-        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
-        dialog.show()
-        input.requestFocus()
+        val dialog = TclGameDialog.show(
+            this,
+            title = Lang.translate("游戏内聊天"),
+            content = input,
+            positive = Lang.translate("发送") to { sendChat(input.text.toString(), command) },
+            negative = Lang.translate("取消") to {}
+        )
+        dialog?.let { trackDialog(it); it.showKeyboard(input) }
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
+                dialog?.dismiss()
+                sendChat(input.text.toString(), command)
+                true
+            } else false
+        }
         input.setSelection(input.text.length)
     }
 
@@ -449,30 +635,85 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             FCLBridge.pushEventLookDelta(dx * lookSensitivity, dy * lookSensitivity)
         } else {
             CallbackBridge.sendCursorPos(
-                CallbackBridge.mouseX + dx * lookSensitivity,
-                CallbackBridge.mouseY + dy * lookSensitivity
+                CallbackBridge.mouseX + dx * cursorSensitivity,
+                CallbackBridge.mouseY + dy * cursorSensitivity
             )
         }
     }
+
+    override fun onKeyboard() {
+        if (!::keyboardInput.isInitialized) {
+            keyboardInput = android.widget.EditText(this).apply {
+                alpha = 0f
+                isFocusable = true
+                isFocusableInTouchMode = true
+                setSingleLine(true)
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+                addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                        if (s == null || count <= 0) return
+                        for (i in start until minOf(start + count, s.length)) {
+                            if (!s[i].isISOControl()) CallbackBridge.sendChar(s[i])
+                        }
+                    }
+                    override fun afterTextChanged(s: android.text.Editable?) {}
+                })
+                setOnEditorActionListener { _, actionId, _ ->
+                    if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
+                        CallbackBridge.sendKeycode(FCLKeycodes.KEY_ENTER, '\u0000', 0, 0, true)
+                        CallbackBridge.sendKeycode(FCLKeycodes.KEY_ENTER, '\u0000', 0, 0, false)
+                        text?.clear()
+                        hideKeyboardInput()
+                        true
+                    } else false
+                }
+            }
+            root.addView(keyboardInput, FrameLayout.LayoutParams(1, 1))
+        }
+        if (keyboardShown) {
+            hideKeyboardInput()
+            return
+        }
+        keyboardInput.text?.clear()
+        keyboardInput.requestFocus()
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+        imm?.showSoftInput(keyboardInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        keyboardShown = true
+    }
+
+    private fun hideKeyboardInput() {
+        if (!::keyboardInput.isInitialized) return
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+        imm?.hideSoftInputFromWindow(keyboardInput.windowToken, 0)
+        keyboardInput.clearFocus()
+        keyboardShown = false
+    }
+
+    override fun isGrabbing(): Boolean = CallbackBridge.isGrabbing()
 
     override fun onExit() {
         finishGame()
     }
 
     private fun enterControlEdit() {
-        menuView.visibility = View.GONE
+        menuView?.visibility = View.GONE
         if (::gamepad.isInitialized) gamepad.enabled = false
         controlView.releaseAll()
         controlView.inputEnabled = true
         controlView.editMode = true
+        controlView.setEditorGrid(true)
+        controlView.setBoundaryVisible(GameMenuOptions.bool(this, GameMenuOptions.SHOW_BOUNDARY, true))
         showEditBar()
     }
 
     private fun exitControlEdit(save: Boolean) {
         if (save) controlView.save()
         controlView.editMode = false
+        controlView.setEditorGrid(false)
+        controlView.setBoundaryVisible(GameMenuOptions.bool(this, GameMenuOptions.SHOW_BOUNDARY))
         editBar?.visibility = View.GONE
-        menuView.visibility = View.VISIBLE
+        menuView?.visibility = View.VISIBLE
         if (::gamepad.isInitialized) gamepad.enabled = true
     }
 
@@ -521,12 +762,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             }
         })
         bar.addView(barButton("重置") {
-            trackDialog(AlertDialog.Builder(this)
-                .setTitle(Lang.translate("重置控件"))
-                .setMessage(Lang.translate("恢复默认控件布局？当前布局会被覆盖。"))
-                .setPositiveButton(Lang.translate("重置")) { _, _ -> controlView.resetLayout() }
-                .setNegativeButton(Lang.translate("取消"), null)
-                .create()).show()
+            TclGameDialog.show(
+                this,
+                title = Lang.translate("重置控件"),
+                message = Lang.translate("恢复默认控件布局？当前布局会被覆盖。"),
+                positive = Lang.translate("重置") to { controlView.resetLayout() },
+                negative = Lang.translate("取消") to {}
+            )?.let { trackDialog(it) }
         })
         val scroll = android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -561,7 +803,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(10), dp(14), dp(6))
         }
-        var dialogRef: AlertDialog? = null
+        var dialogRef: TclGameDialog? = null
         GameControlCatalog.groups().forEach { group ->
             val title = TextView(this).apply {
                 text = group.title
@@ -586,17 +828,19 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             }
         }
         val scroll = ScrollView(this).apply { addView(content) }
-        dialogRef = trackDialog(AlertDialog.Builder(this)
-            .setTitle(Lang.translate(if (rebind) "选择按键" else "添加控件"))
-            .setView(scroll)
-            .setNegativeButton(Lang.translate("取消"), null)
-            .create())
-        dialogRef?.show()
+        dialogRef = TclGameDialog.show(
+            this,
+            title = Lang.translate(if (rebind) "选择按键" else "添加控件"),
+            content = scroll,
+            negative = Lang.translate("取消") to {}
+        )
+        dialogRef?.let { trackDialog(it) }
     }
 
     private fun matches(item: GameControlItem, option: ControlOption): Boolean =
         item.keyCode == option.keyCode && item.mouseButton == option.mouseButton &&
-            item.chat == option.chat && item.command == option.command && item.joystick == option.joystick
+            item.chat == option.chat && item.command == option.command && item.joystick == option.joystick &&
+            item.keyboard == option.keyboard && item.directionStyle == option.directionStyle
 
     private fun showOpacityDialog() {
         val seek = android.widget.SeekBar(this).apply {
@@ -604,17 +848,258 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             progress = (controlView.selectedOpacity() * 100).toInt()
             setPadding(dp(16), dp(16), dp(16), dp(8))
         }
-        trackDialog(AlertDialog.Builder(this)
-            .setTitle(Lang.translate("透明度"))
-            .setView(seek)
-            .setPositiveButton(Lang.translate("确定")) { _, _ -> controlView.setSelectedOpacity(seek.progress / 100f) }
-            .setNegativeButton(Lang.translate("取消"), null)
-            .create()).show()
+        TclGameDialog.show(
+            this,
+            title = Lang.translate("透明度"),
+            content = seek,
+            positive = Lang.translate("确定") to { controlView.setSelectedOpacity(seek.progress / 100f) },
+            negative = Lang.translate("取消") to {}
+        )?.let { trackDialog(it) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun showGamepadModePromptIfNeeded() {
+        if (GameMenuOptions.bool(this, GameMenuOptions.GAMEPAD_PROMPTED)) return
+        if (!::gamepad.isInitialized || !gamepad.hasGamepad(this)) return
+        GameMenuOptions.set(this, GameMenuOptions.GAMEPAD_PROMPTED, true)
+        TclGameDialog.show(
+            this,
+            title = Lang.translate("手柄输入模式"),
+            message = Lang.translate("检测到手柄。可在悬浮球「手柄」分类选择自动、鼠标或键盘输入模式。"),
+            positive = Lang.translate("确定") to {}
+        )?.let { trackDialog(it) }
+    }
+
+    private fun showQuickInputManager() {
+        val items = QuickInputStore.list(this)
+        val labels = items + Lang.translate("添加快捷文本")
+        TclGameDialog.show(
+            this,
+            title = Lang.translate("快捷输入文本管理"),
+            items = labels,
+            onItem = { which ->
+                if (which == items.size) {
+                    val input = android.widget.EditText(this).apply {
+                        hint = Lang.translate("输入文本")
+                        setTextColor(TclColors.Text.toArgb())
+                        setHintTextColor(TclColors.TextTertiary.toArgb())
+                    }
+                    val add = TclGameDialog.show(
+                        this,
+                        title = Lang.translate("添加快捷文本"),
+                        content = input,
+                        positive = Lang.translate("确定") to {
+                            val text = input.text.toString().trim()
+                            if (text.isNotBlank()) {
+                                QuickInputStore.save(this, QuickInputStore.list(this) + text)
+                            }
+                        },
+                        negative = Lang.translate("取消") to {}
+                    )
+                    add?.let { trackDialog(it); it.showKeyboard(input) }
+                } else {
+                    sendChat(items[which], true)
+                }
+            },
+            neutral = Lang.translate("清空") to { QuickInputStore.save(this, emptyList()) },
+            negative = Lang.translate("取消") to {}
+        )?.let { trackDialog(it) }
+    }
+
+    private fun showSendKeyDialog() {
+        val names = listOf("F8", "F9", "F10", "F11", "F12", "Enter", "Tab", "Esc", "空格", "左 Shift")
+        val values = listOf(
+            FCLKeycodes.KEY_F8, FCLKeycodes.KEY_F9, FCLKeycodes.KEY_F10,
+            FCLKeycodes.KEY_F11, FCLKeycodes.KEY_F12, FCLKeycodes.KEY_ENTER,
+            FCLKeycodes.KEY_TAB, FCLKeycodes.KEY_ESC, FCLKeycodes.KEY_SPACE,
+            FCLKeycodes.KEY_LEFTSHIFT
+        )
+        TclGameDialog.show(
+            this,
+            title = Lang.translate("发送按键"),
+            items = names,
+            onItem = { which ->
+                CallbackBridge.sendKeycode(values[which], '\u0000', 0, 0, true)
+                CallbackBridge.sendKeycode(values[which], '\u0000', 0, 0, false)
+            },
+            negative = Lang.translate("取消") to {}
+        )?.let { trackDialog(it) }
+    }
+
+    private fun showServerListDialog() {
+        val servers = ServerListStore.list(this)
+        if (servers.isEmpty()) {
+            TclGameDialog.show(
+                this,
+                title = Lang.translate("多人游戏服务器列表"),
+                message = Lang.translate("还没有保存服务器，可在实例设置的服务器分区添加。"),
+                positive = Lang.translate("确定") to {}
+            )?.let { trackDialog(it) }
+            return
+        }
+        val labels = servers.map { "${it.name} · ${it.address}" }.toTypedArray()
+        TclGameDialog.show(
+            this,
+            title = Lang.translate("多人游戏服务器列表"),
+            items = labels.toList(),
+            onItem = { which ->
+                val address = servers[which].address
+                val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("server", address))
+                showToast("已复制服务器地址")
+            },
+            negative = Lang.translate("取消") to {}
+        )?.let { trackDialog(it) }
+    }
+
+    private fun showGamepadBindingDialog() {
+        val names = listOf("A / 跳跃", "B / 潜行", "X / 攻击", "Y / 使用", "LB / 快捷栏", "RB / 快捷栏")
+        val codes = listOf(
+            android.view.KeyEvent.KEYCODE_BUTTON_A, android.view.KeyEvent.KEYCODE_BUTTON_B,
+            android.view.KeyEvent.KEYCODE_BUTTON_X, android.view.KeyEvent.KEYCODE_BUTTON_Y,
+            android.view.KeyEvent.KEYCODE_BUTTON_L1, android.view.KeyEvent.KEYCODE_BUTTON_R1
+        )
+        val targets = listOf("空格", "Shift", "鼠标左键", "鼠标右键", "1", "2")
+        val targetCodes = listOf(
+            FCLKeycodes.KEY_SPACE, FCLKeycodes.KEY_LEFTSHIFT,
+            GamepadHandler.MOUSE_LEFT_BINDING, GamepadHandler.MOUSE_RIGHT_BINDING,
+            FCLKeycodes.KEY_1, FCLKeycodes.KEY_2
+        )
+        TclGameDialog.show(
+            this,
+            title = Lang.translate("手柄按键绑定"),
+            items = names,
+            onItem = { button ->
+                TclGameDialog.show(
+                    this,
+                    title = names[button],
+                    items = targets,
+                    onItem = { target ->
+                        val map = GamepadMapper.bindings(this)
+                        map[codes[button]] = targetCodes[target]
+                        GamepadMapper.save(this, map)
+                        if (::gamepad.isInitialized) gamepad.refreshSettings(this)
+                    },
+                    negative = Lang.translate("取消") to {}
+                )?.let { trackDialog(it) }
+            },
+            negative = Lang.translate("取消") to {}
+        )?.let { trackDialog(it) }
+    }
+
+    private fun toggleLogWindow() {
+        logWindow?.let { existing ->
+            if (::root.isInitialized) root.removeView(existing)
+            logWindow = null
+            return
+        }
+        val path = if (::spec.isInitialized) spec.logPath else ""
+        val view = LogWindow(this, path) { toggleLogWindow() }
+        if (::root.isInitialized) {
+            root.addView(view, FrameLayout.LayoutParams(-1, -1))
+            logWindow = view
+        }
+    }
+
+    private fun syncLogWindow() {
+        if (!::root.isInitialized) return
+        val show = GameMenuOptions.bool(this, GameMenuOptions.SHOW_LOG)
+        val auto = GameMenuOptions.bool(this, GameMenuOptions.AUTO_SHOW_LOG)
+        val beforeFirstFrame = !::controlView.isInitialized || controlView.visibility != View.VISIBLE
+        val want = show || (auto && beforeFirstFrame)
+        if (want && logWindow == null) {
+            val path = if (::spec.isInitialized) spec.logPath else ""
+            val view = LogWindow(this, path) { toggleLogWindow() }
+            root.addView(view, FrameLayout.LayoutParams(-1, -1))
+            logWindow = view
+        } else if (!want && logWindow != null) {
+            root.removeView(logWindow)
+            logWindow = null
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyOverlaySetting(key: String) {
+        when (key) {
+            "LaunchLookSensitivity" ->
+                lookSensitivity = (LauncherPrefs.settingInt(key, 100).coerceIn(25, 300)) / 100f
+            "LaunchCursorSensitivity" ->
+                cursorSensitivity = (LauncherPrefs.settingInt(key, 100).coerceIn(25, 300)) / 100f
+            "LaunchTouchOpacity" ->
+                if (::controlView.isInitialized) {
+                    controlView.alpha = (LauncherPrefs.settingInt(key, 100).coerceIn(30, 100)) / 100f
+                }
+            "LaunchGamepadSensitivity", "LaunchGamepadDeadzone" ->
+                if (::gamepad.isInitialized) gamepad.refreshSettings(this)
+            "LaunchGyroEnabled", "LaunchGyroInvertX", "LaunchGyroInvertY",
+            "LaunchGyroSensitivityX", "LaunchGyroSensitivityY" ->
+                if (::gyro.isInitialized) gyro.apply()
+            "LaunchMaxRefreshRate" -> applyRefreshRate()
+            "LaunchSoftKeyAdjust" -> window.setSoftInputMode(
+                if (LauncherPrefs.settingBool(key, true)) WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                else WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            )
+            "LaunchFullscreen" -> {
+                fullscreen = LauncherPrefs.settingBool(key, true)
+                applyFullscreen()
+                if (fullscreen) hideSystemBars()
+            }
+        }
+        if (key in GameMenuOptions.KEYS) applyMenuOption(key)
+    }
+
+    private fun applyMenuOption(key: String) {
+        when (key) {
+            GameMenuOptions.FORCE_RESOLUTION, GameMenuOptions.FORCE_RESOLUTION_WIDTH,
+            GameMenuOptions.FORCE_RESOLUTION_HEIGHT -> {
+                FCLBridge.FORCE_RESOLUTION = GameMenuOptions.bool(this, GameMenuOptions.FORCE_RESOLUTION)
+                FCLBridge.FORCE_RESOLUTION_WIDTH = GameMenuOptions.int(this, GameMenuOptions.FORCE_RESOLUTION_WIDTH, 1920)
+                FCLBridge.FORCE_RESOLUTION_HEIGHT = GameMenuOptions.int(this, GameMenuOptions.FORCE_RESOLUTION_HEIGHT, 1080)
+                applyForceResolutionLayout()
+            }
+            GameMenuOptions.PERFORMANCE_MODE -> {
+                window.setSustainedPerformanceMode(GameMenuOptions.bool(this, key))
+            }
+            GameMenuOptions.SHOW_LAUNCH_PROGRESS -> {
+                if (::launchOverlay.isInitialized) {
+                    launchOverlay.setProgressVisible(GameMenuOptions.bool(this, key, true))
+                }
+            }
+            GameMenuOptions.GAMEPAD_INPUT_MODE -> {
+                if (::gamepad.isInitialized) gamepad.refreshSettings(this)
+            }
+            GameMenuOptions.SHOW_LOG, GameMenuOptions.AUTO_SHOW_LOG -> syncLogWindow()
+            GameMenuOptions.HIDE_MENU_VIEW -> {
+                menuView?.applyBallVisibility()
+                if (GameMenuOptions.bool(this, key)) {
+                    showToast(Lang.translate("悬浮球已隐藏，按音量键唤回菜单"))
+                }
+            }
+            GameMenuOptions.AUTO_HIDE_EXTERNAL -> {
+                val state = ExternalInputDetector.sniff(this)
+                val wanted = state.present && GameMenuOptions.bool(this, key, true)
+                if (::controlView.isInitialized) controlView.setExternalAutoHide(wanted)
+            }
+        }
+        if (::controlView.isInitialized) controlView.applyOptions(this)
+    }
+
+    private fun applyRefreshRate() {
+        val wanted = LauncherPrefs.settingBool("LaunchMaxRefreshRate", true)
+        @Suppress("DEPRECATION")
+        val best = if (wanted) {
+            windowManager.defaultDisplay.supportedModes.maxByOrNull { it.refreshRate }?.modeId ?: 0
+        } else 0
+        val params = window.attributes
+        if (params.preferredDisplayModeId != best) {
+            params.preferredDisplayModeId = best
+            window.attributes = params
+        }
     }
 
     private fun setPerformanceVisible(value: Boolean) {
         performanceVisible = value
-        menuView.setPerformanceVisible(value)
+        menuView?.setPerformanceVisible(value)
         if (value) {
             val view = performanceView ?: TextView(this).apply {
                 setTextColor(Color.rgb(255, 248, 230))
@@ -686,7 +1171,6 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
 
     private fun saveScreenshot(bitmap: Bitmap) {
         screenshotHandler.post {
-            // Compress once, reuse the same bytes for file and album
             val bytes = runCatching {
                 ByteArrayOutputStream().use { out ->
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -739,23 +1223,37 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             if (controlView.editMode) controlView.save()
         }
         if (::gamepad.isInitialized) gamepad.releaseAll()
+        if (::gyro.isInitialized) gyro.onPause()
         dismissDialogs()
         super.onPause()
     }
 
+    override fun onTrimMemory(level: Int) {
+        LaunchTrace.mark(this, "onTrimMemory", "level=$level")
+        super.onTrimMemory(level)
+    }
+
+    override fun onLowMemory() {
+        LaunchTrace.mark(this, "onLowMemory")
+        super.onLowMemory()
+    }
+
     override fun onResume() {
         super.onResume()
+        if (::gyro.isInitialized) gyro.onResume()
         if (::gamepad.isInitialized) {
-            gamepad.refreshSettings()
+            gamepad.refreshSettings(this)
             gamepad.invalidateGamepadCache()
-            if (::menuView.isInitialized) menuView.setGamepadConnected(gamepad.hasGamepad(this))
+            menuView?.setGamepadConnected(gamepad.hasGamepad(this))
         }
     }
 
     override fun onDestroy() {
+        unregisterExternalInput?.invoke()
+        unregisterExternalInput = null
         errorDialog?.dismiss()
         dismissDialogs()
-        if (::menuView.isInitialized) menuView.releaseDialogs()
+        menuView?.releaseDialogs()
         overlayHandler.removeCallbacks(performanceTick)
         if (::surfaceView.isInitialized) {
             surfaceView.removeCallbacks(launchStageTick1)
@@ -767,24 +1265,95 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             controlView.save()
         }
         if (::gamepad.isInitialized) gamepad.releaseAll()
+        if (::gyro.isInitialized) gyro.release()
         if (::launchOverlay.isInitialized) launchOverlay.release()
+        LaunchTrace.mark(this, "onDestroy", "changingConfig=$isChangingConfigurations")
+        val configChange = isChangingConfigurations
         screenshotThread.quitSafely()
-        NativeGameLauncher.shutdown()
+        if (!configChange) {
+            GameSessionService.stop(this)
+            NativeGameLauncher.shutdown()
+        }
         super.onDestroy()
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (handleExternalMouse(event)) return true
         if (::gamepad.isInitialized && gamepad.onMotion(event)) return true
         return super.dispatchGenericMotionEvent(event)
     }
 
+    private fun handleExternalMouse(event: MotionEvent): Boolean {
+        if (!GameMenuOptions.bool(this, GameMenuOptions.PHYSICAL_MOUSE)) return false
+        if (!event.isFromSource(InputDevice.SOURCE_MOUSE) &&
+            !event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)
+        ) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_MOVE -> {
+                if (CallbackBridge.isGrabbing()) {
+                    val dx = event.getAxisValue(MotionEvent.AXIS_X).takeIf { it != 0f } ?: event.x
+                    val dy = event.getAxisValue(MotionEvent.AXIS_Y).takeIf { it != 0f } ?: event.y
+                    FCLBridge.pushEventLookDelta(dx * lookSensitivity, dy * lookSensitivity)
+                } else {
+                    CallbackBridge.sendCursorPos(event.rawX, event.rawY)
+                }
+            }
+            MotionEvent.ACTION_BUTTON_PRESS ->
+                CallbackBridge.sendMouseButton(mouseButton(event.actionButton), true)
+            MotionEvent.ACTION_BUTTON_RELEASE ->
+                CallbackBridge.sendMouseButton(mouseButton(event.actionButton), false)
+            MotionEvent.ACTION_SCROLL -> CallbackBridge.sendScroll(
+                event.getAxisValue(MotionEvent.AXIS_HSCROLL).toDouble(),
+                event.getAxisValue(MotionEvent.AXIS_VSCROLL).toDouble()
+            )
+            else -> return false
+        }
+        return true
+    }
+
+    private fun mouseButton(button: Int): Int = when (button) {
+        MotionEvent.BUTTON_PRIMARY -> 0
+        MotionEvent.BUTTON_SECONDARY -> 1
+        MotionEvent.BUTTON_TERTIARY -> 2
+        MotionEvent.BUTTON_BACK -> 3
+        MotionEvent.BUTTON_FORWARD -> 4
+        else -> 0
+    }
+
+    private fun handleMenuHotkey(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        val mapped = AndroidKeycodeMap.convertKeycode(event.keyCode)
+        val modifier = when {
+            event.isShiftPressed -> 1
+            event.isCtrlPressed -> 2
+            event.isAltPressed -> 3
+            else -> 0
+        }
+        val captureKey = GameMenuOptions.int(this, GameMenuOptions.CAPTURE_POINTER_KEY, FCLKeycodes.KEY_F8)
+        val captureMod = GameMenuOptions.int(this, GameMenuOptions.CAPTURE_POINTER_MODIFIER)
+        if (mapped == captureKey && modifier == captureMod) {
+            val grabbing = !CallbackBridge.isGrabbing()
+            CallbackBridge.nativeSetGrabbing(grabbing)
+            menuView?.setMouseGrabbed(grabbing)
+            return true
+        }
+        val imeKey = GameMenuOptions.int(this, GameMenuOptions.IME_TOGGLE_KEY, FCLKeycodes.KEY_ENTER)
+        val imeMod = GameMenuOptions.int(this, GameMenuOptions.IME_TOGGLE_MODIFIER, 1)
+        if (mapped == imeKey && modifier == imeMod) {
+            openTextInput(false)
+            return true
+        }
+        return false
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (handleMenuHotkey(event)) return true
         if (::gamepad.isInitialized && gamepad.onKey(event)) return true
         val code = event.keyCode
         if (code == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_DOWN) {
-                if (::menuView.isInitialized && menuView.isMenuOpen()) {
-                    menuView.hideMenu()
+                if (menuView?.isMenuOpen() == true) {
+                    menuView?.hideMenu()
                     return true
                 }
                 if (::controlView.isInitialized && controlView.editMode) {
@@ -804,6 +1373,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             return true
         }
         if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (menuView?.isBallHidden() == true) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    menuView?.restoreBall()
+                    menuView?.showMenu()
+                }
+                return true
+            }
             return super.dispatchKeyEvent(event)
         }
         if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
@@ -816,92 +1392,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         return super.dispatchKeyEvent(event)
     }
 
-    private fun buildFailure(stage: String, exitCode: Int, throwable: Throwable? = null): GameFailure {
-        return runCatching {
-            GameErrorReporter.build(this, instance, spec, stage, exitCode, throwable)
-        }.getOrElse {
-            GameFailure(
-                title = "游戏异常",
-                summary = throwable?.message ?: it.message ?: "无法读取崩溃信息",
-                detail = buildString {
-                    appendLine("阶段：$stage")
-                    appendLine("退出码：$exitCode")
-                    appendLine(throwable?.stackTraceToString() ?: it.stackTraceToString())
-                },
-                logPath = "",
-                reportPath = ""
-            )
-        }
-    }
-
-    private fun showGameError(failure: GameFailure) {
-        if (isFinishing || isDestroyed) return
-        menuView.visibility = View.GONE
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(8), dp(18), dp(6))
-        }
-        val summary = TextView(this).apply {
-            text = Lang.translate(failure.summary)
-            setTextColor(Color.rgb(255, 248, 230))
-            textSize = 14f
-            setPadding(0, 0, 0, dp(8))
-        }
-        val detail = TextView(this).apply {
-            text = failure.detail
-            setTextColor(Color.rgb(210, 208, 200))
-            textSize = 11f
-            setTextIsSelectable(true)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            setBackgroundColor(Color.argb(55, 255, 255, 255))
-        }
-        val scroll = ScrollView(this).apply {
-            addView(detail)
-            isVerticalScrollBarEnabled = true
-        }
-        content.addView(summary)
-        content.addView(
-            scroll,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(210))
-        )
-        content.addView(dialogAction("查看日志") {
-            showRuntimeLog()
-        })
-        content.addView(dialogAction("复制错误日志") {
-            val clipboard = getSystemService(ClipboardManager::class.java)
-            clipboard?.setPrimaryClip(ClipData.newPlainText("TCraft 错误日志", failure.detail))
-            showToast("错误日志已复制")
-        })
-        content.addView(dialogAction("返回启动器") {
-            errorDialog?.dismiss()
-            returnToLauncher()
-        })
-        content.addView(dialogAction("退出游戏") {
-            errorDialog?.dismiss()
-            exitProcessSoon()
-        })
-        errorDialog = AlertDialog.Builder(this)
-            .setTitle(Lang.translate(failure.title))
-            .setView(content)
-            .setCancelable(false)
-            .create()
-            .also {
-                it.setCanceledOnTouchOutside(false)
-                it.show()
-            }
-    }
-
-    private fun dialogAction(label: String, action: () -> Unit): Button = Button(this).apply {
-        text = Lang.translate(label)
-        textSize = 13f
-        setOnClickListener { action() }
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            dp(44)
-        ).apply { topMargin = dp(2) }
-    }
-
-    private fun trackDialog(dialog: AlertDialog): AlertDialog {
+    private fun trackDialog(dialog: TclGameDialog): TclGameDialog {
         dialogs.add(dialog)
         return dialog
     }
@@ -936,19 +1427,22 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             setTextIsSelectable(true)
             setTextColor(Color.rgb(220, 220, 214))
         }
-        content.addView(ScrollView(this).apply { addView(detail) },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(360)))
-        content.addView(dialogAction("复制日志") {
-            getSystemService(ClipboardManager::class.java)
-                ?.setPrimaryClip(ClipData.newPlainText("TCraft 日志", text))
-            showToast("日志已复制")
-        })
-        content.addView(dialogAction("关闭") { errorDialog?.dismiss() })
-        errorDialog = trackDialog(AlertDialog.Builder(this)
-            .setTitle(Lang.translate(if (isReport) "最近崩溃日志" else "运行日志"))
-            .setView(content)
-            .create())
-        errorDialog?.show()
+        content.addView(detail, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        errorDialog = TclGameDialog.show(
+            this,
+            title = Lang.translate(if (isReport) "最近崩溃日志" else "运行日志"),
+            content = content,
+            neutral = Lang.translate("复制日志") to {
+                getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(ClipData.newPlainText("TCraft 日志", text))
+                showToast("日志已复制")
+            },
+            negative = Lang.translate("关闭") to {}
+        )
+        errorDialog?.let { trackDialog(it) }
     }
 
     private fun tailText(file: java.io.File, maxLines: Int): String {
@@ -968,6 +1462,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     }
 
     private fun returnToLauncher() {
+        LaunchTrace.end(this, "返回启动器")
         GameLauncher.nativeExited(this, instance, 0)
         GameRunState.clear(this)
         runCatching {
@@ -991,6 +1486,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     }
 
     private fun finishGame() {
+        LaunchTrace.end(this, "退出游戏")
         GameLauncher.nativeExited(this, instance, 0)
         GameRunState.clear(this)
         reopenLauncherIfNeeded()
@@ -1081,27 +1577,25 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             val visibility = LauncherPrefs.settingInt("LaunchVisibility", 5)
             val payload = LaunchPayload.write(context, instance, spec, fullscreen, visibility)
             return Intent(context, GameActivity::class.java).apply {
-                if (payload != null) {
-                    putExtra(EXTRA_LAUNCH_FILE, payload.absolutePath)
-                } else {
-                    putExtra(EXTRA_NAME, instance.name)
-                    putExtra(EXTRA_VERSION, instance.version)
-                    putExtra(EXTRA_LOADER, instance.loader)
-                    putExtra(EXTRA_ICON, instance.icon)
-                    putExtra(EXTRA_GAME_DIR, instance.gameDir)
-                    putExtra(EXTRA_GAME_ROOT, spec.gameRoot)
-                    putExtra(EXTRA_DATA_ROOT, spec.dataRoot)
-                    putExtra(EXTRA_JAVA, spec.javaPath)
-                    putStringArrayListExtra(EXTRA_JVM_ARGS, spec.jvmArgs)
-                    putStringArrayListExtra(EXTRA_GAME_ARGS, spec.gameArgs)
-                    putExtra(EXTRA_LOG, spec.logPath)
-                    putExtra(EXTRA_WIDTH, spec.width)
-                    putExtra(EXTRA_HEIGHT, spec.height)
-                    putExtra(EXTRA_RENDERER, spec.renderer)
-                    putExtra(EXTRA_JAVA_MAJOR, spec.javaMajor)
-                    putExtra(EXTRA_FULLSCREEN, fullscreen)
-                    putExtra(EXTRA_VISIBILITY, visibility)
-                }
+                // Always carry the plain extras as a fallback.
+                putExtra(EXTRA_NAME, instance.name)
+                putExtra(EXTRA_VERSION, instance.version)
+                putExtra(EXTRA_LOADER, instance.loader)
+                putExtra(EXTRA_ICON, instance.icon)
+                putExtra(EXTRA_GAME_DIR, instance.gameDir)
+                putExtra(EXTRA_GAME_ROOT, spec.gameRoot)
+                putExtra(EXTRA_DATA_ROOT, spec.dataRoot)
+                putExtra(EXTRA_JAVA, spec.javaPath)
+                putStringArrayListExtra(EXTRA_JVM_ARGS, spec.jvmArgs)
+                putStringArrayListExtra(EXTRA_GAME_ARGS, spec.gameArgs)
+                putExtra(EXTRA_LOG, spec.logPath)
+                putExtra(EXTRA_WIDTH, spec.width)
+                putExtra(EXTRA_HEIGHT, spec.height)
+                putExtra(EXTRA_RENDERER, spec.renderer)
+                putExtra(EXTRA_JAVA_MAJOR, spec.javaMajor)
+                putExtra(EXTRA_FULLSCREEN, fullscreen)
+                putExtra(EXTRA_VISIBILITY, visibility)
+                payload?.let { putExtra(EXTRA_LAUNCH_FILE, it.absolutePath) }
             }
         }
     }

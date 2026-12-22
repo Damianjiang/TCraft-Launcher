@@ -58,7 +58,6 @@ data class ImportPanelState(
     val failed: Boolean = false
 )
 
-// Global left-side import drawer; pages push step text and counters only.
 object ImportUI {
     var state by mutableStateOf<ImportPanelState?>(null)
         private set

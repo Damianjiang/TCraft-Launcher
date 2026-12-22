@@ -10,12 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,7 +37,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -53,26 +47,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.tcraft.launcher.CurseForgeService
-import top.tcraft.launcher.DownloadMonitor
 import top.tcraft.launcher.EngineManager
 import top.tcraft.launcher.ExtraLoaderService
+import top.tcraft.launcher.FavoriteBatch
 import top.tcraft.launcher.FavoriteStore
 import top.tcraft.launcher.ForgeInstaller
 import top.tcraft.launcher.InstallManager
@@ -103,13 +91,11 @@ import top.tcraft.launcher.ui.components.TclIconButton
 import top.tcraft.launcher.ui.components.TclInputField
 import top.tcraft.launcher.ui.components.TclLoadCard
 import top.tcraft.launcher.ui.components.TclPic
-import top.tcraft.launcher.ui.components.TclProgress
 import top.tcraft.launcher.ui.components.TclText
 import top.tcraft.launcher.ui.components.formatDownloads
 import top.tcraft.launcher.ui.components.tclPress
 import top.tcraft.launcher.ui.theme.BackOut2
 import top.tcraft.launcher.ui.theme.FluentIn2
-import top.tcraft.launcher.ui.theme.FluentOut2
 import top.tcraft.launcher.ui.theme.FluentOut3
 import top.tcraft.launcher.ui.theme.TclColors
 import top.tcraft.launcher.ui.theme.animDuration
@@ -134,7 +120,6 @@ fun DownloadPage(
     var installVersion by remember { mutableStateOf<RemoteVersion?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
     val pageScroll = rememberScrollState()
-    // keep the launcher top bar in sync with the two drill-down levels of this page
     LaunchedEffect(detailProject, installVersion, category) {
         val detail = detailProject
         val installing = installVersion
@@ -214,13 +199,11 @@ fun DownloadPage(
     LaunchedEffect(Unit) {
         if (Lang.activeMode() == 1) return@LaunchedEffect
         if (!EngineManager.installed(context)) {
-            // Match desktop promptIfMissing: prompt Chinese-locale users when the engine is absent.
-            if (!EngineManager.promptShown) {
+            if (!EngineManager.promptDismissed() && !EngineManager.promptShown) {
                 EngineManager.promptShown = true
                 loadEngineOffer()
             }
         } else {
-            // Match desktop checkSilently: only prompt when a newer engine is published.
             val update = runCatching { EngineManager.autoCheck(context) }.getOrNull()
             if (update != null) enginePrompt = EnginePrompt.Offer(update, true)
         }
@@ -300,8 +283,6 @@ fun DownloadPage(
                     AnimatedContent(
                         targetState = pane,
                         transitionSpec = {
-                            // Desktop PageDownload.enterSelectPage: list slides 0 -> -50 then
-                            // config enters 40 -> 0; exit reverses with config going to +50.
                             val leavingList = initialState.level == 0 && targetState.level == 2
                             val leavingConfig = initialState.level == 2 && targetState.level == 0
                             if (leavingList) {
@@ -388,6 +369,8 @@ fun DownloadPage(
                 val downloading = prompt is EnginePrompt.Downloading
                 if (downloading) EngineManager.cancelDownload()
                 if (prompt == EnginePrompt.Loading) engineCancelled = true
+                // Only the first-install prompt is dismissed forever; update offers stay available.
+                if (!downloading && !prompt.isUpdate()) EngineManager.dismissPromptForever()
                 enginePrompt = null
             }
         )
@@ -422,7 +405,7 @@ private fun VanillaContent(
         GlassCard(title = Lang.translate("版本列表")) {
             TclText(Lang.translate("获取失败") + "：" + error, 12f, TclColors.RedDark, lineHeight = 18f)
             Spacer(Modifier.height(8.dp))
-            TclButton(Lang.translate("重试"), TclButtonType.Normal, Modifier.height(28.dp)) { reload++ }
+            TclButton("重试", TclButtonType.Normal, Modifier.height(28.dp)) { reload++ }
         }
         return
     }
@@ -481,6 +464,26 @@ private fun VanillaContent(
     Spacer(Modifier.height(8.dp))
 }
 
+private fun versionDrop(id: String): Int {
+    if (id.isBlank()) return 0
+    val s = id.lowercase(java.util.Locale.ROOT)
+    return runCatching {
+        if (s.startsWith("1.")) {
+            val rest = s.substring(2)
+            val dot = rest.indexOf('.')
+            val minor = if (dot >= 0) rest.substring(0, dot) else rest
+            parseLeadInt(minor) * 10
+        } else {
+            val seg = s.split(Regex("[^0-9.]")).firstOrNull { it.isNotEmpty() } ?: ""
+            val major = parseLeadInt(seg)
+            if (major >= 26) major * 10 else 0
+        }
+    }.getOrDefault(0)
+}
+
+private fun parseLeadInt(value: String): Int =
+    value.takeWhile { it in '0'..'9' }.toIntOrNull() ?: 0
+
 private data class LoaderSpec(
     val type: String,
     val title: String,
@@ -491,10 +494,7 @@ private const val LoaderFabric = "Fabric"
 private const val LoaderForge = "Forge"
 private const val LoaderNeoForge = "NeoForge"
 private const val LoaderOptiFine = "OptiFine"
-private const val LoaderFabricApi = "Fabric API"
-private const val LoaderOptiFabric = "OptiFabric"
 
-// Order mirrors the desktop loader cards; only loaders the Android backend can install are listed.
 private val loaderSpecs = listOf(
     LoaderSpec("原版", "原版"),
     LoaderSpec("Forge", "Forge"),
@@ -569,7 +569,6 @@ private fun VersionInstallPage(
         }
     }
 
-    // Desktop getSelectName(): the name follows loader selections until the user edits it.
     fun composedName(): String {
         var name = version.id
         val fabric = selected[LoaderFabric].orEmpty()
@@ -586,14 +585,23 @@ private fun VersionInstallPage(
         if (!nameEdited) instanceName = composedName()
     }
 
+    val fabric = selected[LoaderFabric].orEmpty().isNotEmpty()
+    val optiFine = selected[LoaderOptiFine].orEmpty().isNotEmpty()
+    val forge = selected[LoaderForge].orEmpty().isNotEmpty()
+    val drop = versionDrop(version.id)
     val warnings = buildList {
-        if (selected[LoaderFabric].orEmpty().isNotEmpty() && selected[LoaderFabricApi].orEmpty().isEmpty()) {
+        if (fabric) {
             add(Lang.translate("如果不安装 Fabric API，大多数 Mod 都会无法使用！"))
         }
-        if (selected[LoaderFabric].orEmpty().isNotEmpty() && selected[LoaderOptiFine].orEmpty().isNotEmpty()
-            && selected[LoaderOptiFabric].orEmpty().isEmpty()
-        ) {
-            add(Lang.translate("必须安装 OptiFabric 才能正常使用 OptiFine！"))
+        if (fabric && optiFine) {
+            if (drop in 140..150) {
+                add(Lang.translate("安装结束后，请在 Mod 下载中搜索 OptiFabric Origins 并下载，否则 OptiFine 会无法使用！"))
+            } else {
+                add(Lang.translate("必须安装 OptiFabric 才能正常使用 OptiFine！"))
+            }
+        }
+        if (drop >= 160 && optiFine && (forge || fabric)) {
+            add(Lang.translate("OptiFine 与一部分 Mod 的兼容性不佳，请谨慎安装。"))
         }
     }
 
@@ -604,8 +612,11 @@ private fun VersionInstallPage(
             onToast(Lang.translate("实例名称不能为空"), "")
             return
         }
-        if (InstanceStore.instances.any { it.name == name }) {
-            onToast(Lang.translate("实例名称已存在"), Lang.translate("换一个名称，或先删除同名实例"))
+        val nameError = top.tcraft.launcher.InstanceName.error(
+            name, InstanceStore.instances.map { it.name }
+        )
+        if (nameError.isNotEmpty()) {
+            onToast(Lang.translate("实例名称不可用"), nameError)
             return
         }
         val primary = loaderSpecs.firstOrNull { selected[it.type].orEmpty().isNotEmpty() }
@@ -753,7 +764,7 @@ private fun StartDownloadButton(
     ) {
         TclIcon(TclIcons.download, 16.dp, Color.White)
         Spacer(Modifier.width(8.dp))
-        TclText(Lang.translate("开始下载"), 13f, Color.White, FontWeight.Bold)
+        TclText("开始下载", 13f, Color.White, FontWeight.Bold)
     }
 }
 
@@ -835,7 +846,7 @@ private fun InstallLoaderCard(
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (spec.manual) {
-                    TclText(Lang.translate("点击下载安装器"), 11.5f, TclColors.TextTertiary, maxLines = 1)
+                    TclText("点击下载安装器", 11.5f, TclColors.TextTertiary, maxLines = 1)
                 } else {
                     TclText(
                         selected.ifEmpty { Lang.translate("可以添加") },
@@ -872,7 +883,7 @@ private fun InstallLoaderCard(
                     error != null -> {
                         TclText(Lang.translate("获取失败") + "：" + error, 11f, TclColors.RedDark, lineHeight = 15f)
                         Spacer(Modifier.height(5.dp))
-                        TclButton(Lang.translate("重试"), TclButtonType.Normal, Modifier.height(26.dp)) { reload++ }
+                        TclButton("重试", TclButtonType.Normal, Modifier.height(26.dp)) { reload++ }
                     }
                     versions.isEmpty() -> TclText(
                         Lang.translate("该 Minecraft 版本没有可用的 ") + spec.title + "。",
@@ -1104,7 +1115,9 @@ private fun ResourceContent(
     var reload by remember { mutableIntStateOf(0) }
     var page by remember(category) { mutableIntStateOf(0) }
     var hasMore by remember(category) { mutableStateOf(false) }
-    var versionFilter by remember(category) { mutableStateOf("全部") }
+    var versionFilter by remember(category) {
+        mutableStateOf(Lang.translate("全部 (也可自行输入)"))
+    }
     var loaderFilter by remember(category) { mutableStateOf("任意 Mod 加载器") }
     var tagFilter by remember(category) { mutableStateOf("全部") }
     val scope = rememberCoroutineScope()
@@ -1205,9 +1218,17 @@ private fun ResourceContent(
         loading = false
     }
 
+    if (isFavorites && FavoriteStore.items.isNotEmpty()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TclButton("清空收藏夹", TclButtonType.Normal, Modifier.height(30.dp)) {
+                FavoriteBatch.removeAll(FavoriteStore.items.map { it.id })
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
     GlassCard(title = if (isFavorites) Lang.translate("资源收藏夹") else Lang.translate("搜索 #").replace("#", category)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TclText(Lang.translate("名称"), 11.5f, TclColors.TextSecondary)
+            TclText("名称", 11.5f, TclColors.TextSecondary)
             Spacer(Modifier.width(8.dp))
             SearchField(query, Lang.translate("搜索 #").replace("#", category), Modifier.weight(1f), height = 40.dp) {
                 query = it
@@ -1221,7 +1242,7 @@ private fun ResourceContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TclText(Lang.translate("来源"), 11.5f, TclColors.TextSecondary)
+                TclText("来源", 11.5f, TclColors.TextSecondary)
                 val sources = if (category == "世界") {
                     listOf("curseforge" to "CurseForge")
                 } else {
@@ -1233,10 +1254,13 @@ private fun ResourceContent(
                     width = 104.dp
                 ) { index ->
                     source = sources.getOrNull(index)?.first ?: source
+                    if (category != "世界") {
+                        LauncherPrefs.setSetting("SystemToolDownloadMod", index.coerceIn(0, 2))
+                    }
                     reloadFromFirstPage()
                 }
                 Spacer(Modifier.weight(1f))
-                TclText(Lang.translate("版本"), 11.5f, TclColors.TextSecondary)
+                TclText("版本", 11.5f, TclColors.TextSecondary)
                 TclDropdown(
                     versionOptions + Lang.translate("自定义版本…"),
                     versionOptions.indexOf(versionFilter).let { if (it < 0) versionOptions.size else it },
@@ -1268,8 +1292,10 @@ private fun ResourceContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (category == "Mod") {
-                    TclText(Lang.translate("加载器"), 11.5f, TclColors.TextSecondary)
+                val loaderVisible = category == "Mod" &&
+                    (versionFilter.contains(".") || versionFilter.contains("w"))
+                if (loaderVisible) {
+                    TclText("加载器", 11.5f, TclColors.TextSecondary)
                     TclDropdown(
                         loaderOptions,
                         loaderOptions.indexOf(loaderFilter).coerceAtLeast(0),
@@ -1280,7 +1306,7 @@ private fun ResourceContent(
                     }
                     Spacer(Modifier.weight(1f))
                 }
-                TclText(Lang.translate("类型"), 11.5f, TclColors.TextSecondary)
+                TclText("类型", 11.5f, TclColors.TextSecondary)
                 TclDropdown(
                     tagOptions.map { it.label },
                     tagOptions.indexOfFirst { it.label == tagFilter }.coerceAtLeast(0),
@@ -1289,7 +1315,7 @@ private fun ResourceContent(
                     tagFilter = tagOptions.getOrElse(it) { tagOptions.first() }.label
                     reloadFromFirstPage()
                 }
-                if (category != "Mod") Spacer(Modifier.weight(1f))
+                if (!loaderVisible) Spacer(Modifier.weight(1f))
             }
             Spacer(Modifier.height(10.dp))
             Row(
@@ -1297,24 +1323,25 @@ private fun ResourceContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TclButton(Lang.translate("搜索"), TclButtonType.Highlight, Modifier.weight(1f).height(32.dp)) { reloadFromFirstPage() }
-                TclButton(Lang.translate("重置条件"), TclButtonType.Normal, Modifier.weight(1f).height(32.dp)) {
+                TclButton("搜索", TclButtonType.Highlight, Modifier.weight(1f).height(32.dp)) { reloadFromFirstPage() }
+                TclButton("重置条件", TclButtonType.Normal, Modifier.weight(1f).height(32.dp)) {
                     query = ""
                     versionFilter = Lang.translate("全部 (也可自行输入)")
                     loaderFilter = "任意 Mod 加载器"
                     tagFilter = "全部"
+                    if (category != "世界") LauncherPrefs.setSetting("SystemToolDownloadMod", 0)
                     source = defaultResourceSource(category)
                     reloadFromFirstPage()
                 }
                 if (category == "整合包") {
-                    TclButton(Lang.translate("安装已有整合包"), TclButtonType.Normal, Modifier.weight(1.15f).height(32.dp)) {
+                    TclButton("安装已有整合包", TclButtonType.Normal, Modifier.weight(1.15f).height(32.dp)) {
                         importPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*"))
                     }
                 }
             }
             if (source == "curseforge" && LauncherPrefs.settingString("SystemCurseKey").isBlank()) {
                 Spacer(Modifier.height(6.dp))
-                TclText(Lang.translate("CurseForge 公共镜像"), 10.5f, TclColors.TextTertiary)
+                TclText("CurseForge 公共镜像", 10.5f, TclColors.TextTertiary)
             }
         }
     }
@@ -1334,7 +1361,7 @@ private fun ResourceContent(
             GlassCard {
                 TclText(Lang.translate("加载失败") + "：" + error, 12f, TclColors.RedDark, lineHeight = 18f)
                 Spacer(Modifier.height(8.dp))
-                TclButton(Lang.translate("重试"), TclButtonType.Theme, Modifier.height(28.dp)) { reload++ }
+                TclButton("重试", TclButtonType.Theme, Modifier.height(28.dp)) { reload++ }
             }
         }
         else -> {
@@ -1350,7 +1377,7 @@ private fun ResourceContent(
             GlassCard(title = Lang.translate("# 资源").replace("#", category)) {
                 if (items.isEmpty()) {
                     if (!(isFavorites && query.isBlank())) {
-                        TclText(Lang.translate("没有匹配的资源"), 11.5f, TclColors.TextTertiary)
+                        TclText("没有匹配的资源", 11.5f, TclColors.TextTertiary)
                     }
                 } else {
                     items.forEachIndexed { index, item ->
@@ -1397,16 +1424,14 @@ private fun ResourceContent(
                 GlassCard {
                     TclIcon(TclIcons.heart, 38.dp, TclColors.TextTertiary, modifier = Modifier.align(Alignment.CenterHorizontally))
                     Spacer(Modifier.height(8.dp))
-                    TclText(
-                        Lang.translate("收藏夹是空的"),
+                    TclText("收藏夹是空的",
                         18f,
                         TclColors.Text,
                         FontWeight.Bold,
                         modifier = Modifier.align(Alignment.CenterHorizontally)
                     )
                     Spacer(Modifier.height(4.dp))
-                    TclText(
-                        Lang.translate("在资源详情页点击收藏，之后就能在这里快速找到。"),
+                    TclText("在资源详情页点击收藏，之后就能在这里快速找到。",
                         12.5f,
                         TclColors.TextSecondary,
                         modifier = Modifier.align(Alignment.CenterHorizontally)

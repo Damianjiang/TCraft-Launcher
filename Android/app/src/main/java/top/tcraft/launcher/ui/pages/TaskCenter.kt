@@ -1,6 +1,10 @@
 package top.tcraft.launcher.ui.pages
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,8 +41,6 @@ import top.tcraft.launcher.ui.components.TclProgress
 import top.tcraft.launcher.ui.components.TclText
 import top.tcraft.launcher.ui.theme.TclColors
 
-// Desktop PageTasks equivalent: stats occupy the left sidebar (leftWidth 200),
-// the task list fills the right pane. Auto-return on completion is in LauncherApp.
 @Composable
 fun TaskCenter() {
     var stats by remember { mutableStateOf(DownloadMonitor.Stats()) }
@@ -57,7 +60,7 @@ fun TaskCenter() {
 
     SidebarScaffold(
         width = 200.dp,
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 20.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 30.dp, bottom = 20.dp),
         compactLabel = "任务统计",
         sidebar = { TaskStats(overall, stats, downloading) },
         content = {
@@ -81,16 +84,18 @@ private fun overallProgress(tasks: List<InstallManager.Task>): Float {
     return if (tasks.isEmpty()) 1f else 0f
 }
 
-// Desktop bigStat(): centered title, 2px accent rule, bold value, spaced down the sidebar.
 @Composable
 private fun TaskStats(overall: Float, stats: DownloadMonitor.Stats, downloading: Boolean) {
     val speed = if (downloading && stats.speed > 0L) DownloadMonitor.formatSpeed(stats.speed) else "0 B/s"
     val remainingFiles = if (stats.filesTotal > 0) (stats.filesTotal - stats.filesDone).coerceAtLeast(0) else 0
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        StatCell("总进度", "${(overall * 100).toInt()} %")
-        StatCell("下载速度", speed)
-        StatCell("剩余文件", remainingFiles.toString())
-        StatCell("剩余线程", (if (downloading) stats.connections else 0).toString())
+    val threads = if (downloading) stats.active else 0
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            StatCell("总进度", String.format(java.util.Locale.ROOT, "%.2f %%", overall * 100))
+            StatCell("下载速度", speed)
+            StatCell("剩余文件", remainingFiles.toString())
+            StatCell("剩余线程", threads.toString())
+        }
     }
 }
 
@@ -99,7 +104,12 @@ private fun StatCell(title: String, value: String) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         TclText(title, 14f, TclColors.AccentText, maxLines = 1)
         Spacer(Modifier.height(7.dp))
-        Box(Modifier.fillMaxWidth().height(2.dp).background(TclColors.Accent))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(TclColors.Accent)
+        )
         Spacer(Modifier.height(7.dp))
         TclText(value, 20f, TclColors.Text, FontWeight.Bold, maxLines = 1)
         Spacer(Modifier.height(26.dp))
@@ -159,34 +169,71 @@ private fun TaskCard(task: InstallManager.Task, stats: DownloadMonitor.Stats) {
         else -> "进行中"
     }
     val net = if (task.state == InstallManager.STATE_RUNNING && stats.speed > 0L) {
-        DownloadMonitor.formatSpeed(stats.speed) + (if (stats.connections > 0) " · ${stats.connections} 线程" else "")
+        DownloadMonitor.formatSpeed(stats.speed) + (if (stats.active > 0) " · ${stats.active} 线程" else "")
     } else ""
 
     GlassCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TclText(title, 14f, TclColors.Text, FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
-            if (!task.finished) {
-                TclText(stateText, 11.5f, stateColor, maxLines = 1)
-                Spacer(Modifier.width(8.dp))
+            TclText(stateText, 11.5f, stateColor, maxLines = 1)
+            Spacer(Modifier.width(8.dp))
+            if (task.state == InstallManager.STATE_RUNNING) {
                 TclButton("取消任务", TclButtonType.Normal, Modifier.height(28.dp)) {
                     InstallManager.cancel(task.id)
                 }
             }
         }
-        if (!task.finished) {
-            Spacer(Modifier.height(7.dp))
-            TclProgress(task.progress.coerceIn(0f, 1f), Modifier.fillMaxWidth())
-            Spacer(Modifier.height(5.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TclText(task.status.ifBlank { "准备中" }, 11.5f, TclColors.TextSecondary, modifier = Modifier.weight(1f), maxLines = 1)
-                if (net.isNotEmpty()) TclText(net, 11f, TclColors.TextTertiary, maxLines = 1)
-            }
+        Spacer(Modifier.height(7.dp))
+        TclProgress(task.progress.coerceIn(0f, 1f), Modifier.fillMaxWidth())
+        Spacer(Modifier.height(5.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TclText(task.status.ifBlank { "准备中" }, 11.5f, TclColors.TextSecondary, modifier = Modifier.weight(1f), maxLines = 1)
+            if (net.isNotEmpty()) TclText(net, 11f, TclColors.TextTertiary, maxLines = 1)
         }
         if (task.state == InstallManager.STATE_FAILED) {
             Spacer(Modifier.height(4.dp))
-            TclText(task.result?.message ?: "安装失败", 11f, TclColors.RedDark, maxLines = 2)
+            val context = LocalContext.current
+            TclText(
+                task.result?.message ?: "安装失败",
+                11f,
+                TclColors.RedDark,
+                maxLines = 2,
+                modifier = Modifier.clickable { copyError(context, task.result?.message.orEmpty()) }
+            )
+        }
+        if (task.subs.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            task.subs.forEach { sub -> SubTaskRow(sub) }
         }
     }
+}
+
+@Composable
+private fun SubTaskRow(sub: InstallManager.SubTask) {
+    val color = when (sub.state) {
+        InstallManager.STATE_DONE -> TclColors.Text
+        InstallManager.STATE_FAILED -> TclColors.RedDark
+        InstallManager.STATE_RUNNING -> TclColors.AccentText
+        else -> TclColors.TextTertiary
+    }
+    val marker = when (sub.state) {
+        InstallManager.STATE_DONE -> "✓"
+        InstallManager.STATE_FAILED -> "✗"
+        InstallManager.STATE_RUNNING ->
+            if (sub.progress > 0f) "${Math.round(sub.progress * 100)}%" else "›"
+        else -> "·"
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TclText(marker, 11.5f, color, maxLines = 1)
+        Spacer(Modifier.width(7.dp))
+        TclText(sub.name, 11.5f, color, maxLines = 1)
+    }
+}
+
+private fun copyError(context: Context, text: String) {
+    if (text.isBlank()) return
+    val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    manager.setPrimaryClip(ClipData.newPlainText("安装错误详情", text))
 }
 
 private fun taskTitle(task: InstallManager.Task): String = when {

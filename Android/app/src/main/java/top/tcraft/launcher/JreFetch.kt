@@ -15,9 +15,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.min
 
-// Java runtime volumes come from GitHub proxies that drop long transfers.
-// Every received byte is kept in per-range part files, so a node that dies at
-// 90% costs nothing: the next node continues from the stored offsets.
 object JreFetch {
     private const val MIN_SEGMENT = 8L * 1024 * 1024
     private const val MAX_SEGMENTS = 6
@@ -35,7 +32,7 @@ object JreFetch {
 
     class IntegrityException(message: String) : Exception(message)
 
-    fun probe(url: String): Probe? {
+    fun probe(url: String, expectedSize: Long = -1L): Probe? {
         var connection: HttpURLConnection? = null
         return try {
             connection = NetworkSettings.connection(URL(url)).apply {
@@ -50,10 +47,13 @@ object JreFetch {
                 code == 206 -> {
                     val total = connection.getHeaderField("Content-Range")
                         ?.substringAfterLast('/')?.trim()?.toLongOrNull() ?: -1L
-                    if (total > 0L) Probe(url, total, true) else null
+                    if (total > 0L) Probe(url, total, true)
+                    else expectedSize.takeIf { it > 0L }?.let { Probe(url, it, false) }
                 }
                 code in 200..299 -> {
-                    val total = connection.contentLengthLong
+                    val total = connection.contentLengthLong.takeIf { it > 0L }
+                        ?: expectedSize.takeIf { it > 0L }
+                        ?: -1L
                     if (total > 0L) Probe(url, total, false) else null
                 }
                 else -> {
@@ -76,7 +76,6 @@ object JreFetch {
         return dir.listFiles()?.filter { it.name.startsWith("part") }?.sumOf { it.length() } ?: 0L
     }
 
-    // A merged archive has no part directory; it can be reused without network.
     fun isReady(target: File): Boolean =
         target.isFile && target.length() > 0L && !partsDir(target).exists()
 
@@ -110,8 +109,7 @@ object JreFetch {
         dir.mkdirs()
         runCatching { marker.writeText(total.toString()) }
 
-        // Reuse the segment layout of an interrupted download so an update does
-        // not throw away bytes already on disk.
+        // Reuse the segment layout of an interrupted download so an update does not throw away bytes.
         val existingParts = dir.listFiles()
             ?.mapNotNull { it.name.removePrefix("part").toIntOrNull() }
             ?.maxOrNull()?.plus(1) ?: 0
@@ -127,8 +125,7 @@ object JreFetch {
             start..min(total - 1, start + span - 1)
         }
         val files = ranges.indices.map { File(dir, "part$it") }
-        // Without range support a part file cannot be resumed, so drop stale bytes
-        // before the baseline is taken and the progress stays truthful.
+        // Without range support a part file cannot be resumed.
         if (!probe.supportsRange) files.forEach { it.delete() }
         val done = AtomicLong(0L)
         for (index in ranges.indices) {
@@ -163,8 +160,7 @@ object JreFetch {
             })
         }
         pool.shutdown()
-        // Wait for every segment before returning: a half-run writer must not
-        // touch the part files while the next node resumes from them.
+        // Wait for every segment before returning.
         var failure: Exception? = null
         for (task in tasks) {
             try {
@@ -272,7 +268,6 @@ object JreFetch {
         }
     }
 
-    // Git object id: sha1("blob <size>\0" + content)
     private fun gitBlobSha1(file: File): String {
         val digest = MessageDigest.getInstance("SHA-1")
         digest.update("blob ${file.length()}\u0000".toByteArray(Charsets.UTF_8))

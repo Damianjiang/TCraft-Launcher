@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.charset.Charset
 import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -19,14 +20,12 @@ data class LocalPackInfo(
     val type: String,
     val valid: Boolean,
     val error: String = "",
-    // Whether the pack's content ships inside the zip (extract locally) instead of downloading remote files
     val embedded: Boolean = false,
-    val contentDir: String = ""
+    val contentDir: String = "",
+    val sizeBytes: Long = 0L,
+    val unsupportedLoaders: List<String> = emptyList()
 )
 
-// Local modpack pre-reader. Mirrors the desktop Modpacks.readInfo recognition breadth
-// (MCBBS, generic, Modrinth, CurseForge) plus a top-level folder prefix, so the
-// mobile parser does not drop formats the PC version already understands.
 object LocalModpack {
 
     private class Acc {
@@ -37,6 +36,7 @@ object LocalModpack {
         var loaderVersion = ""
         var embedded = false
         var contentDir = ""
+        val unsupportedLoaders = mutableListOf<String>()
     }
 
     fun displayName(context: Context, uri: Uri): String =
@@ -55,12 +55,25 @@ object LocalModpack {
         }
     }
 
+
+
+    fun readInfoFile(file: File): LocalPackInfo = readInfo(file, file.name)
+
+    private fun openZip(file: File): ZipFile {
+        for (charset in listOf(Charsets.UTF_8, Charset.forName("GBK"))) {
+            val candidate = runCatching { ZipFile(file, charset) }.getOrNull() ?: continue
+            if (runCatching { candidate.entries().toList() }.isSuccess) return candidate
+            runCatching { candidate.close() }
+        }
+        return ZipFile(file)
+    }
+
     private fun readInfo(file: File, display: String): LocalPackInfo {
         val fallbackName = display.substringBeforeLast('.').ifBlank { "本地整合包" }
-        val zip = runCatching { ZipFile(file) }.getOrElse {
+        val zip = runCatching { openZip(file) }.getOrElse {
             return LocalPackInfo(fallbackName, "", "", "", "未知", false, "无法读取压缩包：${it.message ?: "文件损坏"}")
         }
-        zip.use { archive ->
+        return runCatching { zip.use { archive ->
             val index = buildIndex(archive)
             val base = baseFolder(archive, index)
             val a = Acc()
@@ -91,8 +104,8 @@ object LocalModpack {
                 }
                 manifest != null -> {
                     val json = readJson(archive, manifest)
-                    val addons = json?.optJSONArray("addons")
-                    if (json != null && addons != null && addons.length() > 0) {
+                    val addons = json.optJSONArray("addons")
+                    if (addons != null && addons.length() > 0) {
                         a.type = "MCBBS"; a.embedded = true; a.contentDir = base + "overrides"
                         parseMcbbs(json, a)
                     } else {
@@ -105,7 +118,8 @@ object LocalModpack {
                     return LocalPackInfo(
                         fallbackName, "", "", "",
                         if (suffix == "zip") "通用 ZIP" else "未知",
-                        false, "无法识别整合包清单。支持 CurseForge、Modrinth、MCBBS 与通用整合包。"
+                        false, Lang.translate("无法识别整合包清单。支持 CurseForge、Modrinth、MCBBS 与通用整合包。"),
+                        false, "", file.length(), a.unsupportedLoaders
                     )
                 }
             }
@@ -114,14 +128,20 @@ object LocalModpack {
             if (!safePackVersion(a.mcVersion) || !safePackVersion(a.loaderVersion)) {
                 return LocalPackInfo(
                     a.name, a.mcVersion, a.loader, a.loaderVersion, a.type, false,
-                    "整合包版本号包含非法字符", a.embedded, a.contentDir
+                    Lang.translate("整合包版本号包含非法字符"), a.embedded, a.contentDir,
+                    file.length(), a.unsupportedLoaders
                 )
             }
             val valid = a.mcVersion.isNotBlank()
-            return LocalPackInfo(
+            LocalPackInfo(
                 a.name, a.mcVersion, a.loader, a.loaderVersion, a.type, valid,
-                if (valid) "" else "整合包没有指定 Minecraft 版本",
-                a.embedded, a.contentDir
+                if (valid) "" else Lang.translate("整合包没有指定 Minecraft 版本"),
+                a.embedded, a.contentDir, file.length(), a.unsupportedLoaders
+            )
+        } }.getOrElse {
+            LocalPackInfo(
+                fallbackName, "", "", "", "未知", false,
+                Lang.translate("压缩包损坏或读取失败") + "：" + (it.message ?: it.toString())
             )
         }
     }
@@ -133,13 +153,29 @@ object LocalModpack {
         requestedName: String,
         onProgress: (String, Int, Int) -> Unit
     ): String = withContext(Dispatchers.IO) {
-        if (!info.valid) throw IllegalStateException(info.error.ifBlank { "整合包信息无效" })
+        if (!info.valid) throw IllegalStateException(info.error.ifBlank { Lang.translate("整合包信息无效") })
         val display = displayName(context, uri)
         val temp = copyToTemp(context, uri, display) { read, total ->
             val progress = if (total > 0L) (read * 100 / total).toInt().coerceIn(0, 100) else 0
             val size = String.format(Locale.US, "%.1f", read / 1024.0 / 1024.0)
             onProgress("读取压缩包 $size MB${if (progress > 0) " · $progress%" else ""}", 0, 0)
         }
+        try {
+            installFile(context, temp, info, requestedName, onProgress)
+        } finally {
+            temp.delete()
+        }
+    }
+
+    suspend fun installFile(
+        context: Context,
+        temp: File,
+        info: LocalPackInfo,
+        requestedName: String,
+        onProgress: (String, Int, Int) -> Unit
+    ): String = withContext(Dispatchers.IO) {
+        if (!info.valid) throw IllegalStateException(info.error.ifBlank { Lang.translate("整合包信息无效") })
+        var createdName: String? = null
         try {
             val name = uniqueName(requestedName.ifBlank { info.name }.trim().ifBlank { "本地整合包" })
             val remote = VersionRepository.loadVersions().firstOrNull { it.id == info.mcVersion }
@@ -160,7 +196,8 @@ object LocalModpack {
                 }
             }
             val created = InstanceStore.selected?.takeIf { it.version == profileId }
-                ?: throw IllegalStateException("整合包运行环境没有生成实例")
+                ?: throw IllegalStateException(Lang.translate("整合包运行环境没有生成实例"))
+            createdName = name
             val instance = created.copy(name = name)
             if (created.name != name && !InstanceStore.rename(created, name)) {
                 throw IllegalStateException("无法写入实例目录")
@@ -179,31 +216,60 @@ object LocalModpack {
             }
             val originalName = if (info.type == "Modrinth") "原始整合包.mrpack" else "原始整合包.zip"
             temp.copyTo(File(base, originalName), overwrite = true)
-            onProgress("整合包安装完成", 100, 100)
+            onProgress(Lang.translate("整合包安装完成"), 100, 100)
             InstanceStore.instances.firstOrNull { it.name == name }?.name ?: name
-        } finally {
-            temp.delete()
+        } catch (e: Exception) {
+            cleanupInstance(createdName)
+            throw e
         }
     }
 
-    // Extract the pack's bundled content dir into the instance, guarding path traversal.
+    private fun cleanupInstance(name: String?) {
+        if (name.isNullOrBlank()) return
+        val instance = InstanceStore.instances.firstOrNull { it.name == name } ?: return
+        runCatching { InstanceStore.deleteData(instance) }
+        runCatching { InstanceStore.remove(instance) }
+    }
+
     private fun extractEmbedded(zipFile: File, base: File, contentDir: String, onProgress: (String, Int, Int) -> Unit) {
-        ZipFile(zipFile).use { zip ->
-            val dir = contentDir.trimEnd('/')
-            val prefix = if (dir.isEmpty()) "" else dir + "/"
+        val root = base.absoluteFile.normalize()
+        openZip(zipFile).use { zip ->
+            val prefix = contentDir.trimEnd('/').let { if (it.isEmpty()) "" else it + "/" }
+                .replace('\\', '/')
             val entries = zip.entries().asSequence()
-                .filter { !it.isDirectory && it.name.replace('\\', '/')
-                    .let { p -> prefix.isEmpty() || p.startsWith(prefix) } }
                 .map { it.name.replace('\\', '/') to it }
+                .filter { (name, _) -> prefix.isEmpty() || (name.startsWith(prefix) && name.length > prefix.length) }
                 .toList()
             val total = entries.size
+            if (total > MAX_ZIP_ENTRIES) throw IllegalStateException(Lang.translate("整合包条目过多，已中止解压"))
+            var totalBytes = 0L
+            for ((_, entry) in entries) {
+                val size = entry.size
+                if (size > 0) {
+                    totalBytes += size
+                    if (totalBytes > MAX_ZIP_BYTES) {
+                        throw IllegalStateException(Lang.translate("整合包解压后体积过大，已中止解压"))
+                    }
+                }
+            }
             var done = 0
             var last = 0L
-            onProgress("解压整合包文件", 0, total)
+            onProgress(Lang.translate("解压整合包文件"), 0, total)
             for ((name, entry) in entries) {
-                if (name.contains("..") || name.startsWith("/")) continue
-                val target = File(base, name)
-                if (!target.absolutePath.startsWith(base.absolutePath)) continue
+                val rel = if (prefix.isEmpty()) name else name.substring(prefix.length)
+                if (rel.isBlank() || rel.equals("pack.json", true)) {
+                    done++
+                    continue
+                }
+                val target = File(root, rel).normalize()
+                if (!target.absolutePath.startsWith(root.absolutePath) || target.absolutePath == root.absolutePath) {
+                    throw IllegalStateException(Lang.translate("整合包的覆盖目录超出了解压目录，请向整合包作者反馈此问题！"))
+                }
+                if (entry.isDirectory) {
+                    target.mkdirs()
+                    done++
+                    continue
+                }
                 target.parentFile?.mkdirs()
                 zip.getInputStream(entry).use { input ->
                     FileOutputStream(target).use { output -> input.copyTo(output) }
@@ -212,14 +278,16 @@ object LocalModpack {
                 val now = System.currentTimeMillis()
                 if (now - last > 80 || done == total) {
                     last = now
-                    onProgress("解压 $name", done, total)
+                    onProgress(Lang.translate("解压整合包文件") + " $done", done, total)
                 }
             }
-            onProgress("完成", total, total)
+            onProgress(Lang.translate("完成"), total, total)
         }
     }
 
-    // Detect a single top-level folder prefix that wraps every pack marker.
+    private const val MAX_ZIP_ENTRIES = 200_000
+    private const val MAX_ZIP_BYTES = 4L * 1024 * 1024 * 1024
+
     private fun baseFolder(zip: ZipFile, index: Map<String, ZipEntry>): String {
         val markers = listOf("modrinth.index.json", "manifest.json", "mcbbs.packmeta",
             "mmc-pack.json", "modpack.json", "instance.cfg")
@@ -243,8 +311,30 @@ object LocalModpack {
     private fun findEntry(index: Map<String, ZipEntry>, name: String): ZipEntry? =
         index[name.replace('\\', '/').lowercase(Locale.ROOT)]
 
-    private fun readJson(zip: ZipFile, entry: ZipEntry): JSONObject? =
-        runCatching { JSONObject(zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }) }.getOrNull()
+    private fun readJson(zip: ZipFile, entry: ZipEntry): JSONObject {
+        if (entry.size > MAX_MANIFEST_BYTES) {
+            throw java.io.IOException(Lang.translate("整合包清单文件过大") + "：" + entry.name)
+        }
+        val bytes = zip.getInputStream(entry).use { input ->
+            val buffer = java.io.ByteArrayOutputStream()
+            val chunk = ByteArray(64 * 1024)
+            while (buffer.size() <= MAX_MANIFEST_BYTES) {
+                val read = input.read(chunk)
+                if (read < 0) break
+                buffer.write(chunk, 0, read)
+            }
+            buffer.toByteArray()
+        }
+        if (bytes.size > MAX_MANIFEST_BYTES) {
+            throw java.io.IOException(Lang.translate("整合包清单文件过大") + "：" + entry.name)
+        }
+        val utf8 = String(bytes, Charsets.UTF_8)
+        val parsed = runCatching { JSONObject(utf8) }.getOrNull()
+            ?: runCatching { JSONObject(String(bytes, Charset.forName("GBK"))) }.getOrNull()
+        return parsed ?: throw java.io.IOException(Lang.translate("整合包清单 JSON 损坏") + "：" + entry.name)
+    }
+
+    private const val MAX_MANIFEST_BYTES = 10 * 1024 * 1024
 
     private fun parseMcbbs(json: JSONObject?, a: Acc) {
         if (json == null) return
@@ -259,7 +349,7 @@ object LocalModpack {
                 "forge" -> { a.loader = "Forge"; a.loaderVersion = loaderVersion(version, a) }
                 "neoforge" -> { a.loader = "NeoForge"; a.loaderVersion = loaderVersion(version, a) }
                 "fabric" -> { a.loader = "Fabric"; a.loaderVersion = loaderVersion(version, a) }
-                "quilt" -> { a.loader = "Quilt"; a.loaderVersion = version }
+                "quilt" -> a.unsupportedLoaders.add("quilt-$version")
             }
         }
     }
@@ -285,13 +375,17 @@ object LocalModpack {
         if (json == null) return
         a.name = json.optString("name", a.name).ifBlank { a.name }
         a.mcVersion = json.optString("gameVersion").trim().ifBlank {
-            json.optString("minecraft").trim()
+            json.optString("minecraft").trim().ifBlank { json.optString("mcVersion").trim() }
         }
+        val loader = json.optString("loader").trim().ifBlank { json.optString("loaderType").trim() }
+        if (loader.isNotEmpty()) a.loader = loader.lowercase()
+        val loaderVersion = json.optString("loaderVersion").trim()
+        if (loaderVersion.isNotEmpty()) a.loaderVersion = loaderVersion
     }
 
     private fun parseGenericManifest(zip: ZipFile, base: String, index: Map<String, ZipEntry>, a: Acc) {
         val packEntry = findEntry(index, base + "minecraft/pack.json") ?: return
-        val json = readJson(zip, packEntry) ?: return
+        val json = readJson(zip, packEntry)
         if (a.mcVersion.isEmpty()) {
             val jar = json.optString("jar").trim()
             a.mcVersion = if (jar.isNotEmpty()) jar else json.optString("id").trim()
@@ -371,10 +465,13 @@ object LocalModpack {
         val text = id.trim()
         val lower = text.lowercase(Locale.ROOT)
         when {
+            lower.startsWith("forge-") && (lower.endsWith("-recommended") || lower.endsWith("-latest")) ->
+                a.unsupportedLoaders.add(text)
             lower.startsWith("forge-") -> { a.loader = "Forge"; a.loaderVersion = loaderVersion(text.substring(6), a) }
             lower.startsWith("neoforge-") -> { a.loader = "NeoForge"; a.loaderVersion = loaderVersion(text.substring(9), a) }
             lower.startsWith("fabric-") -> { a.loader = "Fabric"; a.loaderVersion = loaderVersion(text.substring(7), a) }
-            lower.startsWith("quilt-") -> { a.loader = "Quilt"; a.loaderVersion = text.substring(6) }
+            lower.startsWith("quilt-") -> a.unsupportedLoaders.add(text)
+            else -> a.unsupportedLoaders.add(text)
         }
     }
 
@@ -392,7 +489,6 @@ object LocalModpack {
         }
     }
 
-    // Version numbers feed directory and download paths; reject traversal and control chars.
     private fun safePackVersion(value: String): Boolean {
         if (value.isEmpty()) return true
         if (value.length > 64 || value.contains("..") || value.indexOf('/') >= 0 ||

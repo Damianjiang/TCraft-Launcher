@@ -75,7 +75,6 @@ object InstancePaths {
         }.getOrDefault(false)
     }
 
-    // Verify copied tree: every source file exists in target with the same size
     private fun sameTree(source: File, target: File): Boolean {
         val sourceFiles = source.walkTopDown().filter { it.isFile }.toList()
         if (sourceFiles.isEmpty()) return target.listFiles().isNullOrEmpty()

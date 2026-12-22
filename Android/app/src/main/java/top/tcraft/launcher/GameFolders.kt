@@ -8,8 +8,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-// Left folder list. Instances belong to one game directory; switching the
-// directory filters the list. Folders are referenced in place, not copied.
 object GameFolders {
     data class Folder(val name: String, val path: String)
 
@@ -28,7 +26,6 @@ object GameFolders {
         initialized = true
         folders = readFolders()
         refresh(context)
-        // Older builds stored only GameRoot and instances; add their actual folders.
         val extra = InstanceStore.instances
             .map { it.gameDir }
             .filter { it.isNotBlank() }
@@ -41,7 +38,6 @@ object GameFolders {
         }
     }
 
-    // Keep manual folders when the storage location changes.
     fun refresh(context: Context) {
         val root = GamePaths.root(context)
         val path = normalize(root)
@@ -54,7 +50,6 @@ object GameFolders {
         persist()
     }
 
-    // Add an existing game directory and switch to it without copying files.
     fun add(context: Context, directory: File): File? {
         val target = resolveGameDir(directory) ?: return null
         val path = normalize(target)

@@ -9,18 +9,19 @@ import java.io.FileOutputStream
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 
-// Java runtimes are downloaded on demand, the package ships no JRE
-// Sources are the Android OpenJDK volumes: universal holds shared files, bin-<abi> the arch bits
 object JreManager {
     val activeConnections: Int get() = JreFetch.activeConnections
 
-    // Rounded sizes in MB, shown to the user before downloading. jre25 has no x86 volume
+    @Volatile
+    var lastError: String? = null
+        private set
+
     private val universalMb = mapOf("jre8" to 9, "jre17" to 16, "jre21" to 18, "jre25" to 31)
     private val platformMb = mapOf(
         "jre8" to mapOf("arm64" to 4, "arm" to 3, "x86_64" to 5, "x86" to 4),
         "jre17" to mapOf("arm64" to 4, "arm" to 4, "x86_64" to 6, "x86" to 5),
         "jre21" to mapOf("arm64" to 5, "arm" to 5, "x86_64" to 6, "x86" to 5),
-        "jre25" to mapOf("arm64" to 5)
+        "jre25" to mapOf("arm" to 5, "arm64" to 5, "x86_64" to 6)
     )
 
     fun versionFor(major: Int): String = when {
@@ -43,7 +44,6 @@ object JreManager {
         }.getOrDefault(0L)
     }
 
-    // bin/java alone marks a half-extracted runtime as usable; libjava/libjvm then fail at launch.
     fun isComplete(java: File): Boolean {
         if (!java.isFile || java.length() == 0L) return false
         val layout = JavaRuntime.layout(java.absolutePath) ?: return false
@@ -63,11 +63,15 @@ object JreManager {
         }
     }
 
-    // Whether this device has an arch volume for the requested version
-    fun archSupported(major: Int): Boolean =
-        platformMb[versionFor(major)]?.containsKey(abiTag()) == true
+    fun archSupported(major: Int): Boolean {
+        val version = versionFor(major)
+        val known = JreManifest.cached(version)
+        if (known != null && known.isNotEmpty()) {
+            return known.containsKey("bin-${abiTag()}.tar.xz")
+        }
+        return platformMb[version]?.containsKey(abiTag()) == true
+    }
 
-    // Estimated download size in MB, universal plus arch volume
     fun downloadMb(major: Int): Int {
         val version = versionFor(major)
         val known = JreManifest.cached(version)
@@ -98,8 +102,10 @@ object JreManager {
         isCancelled: () -> Boolean = { false }
     ): Boolean {
         val version = versionFor(major)
+        lastError = null
         if (!archSupported(major)) {
-            onProgress("Java $major 没有 ${abiTag()} 分卷", 0f)
+            lastError = "Java $major 没有 ${abiTag()} 分卷"
+            onProgress(lastError!!, 0f)
             return false
         }
         val root = File(context.filesDir, "java/$version")
@@ -111,19 +117,22 @@ object JreManager {
         root.deleteRecursively()
         root.mkdirs()
         val arch = abiTag()
-        // The platform volume is small and independent from the universal tree. Fetch it
-        // while the big modules image is being unpacked instead of waiting for it afterwards.
         val platformFuture = CompletableFuture<File?>()
         val platformThread = Thread {
-            platformFuture.complete(
-                runCatching {
+            try {
+                platformFuture.complete(
                     downloadRemote(
                         context, version, "bin-$arch.tar.xz", 0.30f, 0.30f,
                         { _, _ -> }, isCancelled
                     )
-                }.onFailure { AppLog.log("JreManager", "平台库下载失败：${it.message}") }
-                    .getOrNull()
-            )
+                )
+            } catch (e: CancellationException) {
+                // Keep cancellation distinct from a node failure.
+                platformFuture.completeExceptionally(e)
+            } catch (e: Exception) {
+                AppLog.log("JreManager", "平台库下载失败：${e.message}")
+                platformFuture.complete(null)
+            }
         }.apply {
             name = "tcraft-jre-platform"
             setUncaughtExceptionHandler { _, e ->
@@ -137,8 +146,6 @@ object JreManager {
             var extracted = false
             var extractFailure: Exception? = null
             var skip = 0
-            // A proxy can deliver a full-length but broken archive; retry once from the
-            // next ranked node before failing the whole install.
             while (skip < 2 && !extracted) {
                 val universal = downloadRemote(
                     context, version, "universal.tar.xz", 0.01f, 0.45f, onProgress, isCancelled, skip
@@ -172,10 +179,13 @@ object JreManager {
                 platformFuture.get()
             } catch (e: Exception) {
                 platformThread.join()
-                throw IllegalStateException("Java $major 平台库下载失败")
+                if (e.cause is CancellationException) throw e.cause as CancellationException
+                throw IllegalStateException(lastError ?: "Java $major 平台库下载失败，请检查网络")
             }
             platformThread.join()
-            if (platform == null) throw IllegalStateException("Java $major 平台库下载失败")
+            if (platform == null) {
+                throw IllegalStateException(lastError ?: "Java $major 平台库下载失败，请检查网络")
+            }
 
             onProgress("解压 $arch 平台文件", 0.88f)
             extractFile(platform, root) { name, done, total ->
@@ -185,8 +195,6 @@ object JreManager {
             }
             patch(root)
             if (!java.isFile) throw IllegalStateException("Java $major 解压后缺少 bin/java")
-            // Archives stay in cache until the runtime is usable, so a failed install
-            // resumes without downloading the same volumes again.
             runCatching { universalFile?.delete() }
             runCatching { platform.delete() }
             onProgress("Java $major 已就绪", 1f)
@@ -194,14 +202,20 @@ object JreManager {
         }.getOrElse { error ->
             runCatching { platformThread.join() }
             if (error is CancellationException) throw error
+            val reason = lastError ?: error.message ?: error.javaClass.simpleName
+            lastError = reason
+            AppLog.log("JreManager", "Java $major 安装失败：$reason")
             root.deleteRecursively()
             false
         }
-        if (ok) adoptDefault(java)
+        if (ok) {
+            lastError = null
+            adoptDefault(java)
+        }
         return ok
     }
 
-    // Only takes over when the default Java is blank or broken, never overrides a user choice
+    // Only takes over when the default Java is blank or broken, never overrides a user choice.
     private fun adoptDefault(java: File) {
         val current = LauncherPrefs.settingString("JavaDefaultPath")
         if (current.isBlank() || !isComplete(File(current))) {
@@ -221,16 +235,12 @@ object JreManager {
     ): File? {
         val target = File(context.cacheDir, "jre-download/${version}_$name")
         target.parentFile?.mkdirs()
-        // Older builds left single-file partials under this name; they cannot be resumed.
         runCatching { File(target.absolutePath + ".part").delete() }
         val label = if (name.startsWith("universal")) "下载 Java 核心" else "下载 ${abiTag()} 平台库"
-        // A custom mirror may repack the archives, so only official nodes are
-        // checked against the upstream blob id.
         val useManifest = JreMirrors.mode() != JreMirrors.MODE_CUSTOM
         var known = if (useManifest) JreManifest.entries(version)[name] else null
         if (useManifest && known == null) AppLog.log("JreManager", "$version/$name 未取到上游摘要，改用解压校验")
-        // A merged archive survives a failed install, so a retry does not pull
-        // the same 30 MB again.
+        // A merged archive survives a failed install, so a retry does not pull the same 30 MB again.
         if (JreFetch.isReady(target)) {
             if (known != null && known.size != target.length()) {
                 AppLog.log("JreManager", "$version/$name 上游已更新，丢弃旧缓存")
@@ -243,21 +253,24 @@ object JreManager {
         }
         val all = JreMirrors.ordered(version, name, abiTag()) { stage -> onProgress(stage, from) }
         val candidates = all.drop(startIndex.coerceIn(0, all.size))
-        if (candidates.isEmpty()) return null
+        if (candidates.isEmpty()) {
+            lastError = "$version/$name 没有可用下载节点"
+            return null
+        }
         val monitorId = DownloadMonitor.begin()
         var best = JreFetch.downloadedBytes(target)
         var stalled = 0
         var integrityFailures = 0
         var refreshed = false
+        var nodeFailure: String? = null
         try {
             for ((index, url) in candidates.withIndex()) {
                 if (isCancelled()) throw CancellationException("已取消")
                 val host = runCatching { java.net.URL(url).host }.getOrDefault("节点")
                 onProgress("连接节点 ${index + 1}/${candidates.size} · $host", from)
                 try {
-                    val probe = JreFetch.probe(url) ?: throw IllegalStateException("节点无响应")
-                    // A stale preview can disagree with the node; refresh once so a
-                    // mirror that lags behind main is not rejected forever.
+                    val probe = JreFetch.probe(url, known?.size ?: -1L)
+                        ?: throw IllegalStateException("节点无响应")
                     if (known != null && known.size != probe.total && !refreshed) {
                         refreshed = true
                         known = JreManifest.entries(version, force = true)[name]
@@ -277,7 +290,8 @@ object JreManager {
                     return target
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    AppLog.log("JreManager", "下载 $version/$name 失败：${e.message}")
+                    nodeFailure = "$host：${e.message ?: e.javaClass.simpleName}"
+                    AppLog.log("JreManager", "下载 $version/$name 失败：$nodeFailure")
                     if (e is JreFetch.IntegrityException) {
                         val latest = if (useManifest && !refreshed) {
                             JreManifest.entries(version, force = true)[name]
@@ -285,13 +299,10 @@ object JreManager {
                             null
                         }
                         if (latest != null && latest.gitSha1 != known?.gitSha1) {
-                            // Upstream moved while the old digest was cached.
                             known = latest
                             refreshed = true
                             integrityFailures = 0
                         } else {
-                            // Every node serving a hash mismatch means the archive
-                            // is corrupt or the mirror is stale; stop wasting traffic.
                             integrityFailures++
                             if (integrityFailures >= 2) {
                                 AppLog.log("JreManager", "$version/$name 完整性校验连续失败，停止重试")
@@ -308,6 +319,7 @@ object JreManager {
                     }
                 }
             }
+            lastError = nodeFailure ?: "$version/$name 所有节点均不可用，请检查网络或切换下载节点"
             return null
         } finally {
             DownloadMonitor.finish(monitorId)

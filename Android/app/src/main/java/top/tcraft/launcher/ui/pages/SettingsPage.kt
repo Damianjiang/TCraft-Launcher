@@ -65,8 +65,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import top.tcraft.launcher.ApkUpdater
 import top.tcraft.launcher.AppLog
+import top.tcraft.launcher.AutoRam
 import top.tcraft.launcher.DownloadMonitor
 import top.tcraft.launcher.BuildConfig
 import top.tcraft.launcher.EngineManager
@@ -74,9 +74,11 @@ import top.tcraft.launcher.GameLauncher
 import top.tcraft.launcher.GamePaths
 import top.tcraft.launcher.InstanceStore
 import top.tcraft.launcher.InstallManager
+import top.tcraft.launcher.JarExecutor
 import top.tcraft.launcher.JreManager
 import top.tcraft.launcher.JreMirrors
 import top.tcraft.launcher.Lang
+import top.tcraft.launcher.ui.setupSectionHidden
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.UpdateCenter
 import top.tcraft.launcher.MiscService
@@ -118,19 +120,8 @@ private data class SettingsNav(val key: String, val label: String, val icon: Int
 
 private val resettableSections = setOf("launch", "link", "ui", "system", "java", "log", "network", "mobile")
 
-// feature hiding: a hidden settings category disappears from the sidebar
-private val setupHiddenFlags = mapOf(
-    "launch" to "UiHiddenSetupLaunch",
-    "link" to "UiHiddenSetupLink",
-    "ui" to "UiHiddenSetupUi",
-    "system" to "UiHiddenSetupSystem"
-)
-
 private fun visibleSettingsNavs(): List<SettingsNav> =
-    settingsNavs.filter { nav ->
-        val flag = setupHiddenFlags[nav.key] ?: return@filter true
-        !top.tcraft.launcher.LauncherPrefs.settingBool(flag, false)
-    }.ifEmpty { listOf(settingsNavs.first()) }
+    settingsNavs.filter { !setupSectionHidden(it.key) }.ifEmpty { listOf(settingsNavs.first()) }
 
 private val settingsNavs = listOf(
     SettingsNav("launch", "启动", TclIcons.play),
@@ -153,7 +144,9 @@ fun SettingsPage(
     onSection: (String) -> Unit,
     onBack: () -> Unit,
     showDialog: (TclDialog) -> Unit,
-    onToast: (String, String) -> Unit
+    onToast: (String, String) -> Unit,
+    onOpenInstanceSettings: () -> Unit = {},
+    onOpenEngine: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val activity = remember(context) { context.findActivityOrNull() }
@@ -175,7 +168,10 @@ fun SettingsPage(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    visibleSettingsNavs().filter { search.isEmpty() || it.label.contains(search) }.forEach { nav ->
+                    visibleSettingsNavs().filter {
+                        search.isEmpty() || it.label.lowercase(java.util.Locale.ROOT)
+                            .contains(search.trim().lowercase(java.util.Locale.ROOT))
+                    }.forEach { nav ->
                         SideNavItem(
                             title = nav.label,
                             icon = nav.icon,
@@ -208,19 +204,24 @@ fun SettingsPage(
                             bottom = 30.dp
                         )
                 ) {
-                    // fall back to a visible category if the active one was hidden, so the page never strands on a hidden section
                     val safe = if (visibleSettingsNavs().any { it.key == current }) current else visibleSettingsNavs().first().key
                     when (safe) {
-                        "launch" -> AutoCascadeContent(safe) { LaunchSettings(showDialog, onToast) }
+                        "launch" -> AutoCascadeContent(safe) {
+                            LaunchSettings(showDialog, onToast, onOpenInstanceSettings)
+                            ProfileCard(showDialog, onToast)
+                        }
                         "link" -> AutoCascadeContent(safe) { LinkSettings(showDialog, onToast) }
                         "system" -> AutoCascadeContent(safe) { SystemSettings(showDialog, onToast) }
                         "mobile" -> AutoCascadeContent(safe) { MobileSettings(showDialog, onToast, activity, onSection) }
                         "runtime" -> AutoCascadeContent(safe) { RuntimeSettings(showDialog, onToast) }
-                        "control" -> AutoCascadeContent(safe) { ControlsSettings(showDialog, onToast) }
+                        "control" -> AutoCascadeContent(safe) {
+                            ControlsSettings(showDialog, onToast)
+                            AdvancedMenuOptions(onToast)
+                        }
                         "java" -> AutoCascadeContent(safe) { JavaSettings(showDialog, onToast) }
                         "log" -> AutoCascadeContent(safe) { LogSettings(showDialog, onToast) }
                         "cache" -> AutoCascadeContent(safe) { CacheSettings(onToast) }
-                        "network" -> AutoCascadeContent(safe) { NetworkSettings(showDialog, onToast) }
+                        "network" -> AutoCascadeContent(safe) { NetworkSettings(showDialog, onToast, onOpenEngine) }
                         "more" -> AutoCascadeContent(safe) { MoreSettings(showDialog, onToast, activity) }
                         else -> AutoCascadeContent(safe) { UiSettings(showDialog, onToast) }
                     }
@@ -709,7 +710,9 @@ private fun UiSettings(showDialog: (TclDialog) -> Unit, onToast: (String, String
             ) {
                 val ok = top.tcraft.launcher.MusicPlayer.playPause(context)
                 refresh++
-                if (!ok) onToast("没有音乐", "请先导入音频文件")
+                val failure = top.tcraft.launcher.MusicPlayer.error
+                if (!ok) onToast("没有音乐", failure.ifBlank { "请先导入音频文件" })
+                else if (failure.isNotBlank()) onToast("播放失败", failure)
             }
             top.tcraft.launcher.ui.components.TclButton("音乐目录", TclButtonType.Normal, Modifier.height(28.dp)) {
                 showDialog(TclDialog.FileBrowser("音乐目录", top.tcraft.launcher.MusicPlayer.dir(context).absolutePath))
@@ -896,7 +899,8 @@ private fun MobileSettings(
 @Composable
 private fun LaunchSettings(
     showDialog: (TclDialog) -> Unit,
-    onToast: (String, String) -> Unit
+    onToast: (String, String) -> Unit,
+    onOpenInstanceSettings: () -> Unit
 ) {
     val context = LocalContext.current
     val isolationItems = listOf(
@@ -1009,8 +1013,7 @@ private fun LaunchSettings(
         Row(verticalAlignment = Alignment.CenterVertically) {
             TclRadio(ramType == 0, "自动配置") {
                 LauncherPrefs.setSetting("LaunchRamType", 0)
-                val auto = ((physicalMb / 2 / 512) * 512).coerceIn(2048, maxMemory)
-                LauncherPrefs.setSetting("LaunchRamMax", auto)
+                LauncherPrefs.setSetting("LaunchRamMax", AutoRam.recommendedMb(context))
                 LauncherPrefs.setSetting("LaunchRamMin", 0)
             }
             Spacer(Modifier.width(22.dp))
@@ -1031,7 +1034,7 @@ private fun LaunchSettings(
             LauncherPrefs.setSetting("LaunchRamMin", value)
         }
         TclText(
-            "设备物理内存 ${physicalMb / 1024} GB。自动配置会根据设备与整合包调整；手动设置时初始内存可留为 0。",
+            "设备物理内存 ${physicalMb / 1024} GB。自动配置按设备内存约 40% 分配（当前 ${AutoRam.recommendedMb(context)} MB），不超过一半，避免游戏中途被系统回收；手动设置时初始内存可留为 0。",
             11.5f,
             TclColors.TextTertiary,
             lineHeight = 16f
@@ -1109,11 +1112,20 @@ private fun LaunchSettings(
             TclColors.TextTertiary,
             lineHeight = 16f
         )
+        TclText("版本独立设置中还有更多高级选项可供调整。",
+            11f,
+            TclColors.TextTertiary,
+            lineHeight = 16f
+        )
     }
     Spacer(Modifier.height(12.dp))
     GlassCard(title = "启动统计") {
         KVRow("累计启动", "${LauncherPrefs.launchCount} 次", 70.dp)
         KVRow("距离隐藏主题", "${LauncherPrefs.launchesToNextUnlock()} 次", 90.dp)
+    }
+    Spacer(Modifier.height(12.dp))
+    TclButton("版本独立设置", TclButtonType.Normal, Modifier.height(32.dp)) {
+        onOpenInstanceSettings()
     }
 }
 
@@ -1229,7 +1241,7 @@ private fun SystemSettings(
         ) { i -> LauncherPrefs.setSetting("SystemDownloadMode", i) }
         TextSetting(
             "最大线程数",
-            "1–64，默认 32",
+            "1–64，默认 48",
             LauncherPrefs.settingString("SystemMaxThreads", "32"),
             80.dp
         ) { value -> LauncherPrefs.setSetting("SystemMaxThreads", value.filter { it.isDigit() }.take(2)) }
@@ -1239,6 +1251,22 @@ private fun SystemSettings(
             LauncherPrefs.settingString("SystemSpeedLimit"),
             120.dp
         ) { LauncherPrefs.setSetting("SystemSpeedLimit", it) }
+        val taskNotification = LauncherPrefs.settingBool("SystemTaskNotification", true)
+        SettingRow(
+            "下载任务常驻通知",
+            "有下载或安装任务时在通知栏保持一条通知，降低后台被系统回收的概率",
+            onClick = {
+                LauncherPrefs.setSetting("SystemTaskNotification", !taskNotification)
+                if (taskNotification) top.tcraft.launcher.TaskNotification.stop(context)
+                else top.tcraft.launcher.TaskNotification.start(context)
+            }
+        ) {
+            TclSwitch(taskNotification) {
+                LauncherPrefs.setSetting("SystemTaskNotification", it)
+                if (it) top.tcraft.launcher.TaskNotification.start(context)
+                else top.tcraft.launcher.TaskNotification.stop(context)
+            }
+        }
         StorageLocationRow(context, showDialog, onToast)
         KVRow("临时下载", context.cacheDir.absolutePath, 72.dp)
     }
@@ -1311,7 +1339,6 @@ private fun SystemSettings(
         }
     }
     Spacer(Modifier.height(12.dp))
-    // Update entry delegates to the shared flow so the dialog owns download and install.
     val updatePhase = UpdateCenter.phase
     val updateAvailable = updatePhase == UpdateCenter.Phase.READY || updatePhase == UpdateCenter.Phase.AVAILABLE
     val updateBusy = updatePhase == UpdateCenter.Phase.CHECKING || updatePhase == UpdateCenter.Phase.DOWNLOADING
@@ -1360,8 +1387,7 @@ private fun updateInfoLine() {
     }
     if (info.apkUrl == null) {
         Spacer(Modifier.height(3.dp))
-        TclText(
-            Lang.translate("该版本未提供安装包，请前往 Releases 页面下载。"),
+        TclText("该版本未提供安装包，请前往 Releases 页面下载。",
             11f,
             TclColors.TextTertiary
         )
@@ -1387,6 +1413,22 @@ private fun RuntimeSettings(
     val javaReady = JreManager.installed(context, requiredMajor)
     val javaTask = InstallManager.javaTask(requiredMajor)
     val glues = remember(gluesTick) { MobileGluesConfig.snapshot(context) }
+    val jarPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val file = withContext(Dispatchers.IO) {
+                val target = java.io.File(context.cacheDir, "installer.jar")
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { it.copyTo(target.outputStream()) }
+                    target
+                }.getOrNull()
+            }
+            if (file == null) { onToast("读取失败", "无法打开所选文件"); return@launch }
+            JarExecutor.run(context, file, requiredMajor) { ok, path ->
+                onToast(if (ok) "安装器执行完成" else "安装器执行失败", path.substringAfterLast('/'))
+            }
+        }
+    }
     fun saveGluesInt(key: String, value: Int) {
         MobileGluesConfig.putInt(context, key, value)
         gluesTick++
@@ -1396,7 +1438,11 @@ private fun RuntimeSettings(
         gluesTick++
     }
 
-    PageHeader("运行环境", "只看三件事：Java、原生库、渲染库。")
+    PageHeader("运行环境", "只看三件事：Java、原生库、渲染库。") {
+        TclButton("运行本地安装器", TclButtonType.Theme, Modifier.height(30.dp)) {
+            jarPicker.launch(arrayOf("application/java-archive", "application/octet-stream"))
+        }
+    }
 
     GlassCard(title = "启动条件") {
         val cannotRun = !nativeReady
@@ -1613,7 +1659,7 @@ private fun JavaSettings(
     Spacer(Modifier.height(10.dp))
 
     GlassCard(title = Lang.translate("自己添加的 Java（#）").replace("#", custom.size.toString())) {
-        TclText(Lang.translate("只有当你在别处放了自己的 Java 时才需要。"), 11f, TclColors.TextTertiary, lineHeight = 16f)
+        TclText("只有当你在别处放了自己的 Java 时才需要。", 11f, TclColors.TextTertiary, lineHeight = 16f)
         if (custom.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
             val defaultPath = LauncherPrefs.settingString("JavaDefaultPath")
@@ -1772,8 +1818,7 @@ private fun JavaNodeCard(tick: Int, onToast: (String, String) -> Unit, onChanged
                 Modifier.fillMaxWidth()
             )
         } else {
-            TclText(
-                Lang.translate("点节点名即可切换，测速只发送一次轻量请求。"),
+            TclText("点节点名即可切换，测速只发送一次轻量请求。",
                 10.5f,
                 TclColors.TextTertiary,
                 lineHeight = 15f
@@ -1883,8 +1928,7 @@ private fun JavaNodeCard(tick: Int, onToast: (String, String) -> Unit, onChanged
                     }
                 }
             }
-            TclButton(
-                Lang.translate("使用最快节点"),
+            TclButton("使用最快节点",
                 TclButtonType.Normal,
                 Modifier.height(28.dp),
                 enabled = !testing && best != null
@@ -1898,8 +1942,7 @@ private fun JavaNodeCard(tick: Int, onToast: (String, String) -> Unit, onChanged
             }
         }
         Spacer(Modifier.height(4.dp))
-        TclText(
-            Lang.translate("下载前会按测速结果排序，失败自动换下一个节点。"),
+        TclText("下载前会按测速结果排序，失败自动换下一个节点。",
             10.5f,
             TclColors.TextTertiary,
             lineHeight = 15f
@@ -1952,11 +1995,11 @@ private fun NodeChoiceRow(
             }
         }
         if (fastest) {
-            TclText(Lang.translate("最快"), 9.5f, TclColors.Green, FontWeight.Medium, maxLines = 1)
+            TclText("最快", 9.5f, TclColors.Green, FontWeight.Medium, maxLines = 1)
             Spacer(Modifier.width(6.dp))
         }
         if (selected) {
-            TclText(Lang.translate("使用中"), 9.5f, TclColors.Accent, maxLines = 1)
+            TclText("使用中", 9.5f, TclColors.Accent, maxLines = 1)
             Spacer(Modifier.width(6.dp))
         }
         if (status != null) {
@@ -1969,7 +2012,9 @@ private fun NodeChoiceRow(
 private fun JavaVersionRow(major: Int, showDialog: (TclDialog) -> Unit, onChanged: () -> Unit) {
     val context = LocalContext.current
     val java = JreManager.javaPath(context, major)
-    val installed = java.isFile
+    // Bin/java alone means a half-extracted runtime.
+    val installed = JreManager.isComplete(java)
+    val broken = java.isFile && !installed
     val task = InstallManager.javaTask(major)
     val isDefault = installed && LauncherPrefs.settingString("JavaDefaultPath") == java.absolutePath
     val installedSize by produceState(0L, installed) {
@@ -1991,6 +2036,7 @@ private fun JavaVersionRow(major: Int, showDialog: (TclDialog) -> Unit, onChange
             TclText(
                 when {
                     task != null -> Lang.translate(task.status)
+                    broken -> Lang.translate("安装不完整 · 可重新下载")
                     installed && isDefault -> Lang.translate("已安装 · 在用")
                     installed -> "${Lang.translate("已安装")} · ${DownloadMonitor.formatBytes(installedSize)}"
                     !JreManager.archSupported(major) -> Lang.translate("这台设备没有对应文件")
@@ -1999,6 +2045,7 @@ private fun JavaVersionRow(major: Int, showDialog: (TclDialog) -> Unit, onChange
                 10.5f,
                 when {
                     task != null -> TclColors.Accent
+                    broken -> TclColors.RedDark
                     installed -> TclColors.Green
                     else -> TclColors.TextSecondary
                 },
@@ -2010,7 +2057,7 @@ private fun JavaVersionRow(major: Int, showDialog: (TclDialog) -> Unit, onChange
             task != null -> TclText("${(task.progress * 100).toInt()}%", 11.5f, TclColors.Accent, FontWeight.SemiBold)
             installed -> {
                 if (!isDefault) {
-                    TclButton(Lang.translate("设为默认"), TclButtonType.Normal, Modifier.height(24.dp)) {
+                    TclButton("设为默认", TclButtonType.Normal, Modifier.height(24.dp)) {
                         LauncherPrefs.setSetting("JavaDefaultPath", java.absolutePath)
                         LauncherPrefs.setSetting("LaunchJavaPath", "")
                         onChanged()
@@ -2035,7 +2082,7 @@ private fun JavaVersionRow(major: Int, showDialog: (TclDialog) -> Unit, onChange
                     )
                 }
             }
-            JreManager.archSupported(major) -> TclButton(Lang.translate("下载"), TclButtonType.Normal, Modifier.height(26.dp)) {
+            JreManager.archSupported(major) -> TclButton("下载", TclButtonType.Normal, Modifier.height(26.dp)) {
                 InstallManager.startJava(context, major)
             }
         }
@@ -2305,7 +2352,8 @@ private fun CacheSettings(onToast: (String, String) -> Unit) {
 @Composable
 private fun NetworkSettings(
     showDialog: (TclDialog) -> Unit,
-    onToast: (String, String) -> Unit
+    onToast: (String, String) -> Unit,
+    onOpenEngine: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -2435,8 +2483,22 @@ private fun NetworkSettings(
             "进入下载页时静默检查中文引擎更新"
         ) { LauncherPrefs.setSetting("ChineseEngineAutoCheck", it) }
         Spacer(Modifier.height(5.dp))
+        TclCheckbox(
+            !EngineManager.promptDismissed(),
+            "进入下载页时提示下载中文引擎"
+        ) { enabled ->
+            LauncherPrefs.setSetting("ZhEnginePromptDismissed", !enabled)
+            if (enabled) EngineManager.resetPrompt()
+        }
+        Spacer(Modifier.height(5.dp))
         TclText(
             "中文引擎在后台检查，不显示检查过程；发现新版本时才弹出更新窗口。",
+            11.5f,
+            TclColors.TextTertiary,
+            lineHeight = 16f
+        )
+        TclText(
+            "点击「以后再说」后不再提示；可随时重新开启，或到「更多 → 中文引擎」手动下载。",
             11.5f,
             TclColors.TextTertiary,
             lineHeight = 16f
@@ -2461,6 +2523,10 @@ private fun NetworkSettings(
             TclColors.TextTertiary,
             lineHeight = 16f
         )
+        Spacer(Modifier.height(10.dp))
+        TclButton("管理中文引擎", TclButtonType.Highlight, Modifier.height(28.dp)) {
+            onOpenEngine()
+        }
     }
 }
 
@@ -2634,7 +2700,7 @@ fun HiddenFeatureCard(showDialog: (TclDialog) -> Unit, onToast: (String, String)
     )
 
     fun togglePage(label: String, key: String, willHide: Boolean) {
-        // keep at least one main tab reachable
+        // Keep at least one main tab reachable.
         if (willHide) {
             val visible = pageDefs.count { def ->
                 val hiddenNow = def.second == key && willHide ||

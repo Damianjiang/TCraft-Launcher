@@ -12,7 +12,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.URL
 import java.net.URLEncoder
-import java.util.zip.ZipInputStream
 
 data class ModrinthProject(
     val id: String,
@@ -299,7 +298,7 @@ object ModrinthService {
             installDependencies(version, instance, base, onProgress, linkedSetOf(project.id), 0)
         }
         if (type == "modpack" && fileName.endsWith(".mrpack", true)) {
-            unpackMrpack(target, base, onProgress)
+            unpackMrpack(target, base) { msg, _, _ -> onProgress(msg) }
         }
         InstalledResource(project.title, fileName)
     }
@@ -430,7 +429,6 @@ object ModrinthService {
         target
     }
 
-    // Keep only the newest backups per parent and drop entries past the age cap
     private fun pruneBackups(parent: File?) {
         val backupRoot = File(parent ?: return, ".tcl-backup")
         val dirs = backupRoot.listFiles()?.filter { it.isDirectory }?.sortedByDescending { it.lastModified() }
@@ -532,103 +530,6 @@ object ModrinthService {
         }
     }
 
-    suspend fun installModpack(
-        context: android.content.Context,
-        project: ModrinthProject,
-        selectedVersion: ResourceFileVersion? = null,
-        onProgress: (String) -> Unit,
-        onBytes: ((Long, Long) -> Unit)? = null
-    ): InstalledResource = withContext(Dispatchers.IO) {
-        onProgress("读取整合包版本")
-        val fileName: String
-        val url: String
-        if (selectedVersion != null) {
-            fileName = selectedVersion.fileName
-            url = selectedVersion.downloadUrl
-        } else {
-            val versions = JSONArray(runCatching { get("$API/project/${project.id}/version") }.getOrElse {
-                throw IllegalStateException("无法读取整合包版本")
-            })
-            val version = versions.optJSONObject(0) ?: throw IllegalStateException("整合包没有可用版本")
-            val files = version.optJSONArray("files") ?: throw IllegalStateException("整合包没有文件")
-            var fileJson: JSONObject? = null
-            for (i in 0 until files.length()) {
-                val candidate = files.optJSONObject(i) ?: continue
-                if (candidate.optBoolean("primary", false)) {
-                    fileJson = candidate
-                    break
-                }
-                if (fileJson == null) fileJson = candidate
-            }
-            val file = fileJson ?: throw IllegalStateException("整合包没有文件")
-            fileName = file.optString("filename").ifBlank { "${project.slug}.mrpack" }
-            url = file.optString("url")
-        }
-        if (url.isBlank()) throw IllegalStateException("整合包下载地址为空")
-        val temp = File(context.cacheDir, "modpack-${project.slug}-${System.currentTimeMillis()}.mrpack")
-        onProgress("下载整合包 $fileName")
-        download(url, temp, onBytes)
-        try {
-            var indexText: String? = null
-            ZipInputStream(temp.inputStream().buffered()).use { zip ->
-                while (true) {
-                    val entry = zip.nextEntry ?: break
-                    if (entry.name == "modrinth.index.json") {
-                        indexText = zip.readBytes().toString(Charsets.UTF_8)
-                        break
-                    }
-                    zip.closeEntry()
-                }
-            }
-            val index = JSONObject(indexText ?: throw IllegalStateException("整合包缺少 modrinth.index.json"))
-            val dependencies = index.optJSONObject("dependencies")
-                ?: throw IllegalStateException("整合包缺少游戏依赖")
-            val gameVersion = dependencies.optString("minecraft")
-            if (gameVersion.isBlank()) throw IllegalStateException("整合包没有指定 Minecraft 版本")
-            val remote = VersionRepository.loadVersions().firstOrNull { it.id == gameVersion }
-                ?: throw IllegalStateException("找不到 Minecraft $gameVersion")
-            val loaderKey = when {
-                dependencies.has("fabric-loader") -> "Fabric"
-                dependencies.has("quilt-loader") -> "Quilt"
-                dependencies.has("neoforge") -> "NeoForge"
-                dependencies.has("forge") -> "Forge"
-                else -> ""
-            }
-            onProgress("安装整合包运行环境 $gameVersion${if (loaderKey.isBlank()) "" else " · $loaderKey"}")
-            val profileId = when (loaderKey) {
-                "Fabric", "Quilt" -> VersionRepository.installLoader(context, remote, loaderKey, onProgress = { p, s ->
-                    onProgress("$s ${(p * 100).toInt()}%")
-                })
-                "Forge", "NeoForge" -> ForgeInstaller.install(context, remote, loaderKey, onProgress = { p, s ->
-                    onProgress("$s ${(p * 100).toInt()}%")
-                })
-                else -> {
-                    VersionRepository.install(context, remote) { p, s ->
-                        onProgress("$s ${(p * 100).toInt()}%")
-                    }
-                    remote.id
-                }
-            }
-            val created = InstanceStore.selected?.takeIf { it.version == profileId }
-                ?: throw IllegalStateException("整合包运行环境没有生成实例")
-            var packName = project.title.ifBlank { project.slug }.trim()
-            if (packName.isBlank()) packName = "整合包 $profileId"
-            if (InstanceStore.instances.any { it.name == packName && it.version != profileId }) {
-                packName = "$packName · 整合包"
-            }
-            InstanceStore.rename(created, packName)
-            val instance = InstanceStore.selected?.takeIf { it.version == profileId } ?: created
-            val base = InstancePaths.dataDir(instance).apply { mkdirs() }
-            onProgress("释放整合包文件")
-            unpackMrpack(temp, base, onProgress)
-            temp.copyTo(File(base, "原始整合包.mrpack"), overwrite = true)
-            onProgress("整合包安装完成")
-            InstalledResource(packName, fileName)
-        } finally {
-            temp.delete()
-        }
-    }
-
     internal fun unzipArchive(zipFile: File, base: File, onProgress: (String, Int, Int) -> Unit) {
         base.mkdirs()
         java.util.zip.ZipFile(zipFile).use { zip ->
@@ -664,79 +565,88 @@ object ModrinthService {
         overridesDir.deleteRecursively()
         overridesDir.mkdirs()
         var total = 0
-        java.util.zip.ZipFile(pack).use { zip ->
-            val entries = java.util.Collections.list(zip.entries())
-            val indexJson = entries.firstOrNull { it.name == "modrinth.index.json" }?.let { entry ->
-                zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
-            }
-            val downloads = ArrayList<Pair<String, String>>()
-            indexJson?.let { raw ->
-                val files = runCatching { JSONObject(raw).optJSONArray("files") }.getOrNull()
-                if (files != null) {
-                    for (i in 0 until files.length()) {
-                        val entry = files.optJSONObject(i) ?: continue
-                        val env = entry.optJSONObject("env")
-                        if (env?.optString("client") == "unsupported") continue
-                        val path = entry.optString("path").replace('\\', '/')
-                        if (path.isBlank() || path.contains("..") || path.startsWith("/")) continue
-                        val urls = entry.optJSONArray("downloads") ?: continue
-                        val url = if (urls.length() > 0) urls.optString(0) else ""
-                        if (url.isNotBlank()) downloads.add(path to url)
-                    }
+        try {
+            java.util.zip.ZipFile(pack).use { zip ->
+                val entries = java.util.Collections.list(zip.entries())
+                val indexJson = entries.firstOrNull { it.name == "modrinth.index.json" }?.let { entry ->
+                    zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
                 }
-            }
-            val overrides = entries.filter { entry ->
-                if (entry.isDirectory) return@filter false
-                val name = entry.name.replace('\\', '/')
-                if (!name.startsWith("overrides/")) return@filter false
-                val relative = name.removePrefix("overrides/")
-                relative.isNotBlank() && !relative.contains("..") && !relative.startsWith("/")
-            }
-            total = overrides.size + downloads.size
-            var done = 0
-            var lastUpdate = 0L
-            onProgress("准备整合包", 0, total)
-            for (entry in overrides) {
-                val name = entry.name.replace('\\', '/')
-                val relative = name.removePrefix("overrides/")
-                val target = File(overridesDir, relative)
-                target.parentFile?.mkdirs()
-                zip.getInputStream(entry).use { input ->
-                    FileOutputStream(target).use { output -> input.copyTo(output) }
-                }
-                done++
-                val now = System.currentTimeMillis()
-                if (now - lastUpdate > 80 || done == total) {
-                    lastUpdate = now
-                    onProgress("解压 $relative", done, total)
-                }
-            }
-            val finished = java.util.concurrent.atomic.AtomicInteger(done)
-            val semaphore = kotlinx.coroutines.sync.Semaphore(6)
-            coroutineScope {
-                downloads.map { (path, url) ->
-                    async {
-                        semaphore.withPermit {
-                            val target = File(base, path)
-                            target.parentFile?.mkdirs()
-                            onProgress("下载 $path", finished.get(), total)
-                            download(url, target)
-                            val count = finished.incrementAndGet()
-                            onProgress("下载 $path", count, total)
+                val downloads = ArrayList<Pair<String, String>>()
+                indexJson?.let { raw ->
+                    val files = runCatching { JSONObject(raw).optJSONArray("files") }.getOrNull()
+                    if (files != null) {
+                        for (i in 0 until files.length()) {
+                            val entry = files.optJSONObject(i) ?: continue
+                            val env = entry.optJSONObject("env")
+                            if (env?.optString("client") == "unsupported") continue
+                            val path = entry.optString("path").replace('\\', '/')
+                            if (path.isBlank() || path.contains("..") || path.startsWith("/")) continue
+                            val urls = entry.optJSONArray("downloads") ?: continue
+                            val url = if (urls.length() > 0) urls.optString(0) else ""
+                            if (url.isNotBlank()) downloads.add(path to url)
                         }
                     }
-                }.awaitAll()
+                }
+                val overrides = entries.filter { entry ->
+                    if (entry.isDirectory) return@filter false
+                    val name = entry.name.replace('\\', '/')
+                    if (!name.startsWith("overrides/")) return@filter false
+                    val relative = name.removePrefix("overrides/")
+                    relative.isNotBlank() && !relative.contains("..") && !relative.startsWith("/")
+                }
+                total = overrides.size + downloads.size
+                var done = 0
+                var lastUpdate = 0L
+                onProgress("准备整合包", 0, total)
+                for (entry in overrides) {
+                    val name = entry.name.replace('\\', '/')
+                    val relative = name.removePrefix("overrides/")
+                    val target = File(overridesDir, relative)
+                    target.parentFile?.mkdirs()
+                    zip.getInputStream(entry).use { input ->
+                        FileOutputStream(target).use { output -> input.copyTo(output) }
+                    }
+                    done++
+                    val now = System.currentTimeMillis()
+                    if (now - lastUpdate > 80 || done == total) {
+                        lastUpdate = now
+                        onProgress("解压 $relative", done, total)
+                    }
+                }
+                val finished = java.util.concurrent.atomic.AtomicInteger(done)
+                val skipped = java.util.concurrent.atomic.AtomicInteger(0)
+                val semaphore = kotlinx.coroutines.sync.Semaphore(6)
+                coroutineScope {
+                    downloads.map { (path, url) ->
+                        async {
+                            semaphore.withPermit {
+                                val target = File(base, path)
+                                target.parentFile?.mkdirs()
+                                onProgress("下载 $path", finished.get(), total)
+                                // Missing files deleted by the pack author are tolerable; the rest of the pack still installs.
+                                try {
+                                    download(url, target)
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    skipped.incrementAndGet()
+                                    runCatching { target.delete() }
+                                    AppLog.log("Modpack", "skip $path: ${e.message}")
+                                }
+                                val count = finished.incrementAndGet()
+                                onProgress("下载 $path", count, total)
+                            }
+                        }
+                    }.awaitAll()
+                }
+                if (skipped.get() > 0) {
+                    onProgress("跳过 ${skipped.get()} 个无法下载的文件", total, total)
+                }
             }
-        }
-        onProgress("应用覆盖文件", total, total)
-        overridesDir.copyRecursively(base, overwrite = true)
-        overridesDir.deleteRecursively()
-    }
-
-    // Download-page modpack install still uses the single-line progress callback.
-    private suspend fun unpackMrpack(pack: File, base: File, onProgress: (String) -> Unit) {
-        unpackMrpack(pack, base) { step, done, total ->
-            onProgress(if (total > 0) "$step $done/$total" else step)
+            onProgress("应用覆盖文件", total, total)
+            overridesDir.copyRecursively(base, overwrite = true)
+        } finally {
+            overridesDir.deleteRecursively()
         }
     }
 

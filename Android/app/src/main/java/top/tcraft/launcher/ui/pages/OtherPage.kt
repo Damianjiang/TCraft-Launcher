@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -71,7 +70,6 @@ import top.tcraft.launcher.UpdateCenter
 import top.tcraft.launcher.DownloadMonitor
 import top.tcraft.launcher.EngineManager
 import top.tcraft.launcher.InstallManager
-import top.tcraft.launcher.InstanceFiles
 import top.tcraft.launcher.InstancePaths
 import top.tcraft.launcher.InstanceStore
 import top.tcraft.launcher.InstanceTools
@@ -98,12 +96,10 @@ import java.util.LinkedHashMap
 import top.tcraft.launcher.ui.components.GlassCard
 import top.tcraft.launcher.ui.components.KVRow
 import top.tcraft.launcher.ui.components.PageHeader
-import top.tcraft.launcher.ui.components.SettingRow
 import top.tcraft.launcher.ui.components.SideNavItem
 import top.tcraft.launcher.ui.components.SidebarScaffold
 import top.tcraft.launcher.ui.components.TclButton
 import top.tcraft.launcher.ui.components.TclButtonType
-import top.tcraft.launcher.ui.components.TclCheckbox
 import top.tcraft.launcher.ui.components.TclIcon
 import top.tcraft.launcher.ui.components.TclLoadCard
 import top.tcraft.launcher.ui.components.TclLoading
@@ -148,12 +144,17 @@ fun OtherPage(
         LaunchedEffect(Unit) {
             withContext(Dispatchers.IO) { PortablePlugins.reload(context) }
         }
-        // The engine entry exists only in Chinese UI, same as the desktop sidebar.
         val chineseUi = Lang.version.let { Lang.activeMode() != 1 }
         SidebarScaffold(sideWidth, compactLabel = "功能菜单", sidebar = {
                 Spacer(Modifier.height(12.dp))
-                SideNavItem("关于", TclIcons.info, selected = section == "about", height = 36.dp) {
-                    onSection("about")
+                val hideAbout = top.tcraft.launcher.LauncherPrefs.settingBool("UiHiddenOtherAbout", false)
+                androidx.compose.runtime.LaunchedEffect(hideAbout, section) {
+                    if (hideAbout && section == "about") onSection("tools")
+                }
+                if (!hideAbout) {
+                    SideNavItem("关于", TclIcons.info, selected = section == "about", height = 36.dp) {
+                        onSection("about")
+                    }
                 }
                 SideNavItem("实用工具", TclIcons.wrench, selected = section == "tools", height = 36.dp) {
                     onSection("tools")
@@ -656,7 +657,6 @@ private fun CustomDownloadDialog(
     }
 }
 
-// No resume support: a cancelled or failed download restarts from scratch
 private suspend fun runCustomDownload(
     link: String,
     dir: File,
@@ -772,7 +772,6 @@ private fun luckRating(value: Int): String = when {
 private fun EngineContent(showDialog: (TclDialog) -> Unit, onToast: (String, String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // Observe the language revision so derived status text follows a switch.
     val languageRevision = Lang.version
     var version by remember { mutableIntStateOf(EngineManager.installedVersion(context)) }
     var sizeBytes by remember { mutableStateOf(EngineManager.installedBytes(context)) }

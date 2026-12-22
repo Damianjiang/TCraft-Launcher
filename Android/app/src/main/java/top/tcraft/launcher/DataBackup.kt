@@ -86,7 +86,7 @@ object DataBackup {
         return BackupResult(count, bytes)
     }
 
-    // Blank stored token fields before packaging so backups never carry plaintext credentials
+    // Blank stored token fields before packaging so backups never carry plaintext credentials.
     private fun stripStoredTokens(raw: String): String {
         var out = raw
         arrayOf("accessToken", "refreshToken", "clientToken").forEach { key ->
@@ -165,7 +165,7 @@ object DataBackup {
                 ?.forEach { it.delete() }
 
             val prefsDir = File(context.applicationInfo.dataDir, "shared_prefs")
-            // Drop stale on-disk SP first so keys absent from the backup cannot survive restore
+            // Drop stale on-disk SP first so keys absent from the backup cannot survive restore.
             prefsDir.listFiles()?.filter { it.isFile && it.extension == "xml" }
                 ?.forEach { file ->
                     runCatching { file.delete() }

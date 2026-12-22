@@ -16,17 +16,18 @@ object MusicPlayer {
         private set
     var available by mutableStateOf(0)
         private set
+    var error by mutableStateOf("")
+        private set
 
     private var context: Context? = null
     private var player: MediaPlayer? = null
     private var index = -1
     private var pausedForGame = false
     private var isPreparing = false
+    private val failedTracks = HashSet<String>()
 
     fun dir(context: Context): File = File(context.filesDir, "TCL/Music")
 
-    // Remote music entries are fetched through the shared Downloader;
-    // files under 6 MB stay on a single connection.
     suspend fun downloadRemote(url: String, target: File, isCancelled: () -> Boolean = { false }) {
         target.parentFile?.mkdirs()
         Downloader.fetch(
@@ -73,6 +74,7 @@ object MusicPlayer {
 
     fun refresh(context: Context) {
         available = tracks(context).size
+        failedTracks.clear()
         if (available == 0) stop()
     }
 
@@ -97,6 +99,8 @@ object MusicPlayer {
         available = list.size
         if (list.isEmpty()) return false
         if (isPreparing) return true
+        failedTracks.clear()
+        error = ""
         if (player != null && !playing) {
             return runCatching {
                 player?.start()
@@ -127,6 +131,8 @@ object MusicPlayer {
             mp.setOnErrorListener { _, _, _ ->
                 isPreparing = false
                 playing = false
+                failedTracks.add(file.absolutePath)
+                error = "无法播放 ${file.name}"
                 nextInternal()
                 true
             }
@@ -137,6 +143,7 @@ object MusicPlayer {
                 runCatching { it.start() }
                 player = mp
                 playing = true
+                error = ""
                 trackName = file.nameWithoutExtension
             }
             player = mp
@@ -144,9 +151,12 @@ object MusicPlayer {
             mp.prepareAsync()
             true
         }.getOrElse {
+            releasePlayer()
             isPreparing = false
             playing = false
             trackName = ""
+            failedTracks.add(file.absolutePath)
+            error = "无法播放 ${file.name}"
             false
         }
     }
@@ -158,8 +168,15 @@ object MusicPlayer {
             stop()
             return
         }
+        val playable = list.indices.filter { list[it].absolutePath !in failedTracks }
+        if (playable.isEmpty()) {
+            stop()
+            return
+        }
         val random = LauncherPrefs.settingBool("MusicRandom", false)
-        val next = if (random) Random.nextInt(list.size) else (index + 1) % list.size
+        val next = if (random) playable[Random.nextInt(playable.size)] else {
+            playable.firstOrNull { it > index } ?: playable.first()
+        }
         if (!start(list, next)) stop()
     }
 

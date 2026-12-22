@@ -39,7 +39,6 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-// Directory picker shared by first-run setup and settings; uses the real filesystem, not SAF.
 @Composable
 fun DirectoryPickerDialog(
     startPath: String,
@@ -127,14 +126,13 @@ fun DirectoryPickerDialog(
                 }
                 if (!granted) {
                     Spacer(Modifier.height(10.dp))
-                    TclText(
-                        Lang.translate("需要“所有文件访问”权限才能浏览和写入自定义目录。"),
+                    TclText("需要“所有文件访问”权限才能浏览和写入自定义目录。",
                         11f,
                         TclColors.RedDark,
                         lineHeight = 16f
                     )
                     Spacer(Modifier.height(8.dp))
-                    TclButton(Lang.translate("去授权"), TclButtonType.Theme, Modifier.height(30.dp)) {
+                    TclButton("去授权", TclButtonType.Theme, Modifier.height(30.dp)) {
                         StorageAccess.openAllFilesSettings(context)
                     }
                 }
@@ -159,7 +157,7 @@ fun DirectoryPickerDialog(
                         if (folders.isEmpty()) {
                             item {
                                 Box(Modifier.fillMaxWidth().height(86.dp), contentAlignment = Alignment.Center) {
-                                    TclText(Lang.translate("此目录下没有子文件夹"), 11f, TclColors.TextTertiary)
+                                    TclText("此目录下没有子文件夹", 11f, TclColors.TextTertiary)
                                 }
                             }
                         }
@@ -172,7 +170,7 @@ fun DirectoryPickerDialog(
                             newName = it
                         }
                         Spacer(Modifier.width(6.dp))
-                        TclButton(Lang.translate("创建"), TclButtonType.Theme, Modifier.height(30.dp), enabled = canWrite && newName.isNotBlank()) {
+                        TclButton("创建", TclButtonType.Theme, Modifier.height(30.dp), enabled = canWrite && newName.isNotBlank()) {
                             val name = newName.trim()
                             if (name.isEmpty() || name.contains('/')) {
                                 error = Lang.translate("文件夹名称无效")
@@ -189,7 +187,7 @@ fun DirectoryPickerDialog(
                             }
                         }
                         Spacer(Modifier.width(4.dp))
-                        TclButton(Lang.translate("取消"), TclButtonType.Normal, Modifier.height(30.dp)) {
+                        TclButton("取消", TclButtonType.Normal, Modifier.height(30.dp)) {
                             creating = false
                             newName = ""
                         }
@@ -201,24 +199,24 @@ fun DirectoryPickerDialog(
                 }
                 if (!canWrite && granted) {
                     Spacer(Modifier.height(5.dp))
-                    TclText(Lang.translate("当前目录不可写，请换一个目录。"), 10.5f, TclColors.RedDark)
+                    TclText("当前目录不可写，请换一个目录。", 10.5f, TclColors.RedDark)
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TclButton(Lang.translate("新建文件夹"), TclButtonType.Normal, Modifier.height(30.dp), enabled = granted) {
+                    TclButton("新建文件夹", TclButtonType.Normal, Modifier.height(30.dp), enabled = granted) {
                         creating = true
                         error = null
                     }
                     Spacer(Modifier.weight(1f))
-                    TclButton(Lang.translate("取消"), TclButtonType.Normal, Modifier.height(30.dp)) { onDismiss() }
+                    TclButton("取消", TclButtonType.Normal, Modifier.height(30.dp)) { onDismiss() }
                     Spacer(Modifier.width(8.dp))
-                    TclButton(Lang.translate("选择此目录"), TclButtonType.Highlight, Modifier.height(30.dp), enabled = canWrite) {
+                    TclButton("选择此目录", TclButtonType.Highlight, Modifier.height(30.dp), enabled = canWrite) {
                         onPick(current)
                     }
                 }
                 if (Environment.getExternalStorageState() != Environment.MEDIA_MOUNTED) {
                     Spacer(Modifier.height(5.dp))
-                    TclText(Lang.translate("外部存储当前不可用或为只读。"), 10f, TclColors.TextTertiary)
+                    TclText("外部存储当前不可用或为只读。", 10f, TclColors.TextTertiary)
                 }
             }
         }

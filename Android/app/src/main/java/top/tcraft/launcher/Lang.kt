@@ -1,5 +1,6 @@
 package top.tcraft.launcher
 
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -14,10 +15,20 @@ object Lang {
     var version by mutableIntStateOf(0)
         private set
 
-    private class Rule(val regex: Regex, val row: Pair<String, String>, val count: Int)
+    private class Rule(val parts: List<String>, val row: Pair<String, String>, val count: Int) {
+        @Volatile
+        private var compiled: Regex? = null
+        fun regex(): Regex = compiled ?: synchronized(this) {
+            compiled ?: parts.joinToString("([\\s\\S]+?)") { Regex.escape(it) }
+                .let(::Regex).also { compiled = it }
+        }
+    }
 
+    @Volatile
     private var tableCache: Map<String, Pair<String, String>>? = null
+    @Volatile
     private var ruleBuckets: Map<Char, List<Rule>>? = null
+    @Volatile
     private var ruleWildcard: List<Rule>? = null
     private val cache = ConcurrentHashMap<String, String>()
     private val hashPattern = Regex("#")
@@ -26,7 +37,7 @@ object Lang {
     private val table: Map<String, Pair<String, String>>
         get() {
             tableCache?.let { return it }
-            val loaded = loadTable()
+            val loaded = loadTable(LauncherPrefs.appContext ?: return emptyMap())
             // Do not cache an empty table: it usually means prefs were not ready yet.
             if (loaded.isNotEmpty()) tableCache = loaded
             return loaded
@@ -40,8 +51,7 @@ object Lang {
         val wild = ArrayList<Rule>()
         for (entry in entries) {
             val parts = entry.key.split('#')
-            val regex = parts.joinToString("([\\s\\S]+?)") { Regex.escape(it) }.let(::Regex)
-            val rule = Rule(regex, entry.value, parts.size - 1)
+            val rule = Rule(parts, entry.value, parts.size - 1)
             val head = parts.firstOrNull().orEmpty()
             if (head.isEmpty()) wild.add(rule) else buckets.getOrPut(head[0]) { ArrayList() }.add(rule)
         }
@@ -52,6 +62,7 @@ object Lang {
 
     fun reloadFromPrefs() {
         mode = LauncherPrefs.settingInt("SystemLanguage", FOLLOW_SYSTEM).coerceIn(0, FOLLOW_SYSTEM)
+        cachedMode = -1
         cache.clear()
         version++
     }
@@ -59,35 +70,42 @@ object Lang {
     fun switchTo(value: Int) {
         mode = value.coerceIn(0, FOLLOW_SYSTEM)
         LauncherPrefs.setSetting("SystemLanguage", mode)
+        cachedMode = -1
         cache.clear()
         version++
     }
 
     fun languageLabels(): List<String> = listOf("简体中文", "English", "繁體中文", "跟随系统")
 
+    @Volatile
+    private var cachedMode = -1
+
     private fun effectiveMode(): Int {
         if (mode != FOLLOW_SYSTEM) return mode
+        val hit = cachedMode
+        if (hit >= 0) return hit
         val locale = runCatching {
             LauncherPrefs.appContext?.resources?.configuration?.locales?.get(0)
                 ?: android.content.res.Resources.getSystem().configuration.locales.get(0)
         }.getOrNull() ?: return 0
-        return when {
+        val resolved = when {
             locale.language == "zh" && (locale.country in setOf("TW", "HK", "MO") || locale.script == "Hant") -> 2
             locale.language == "zh" -> 0
-            locale.language == "en" -> 1
             else -> 1
         }
+        cachedMode = resolved
+        return resolved
     }
 
     fun activeMode(): Int = effectiveMode()
 
     fun translate(text: String): String {
-        // Observe the revision so every caller re-resolves after a language switch.
         @Suppress("UNUSED_VARIABLE")
         val revision = version
         if (text.isBlank()) return text
         val active = effectiveMode()
         if (active == 0) return text
+        if (text.none { it in '\u4e00'..'\u9fff' }) return text
         val cacheKey = active.toString() + '|' + text
         cache[cacheKey]?.let { return it }
         val result = try {
@@ -117,7 +135,7 @@ object Lang {
 
     private fun matchRule(list: List<Rule>, text: String, active: Int): String? {
         for (rule in list) {
-            val match = rule.regex.matchEntire(text) ?: continue
+            val match = rule.regex().matchEntire(text) ?: continue
             val value = if (active == 1) rule.row.first else rule.row.second
             if (value.isBlank()) continue
             var group = 1
@@ -128,7 +146,6 @@ object Lang {
         return null
     }
 
-    // Match numeric variants through # templates, then restore the captured digits.
     private fun translateNumbered(text: String, active: Int): String? {
         val numbers = numberPattern.findAll(text).map { it.value }.toList()
         if (numbers.isEmpty()) return null
@@ -139,17 +156,26 @@ object Lang {
         return hashPattern.replace(value) { numbers.getOrElse(index++) { "" } }
     }
 
-    private fun loadTable(): Map<String, Pair<String, String>> {
-        val context = LauncherPrefs.appContext ?: return emptyMap()
+    // Parse the table on a background thread before the first frame.
+    fun warmUp(context: Context) {
+        if (tableCache == null) {
+            val loaded = loadTable(context)
+            if (loaded.isEmpty()) return
+            tableCache = loaded
+        }
+        if (ruleBuckets == null) buildRules()
+    }
+
+    private fun loadTable(context: Context): Map<String, Pair<String, String>> {
         return runCatching {
-            val map = HashMap<String, Pair<String, String>>(4096)
+            val map = HashMap<String, Pair<String, String>>(8192)
             context.assets.open("langtables.txt").bufferedReader(Charsets.UTF_8).useLines { lines ->
                 var lineNo = 0
                 lines.forEach { rawLine ->
                     lineNo++
-                    val line = rawLine.replace("\uFEFF", "").trim()
+                    val line = (if (lineNo == 1) rawLine.removePrefix("\uFEFF") else rawLine).trim()
                     if (line.isBlank()) return@forEach
-                    val columns = line.split('\t').map { it.trim() }
+                    val columns = line.split('\t')
                     if (columns.size < 2) {
                         android.util.Log.w("Lang", "skip line $lineNo: columns < 2")
                         return@forEach
@@ -173,8 +199,9 @@ object Lang {
         }.getOrDefault(emptyMap())
     }
 
-    private fun unescape(value: String): String = value
-        .replace("\\n", "\n")
-        .replace("\\t", "\t")
-        .replace("\\r", "\r")
+    private fun unescape(value: String): String =
+        if ('\\' !in value) value else value
+            .replace("\\n", "\n")
+            .replace("\\t", "\t")
+            .replace("\\r", "\r")
 }

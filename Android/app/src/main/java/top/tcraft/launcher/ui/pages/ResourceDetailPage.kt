@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -107,8 +105,36 @@ fun ResourceDetailPage(
             return
         }
         if (category == "整合包") {
-            InstallManager.startResource(context, project, version, category)
-            onToast("已加入任务队列", "${project.title} 开始安装，进度见任务球")
+            val lang = top.tcraft.launcher.Lang
+            val summary = buildString {
+                append(lang.translate("类型："))
+                    .append(if (project.source == "curseforge") "CurseForge" else "Modrinth").append('\n')
+                append(lang.translate("名称：")).append(project.title).append('\n')
+                append(lang.translate("游戏版本："))
+                    .append(version.gameVersions.joinToString("、").ifBlank { "—" }).append('\n')
+                append(lang.translate("加载器："))
+                    .append(version.loaders.joinToString("、").ifBlank { lang.translate("无") })
+            }
+            showDialog(
+                TclDialog.Confirm(
+                    lang.translate("安装整合包"),
+                    summary + "\n\n" + lang.translate("是否开始安装？"),
+                    lang.translate("确定"),
+                    false
+                ) {
+                    showDialog(
+                        TclDialog.Confirm(
+                            lang.translate("注意"),
+                            lang.translate(MODPACK_PC_WARNING),
+                            lang.translate("确定"),
+                            false
+                        ) {
+                            InstallManager.startResource(context, project, version, category)
+                            onToast(lang.translate("已加入任务队列"), project.title)
+                        }
+                    )
+                }
+            )
             return
         }
         val targets = InstanceStore.instances.filter { it.gameDir.isNotBlank() }

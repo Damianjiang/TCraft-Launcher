@@ -2,6 +2,9 @@ package top.tcraft.launcher
 
 import android.content.Context
 import android.os.Build
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -37,6 +40,22 @@ object CrashReporter {
         appendLine("语言设置：${Lang.mode}（生效 ${Lang.activeMode()}），系统区域 $locale")
     }
 
+    var pendingReport by mutableStateOf<Pair<String, String>?>(null)
+        private set
+
+    fun checkPending(context: Context) {
+        Thread {
+            val result = takePending(context) ?: return@Thread
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                pendingReport = result
+            }
+        }.apply { isDaemon = true; name = "tcl-crash-check" }.start()
+    }
+
+    fun consumeReport() {
+        pendingReport = null
+    }
+
     fun install(context: Context) {
         if (installed) return
         installed = true
@@ -48,8 +67,6 @@ object CrashReporter {
         }
     }
 
-    // Called once at process start. Carry the PREVIOUS launch's watchdog forward before
-    // writing a fresh one, so the current launch never reports its own marker.
     fun markLaunch(context: Context) {
         runCatching {
             val watchdog = watchdogFile(context)
@@ -102,11 +119,13 @@ object CrashReporter {
         AppLog.log("Crash", "${thread.name}: ${error.javaClass.simpleName}: ${error.message}")
     }
 
-    // Returns (short summary, full report) once and clears the pending crash.
     fun takePending(context: Context): Pair<String, String>? {
         val crash = takeCrashFile(context)
         if (crash != null) return crash
-        return takePendingExit(context)
+        val pending = takePendingExit(context)
+        if (pending != null) return pending
+        // Native signals and LMK kills never reach the uncaught exception handler.
+        return LaunchTrace.takeAbnormal(context)?.also { LaunchTrace.finishReport(context) }
     }
 
     private fun takeCrashFile(context: Context): Pair<String, String>? = runCatching {
@@ -118,8 +137,7 @@ object CrashReporter {
         summarize(text) to text
     }.getOrNull()
 
-    // Only a launch that never reached the first frame is reported. Normal process
-    // kills after the UI was up, and ordinary restarts, never produce false reports.
+    // Only a launch that never reached the first frame is reported.
     private fun takePendingExit(context: Context): Pair<String, String>? = runCatching {
         val file = pendingFile(context)
         if (!file.isFile) return null

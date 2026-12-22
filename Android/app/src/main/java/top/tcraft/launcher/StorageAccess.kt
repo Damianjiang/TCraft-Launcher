@@ -9,7 +9,6 @@ import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 
-// Shared storage and notification permission entry for first-run setup and settings.
 object StorageAccess {
     fun hasStorage(context: Context): Boolean = when {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> Environment.isExternalStorageManager()
@@ -30,7 +29,6 @@ object StorageAccess {
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
 
-    // Android 11+ only exposes the system All files access page.
     fun openAllFilesSettings(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val app = Intent(

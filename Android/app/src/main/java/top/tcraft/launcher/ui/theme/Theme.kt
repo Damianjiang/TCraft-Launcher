@@ -193,9 +193,7 @@ fun buildPalette(
     val lightP = hsl.light * 100f
     val accentDark = hsl(hsl.hue, satP, (lightP - 10f).coerceAtLeast(if (dark) 30f else 8f))
     val accentLight = hsl(hsl.hue, satP, lightP + 10f)
-    // Desktop Theme.accentText(): dark text on light surfaces, light text on dark surfaces.
     val accentText = if (dark) accentLight else accentDark
-    // Desktop dark surfaces keep the accent hue in the translucent pale layers.
     val accentPale = if (dark) base else hsl(hsl.hue, satP, lightP + 25f)
     val accentPale2 = if (dark) base.copy(alpha = 0.22f) else hsl(hsl.hue, satP, lightP + 36f)
     val accentPale3 = if (dark) accentLight else hsl(hsl.hue, satP, lightP + 42f)
@@ -278,7 +276,6 @@ fun buildPalette(
         else Color.White.copy(alpha = fieldAlpha),
         CardBorder = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.55f),
         Sidebar = if (dark) Color(0xFF16181C).copy(alpha = 210f / 255f) else Color.White.copy(alpha = 150f / 255f),
-        // Match the desktop Theme.dark dialogBg.
         DialogBg = if (dark) Color(0xFF222831) else Color(0xFFFBFBFB),
         dark = dark
     )
@@ -323,7 +320,6 @@ fun applyThemePreset(index: Int) {
     var color = ThemePresets[safe].color
     if (safe == 12) {
         val hue = (hslOf(currentThemeColor).hue + 7f) % 360f
-        // HSB brightness is the channel max (0..1); keep it on the HSB scale like desktop.
         val max = max(color.red, max(color.green, color.blue))
         color = hsb(hue, 0.85f, max)
     } else if (safe == 13) {
@@ -349,5 +345,5 @@ val CardShape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
 
 fun animDuration(baseMs: Int, speedPercent: Int): Int {
     if (speedPercent <= 0) return 0
-    return (baseMs * 100f / speedPercent.coerceIn(10, 200)).toInt().coerceAtLeast(0)
+    return Math.max(1, Math.round(baseMs * speedPercent / 100.0)).toInt()
 }

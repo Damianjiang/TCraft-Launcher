@@ -6,7 +6,6 @@ import android.os.Environment
 import java.io.File
 
 object GamePaths {
-    // Reuse the shared .minecraft layout so existing installs are found without copying.
     private const val SHARED_DIR = "FCL/.minecraft"
 
     fun internalRoot(context: Context): File = File(context.filesDir, "game")
@@ -33,7 +32,6 @@ object GamePaths {
         return defaultRoot(context)
     }
 
-    // Read-only check; directory creation stays at install/launch time
     private fun usable(file: File): Boolean =
         runCatching { file.isDirectory && file.canWrite() }.getOrDefault(false)
 

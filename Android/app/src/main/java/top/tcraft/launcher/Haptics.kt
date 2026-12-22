@@ -27,7 +27,6 @@ object Haptics {
             tap(vibrator)
             return
         }
-        // Devices without a vibrator fall back to the system click feedback
         @Suppress("DEPRECATION")
         view?.performHapticFeedback(
             HapticFeedbackConstants.VIRTUAL_KEY,

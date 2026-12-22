@@ -22,6 +22,7 @@ public class AndroidKeycodeMap {
 
     static {
         add(KeyEvent.KEYCODE_HOME,                           FCLKeycodes.KEY_HOME);
+        add(KeyEvent.KEYCODE_MOVE_HOME,                      FCLKeycodes.KEY_HOME);
         add(KeyEvent.KEYCODE_BACK,                           FCLKeycodes.KEY_ESC);
 
         add(KeyEvent.KEYCODE_0,                              FCLKeycodes.KEY_0);

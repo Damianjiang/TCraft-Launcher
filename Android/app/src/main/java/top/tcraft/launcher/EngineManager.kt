@@ -11,10 +11,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 
-// Chinese search engine; same dictionary format and query planning as the desktop build.
-// T\tChinese\tEnglish
-// P\ttype\tslug\tChinese name\tEnglish name\taliases(|)\tdirect(0/1)
-// S\ttraditional\tsimplified
 object EngineManager {
     private const val CDN = "https://cdn.jsdelivr.net/gh/Damianjiang/TCraft-Launcher@main/engine/"
     private const val RAW = "https://raw.githubusercontent.com/Damianjiang/TCraft-Launcher/main/engine/"
@@ -107,7 +103,6 @@ object EngineManager {
     fun installedBytes(context: Context): Long =
         dataFile(context).length() + File(dir(context), META_FILE).length()
 
-    // Delete the local dictionary; mirrors the desktop uninstall flow.
     fun uninstall(context: Context): Boolean {
         var ok = true
         val folder = dir(context)
@@ -132,7 +127,14 @@ object EngineManager {
         lastAutoCheck = 0L
     }
 
-    // Whether the install prompt was shown during this launch.
+    fun promptDismissed(): Boolean =
+        LauncherPrefs.settingBool("ZhEnginePromptDismissed", false)
+
+    fun dismissPromptForever() {
+        if (promptDismissed()) return
+        LauncherPrefs.setSetting("ZhEnginePromptDismissed", true)
+    }
+
     @Volatile
     var promptShown: Boolean = false
 
@@ -263,7 +265,6 @@ object EngineManager {
         return if (changed) builder.toString() else text
     }
 
-    // Map a UI category to the project type used by the dictionary.
     fun typeOf(category: String): String = when (category) {
         "Mod" -> "mod"
         "整合包" -> "modpack"
@@ -273,7 +274,6 @@ object EngineManager {
         else -> ""
     }
 
-    // Plan an English query from Chinese input; null when the engine is absent or the query has no Han.
     fun plan(context: Context, raw: String?, type: String = ""): Plan? {
         if (raw.isNullOrBlank()) return null
         val query = raw.trim()
@@ -378,7 +378,6 @@ object EngineManager {
         parts.add(if (text.length > 40) text.substring(0, 40) else text)
     }
 
-    // Return (project, term, matched length).
     private fun longest(d: Data, text: String, from: Int, type: String): Triple<Project?, String?, Int>? {
         val max = minOf(d.maxKey, text.length - from)
         for (len in max downTo 1) {
@@ -434,13 +433,10 @@ object EngineManager {
         cancelRequested = true
     }
 
-    // Callers show the loading state before invoking this.
     suspend fun latestManifest(): Manifest = withContext(Dispatchers.IO) {
         loadManifest(null)
     }
 
-    // Match desktop checkSilently: only when installed, enabled, and at most once every 10 minutes.
-    // Returns a manifest newer than the local copy, or null.
     suspend fun autoCheck(context: Context): Manifest? = withContext(Dispatchers.IO) {
         if (!LauncherPrefs.settingBool("ChineseEngineAutoCheck", true)) return@withContext null
         if (!installed(context)) return@withContext null

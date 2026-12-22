@@ -13,7 +13,6 @@ import java.util.zip.ZipOutputStream
 object InstanceBackup {
     data class Result(val files: Int, val cancelled: Boolean)
 
-    // Same scope as the desktop backup: mods/config/saves plus packs and options.
     private val BACKUP_ENTRIES = listOf(
         "mods", "config", "saves", "resourcepacks", "shaderpacks", "options.txt"
     )

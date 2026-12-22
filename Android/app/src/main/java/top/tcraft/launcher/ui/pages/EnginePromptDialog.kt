@@ -75,6 +75,13 @@ internal sealed interface EnginePrompt {
     ) : EnginePrompt
 }
 
+internal fun EnginePrompt.isUpdate(): Boolean = when (this) {
+    is EnginePrompt.Offer -> update
+    is EnginePrompt.Downloading -> update
+    is EnginePrompt.Failed -> update
+    EnginePrompt.Loading -> false
+}
+
 @Composable
 internal fun EnginePromptDialog(
     state: EnginePrompt,

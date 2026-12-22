@@ -44,11 +44,9 @@ private const val FAILED_TTL_MS = 30_000L
 private const val FAILED_LIMIT = 512
 private const val DISK_LIMIT = 120
 
-// Project icons from the resource sites, memory then disk cache, fallback is a local block icon
 object RemoteIcons {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    // access-order LRU, eldest entry drops first; sized by process memory class
     private val memory = LinkedHashMap<String, ImageBitmap>(16, 0.75f, true)
     private var memoryBytes = 0L
     private var entryCap = 0
@@ -56,7 +54,6 @@ object RemoteIcons {
 
     private val failed = ConcurrentHashMap<String, Long>()
     private val inFlight = ConcurrentHashMap<String, Deferred<ImageBitmap?>>()
-    // Disk files currently being decoded, kept out of eviction
     private val diskInUse = ConcurrentHashMap.newKeySet<String>()
 
     fun cached(url: String): ImageBitmap? {
@@ -75,7 +72,6 @@ object RemoteIcons {
         failed.clear()
     }
 
-    // Called from Activity.onTrimMemory: drop pressure when the system reclaims memory
     fun trimMemory(level: Int) {
         synchronized(memory) {
             if (level >= 20) {
@@ -99,7 +95,6 @@ object RemoteIcons {
         if (isFailed(url)) return null
         ensureCapacity(context)
 
-        // Collapse simultaneous requests for the same URL onto one deferred job
         val deferred = scope.async(Dispatchers.IO) {
             runCatching {
                 readDisk(context, url, targetPx)
@@ -242,7 +237,6 @@ object RemoteIcons {
     private fun decodeOptions(sample: Int): BitmapFactory.Options {
         val options = BitmapFactory.Options()
         options.inSampleSize = sample
-        // ARGB_8888 keeps the alpha channel; RGB_565 would flatten transparent icons to black
         options.inPreferredConfig = Bitmap.Config.ARGB_8888
         return options
     }
@@ -293,7 +287,6 @@ fun InstanceIconView(instance: Instance, size: Dp, corner: Dp = 6.dp, padding: D
     }
 }
 
-// Empty URL or a failed fetch falls back to the category block icon
 @Composable
 fun RemoteIcon(
     url: String,

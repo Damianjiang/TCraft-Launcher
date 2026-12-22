@@ -8,6 +8,8 @@ data class ControlOption(
     val chat: Boolean = false,
     val command: Boolean = false,
     val joystick: Boolean = false,
+    val keyboard: Boolean = false,
+    val directionStyle: Int = 0,
     val label: String
 )
 
@@ -87,7 +89,9 @@ object GameControlCatalog {
     private fun inputOptions(): List<ControlOption> = listOf(
         ControlOption(chat = true, label = "聊天"),
         ControlOption(command = true, label = "命令"),
-        ControlOption(joystick = true, label = "摇杆")
+        ControlOption(joystick = true, label = "摇杆"),
+        ControlOption(joystick = true, directionStyle = 1, label = "方向键"),
+        ControlOption(keyboard = true, label = "虚拟键盘")
     )
 
     fun groups(): List<Group> = listOf(
@@ -123,9 +127,10 @@ object GameControlCatalog {
         commonKeyOptions().firstOrNull { it.keyCode == keyCode }
 
     fun describe(item: GameControlItem): String = when {
-        item.joystick -> Lang.translate("摇杆")
+        item.joystick -> Lang.translate(if (item.directionStyle == 1) "方向键" else "摇杆")
         item.chat -> Lang.translate("聊天")
         item.command -> Lang.translate("命令")
+        item.keyboard -> Lang.translate("虚拟键盘")
         item.isMouse -> when (item.mouseButton) {
             0 -> Lang.translate("左键")
             1 -> Lang.translate("右键")

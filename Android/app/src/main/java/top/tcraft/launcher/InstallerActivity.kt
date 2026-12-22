@@ -34,7 +34,6 @@ class InstallerActivity : Activity() {
             )
             val writeResult = runCatching { File(resultPath).writeText(text) }
             if (writeResult.isFailure) {
-                // Fall back to the install log so callers are not left waiting silently.
                 runCatching {
                     File(logPath).appendText("\n[installer] result write failed: ${writeResult.exceptionOrNull()?.message}\n")
                 }

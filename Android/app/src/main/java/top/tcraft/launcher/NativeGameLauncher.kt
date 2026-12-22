@@ -15,6 +15,11 @@ import java.util.Locale
 import java.util.TimeZone
 
 object NativeGameLauncher {
+    private val LWJGL_JARS = listOf(
+        "lwjgl-3.3.3-merged-modules.jar", "lwjgl-openal.jar",
+        "lwjgl-stb.jar", "lwjgl-tinyfd.jar", "lwjgl-nanovg.jar", "lwjgl-freetype.jar"
+    )
+
     private var currentBridge: FCLBridge? = null
     private val originalPath = System.getenv("PATH").orEmpty()
 
@@ -24,7 +29,22 @@ object NativeGameLauncher {
     private var outerOnError: ((String) -> Unit)? = null
     private var outerOnReady: (() -> Unit)? = null
     @Volatile private var readySent = false
+    @Volatile private var forcedStarted = false
+    @Volatile private var jvmLaunched = false
     @Volatile private var reportedFailure = false
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    // "Started" means a ready log line or a real launchJVM() call.
+    val gameStarted: Boolean get() = readySent || jvmLaunched
+
+    fun markGameStarted() {
+        forcedStarted = true
+    }
+
+    private fun postUi(block: () -> Unit) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) block()
+        else mainHandler.post(block)
+    }
 
     private enum class FailCategory {
         JRE_MISSING, JRE_CORRUPT, ASSETS_INCOMPLETE, RENDERER_UNAVAILABLE,
@@ -94,20 +114,6 @@ object NativeGameLauncher {
         onError: (String) -> Unit,
         onReady: () -> Unit = {}
     ) {
-        try {
-            FCLBridge.init(context)
-        } catch (t: Throwable) {
-            val message = t.message ?: t.javaClass.simpleName
-            if (spec.logPath.isNotBlank()) {
-                runCatching {
-                    val log = File(spec.logPath)
-                    log.parentFile?.mkdirs()
-                    log.appendText("原生运行库初始化失败：$message\n${t.stackTraceToString()}")
-                }
-            }
-            onError("原生运行库初始化失败：$message")
-            return
-        }
         this.surface = surface
         outerOnExit = onExit
         outerOnError = onError
@@ -115,11 +121,32 @@ object NativeGameLauncher {
         attempts = 0
         reportedFailure = false
         readySent = false
+        forcedStarted = false
+        jvmLaunched = false
         runCatching { File(spec.logPath).parentFile?.mkdirs() }
         Thread {
+            LaunchTrace.mark(context, "native-thread")
+            // Loading the native libraries on the UI thread blocks the launch panel's first frames.
+            LaunchTrace.mark(context, "fcl-init-start")
+            val initError = runCatching { FCLBridge.init(context) }.exceptionOrNull()
+            LaunchTrace.mark(context, "fcl-init-end", "error=${initError?.javaClass?.simpleName ?: "none"}")
+            if (initError != null) {
+                val message = initError.message ?: initError.javaClass.simpleName
+                if (spec.logPath.isNotBlank()) {
+                    runCatching {
+                        val log = File(spec.logPath)
+                        log.parentFile?.mkdirs()
+                        log.appendText("原生运行库初始化失败：$message\n${initError.stackTraceToString()}")
+                    }
+                }
+                postUi { onError("原生运行库初始化失败：$message") }
+                return@Thread
+            }
+            LaunchTrace.mark(context, "assets-start")
             val assetsError = runCatching { ensureRuntimeAssets(context) }.exceptionOrNull()
+            LaunchTrace.mark(context, "assets-end", "error=${assetsError?.message?.take(120) ?: "none"}")
             if (assetsError != null) {
-                fail(FailCategory.ASSETS_INCOMPLETE, assetsError.message ?: assetsError.javaClass.simpleName)
+                fail(context, FailCategory.ASSETS_INCOMPLETE, assetsError.message ?: assetsError.javaClass.simpleName)
                 return@Thread
             }
             beginAttempt(context, spec, null)
@@ -127,27 +154,29 @@ object NativeGameLauncher {
     }
 
     private fun beginAttempt(context: Context, spec: Spec, prior: RendererPolicy.ResolvedRenderer?) {
+        LaunchTrace.mark(context, "begin-attempt", "renderer=${spec.renderer} attempt=$attempts")
         val resolved = prior ?: RendererPolicy.resolveRenderer(context, spec.renderer, spec.version)
         if (resolved.renderer == RendererPolicy.GL4ES && resolved.reason != null &&
             resolved.reason!!.contains(RendererPolicy.GL4ES_LIB)
         ) {
-            fail(FailCategory.RENDERER_UNAVAILABLE, resolved.reason)
+            fail(context, FailCategory.RENDERER_UNAVAILABLE, resolved.reason)
             return
         }
+        LaunchTrace.mark(context, "renderer-resolved", resolved.pojavId)
         if (resolved.renderer != RendererPolicy.GL4ES && !probeRendererLoad(context, spec, resolved)) {
             val fallback = RendererPolicy.fallback(context, resolved)
             if (fallback != null) {
                 attempts++
                 beginAttempt(context, spec, fallback)
             } else {
-                fail(FailCategory.RENDERER_UNAVAILABLE, "内置渲染库无法加载")
+                fail(context, FailCategory.RENDERER_UNAVAILABLE, "内置渲染库无法加载")
             }
             return
         }
 
         val args = runCatching { buildArgs(context, spec, resolved) }.getOrElse { t ->
             val category = if (t is LaunchAbort) t.category else FailCategory.OTHER
-            fail(category, t.message ?: t.javaClass.simpleName)
+            fail(context, category, t.message ?: t.javaClass.simpleName)
             return
         }
 
@@ -166,10 +195,11 @@ object NativeGameLauncher {
                 val lower = log.lowercase()
                 if (!readySent && (lower.contains("lwjgl") || lower.contains("setting user") ||
                             lower.contains("openal") || lower.contains("sound engine") ||
-                            lower.contains("created display") || lower.contains("using GL"))
+                            lower.contains("created display") || lower.contains("using GL") ||
+                            lower.contains("minecraft") || lower.contains("launchwrapper"))
                 ) {
                     readySent = true
-                    (context as? Activity)?.runOnUiThread { outerOnReady?.invoke() }
+                    postUi { outerOnReady?.invoke() }
                 }
             }
 
@@ -182,9 +212,10 @@ object NativeGameLauncher {
             .apply { priority = Thread.MAX_PRIORITY }
 
         (context as? Activity)?.runOnUiThread {
+            LaunchTrace.mark(context, "bridge-execute")
             runCatching { bridge.execute(surface, callback) }
-                .onFailure { fail(FailCategory.OTHER, it.message ?: it.javaClass.simpleName) }
-        } ?: fail(FailCategory.OTHER, "游戏只能在 Activity 中启动")
+                .onFailure { fail(context, FailCategory.OTHER, it.message ?: it.javaClass.simpleName) }
+        } ?: fail(context, FailCategory.OTHER, "游戏只能在 Activity 中启动")
     }
 
     private fun probeRendererLoad(
@@ -226,6 +257,7 @@ object NativeGameLauncher {
         args: List<String>
     ) {
         var exit = -1
+        LaunchTrace.mark(context, "run-game")
         try {
             val layout = JavaRuntime.layout(spec.javaPath)
                 ?: throw LaunchAbort(FailCategory.JRE_MISSING, "未找到内置 Java，请先在设置中重新安装 Java 运行时")
@@ -298,22 +330,24 @@ object NativeGameLauncher {
             bridge.chdir(spec.dataRoot)
             bridge.setupExitTrap(bridge)
             FCLBridge.initializeHooks()
+            LaunchTrace.mark(context, "launch-jvm", "args=${args.size}")
+            jvmLaunched = true
             exit = VMLauncher.launchJVM((listOf(spec.javaPath) + args).toTypedArray())
         } catch (abort: LaunchAbort) {
             bridge.receiveLog("启动中止：${abort.message}\n")
-            classifyAndFail(abort.category, abort.message.orEmpty())
+            classifyAndFail(context, abort.category, abort.message.orEmpty())
         } catch (t: Throwable) {
             bridge.receiveLog("启动异常：$t\n")
-            classifyAndFail(FailCategory.OTHER, t.message ?: t.javaClass.simpleName)
+            classifyAndFail(context, FailCategory.OTHER, t.message ?: t.javaClass.simpleName)
         } finally {
+            LaunchTrace.mark(context, "jvm-exited", "code=$exit")
             bridge.onExit(exit)
         }
     }
 
     private class LaunchAbort(val category: FailCategory, message: String) : Exception(message)
 
-    // Reference JRE dlopen order: jli, jvm, freetype, verify, java, net, nio, awt,
-    // awt_headless, fontmanager, then every remaining .so in the runtime tree.
+    // Reference JRE dlopen order: jli, jvm, freetype, verify, java, net, nio, awt, awt_headless.
     private fun openJreLibraries(bridge: FCLBridge, layout: JavaRuntimeLayout) {
         val priority = listOf(
             "libjli.so", "libjvm.so", "libfreetype.so", "libverify.so", "libjava.so",
@@ -326,7 +360,6 @@ object NativeGameLauncher {
         ordered.forEach { runCatching { bridge.dlopen(it.absolutePath) } }
     }
 
-    // Sound engine first, then the renderer GL library; remaining bundled support libs follow.
     private fun openGraphicsLibraries(bridge: FCLBridge, nativeDir: String, glName: String): Boolean {
         val native = File(nativeDir)
         var rendererLoaded = false
@@ -353,8 +386,6 @@ object NativeGameLauncher {
         return if (bundled.isFile) bundled.absolutePath else libName
     }
 
-    // Write a launch self-check snapshot to latest.log and forward it through the bridge so the
-    // failure report can show the resolved renderer, JRE layout, missing native libs and arg count.
     private fun writeSelfCheck(
         context: Context,
         spec: Spec,
@@ -398,9 +429,18 @@ object NativeGameLauncher {
         resolved: RendererPolicy.ResolvedRenderer,
         code: Int
     ) {
+        LaunchTrace.mark(context, "handle-exit", "code=$code started=$gameStarted forcedPanel=$forcedStarted")
         if (reportedFailure) return
         if (code == 0) {
-            outerOnExit?.invoke(0)
+            if (!gameStarted) {
+                classifyAndFail(
+                    context,
+                    FailCategory.OTHER,
+                    "游戏核心尚未启动就已退出（退出码 0），请查看 latest.log 或切换渲染器后重试"
+                )
+                return
+            }
+            postUi { outerOnExit?.invoke(0) }
             return
         }
         val tail = runCatching { tailLog(spec.logPath) }.getOrDefault("")
@@ -416,17 +456,19 @@ object NativeGameLauncher {
                 return
             }
         }
-        classifyAndFail(category, reasonFor(category, tail))
+        classifyAndFail(context, category, reasonFor(category, tail))
     }
 
-    private fun fail(category: FailCategory, message: String) {
+    private fun fail(context: Context, category: FailCategory, message: String) {
         if (reportedFailure) return
         reportedFailure = true
-        outerOnError?.invoke(actionableMessage(category, message))
+        LaunchTrace.mark(context, "fail", "$category ${message.take(160)}")
+        val detail = actionableMessage(category, message)
+        postUi { outerOnError?.invoke(detail) }
     }
 
-    private fun classifyAndFail(category: FailCategory, message: String) {
-        fail(category, message)
+    private fun classifyAndFail(context: Context, category: FailCategory, message: String) {
+        fail(context, category, message)
     }
 
     private fun classifyExit(code: Int, tail: String): FailCategory {
@@ -513,12 +555,9 @@ object NativeGameLauncher {
         if (versionUsesLwjgl2(spec)) {
             File(lwjglDir, "lwjgl-lwjglx.jar").takeIf { it.isFile }?.let { jars.add(it.absolutePath) }
         }
-        lwjglDir.listFiles { file ->
-            file.isFile && file.name.endsWith(".jar") &&
-                file.name != "lwjgl.jar" && file.name != "lwjgl-lwjglx.jar"
+        LWJGL_JARS.forEach { name ->
+            File(lwjglDir, name).takeIf { it.isFile }?.let { jars.add(it.absolutePath) }
         }
-            ?.sortedBy { it.name }
-            ?.forEach { jars.add(it.absolutePath) }
         File(gameDir, "MioLaunchWrapper.jar").takeIf { it.isFile }?.let { jars.add(it.absolutePath) }
         if (oldClasspath.isNotBlank()) jars.addAll(oldClasspath.split(File.pathSeparator))
         args[cpIndex + 1] = jars.joinToString(File.pathSeparator)
@@ -546,8 +585,7 @@ object NativeGameLauncher {
             extras.add("-Djava.awt.graphicsenv=com.github.caciocavallosilano.cacio.ctc.CTCGraphicsEnvironment")
         }
 
-        // Only pass an absolute path when the library is really bundled here; otherwise keep
-        // the bare name so the linker resolves it through LD_LIBRARY_PATH and system dirs.
+        // Only pass an absolute path when the library is really bundled here.
         val glAbs = resolveBundledLib(nativeDir, resolved.glName)
         val eglAbs = resolveBundledLib(nativeDir, resolved.eglName)
         extras.add("-Dorg.lwjgl.opengl.libname=$glAbs")
@@ -739,8 +777,36 @@ object NativeGameLauncher {
         runCatching { CallbackBridge.setupBridgeWindow(surface) }
     }
 
+    private fun runtimeMarker(context: Context): File =
+        File(File(context.filesDir, "runtime"), ".runtime-version")
+
+    // An APK updated over an old install keeps filesDir.
+    private fun runtimeStamp(context: Context): String = runCatching {
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(context.packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0)
+        }
+        "${BuildConfig.VERSION_CODE}:${info.lastUpdateTime}"
+    }.getOrDefault("${BuildConfig.VERSION_CODE}:0")
+
+    private fun clearStaleRuntime(context: Context) {
+        val runtime = File(context.filesDir, "runtime")
+        val marker = runtimeMarker(context)
+        val current = runtimeStamp(context)
+        val installed = runCatching { marker.readText().trim() }.getOrDefault("")
+        if (installed == current) return
+        listOf("lwjgl", "caciocavallo", "caciocavallo17", "game", "forge")
+            .map { File(runtime, it) }
+            .forEach { dir -> runCatching { dir.deleteRecursively() } }
+        runCatching { File(runtime, "authlib-injector.jar").delete() }
+        LaunchTrace.mark(context, "runtime-cleared", "from=$installed to=$current")
+    }
+
     fun ensureRuntimeAssets(context: Context, onProgress: (String, Int, Int) -> Unit = { _, _, _ -> }) {
         val runtime = File(context.filesDir, "runtime")
+        clearStaleRuntime(context)
         val required = runtimeRequired(context)
         if (required.all { it.isFile && it.length() > 0L }) {
             onProgress("运行库", 1, 1)
@@ -769,7 +835,7 @@ object NativeGameLauncher {
         if (missing.isNotEmpty()) {
             throw IllegalStateException("运行库解压不完整：${missing.joinToString("、") { it.name }}")
         }
-        File(runtime, ".assets-${BuildConfig.VERSION_CODE}").writeText("ready")
+        runtimeMarker(context).writeText(runtimeStamp(context))
     }
 
     // Recheck every launch; an old version marker must not hide an incomplete extraction.

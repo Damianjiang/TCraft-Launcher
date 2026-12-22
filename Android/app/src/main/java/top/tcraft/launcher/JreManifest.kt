@@ -5,8 +5,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
-// Expected digests come from GitHub's tree API, so they follow upstream
-// changes instead of being maintained as a local table.
 object JreManifest {
     private const val API =
         "https://api.github.com/repos/FCL-Team/FoldCraftLauncher/contents/FCL/src/main/jreAssets/app_runtime/java"

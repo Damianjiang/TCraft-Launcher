@@ -8,11 +8,6 @@ import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-/**
- * Download nodes for the Java runtime. Same idea as the launcher update source:
- * auto measures every node, fixed picks one, custom accepts a proxy prefix or a
- * full template.
- */
 object JreMirrors {
     private const val RAW_ROOT =
         "https://raw.githubusercontent.com/FCL-Team/FoldCraftLauncher/main/FCL/src/main/jreAssets/app_runtime/java"
@@ -52,8 +47,6 @@ object JreMirrors {
         Node("GitHub 直连") { v, n -> "$RAW_ROOT/$v/$n" }
     )
 
-    // One node probe: latency is time to the first body byte, speed is measured over
-    // a small ranged read. Both stay null when the node is unreachable.
     data class NodeResult(
         val latencyMs: Long? = null,
         val speedBps: Long? = null,
@@ -109,15 +102,10 @@ object JreMirrors {
                 base.replace("{version}", version).replace("{name}", name)
             base.trimEnd('/').endsWith("/java") ->
                 "${base.trimEnd('/')}/$version/$name"
-            else -> base + raw
+            else -> "${base.trimEnd('/')}/$raw"
         }
     }
 
-    /**
-     * Returns candidate URLs in the order they should be tried.
-     * Auto mode measures first (unless cached), fixed mode starts with that node
-     * and keeps the rest as fallback.
-     */
     fun ordered(version: String, name: String, abi: String, onStage: (String) -> Unit = {}): List<String> {
         val out = LinkedHashSet<String>()
         val custom = if (mode() == MODE_CUSTOM) customUrl(version, name) else null
@@ -136,12 +124,9 @@ object JreMirrors {
             ranked.take(6).forEach { label ->
                 nodes.firstOrNull { it.label == label }?.let { out.add(it.url(version, name)) }
             }
-            // A node that answered the probe is a better first try, but keep the
-            // untested ones as fallback when the measured list is short.
-            if (ranked.size < 4) nodes.forEach { out.add(it.url(version, name)) }
-        } else {
-            nodes.forEach { out.add(it.url(version, name)) }
         }
+        // Always keep every node as a fallback.
+        nodes.forEach { out.add(it.url(version, name)) }
         if (custom != null) out.add(custom)
         return out.toList()
     }
@@ -225,8 +210,6 @@ object JreMirrors {
         return targets.keys.associateWith { results[it] ?: NodeResult(error = "timeout") }
     }
 
-    // Range probe. Latency covers connect, TLS and response headers plus the first
-    // byte, which is what actually decides how fast a download can start.
     private fun probe(url: String): NodeResult {
         var connection: HttpURLConnection? = null
         return try {

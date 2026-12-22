@@ -45,6 +45,7 @@ object TclIcons {
     val map = R.drawable.ic_map
     val minus = R.drawable.ic_minus
     val more_vertical = R.drawable.ic_more_vertical
+    val music = R.drawable.ic_music
     val network = R.drawable.ic_network
     val newspaper = R.drawable.ic_newspaper
     val package_plus = R.drawable.ic_package_plus

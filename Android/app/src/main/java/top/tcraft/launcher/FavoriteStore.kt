@@ -93,6 +93,22 @@ object FavoriteStore {
         return adding
     }
 
+    fun addAll(entries: List<FavoriteItem>) {
+        val existing = items.map { it.id }.toSet()
+        val fresh = entries.filterNot { it.id in existing }
+        if (fresh.isEmpty()) return
+        items = items + fresh
+        persist()
+    }
+
+    fun removeAll(ids: List<String>) {
+        val set = ids.toSet()
+        val next = items.filterNot { it.id in set }
+        if (next.size == items.size) return
+        items = next
+        persist()
+    }
+
     private fun persist() {
         if (!::sp.isInitialized) return
         val array = JSONArray()

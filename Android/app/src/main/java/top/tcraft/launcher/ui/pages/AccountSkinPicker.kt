@@ -79,8 +79,6 @@ private val skinSources = listOf(
     SkinSource("自定义皮肤站", "填写 Blessing Skin 等站点的 CSL 地址与角色名", TclIcons.server)
 )
 
-// Desktop layout: 580dp card, 216×240 model on the left, 300dp source list on the right.
-// The card wraps content; cancel and confirm share the bottom row.
 @Composable
 fun SkinPickerDialog(
     account: AccountItem,
@@ -89,7 +87,6 @@ fun SkinPickerDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // Online accounts cannot change their skin here; the dialog stays read-only.
     val isOnlineAccount = account.online
     val initialType = Skins.sourceOf(account.skin)
     var type by remember(account.uuid) { mutableIntStateOf(initialType) }

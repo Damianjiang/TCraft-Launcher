@@ -42,9 +42,6 @@ import top.tcraft.launcher.ui.theme.FluentOut3
 import top.tcraft.launcher.ui.theme.TclColors
 import top.tcraft.launcher.ui.theme.animDuration
 
-// Language dropdown drawn on the root layer; avoids opening a separate popup window from the title bar.
-// Animation matches desktop Ui.expandIn / closeMenuCard: fade 130ms, scale 0.94->1 and
-// translateY 10->0 over 220ms with back-out / fluent-out easing, and the reverse on close.
 @Composable
 fun LanguageMenuOverlay(
     open: Boolean,

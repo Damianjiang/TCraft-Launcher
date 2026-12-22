@@ -15,7 +15,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-// Single update flow for the whole app: check, cache the APK, verify, install.
 object UpdateCenter {
     enum class Phase { IDLE, CHECKING, AVAILABLE, DOWNLOADING, READY, LATEST, ERROR }
 
@@ -69,13 +68,18 @@ object UpdateCenter {
         }
         job?.cancel()
         job = scope.launch {
-            val result = withContext(Dispatchers.IO) { ApkUpdater.check(ctx) }
+            val result = withContext(Dispatchers.IO) { ApkUpdater.check(ctx, !manual) }
             result.onSuccess { found ->
                 info = found
                 if (!found.newer) {
                     phase = Phase.LATEST
                     message = Lang.translate("已是最新版本")
                     visible = manual
+                    return@onSuccess
+                }
+                if (!manual && found.tag == ApkUpdater.ignoredTag()) {
+                    phase = Phase.IDLE
+                    visible = false
                     return@onSuccess
                 }
                 val cached = withContext(Dispatchers.IO) { ApkUpdater.cachedApk(ctx, found) }
@@ -164,6 +168,21 @@ object UpdateCenter {
             phase = Phase.IDLE
         }
         return ok
+    }
+
+    // Ignore a tag and close the dialog; that build never prompts again.
+    fun ignore(): String {
+        val tag = info?.tag.orEmpty()
+        if (tag.isNotBlank()) ApkUpdater.ignoreTag(tag)
+        dismiss()
+        return tag
+    }
+
+    fun openDownloadPage() {
+        val ctx = appContext ?: return
+        val url = info?.pageUrl?.takeIf { it.isNotBlank() }
+            ?: "https://github.com/Damianjiang/TCraft-Launcher/releases"
+        MiscService.openUrl(ctx, url)
     }
 
     fun dismiss() {

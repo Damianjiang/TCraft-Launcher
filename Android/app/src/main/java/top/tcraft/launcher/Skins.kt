@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import top.tcraft.launcher.model.AccountItem
 import java.io.File
+import java.net.URI
 import java.net.URL
 import java.util.LinkedHashMap
 import java.util.Locale
@@ -17,11 +18,7 @@ private const val FULL_CACHE_MAX = 12
 
 private class BitmapLru(private val max: Int) {
     private val map = object : LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean {
-            if (size <= max) return false
-            eldest?.value?.let { if (!it.isRecycled) it.recycle() }
-            return true
-        }
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean = size > max
     }
 
     operator fun get(key: String): Bitmap? = synchronized(map) { map[key] }
@@ -42,7 +39,6 @@ object Skins {
         fullCache.clear()
     }
 
-    // Desktop sourceOf ids: 0 default, 1 Steve, 2 Alex, 4 local file
     fun sourceOf(skin: String): Int = when {
         skin.isBlank() -> 0
         builtinName(skin) == "Steve" -> 1
@@ -68,7 +64,6 @@ object Skins {
         return File(dir(context), relative).absolutePath
     }
 
-    // same rule as desktop defaultGender: xor of four uuid nibbles
     fun defaultGender(uuid: String): String {
         val u = uuid.replace("-", "")
         if (u.length != 32) return "Steve"
@@ -105,7 +100,6 @@ object Skins {
         return head
     }
 
-    // crop face 8,8 plus hat layer 40,8 the way Theme.headImage does
     fun headOf(skin: Bitmap, size: Int): Bitmap {
         val scale = max(1, skin.width / 64)
         val tex = 8 * scale
@@ -116,7 +110,7 @@ object Skins {
             for (x in 0 until size) {
                 val tx = texel(x, size, tex)
                 val face = pixelAt(skin, 8 * scale + tx, 8 * scale + ty)
-                val hat = if (skin.width >= 48 * scale && skin.height >= 24 * scale) {
+                val hat = if (skin.width >= 64 * scale && skin.height >= 64 * scale) {
                     pixelAt(skin, 40 * scale + tx, 8 * scale + ty)
                 } else {
                     0
@@ -143,7 +137,6 @@ object Skins {
         return bounds.outWidth >= 64 && bounds.outHeight >= 32 && bounds.outWidth % 32 == 0
     }
 
-    // bundled skins live in res; the 3D preview needs a file path
     fun materialize(context: Context, skin: String): String = when (builtinName(skin)) {
         "Steve" -> copyBundled(context, R.drawable.steve, "steve")
         "Alex" -> copyBundled(context, R.drawable.alex, "alex")
@@ -193,11 +186,14 @@ object Skins {
     fun fetchMojangSkin(context: Context, nameOrUuid: String, accountName: String): String {
         val id = nameOrUuid.trim()
         val uuid = if (id.matches(Regex("[0-9a-fA-F]{32}"))) id.lowercase(Locale.ROOT) else mojangUuid(id)
-        val profile = httpGet("https://sessionserver.mojang.com/session/minecraft/profile/$uuid")
-        var url = parseSkinUrl(profile)
+        val endpoint = "https://sessionserver.mojang.com/session/minecraft/profile/$uuid"
+        var url = ""
+        for (candidate in listOf("$endpoint?unsigned=false", endpoint)) {
+            url = parseSkinUrl(runCatching { httpGet(candidate) }.getOrDefault(""))
+            if (url.isNotEmpty()) break
+        }
         if (url.isEmpty()) throw IllegalStateException("没取到皮肤地址，该玩家可能用的是默认皮肤")
-        if (url.contains("http://")) url = url.replace("http://", "https://")
-        return download(context, url, accountName)
+        return download(context, absoluteSkinUrl(url, endpoint), accountName)
     }
 
     fun fetchYggdrasilSkin(context: Context, apiRoot: String, uuid: String, accountName: String): String {
@@ -205,11 +201,14 @@ object Skins {
         if (!root.startsWith("http://") && !root.startsWith("https://")) root = "https://$root"
         val id = uuid.replace("-", "").lowercase(Locale.ROOT)
         if (id.isBlank()) throw IllegalStateException("缺少角色 UUID")
-        val body = httpGet("$root/sessionserver/session/minecraft/profile/$id")
-        var url = parseSkinUrl(body)
+        val endpoint = "$root/sessionserver/session/minecraft/profile/$id"
+        var url = ""
+        for (candidate in listOf("$endpoint?unsigned=false", endpoint)) {
+            url = parseSkinUrl(runCatching { httpGet(candidate) }.getOrDefault(""))
+            if (url.isNotEmpty()) break
+        }
         if (url.isEmpty()) throw IllegalStateException("这个角色还没有设置皮肤")
-        if (url.contains("http://")) url = url.replace("http://", "https://")
-        return download(context, url, accountName)
+        return download(context, absoluteSkinUrl(url, root), accountName)
     }
 
     fun fetchCslSkin(context: Context, base: String, who: String, accountName: String): String {
@@ -240,6 +239,14 @@ object Skins {
         if (url.isEmpty() && hash.isNotEmpty()) url = "$csl/textures/$hash"
         if (url.isEmpty()) throw IllegalStateException("皮肤站返回里没有皮肤地址，这个角色可能还没上传皮肤")
         return download(context, url, accountName)
+    }
+
+    private fun absoluteSkinUrl(url: String, root: String): String = when {
+        url.startsWith("http://") -> "https://" + url.removePrefix("http://")
+        url.startsWith("https://") -> url
+        else -> runCatching {
+            URI.create(root).resolve("/" + url.removePrefix("/")).toString()
+        }.getOrElse { throw IllegalStateException("皮肤地址无效：$url") }
     }
 
     private fun mojangUuid(name: String): String {

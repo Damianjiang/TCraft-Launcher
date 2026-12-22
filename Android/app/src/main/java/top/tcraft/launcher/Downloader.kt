@@ -18,11 +18,8 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
 import kotlin.math.min
 
-// Shared multi-thread downloader used by every file download entry point.
-// Small files stay on a single stream; larger files split into byte ranges when
-// the server answers 206, otherwise they fall back to one stream per host.
 object Downloader {
-    private const val MIN_SEGMENT_BYTES = 6L * 1024 * 1024
+    private const val MIN_SEGMENT_BYTES = 2L * 1024 * 1024
     private const val RETRY_PER_SOURCE = 3
     private const val REPORT_INTERVAL_MS = 250L
     private const val SPEED_WINDOW_MS = 500L
@@ -42,9 +39,9 @@ object Downloader {
         val mirrors: List<String> = emptyList()
     )
 
-    // Hosts that cannot answer Range requests are remembered so later files
-    // skip the 206 probe and go straight to a single connection.
     private val rangeUnsupported = ConcurrentHashMap<String, Boolean>()
+
+    private val segmentPermits = Semaphore(64)
 
     private class Probe(val url: String, val total: Long, val supportsRange: Boolean)
 
@@ -77,9 +74,10 @@ object Downloader {
             } catch (e: Exception) {
                 lastError = e
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                runCatching { part.delete() }
+                // Keep the partial file: downloadFromSource() resumes from it when the next mirror is tried.
             }
         }
+        runCatching { part.delete() }
         throw lastError ?: IllegalStateException("下载失败")
     }
 
@@ -225,10 +223,12 @@ object Downloader {
                 async {
                     val localStart = max(start, resume)
                     if (localStart > end) return@async
-                    downloadRange(probe.url, part, start, end, localStart, isCancelled) { delta ->
-                        written.addAndGet(delta)
-                        tracker.add(delta)
-                        report(resume + written.get(), probe.total, tracker, links, lastReport, onProgress)
+                    segmentPermits.withPermit {
+                        downloadRange(probe.url, part, start, end, localStart, isCancelled) { delta ->
+                            written.addAndGet(delta)
+                            tracker.add(delta)
+                            report(resume + written.get(), probe.total, tracker, links, lastReport, onProgress)
+                        }
                     }
                 }
             }.awaitAll()
@@ -392,18 +392,26 @@ object Downloader {
         val configured = configuredThreads()
         if (configured <= 1 || total < MIN_SEGMENT_BYTES) return 1
         val base = when {
-            total < 16L * 1024 * 1024 -> 4
-            total < 64L * 1024 * 1024 -> 6
-            else -> 8
+            total < 8L * 1024 * 1024 -> 4
+            total < 32L * 1024 * 1024 -> 8
+            total < 128L * 1024 * 1024 -> 12
+            else -> 16
         }
         return base.coerceAtMost(configured)
     }
 
-    private fun configuredThreads(): Int {
+    fun configuredThreads(): Int {
         if (LauncherPrefs.settingInt("SystemDownloadMode", 0) == 1) return 1
-        val configured = LauncherPrefs.settingString("SystemMaxThreads", "32").toIntOrNull() ?: 32
+        val configured = LauncherPrefs.settingString("SystemMaxThreads", "48").toIntOrNull() ?: 48
         val lowMemory = LauncherPrefs.appContext?.let { LauncherPerformance.lowMemory(it) } ?: false
         return if (lowMemory) configured.coerceIn(1, 8) else configured.coerceIn(1, 64)
+    }
+
+    fun autoThreads(files: Int): Int {
+        if (files <= 1) return 1
+        val cpu = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
+        val ceiling = (cpu * 4).coerceIn(8, 48)
+        return configuredThreads().coerceAtMost(ceiling).coerceAtMost(files).coerceAtLeast(1)
     }
 
     private fun report(

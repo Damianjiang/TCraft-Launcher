@@ -9,9 +9,6 @@ object MobileGluesConfig {
     const val DEFAULT_MULTIDRAW_ORDER =
         "native,multiindirect,multibasevertex,multiarrays,indirect,basevertex,unroll,compute"
 
-    // Launcher-owned keys: defaults align with the upstream MGConfig builtin specs.
-    // hideMGEnvLevel and the per-entry multidrawOrder* snapshots are MG-managed and are
-    // preserved as-is instead of being backfilled.
     private val defaults = linkedMapOf(
         "enableANGLE" to 0,
         "enableNoError" to 0,

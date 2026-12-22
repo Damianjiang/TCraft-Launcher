@@ -69,6 +69,11 @@ object AuthService {
             val valid = json != null && (
                 json.has("meta") || json.has("skinDomains") || json.has("signaturePublickey")
                 )
+            if (!valid && response.code !in 200..299 &&
+                current.trimEnd('/').endsWith("/api/yggdrasil", true)
+            ) {
+                return@withContext canonical(current)
+            }
             if (!valid) throw IllegalStateException("这不是有效的 Yggdrasil API 地址：$current")
             return@withContext canonical(current)
         }
@@ -86,12 +91,15 @@ object AuthService {
                 break
             }
         }
-        // LittleSkin uses /api/yggdrasil; accept a bare site host as well.
         val uri = runCatching { URI(value) }.getOrNull()
-        if (uri != null && uri.host?.lowercase(Locale.ROOT)?.endsWith("littleskin.cn") == true &&
-            (uri.path.isNullOrBlank() || uri.path == "/")
-        ) {
-            value += "/api/yggdrasil"
+        val host = uri?.host?.lowercase(Locale.ROOT)
+        if (host != null && (host == "littleskin.cn" || host.endsWith(".littleskin.cn"))) {
+            val path = uri.path.orEmpty().trimEnd('/')
+            if (!path.endsWith("/api/yggdrasil", true)) {
+                val port = if (uri.port > 0) ":${uri.port}" else ""
+                val scheme = uri.scheme ?: "https"
+                value = "$scheme://${uri.host}$port/api/yggdrasil"
+            }
         }
         return if (value.endsWith("/")) value else "$value/"
     }

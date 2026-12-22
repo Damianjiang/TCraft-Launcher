@@ -48,10 +48,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.tcraft.launcher.AppLog
+import top.tcraft.launcher.ExportOption
+import top.tcraft.launcher.ExportOptions
 import top.tcraft.launcher.CrashResult
 import top.tcraft.launcher.HistoryItem
 import top.tcraft.launcher.HistoryStore
 import top.tcraft.launcher.InstanceFiles
+import top.tcraft.launcher.InstancePaths
 import top.tcraft.launcher.InstanceTools
 import top.tcraft.launcher.Lang
 import top.tcraft.launcher.LogUploader
@@ -64,7 +67,9 @@ import top.tcraft.launcher.PackManifest
 import top.tcraft.launcher.R
 import top.tcraft.launcher.SaveEntry
 import top.tcraft.launcher.ServerEntry
+import top.tcraft.launcher.ServerListStore
 import top.tcraft.launcher.ServerStatus
+import top.tcraft.launcher.WorldExport
 import top.tcraft.launcher.model.Instance
 import top.tcraft.launcher.ui.TclDialog
 import top.tcraft.launcher.ui.TclIcons
@@ -84,6 +89,7 @@ import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclCheckbox
 import top.tcraft.launcher.ui.components.TclDropdown
 import top.tcraft.launcher.ui.components.TclIcon
+import top.tcraft.launcher.ui.components.TclInputField
 import top.tcraft.launcher.ui.components.TclIconButton
 import top.tcraft.launcher.ui.components.TclLoadCard
 import top.tcraft.launcher.ui.components.TclPic
@@ -848,6 +854,15 @@ private fun SavesSection(
                     IconMenu(
                         listOf(
                             "查看详情" to { detail = save },
+                            "分享存档" to {
+                                scope.launch {
+                                    val out = withContext(Dispatchers.IO) { WorldExport.export(context, save.dir) }
+                                    if (out != null) {
+                                        WorldExport.share(context, out)
+                                        onToast("已生成存档压缩包", out.name)
+                                    } else onToast("导出失败", save.levelName)
+                                }
+                            },
                             "备份到文件" to {
                                 pendingBackup = save
                                 backupLauncher.launch("${save.levelName}.zip")
@@ -1211,6 +1226,7 @@ private fun ScreenshotsSection(
                                                 )
                                                 shot.copyTo(target, overwrite = true)
                                                 top.tcraft.launcher.WallpaperStore.select(context, target)
+                                                top.tcraft.launcher.VideoWallpaperStore.clear()
                                             }.onSuccess {
                                                 onToast("已设为背景", shot.name)
                                             }.onFailure {
@@ -1290,6 +1306,10 @@ private fun ServersSection(
         "服务器",
         if (servers.isEmpty()) "还没有收藏的服务器。添加后会写入 servers.dat。" else "共 ${servers.size} 个服务器，可测速、编辑或直接加入。"
     ) {
+        TinyButton("同步到游戏内", TclButtonType.Normal) {
+            ServerListStore.save(context, servers.map { top.tcraft.launcher.QuickServerEntry(it.name, it.address) })
+            onToast("已同步到游戏内列表", "${servers.size} 个服务器")
+        }
         TinyButton("添加", TclButtonType.Highlight) { adding = true }
     }
     GlassCard {
@@ -1764,29 +1784,57 @@ private fun ExportSection(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var mods by remember { mutableStateOf(true) }
-    var config by remember { mutableStateOf(true) }
-    var resourcepacks by remember { mutableStateOf(true) }
-    var shaderpacks by remember { mutableStateOf(true) }
-    var saves by remember { mutableStateOf(false) }
-    var datapacks by remember { mutableStateOf(true) }
-    var screenshots by remember { mutableStateOf(false) }
-    var options by remember { mutableStateOf(true) }
-    var servers by remember { mutableStateOf(true) }
+    val root = remember(instance.name) { InstancePaths.dataDir(instance) }
+    val visible = remember(instance.name) { InstanceTools.exportOptionList(root, instance) }
+    val subOptions = remember(instance.name) {
+        val blacklist = listOf("Quark Programmer Art.zip", "+ EuphoriaPatches_", "TCL Skin.zip")
+        val out = ArrayList<ExportOption>()
+        listOf("saves" to "存档", "resourcepacks" to "资源包", "shaderpacks" to "光影包").forEach { (folder, label) ->
+            val dir = File(root, folder)
+            dir.listFiles()?.take(10000)?.forEach { file ->
+                val n = file.name
+                if (blacklist.any { n.contains(it) }) return@forEach
+                val isPack = file.isFile && (n.endsWith(".zip", true) || n.endsWith(".rar", true))
+                if (!isPack && !(folder == "saves" && file.isDirectory)) return@forEach
+                val escaped = n.replace(Regex("[\\[\\]\\*\\?]")) { "[${it.value}]" }
+                val rule = "$folder/$escaped" + if (file.isDirectory) "/" else ""
+                out.add(ExportOption("$folder/$n", Lang.translate(label) + " · " + n, rule, null, true, false, false))
+            }
+        }
+        out
+    }
+    var checked by remember(instance.name) {
+        mutableStateOf(
+            visible.associate { it.key to it.defaultChecked } +
+                subOptions.associate { it.key to it.defaultChecked }
+        )
+    }
+    var name by remember(instance.name) { mutableStateOf("") }
+    var version by remember(instance.name) { mutableStateOf("") }
+    var modrinth by remember { mutableStateOf(false) }
+    var includeLauncher by remember { mutableStateOf(false) }
+    var includeCustom by remember { mutableStateOf(false) }
+    var dontCheckHosted by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
-    var pendingFormat by remember { mutableStateOf("zip") }
     var pendingFile by remember { mutableStateOf<File?>(null) }
-    fun exportOptions() = top.tcraft.launcher.ExportOptions(
-        mods = mods,
-        config = config,
-        resourcepacks = resourcepacks,
-        shaderpacks = shaderpacks,
-        saves = saves,
-        datapacks = datapacks,
-        screenshots = screenshots,
-        options = options,
-        servers = servers
+    var pendingExt by remember { mutableStateOf("zip") }
+    var rulesOverride by remember { mutableStateOf<List<String>?>(null) }
+
+    fun exportOptions() = ExportOptions(
+        name = name.trim(),
+        version = version.trim().ifBlank { "1.0.0" },
+        modrinth = modrinth,
+        includeLauncher = includeLauncher,
+        includeLauncherCustom = includeCustom,
+        dontCheckHosted = dontCheckHosted,
+        checked = checked,
+        subOptions = subOptions,
+        rulesOverride = rulesOverride
     )
+    fun targetName(ext: String): String =
+        (name.trim().ifBlank { instance.name } + " " + version.trim().ifBlank { "1.0.0" } +
+            "." + ext).replace(Regex("[\\/:*?\"<>|]"), "_")
+
     val zipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         val file = pendingFile
         pendingFile = null
@@ -1801,12 +1849,11 @@ private fun ExportSection(
                 }
                 file.delete()
                 exporting = false
-                onToast(if (ok) "导出完成" else "导出失败", if (ok) "压缩包已保存" else "无法写入所选位置")
+                onToast(if (ok) Lang.translate("导出完成") else Lang.translate("导出失败"),
+                    if (ok) Lang.translate("压缩包已保存") else Lang.translate("无法写入所选位置"))
             }
         } else {
-            if (file != null) {
-                scope.launch { withContext(Dispatchers.IO) { runCatching { file.delete() } } }
-            }
+            if (file != null) scope.launch { withContext(Dispatchers.IO) { runCatching { file.delete() } } }
             exporting = false
         }
     }
@@ -1824,13 +1871,43 @@ private fun ExportSection(
                 }
                 file.delete()
                 exporting = false
-                onToast(if (ok) "导出完成" else "导出失败", if (ok) "整合包已保存" else "无法写入所选位置")
+                onToast(if (ok) Lang.translate("导出完成") else Lang.translate("导出失败"),
+                    if (ok) Lang.translate("整合包已保存") else Lang.translate("无法写入所选位置"))
             }
         } else {
-            if (file != null) {
-                scope.launch { withContext(Dispatchers.IO) { runCatching { file.delete() } } }
-            }
+            if (file != null) scope.launch { withContext(Dispatchers.IO) { runCatching { file.delete() } } }
             exporting = false
+        }
+    }
+    val configExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) {
+            val text = InstanceTools.buildExportRules(exportOptions(), visible).joinToString("\n")
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) } != null
+                    }.getOrDefault(false)
+                }
+                onToast(if (ok) Lang.translate("导出配置") else Lang.translate("导出失败"),
+                    if (ok) Lang.translate("配置文件已保存") else Lang.translate("无法写入所选位置"))
+            }
+        }
+    }
+    val configImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val lines = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)
+                            ?.use { it.readLines() }
+                    }.getOrNull()
+                }
+                if (lines.isNullOrEmpty()) onToast(Lang.translate("导入配置"), Lang.translate("配置文件为空"))
+                else {
+                    rulesOverride = lines
+                    onToast(Lang.translate("导入配置"), Lang.translate("导出内容列表：从配置文件中读取"))
+                }
+            }
         }
     }
     fun startExport(format: String) {
@@ -1839,78 +1916,93 @@ private fun ExportSection(
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
+                    val opts = exportOptions()
                     when (format) {
-                        "mrpack" -> InstanceTools.exportMrpack(context, instance, exportOptions())
-                        "mcbbs" -> InstanceTools.exportMcbbs(context, instance, exportOptions())
-                        "curseforge" -> InstanceTools.exportCurseForge(context, instance, exportOptions())
-                        "server" -> InstanceTools.exportServer(context, instance, exportOptions())
-                        else -> InstanceTools.exportInstance(context, instance, exportOptions())
+                        "mcbbs" -> InstanceTools.exportMcbbs(context, instance, opts)
+                        "curseforge" -> InstanceTools.exportCurseForge(context, instance, opts)
+                        "server" -> InstanceTools.exportServer(context, instance, opts)
+                        else -> InstanceTools.exportInstance(context, instance, opts)
                     }
                 }
             }
             result.onSuccess { file ->
                 pendingFile = file
-                pendingFormat = format
-                if (format == "mrpack") mrpackLauncher.launch("${instance.name}.mrpack")
-                else zipLauncher.launch("${instance.name}.zip")
+                pendingExt = file.name.substringAfterLast('.', "zip").lowercase()
+                if (pendingExt == "mrpack") mrpackLauncher.launch(targetName("mrpack"))
+                else zipLauncher.launch(targetName("zip"))
             }.onFailure {
                 exporting = false
-                onToast("导出失败", it.message ?: "未知错误")
+                onToast(Lang.translate("导出失败"), it.message ?: Lang.translate("未知错误"))
             }
         }
     }
-    SectionHeader("导出", "选择要打包的内容，生成可分发的 zip、Modrinth mrpack、MCBBS、CurseForge 或服务端包。")
-    GlassCard(title = "打包内容") {
-        val items = listOf(
-            Triple("Mod", mods) { value: Boolean -> mods = value },
-            Triple("配置", config) { value: Boolean -> config = value },
-            Triple("资源包", resourcepacks) { value: Boolean -> resourcepacks = value },
-            Triple("光影", shaderpacks) { value: Boolean -> shaderpacks = value },
-            Triple("数据包", datapacks) { value: Boolean -> datapacks = value },
-            Triple("存档", saves) { value: Boolean -> saves = value },
-            Triple("截图", screenshots) { value: Boolean -> screenshots = value },
-            Triple("options.txt", options) { value: Boolean -> options = value },
-            Triple("服务器列表", servers) { value: Boolean -> servers = value }
-        )
-        items.chunked(2).forEach { row ->
+
+    SectionHeader(Lang.translate("导出"), Lang.translate("把当前实例打成整合包（Modrinth .mrpack 或普通 zip）。"))
+    GlassCard(title = Lang.translate("整合包信息")) {
+        SettingRow(Lang.translate("名称")) {
+            TclInputField(name, instance.name, Modifier.fillMaxWidth()) { name = it }
+        }
+        Spacer(Modifier.height(6.dp))
+        SettingRow(Lang.translate("版本号")) {
+            TclInputField(version, "1.0.0", Modifier.fillMaxWidth()) { version = it }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    GlassCard(title = Lang.translate("导出内容列表")) {
+        val all = visible + subOptions
+        all.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth()) {
-                row.forEach { (label, checked, setter) ->
+                row.forEach { opt ->
                     Box(Modifier.weight(1f).padding(vertical = 2.dp)) {
-                        TclCheckbox(checked, label, setter)
+                        TclCheckbox(checked[opt.key] ?: opt.defaultChecked, Lang.translate(opt.title)) { value ->
+                            checked = LinkedHashMap(checked).apply { put(opt.key, value) }
+                        }
                     }
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+        Spacer(Modifier.height(4.dp))
+        TclCheckbox(modrinth, Lang.translate("导出为 Modrinth 格式（.mrpack，大文件联网引用）")) { modrinth = it }
+        if (rulesOverride != null) {
+            Spacer(Modifier.height(4.dp))
+            TclText("导出内容列表：从配置文件中读取", 11f, TclColors.TextTertiary)
+        }
     }
     Spacer(Modifier.height(8.dp))
-    GlassCard(title = "生成文件") {
-        TclText(
-            "普通 zip 适合备份；.mrpack 写入 modrinth.index.json；MCBBS 使用 .minecraft 目录；CurseForge 使用 manifest.json + overrides；服务端包只包含服务端需要的目录。",
-            10.5f,
-            TclColors.TextTertiary,
-            lineHeight = 15f
-        )
-        Spacer(Modifier.height(7.dp))
+    GlassCard(title = Lang.translate("高级选项")) {
+        TclCheckbox(includeLauncher, Lang.translate("携带启动器（打包启动脚本与资源文件）")) { includeLauncher = it }
+        TclText("安卓端会把当前启动器安装包 TCraftLauncher.apk 一起打包。",
+            10.5f, TclColors.TextTertiary, lineHeight = 15f)
+        TclCheckbox(includeCustom, Lang.translate("携带启动器个性化（背景图片/视频/音乐等）")) { includeCustom = it }
+        TclCheckbox(dontCheckHosted, Lang.translate("直接打包资源文件（不联网查询托管；二次分发可能违反使用协议）")) { dontCheckHosted = it }
+        Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TclButton(if (exporting) "正在打包…" else "导出 .zip", TclButtonType.Theme, Modifier.height(31.dp)) {
-                startExport("zip")
+            TclButton("导出配置", TclButtonType.Normal, Modifier.height(29.dp)) {
+                configExportLauncher.launch("TCraft-Export-Config.txt")
             }
-            TclButton(if (exporting) "正在打包…" else "导出 .mrpack", TclButtonType.Highlight, Modifier.height(31.dp)) {
-                startExport("mrpack")
+            TclButton("导入配置", TclButtonType.Normal, Modifier.height(29.dp)) {
+                configImportLauncher.launch(arrayOf("text/plain"))
+            }
+            TclButton("取消配置覆盖", TclButtonType.Normal, Modifier.height(29.dp)) {
+                rulesOverride = null
             }
         }
         Spacer(Modifier.height(6.dp))
+        TclText("其他格式（移动端保留）", 11f, TclColors.TextSecondary)
+        Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TclButton("导出 MCBBS", TclButtonType.Normal, Modifier.height(29.dp)) {
-                startExport("mcbbs")
-            }
-            TclButton("导出 CurseForge", TclButtonType.Normal, Modifier.height(29.dp)) {
-                startExport("curseforge")
-            }
-            TclButton("导出服务端", TclButtonType.Normal, Modifier.height(29.dp)) {
-                startExport("server")
-            }
+            TclButton("导出 MCBBS", TclButtonType.Normal, Modifier.height(29.dp)) { startExport("mcbbs") }
+            TclButton("导出 CurseForge", TclButtonType.Normal, Modifier.height(29.dp)) { startExport("curseforge") }
+            TclButton("导出服务端", TclButtonType.Normal, Modifier.height(29.dp)) { startExport("server") }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TclButton(if (exporting) Lang.translate("正在打包…") else Lang.translate("开始导出"),
+            TclButtonType.Highlight, Modifier.height(31.dp)) { startExport("zip") }
+        TclButton("打开实例目录", TclButtonType.Normal, Modifier.height(31.dp)) {
+            onToast(Lang.translate("实例目录"), root.absolutePath)
         }
     }
 }

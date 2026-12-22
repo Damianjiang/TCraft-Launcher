@@ -3,13 +3,11 @@ package top.tcraft.launcher
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.core.content.FileProvider
 import org.json.JSONObject
 import top.tcraft.launcher.ui.components.RemoteIcons
 import top.tcraft.launcher.ui.components.clearSkin3DCache
 import top.tcraft.launcher.ui.components.invalidateAvatars
 import java.io.File
-import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.net.URL
 
@@ -116,7 +114,6 @@ object MiscService {
             val list = ArrayList<NewsItem>()
             for (i in 0 until entries.length()) {
                 val item = entries.optJSONObject(i) ?: continue
-                // news image is relative to the content host
                 val image = item.optJSONObject("newsPageImage")?.optString("url").orEmpty()
                     .ifBlank { item.optJSONObject("playPageImage")?.optString("url").orEmpty() }
                 list.add(

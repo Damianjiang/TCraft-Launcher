@@ -7,20 +7,10 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,24 +36,28 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -73,15 +67,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 import top.tcraft.launcher.AccountStore
@@ -92,10 +85,8 @@ import top.tcraft.launcher.InstallManager
 import top.tcraft.launcher.JreManager
 import top.tcraft.launcher.Lang
 import top.tcraft.launcher.LauncherPrefs
-import top.tcraft.launcher.LinkStore
 import top.tcraft.launcher.NativeGameLauncher
 import top.tcraft.launcher.R
-import top.tcraft.launcher.terracotta.TerracottaController
 import top.tcraft.launcher.model.Instance
 import top.tcraft.launcher.ui.components.AccountBadge
 import top.tcraft.launcher.ui.components.DialogButtons
@@ -103,6 +94,11 @@ import top.tcraft.launcher.ui.components.DialogTitle
 import top.tcraft.launcher.ui.components.DividerLine
 import top.tcraft.launcher.ui.components.ImportPanelHost
 import top.tcraft.launcher.ui.components.LanguageMenuOverlay
+import top.tcraft.launcher.ui.components.LocalPageEnterEnabled
+import top.tcraft.launcher.ui.components.LocalPageExit
+import top.tcraft.launcher.ui.components.LocalSidebarCover
+import top.tcraft.launcher.ui.components.LocalSidebarCoverSlot
+import top.tcraft.launcher.ui.components.SidebarCoverState
 import top.tcraft.launcher.ui.components.LocalSidebarOnRight
 import top.tcraft.launcher.ui.components.SearchField
 import top.tcraft.launcher.ui.components.TclButton
@@ -143,7 +139,6 @@ private val mainTabs = listOf(
     Triple("other", "更多", TclIcons.grid_2x2)
 )
 
-// feature hiding from the desktop setup page: read per-tab UiHidden* flags
 private fun mainTabHidden(key: String): Boolean {
     val hideKey = when (key) {
         "launch" -> "UiHiddenLaunch"
@@ -159,7 +154,357 @@ private fun mainTabHidden(key: String): Boolean {
 private fun visibleMainTabs(): List<Triple<String, String, Int>> =
     mainTabs.filter { !mainTabHidden(it.first) }.ifEmpty { mainTabs }
 
+private fun navHighlight(route: String): String = when (route) {
+    "instance", "instanceDetail", "versions" -> "instance"
+    "settings" -> "launch"
+    "tasks" -> ""
+    else -> route
+}
+
 private val EaseOutCss = CubicBezierEasing(0f, 0f, 0.58f, 1f)
+
+@Stable
+private class LauncherAppState(val ui: UiController, val context: Context) {
+    val route = mutableStateOf("launch")
+    val lastMain = mutableStateOf("launch")
+    val instanceSection = mutableStateOf("overview")
+    val settingsSection = mutableStateOf("launch")
+    val otherSection = mutableStateOf("about")
+    val downloadDrill = mutableStateOf("")
+    val downloadDrillBack = mutableStateOf<(() -> Unit)?>(null)
+    val downloadCategory = mutableStateOf(
+        LauncherPrefs.settingString("DownloadCategory", "原版游戏").let {
+            if (it == "原版游戏" || it in top.tcraft.launcher.model.ResourceCatalog.categories) it else "原版游戏"
+        }
+    )
+
+    fun openMain(key: String) {
+        route.value = key
+        lastMain.value = key
+    }
+
+    fun setDownloadCategory(value: String) {
+        downloadCategory.value = value
+        LauncherPrefs.setSetting("DownloadCategory", value)
+    }
+
+    fun launchSelectedGame() {
+        val instance = InstanceStore.selected
+        if (instance == null) {
+            openMain("download")
+        } else {
+            val major = GameLauncher.requiredJavaMajor(context, instance)
+            val manual = InstanceConfig.javaPath(instance.name).ifBlank {
+                LauncherPrefs.settingString("LaunchJavaPath")
+            }
+            val javaReady =
+                (manual.isNotBlank() && JreManager.isComplete(java.io.File(manual))) ||
+                    JreManager.installed(context, major)
+            if (!NativeGameLauncher.isSupported(context)) {
+                ui.show(
+                    TclDialog.Info(
+                        "无法启动游戏",
+                        "当前安装包缺少这台设备需要的运行库，请安装 arm64-v8a 版本。"
+                    )
+                )
+            } else if (!javaReady) {
+                val task = InstallManager.javaTask(major)
+                val message = if (task != null) {
+                    "Java $major 正在下载（${(task.progress * 100).toInt()}%），完成后才能启动游戏。请到「设置 → 运行环境」查看进度。"
+                } else {
+                    "Java $major 还没有配置。请先到「设置 → 运行环境」安装 Java 和运行库，再启动游戏。"
+                }
+                ui.show(
+                    TclDialog.Confirm(
+                        "运行环境未配置",
+                        message,
+                        confirmText = "前往配置",
+                        danger = false,
+                        onConfirm = {
+                            lastMain.value = "launch"
+                            settingsSection.value = "runtime"
+                            route.value = "settings"
+                        }
+                    )
+                )
+            } else {
+                GameLauncher.launch(context, instance, onResult = { error, log ->
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        if (error != null) ui.show(TclDialog.Info("无法启动游戏", error))
+                        else ui.toast("游戏已启动", log.substringAfterLast('/'))
+                    }
+                }, onProgress = { text -> ui.toast("正在准备游戏", text) })
+            }
+        }
+    }
+}
+
+private val LocalLauncherAppState = staticCompositionLocalOf<LauncherAppState> { error("no app state") }
+
+@Stable
+private class PageCallbacks(private val state: LauncherAppState) {
+    private val ui get() = state.ui
+    val showDialog: (TclDialog) -> Unit = { ui.show(it) }
+    val onToast: (String, String) -> Unit = { a, b -> ui.toast(a, b) }
+    val onSelectInstance: (Instance) -> Unit = { InstanceStore.select(it) }
+    val onOpenDownload: () -> Unit = { state.openMain("download") }
+    val onVersionChosen: () -> Unit = { state.openMain("launch") }
+    val onOpenDetail: (Instance) -> Unit = {
+        InstanceStore.select(it)
+        state.instanceSection.value = "overview"
+        state.route.value = "instanceDetail"
+    }
+    val onOpenInstanceSettings: (Instance) -> Unit = {
+        InstanceStore.select(it)
+        state.instanceSection.value = "settings"
+        state.route.value = "instanceDetail"
+    }
+    val onOpenExport: (Instance) -> Unit = {
+        InstanceStore.select(it)
+        state.instanceSection.value = "export"
+        state.route.value = "instanceDetail"
+    }
+    val onCategory: (String) -> Unit = { state.setDownloadCategory(it) }
+    val onDrill: (String, (() -> Unit)?) -> Unit = { title, backAction ->
+        state.downloadDrill.value = title
+        state.downloadDrillBack.value = backAction
+    }
+    val onOtherSection: (String) -> Unit = { state.otherSection.value = it }
+    val onOtherSettings: () -> Unit = {
+        state.lastMain.value = "other"
+        state.route.value = "settings"
+    }
+    val onOtherAccount: () -> Unit = {
+        state.lastMain.value = "other"
+        state.route.value = "account"
+    }
+    val onDetailSection: (String) -> Unit = { state.instanceSection.value = it }
+    val onDetailBack: () -> Unit = { state.route.value = "instance" }
+    val onDetailDownload: () -> Unit = {
+        state.lastMain.value = "launch"
+        state.route.value = "download"
+    }
+    val onDetailCategory: (String) -> Unit = {
+        state.setDownloadCategory(it)
+        state.lastMain.value = "launch"
+        state.route.value = "download"
+    }
+    val onSettingsSection: (String) -> Unit = { state.settingsSection.value = it }
+    val onSettingsBack: () -> Unit = { state.route.value = state.lastMain.value }
+    val onSettingsInstance: () -> Unit = {
+        if (InstanceStore.selected != null) {
+            state.instanceSection.value = "settings"
+            state.route.value = "instanceDetail"
+        } else {
+            ui.toast("没有可用的实例", "请先下载游戏")
+        }
+    }
+    val onLaunch: () -> Unit = { state.launchSelectedGame() }
+    val onOpenEngine: () -> Unit = {
+        state.otherSection.value = "engine"
+        state.openMain("other")
+    }
+    val onVersionSelect: () -> Unit = { state.route.value = "versions" }
+    val onHomeInstanceSettings: () -> Unit = {
+        if (InstanceStore.selected != null) {
+            state.instanceSection.value = "overview"
+            state.route.value = "instanceDetail"
+        } else {
+            ui.toast("没有可用的实例", "请先下载游戏")
+        }
+    }
+}
+
+
+@Composable
+private fun LauncherPages(target: String) {
+    val state = LocalLauncherAppState.current
+    val ui = state.ui
+    val cb = remember { PageCallbacks(state) }
+    val selected = InstanceStore.selected
+    when (target) {
+        "instance" -> InstancePage(
+            selected = selected,
+            onSelect = cb.onSelectInstance,
+            onOpenDetail = cb.onOpenDetail,
+            onOpenSettings = cb.onOpenInstanceSettings,
+            onOpenExport = cb.onOpenExport,
+            onOpenDownload = cb.onOpenDownload,
+            showDialog = cb.showDialog,
+            onToast = cb.onToast
+        )
+        "versions" -> InstancePage(
+            selected = selected,
+            selectMode = true,
+            onSelect = cb.onSelectInstance,
+            onVersionChosen = cb.onVersionChosen,
+            onOpenDetail = cb.onOpenDetail,
+            onOpenSettings = cb.onOpenInstanceSettings,
+            onOpenExport = cb.onOpenExport,
+            onOpenDownload = cb.onOpenDownload,
+            showDialog = cb.showDialog,
+            onToast = cb.onToast
+        )
+        "download" -> DownloadPage(
+            category = state.downloadCategory.value,
+            onCategory = cb.onCategory,
+            onDrill = cb.onDrill,
+            showDialog = cb.showDialog,
+            onToast = cb.onToast
+        )
+        "link" -> LinkPage(showDialog = cb.showDialog)
+        "other" -> OtherPage(
+            section = state.otherSection.value,
+            onSection = cb.onOtherSection,
+            onOpenSettings = cb.onOtherSettings,
+            onOpenAccount = cb.onOtherAccount,
+            showDialog = cb.showDialog,
+            onToast = cb.onToast
+        )
+        "instanceDetail" -> {
+            val detailInstance = selected ?: InstanceStore.instances.firstOrNull()
+            if (detailInstance == null) {
+                LaunchedEffect(Unit) {
+                    ui.toast("实例不存在", "请先下载游戏")
+                    state.route.value = "instance"
+                }
+            } else {
+                InstanceDetailPage(
+                    instance = detailInstance,
+                    section = state.instanceSection.value,
+                    onSection = cb.onDetailSection,
+                    onBack = cb.onDetailBack,
+                    onOpenDownload = cb.onDetailDownload,
+                    onOpenDownloadCategory = cb.onDetailCategory,
+                    showDialog = cb.showDialog,
+                    onToast = cb.onToast
+                )
+            }
+        }
+        "settings" -> SettingsPage(
+            section = state.settingsSection.value,
+            onSection = cb.onSettingsSection,
+            onBack = cb.onSettingsBack,
+            showDialog = cb.showDialog,
+            onToast = cb.onToast,
+            onOpenInstanceSettings = cb.onSettingsInstance,
+            onOpenEngine = cb.onOpenEngine
+        )
+        "tasks" -> {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 12.dp)
+            ) {
+                TaskCenter()
+            }
+        }
+        "account" -> AccountPage(
+            showDialog = cb.showDialog,
+            onToast = cb.onToast
+        )
+        else -> HomePage(
+            instance = selected,
+            accountName = AccountStore.current?.name,
+            onLaunch = cb.onLaunch,
+            onOpenVersionSelect = cb.onVersionSelect,
+            onOpenInstanceSettings = cb.onHomeInstanceSettings
+        )
+    }
+}
+
+@Composable
+private fun PageSwitcher(
+    route: String,
+    modifier: Modifier = Modifier
+) {
+    // OpenPage(): createPage(key) builds the next pane before exitPage() runs.
+    val exitMs = if (LauncherPrefs.animSpeed > 0) 90 else 0
+    var shown by remember { mutableStateOf(route) }
+    var pending by remember { mutableStateOf<String?>(null) }
+    val exitProgress = remember { Animatable(0f) }
+    val switchToken = remember { java.util.concurrent.atomic.AtomicInteger(0) }
+    LaunchedEffect(route) {
+        if (route == shown && pending == null) return@LaunchedEffect
+        val token = switchToken.incrementAndGet()
+        pending = route
+        exitProgress.snapTo(0f)
+        if (exitMs > 0) {
+            exitProgress.animateTo(
+                1f,
+                tween(exitMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)
+            )
+        }
+        if (token != switchToken.get()) {
+            exitProgress.snapTo(0f)
+            pending = null
+            return@LaunchedEffect
+        }
+        shown = route
+        pending = null
+        exitProgress.snapTo(0f)
+    }
+    val coverState = remember { SidebarCoverState() }
+    LaunchedEffect(shown) {
+        androidx.compose.runtime.snapshotFlow { coverState.target(shown) }
+            .collect { target ->
+                if (coverState.width.value == target) return@collect
+                if (LauncherPrefs.animSpeed <= 0) {
+                    coverState.width.snapTo(target)
+                } else {
+                    coverState.width.animateTo(target, tween(180, easing = EaseOutCss))
+                }
+            }
+    }
+    val active = listOfNotNull(shown, pending?.takeIf { it != shown }).distinct()
+    val sidebarColor = TclColors.Sidebar
+    Box(
+        modifier.drawBehind {
+            val w = coverState.width.value.coerceAtMost(size.width)
+            drawRect(color = sidebarColor, size = androidx.compose.ui.geometry.Size(w, size.height))
+            if (w > 0f) {
+                val shadowWidth = 5f * density
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color.Black.copy(alpha = 0.045f), Color.Transparent),
+                        startX = w,
+                        endX = w + shadowWidth
+                    ),
+                    topLeft = androidx.compose.ui.geometry.Offset(w, 0f),
+                    size = androidx.compose.ui.geometry.Size(shadowWidth, size.height)
+                )
+            }
+        }
+    ) {
+        CompositionLocalProvider(LocalPageExit provides exitProgress) {
+            for (r in active) {
+                key(r) {
+                    val entering = pending == null && r == shown
+                    Box(
+                        Modifier
+                            .graphicsLayer {
+                                alpha = when {
+                                    entering -> 1f
+                                    r == shown -> 1f - exitProgress.value
+                                    else -> 0f
+                                }
+                            }
+                            // The pending pane is composed before commitPage() but must not add a second draw pass per frame.
+                            .then(if (r == pending) Modifier.drawWithContent { } else Modifier)
+                    ) {
+                        CompositionLocalProvider(
+                            LocalPageEnterEnabled provides (r != pending),
+                            LocalSidebarCover provides coverState,
+                            LocalSidebarCoverSlot provides r
+                        ) {
+                            LauncherPages(r)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
@@ -167,42 +512,44 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val firstFrameReported = remember { AtomicBoolean(false) }
-    var route by remember { mutableStateOf("launch") }
-    var lastMain by remember { mutableStateOf("launch") }
-    // if the current tab was hidden by settings, move to the first visible tab so we never rest on an unreachable entry.
+    val state = remember { LauncherAppState(ui, context) }
+    var route by state.route
+    var lastMain by state.lastMain
     if (route in mainTabs.map { it.first } && mainTabHidden(route)) {
         route = visibleMainTabs().first().first
     }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val selected = InstanceStore.selected
-    var instanceSection by remember { mutableStateOf("overview") }
-    var settingsSection by remember { mutableStateOf("ui") }
-    var otherSection by remember { mutableStateOf("about") }
-    var downloadCategory by remember { mutableStateOf("原版游戏") }
-    // drill-down pages nested inside the download page (resource detail / version install) are
-    // not top-level routes, so hoist their state here to keep the top bar consistent.
-    var downloadDrill by remember { mutableStateOf("") }
-    var downloadDrillBack by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var instanceSection by state.instanceSection
+    var settingsSection by state.settingsSection
+    if (setupSectionHidden(settingsSection)) {
+        settingsSection = listOf(
+            "launch", "link", "ui", "system", "mobile", "runtime", "control",
+            "java", "log", "cache", "network", "more"
+        ).first { !setupSectionHidden(it) }
+    }
+    var otherSection by state.otherSection
+    var downloadCategory by state.downloadCategory
+    var downloadDrill by state.downloadDrill
+    var downloadDrillBack by state.downloadDrillBack
     var searchOpen by remember { mutableStateOf(false) }
     var languageMenuOpen by remember { mutableStateOf(false) }
     val initialLegal = remember { LauncherPrefs.legalNeedsAcceptance() }
     var legalVisible by remember { mutableStateOf(initialLegal) }
-    // Read synchronously so the first frame already has the correct overlay state.
     var setupVisible by remember {
-        mutableStateOf(!initialLegal && !LauncherPrefs.setupCompleted)
+        mutableStateOf(!LauncherPrefs.setupCompleted)
     }
     var lastBackAt by remember { mutableStateOf(0L) }
     var introStarted by remember { mutableStateOf(!startWithIntro) }
     var frameStarted by remember { mutableStateOf(!startWithIntro) }
     var logoStarted by remember { mutableStateOf(!startWithIntro) }
 
-    val inSub = route == "instanceDetail" || route == "account" || route == "versions" ||
+    val inSub = route == "instanceDetail" || route == "account" ||
         route == "tasks" || route == "settings" ||
         (route == "download" && downloadDrill.isNotEmpty())
     val subTitle = when {
         route == "download" && downloadDrill.isNotEmpty() -> downloadDrill
         route == "instanceDetail" -> Lang.translate("版本设置") + " · " + (selected?.name ?: "")
-        route == "versions" -> Lang.translate("版本选择")
         route == "account" -> Lang.translate("账户管理")
         route == "tasks" -> Lang.translate("任务管理")
         route == "settings" -> Lang.translate("设置")
@@ -268,6 +615,62 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
         lastMain = key
     }
 
+    fun setDownloadCategory(value: String) {
+        downloadCategory = value
+        LauncherPrefs.setSetting("DownloadCategory", value)
+    }
+
+    fun launchSelectedGame() {
+        val instance = selected
+        if (instance == null) {
+            openMain("download")
+        } else {
+            val major = GameLauncher.requiredJavaMajor(context, instance)
+            val manual = InstanceConfig.javaPath(instance.name).ifBlank {
+                LauncherPrefs.settingString("LaunchJavaPath")
+            }
+            val javaReady =
+                (manual.isNotBlank() && JreManager.isComplete(java.io.File(manual))) ||
+                    JreManager.installed(context, major)
+            if (!NativeGameLauncher.isSupported(context)) {
+                ui.show(
+                    TclDialog.Info(
+                        "无法启动游戏",
+                        "当前安装包缺少这台设备需要的运行库，请安装 arm64-v8a 版本。"
+                    )
+                )
+            } else if (!javaReady) {
+                val task = InstallManager.javaTask(major)
+                val message = if (task != null) {
+                    "Java $major 正在下载（${(task.progress * 100).toInt()}%），完成后才能启动游戏。请到「设置 → 运行环境」查看进度。"
+                } else {
+                    "Java $major 还没有配置。请先到「设置 → 运行环境」安装 Java 和运行库，再启动游戏。"
+                }
+                ui.show(
+                    TclDialog.Confirm(
+                        "运行环境未配置",
+                        message,
+                        confirmText = "前往配置",
+                        danger = false,
+                        onConfirm = {
+                            searchOpen = false
+                            lastMain = "launch"
+                            settingsSection = "runtime"
+                            route = "settings"
+                        }
+                    )
+                )
+            } else {
+                GameLauncher.launch(context, instance, onResult = { error, log ->
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        if (error != null) ui.show(TclDialog.Info("无法启动游戏", error))
+                        else ui.toast("游戏已启动", log.substringAfterLast('/'))
+                    }
+                }, onProgress = { text -> ui.toast("正在准备游戏", text) })
+            }
+        }
+    }
+
     fun openAccount() {
         if (route in listOf("launch", "instance", "download", "link", "other")) {
             lastMain = route
@@ -295,7 +698,6 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
         route = "tasks"
     }
 
-    // Match desktop PageTasks: when the last task settles, linger a second then return
     var taskCompletionHandled by remember { mutableLongStateOf(0L) }
     LaunchedEffect(InstallManager.completedAt, InstallManager.running) {
         val at = InstallManager.completedAt
@@ -307,25 +709,56 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
         route = lastMain
     }
 
+    var javaErrorHandled by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(InstallManager.completedAt) {
+        val at = InstallManager.completedAt
+        if (at <= 0L || at == javaErrorHandled) return@LaunchedEffect
+        javaErrorHandled = at
+        val result = InstallManager.lastResult ?: return@LaunchedEffect
+        val major = InstallManager.lastFailedJavaMajor
+        if (result.success || major <= 0 || result.title != "Java $major 下载失败") return@LaunchedEffect
+        val detail = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val related = top.tcraft.launcher.AppLog.readTail(300).lines().filter {
+                it.contains("Jre", ignoreCase = true) || it.contains("Java ", ignoreCase = true) ||
+                    it.contains("节点", ignoreCase = true)
+            }
+            buildString {
+                append("Java $major 安装失败\n")
+                append("原因：").append(top.tcraft.launcher.JreManager.lastError ?: result.message).append('\n')
+                append("任务：").append(result.title).append('\n')
+                append("架构：").append(top.tcraft.launcher.JreManager.abiTag()).append('\n')
+                append("\n最近相关日志：\n")
+                append(if (related.isEmpty()) "(无)" else related.takeLast(60).joinToString("\n"))
+            }
+        }
+        ui.show(
+            TclDialog.ErrorReport(
+                title = Lang.translate("Java 安装失败"),
+                summary = Lang.translate("Java # 没能安装完成。可以复制问题信息发给开发者，或直接重试下载。")
+                    .replace("#", major.toString()),
+                detail = detail,
+                onRetry = { InstallManager.startJava(context, major) }
+            )
+        )
+    }
+
     LaunchedEffect(Unit) {
         LauncherPrefs.addLaunch()
     }
 
-    // Silent update check after the first frame; the dialog only appears for a newer build.
     LaunchedEffect(legalVisible, setupVisible) {
         if (legalVisible || setupVisible) return@LaunchedEffect
+        kotlinx.coroutines.delay(2500L)
         top.tcraft.launcher.UpdateCenter.startup(context)
     }
 
-    // Show the pending crash report once after startup dialogs are gone.
-    var crashChecked by remember { mutableStateOf(false) }
-    LaunchedEffect(legalVisible, setupVisible) {
-        if (legalVisible || setupVisible || crashChecked) return@LaunchedEffect
-        crashChecked = true
-        val pending = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            top.tcraft.launcher.CrashReporter.takePending(context)
-        }
-        if (pending != null) ui.show(TclDialog.CrashReport(pending.first, pending.second))
+    val pendingReport = top.tcraft.launcher.CrashReporter.pendingReport
+    LaunchedEffect(pendingReport, legalVisible, setupVisible) {
+        val report = pendingReport ?: return@LaunchedEffect
+        if (legalVisible || setupVisible) return@LaunchedEffect
+        kotlinx.coroutines.delay(400L)
+        ui.show(TclDialog.CrashReport(report.first, report.second))
+        top.tcraft.launcher.CrashReporter.consumeReport()
     }
 
     LaunchedEffect(Unit) {
@@ -350,7 +783,11 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
     var wallpaperBitmap by remember(wallpaperFile?.absolutePath) {
         androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
     }
-    LaunchedEffect(wallpaperFile?.absolutePath) {
+    LaunchedEffect(wallpaperFile?.absolutePath, setupVisible) {
+        if (setupVisible) {
+            wallpaperBitmap = null
+            return@LaunchedEffect
+        }
         val file = wallpaperFile
         wallpaperBitmap = if (file == null) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { decodeWallpaperBitmap(context, file) }.getOrNull()
@@ -379,11 +816,11 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
     val videoVersion = top.tcraft.launcher.VideoWallpaperStore.version
     val videoFile = remember(videoVersion) { top.tcraft.launcher.VideoWallpaperStore.current(context) }
     var videoFailed by remember(videoVersion) { mutableStateOf(false) }
-    // Heavy wallpaper visuals only; basic UI animations are never gated by this.
     val heavyVisuals = remember { top.tcraft.launcher.LauncherPerformance.heavyVisualsAllowed(context) }
     val rotateMinutes = remember(wallpaperVersion) { top.tcraft.launcher.WallpaperStore.rotateMinutes() }
     val wallpaperCount = remember(wallpaperVersion) { top.tcraft.launcher.WallpaperStore.list(context).size }
-    LaunchedEffect(rotateMinutes, wallpaperCount) {
+    LaunchedEffect(rotateMinutes, wallpaperCount, setupVisible) {
+        if (setupVisible) return@LaunchedEffect
         if (rotateMinutes > 0 && wallpaperCount > 1) {
             while (true) {
                 delay(rotateMinutes * 60_000L)
@@ -434,7 +871,8 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
     CompositionLocalProvider(
         LocalUi provides ui,
         LocalDensity provides designDensity,
-        LocalSidebarOnRight provides sidebarOnRight
+        LocalSidebarOnRight provides sidebarOnRight,
+        LocalLauncherAppState provides state
     ) {
         Box(
             Modifier
@@ -474,12 +912,15 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                     contentScale = ContentScale.Crop
                 )
             }
-            if (videoFile != null && !videoFailed) {
+            if (videoFile != null && !videoFailed && !setupVisible) {
                 top.tcraft.launcher.ui.components.VideoWallpaperView(
                     file = videoFile,
                     alpha = top.tcraft.launcher.WallpaperStore.opacity() / 100f,
                     modifier = Modifier.fillMaxSize(),
-                    onError = { videoFailed = true }
+                    onError = {
+                        videoFailed = true
+                        ui.toast("背景视频无法播放", "已恢复背景图片或默认背景")
+                    }
                 )
                 val dim = top.tcraft.launcher.WallpaperStore.dim() / 100f
                 if (dim > 0f) {
@@ -514,6 +955,17 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                 }
             }
 
+            if (setupVisible) {
+                FirstRunSetup(
+                    onFinished = {
+                        LauncherPrefs.completeSetup()
+                        setupVisible = false
+                    },
+                    onLanguage = { languageMenuOpen = true },
+                    onOpenUrl = { url -> openBrowser(context, url) }
+                )
+                BackHandler(enabled = true) { }
+            } else {
             Column(
                 Modifier
                     .fillMaxSize()
@@ -531,13 +983,21 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                     onAccount = { openAccount() },
                     onSearch = { searchOpen = true },
                     onMusic = {
-                        if (top.tcraft.launcher.MusicPlayer.available == 0) {
+                        val music = top.tcraft.launcher.MusicPlayer
+                        if (music.available == 0) {
                             ui.toast("背景音乐", "把音乐文件放进 数据目录/TCL/Music 后再试")
-                        } else if (top.tcraft.launcher.MusicPlayer.playPause(context)) {
-                            ui.toast(
-                                if (top.tcraft.launcher.MusicPlayer.playing) "正在播放" else "已暂停",
-                                top.tcraft.launcher.MusicPlayer.trackName
-                            )
+                        } else if (music.playPause(context)) {
+                            val failure = music.error
+                            if (failure.isNotBlank()) {
+                                ui.toast("背景音乐", failure)
+                            } else {
+                                ui.toast(
+                                    if (music.playing) "正在播放" else "正在准备播放",
+                                    music.trackName
+                                )
+                            }
+                        } else {
+                            ui.toast("背景音乐", music.error.ifBlank { "无法播放，请检查音频文件" })
                         }
                     },
                     onTasks = { openTasks() },
@@ -559,221 +1019,7 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                         .padding(start = safeLeft, end = safeRight, bottom = bottomInset)
                 ) {
                     Column(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                    val pageSlide = with(density) { 40.dp.roundToPx() }
-                    val exitMs = animDuration(90, LauncherPrefs.animSpeed)
-                    val enterMs = animDuration(260, LauncherPrefs.animSpeed)
-                    val fadeMs = animDuration(80, LauncherPrefs.animSpeed)
-                    AnimatedContent(
-                        targetState = route,
-                        transitionSpec = {
-                            // Desktop page swap: old pane fades/scales out, new pane enters
-                            // from the right edge and settles with fluent-out easing.
-                            val enter = fadeIn(
-                                tween(enterMs, delayMillis = exitMs, easing = top.tcraft.launcher.ui.theme.FluentOut3)
-                            ) + scaleIn(
-                                initialScale = 0.96f,
-                                animationSpec = tween(enterMs, delayMillis = exitMs, easing = top.tcraft.launcher.ui.theme.FluentOut3)
-                            ) + slideInHorizontally(
-                                animationSpec = tween(enterMs, delayMillis = exitMs, easing = top.tcraft.launcher.ui.theme.FluentOut3)
-                            ) { pageSlide }
-                            enter togetherWith (
-                                fadeOut(tween(exitMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)) +
-                                    scaleOut(
-                                        targetScale = 0.97f,
-                                        animationSpec = tween(exitMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)
-                                    ) + slideOutHorizontally(
-                                        animationSpec = tween(exitMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)
-                                    ) { -pageSlide / 2 }
-                                )
-                        },
-                        label = "page"
-                    ) { target ->
-                        when (target) {
-                            "instance" -> InstancePage(
-                                selected = selected,
-                                onSelect = { InstanceStore.select(it) },
-                                onOpenDetail = {
-                                    InstanceStore.select(it)
-                                    instanceSection = "overview"
-                                    route = "instanceDetail"
-                                },
-                                onOpenSettings = {
-                                    InstanceStore.select(it)
-                                    instanceSection = "settings"
-                                    route = "instanceDetail"
-                                },
-                                onOpenExport = {
-                                    InstanceStore.select(it)
-                                    instanceSection = "export"
-                                    route = "instanceDetail"
-                                },
-                                onOpenDownload = { openMain("download") },
-                                showDialog = ui::show,
-                                onToast = ui::toast
-                            )
-                            "versions" -> InstancePage(
-                                selected = selected,
-                                selectMode = true,
-                                onSelect = { InstanceStore.select(it) },
-                                onVersionChosen = { route = "launch" },
-                                onOpenDetail = {
-                                    InstanceStore.select(it)
-                                    instanceSection = "overview"
-                                    route = "instanceDetail"
-                                },
-                                onOpenSettings = {
-                                    InstanceStore.select(it)
-                                    instanceSection = "settings"
-                                    route = "instanceDetail"
-                                },
-                                onOpenExport = {
-                                    InstanceStore.select(it)
-                                    instanceSection = "export"
-                                    route = "instanceDetail"
-                                },
-                                onOpenDownload = { openMain("download") },
-                                showDialog = ui::show,
-                                onToast = ui::toast
-                            )
-                            "download" -> DownloadPage(
-                                category = downloadCategory,
-                                onCategory = { downloadCategory = it },
-                                onDrill = { title, backAction ->
-                                    downloadDrill = title
-                                    downloadDrillBack = backAction
-                                },
-                                showDialog = ui::show,
-                                onToast = ui::toast
-                            )
-                            "link" -> LinkPage(showDialog = ui::show)
-                            "other" -> OtherPage(
-                                section = otherSection,
-                                onSection = { otherSection = it },
-                                onOpenSettings = {
-                                    lastMain = "other"
-                                    route = "settings"
-                                },
-                                onOpenAccount = {
-                                    lastMain = "other"
-                                    route = "account"
-                                },
-                                showDialog = ui::show,
-                                onToast = ui::toast
-                            )
-                            "instanceDetail" -> {
-                                val detailInstance = selected ?: InstanceStore.instances.firstOrNull()
-                                if (detailInstance == null) {
-                                    LaunchedEffect(Unit) {
-                                        ui.toast("实例不存在", "请先下载游戏")
-                                        route = "instance"
-                                    }
-                                } else {
-                                    InstanceDetailPage(
-                                        instance = detailInstance,
-                                        section = instanceSection,
-                                        onSection = { instanceSection = it },
-                                        onBack = { route = "instance" },
-                                        onOpenDownload = {
-                                            lastMain = "launch"
-                                            route = "download"
-                                        },
-                                        onOpenDownloadCategory = { category ->
-                                            downloadCategory = category
-                                            lastMain = "launch"
-                                            route = "download"
-                                        },
-                                        showDialog = ui::show,
-                                        onToast = ui::toast
-                                    )
-                                }
-                            }
-                            "settings" -> SettingsPage(
-                                section = settingsSection,
-                                onSection = { settingsSection = it },
-                                onBack = { route = lastMain },
-                                showDialog = ui::show,
-                                onToast = ui::toast
-                            )
-                            "tasks" -> {
-                                Box(
-                                    Modifier
-                                        .fillMaxSize()
-                                        .padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 12.dp)
-                                ) {
-                                    TaskCenter()
-                                }
-                            }
-                            "account" -> AccountPage(
-                                showDialog = ui::show,
-                                onToast = ui::toast
-                            )
-                            else -> HomePage(
-                                instance = selected,
-                                accountName = AccountStore.current?.name,
-                                onLaunch = {
-                                    val instance = selected
-                                    if (instance == null) {
-                                        openMain("download")
-                                    } else {
-                                        val major = GameLauncher.requiredJavaMajor(context, instance)
-                                        val manual = InstanceConfig.javaPath(instance.name).ifBlank {
-                                            LauncherPrefs.settingString("LaunchJavaPath")
-                                        }
-                                        val javaReady =
-                                            (manual.isNotBlank() && JreManager.isComplete(java.io.File(manual))) ||
-                                                JreManager.installed(context, major)
-                                        if (!NativeGameLauncher.isSupported(context)) {
-                                            ui.show(
-                                                TclDialog.Info(
-                                                    "无法启动游戏",
-                                                    "当前安装包缺少这台设备需要的运行库，请安装 arm64-v8a 版本。"
-                                                )
-                                            )
-                                        } else if (!javaReady) {
-                                            val task = InstallManager.javaTask(major)
-                                            val message = if (task != null) {
-                                                "Java $major 正在下载（${(task.progress * 100).toInt()}%），完成后才能启动游戏。请到「设置 → 运行环境」查看进度。"
-                                            } else {
-                                                "Java $major 还没有配置。请先到「设置 → 运行环境」安装 Java 和运行库，再启动游戏。"
-                                            }
-                                            ui.show(
-                                                TclDialog.Confirm(
-                                                    "运行环境未配置",
-                                                    message,
-                                                    confirmText = "前往配置",
-                                                    danger = false,
-                                                    onConfirm = {
-                                                        searchOpen = false
-                                                        lastMain = "launch"
-                                                        settingsSection = "runtime"
-                                                        route = "settings"
-                                                    }
-                                                )
-                                            )
-                                        } else {
-                                            GameLauncher.launch(context, instance) { error, log ->
-                                                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                                    if (error != null) ui.show(TclDialog.Info("无法启动游戏", error))
-                                                    else ui.toast("游戏已启动", log.substringAfterLast('/'))
-                                                }
-                                            }
-                                        }
-                                    }
-                                },
-                                onOpenVersionSelect = { route = "versions" },
-                                onOpenInstanceSettings = {
-                                    if (selected != null) {
-                                        instanceSection = "overview"
-                                        route = "instanceDetail"
-                                    } else {
-                                        ui.toast("没有可用的实例", "请先下载游戏")
-                                    }
-                                }
-                            )
-                        }
-                    }
-                        }
+                        PageSwitcher(route, Modifier.weight(1f).fillMaxWidth())
                     }
                     TaskOrb(
                         onClick = { openTasks() },
@@ -800,13 +1046,12 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                 onOpenInstance = {
                     searchOpen = false
                     InstanceStore.select(it)
-                    instanceSection = "overview"
-                    route = "instanceDetail"
-                },
-                onOpenSettings = {
-                    searchOpen = false
-                    lastMain = route.takeIf { it in listOf("launch", "instance", "download", "link", "other") } ?: "launch"
-                    route = "settings"
+                    if (LauncherPrefs.settingBool("UiHiddenFunctionInstanceModify", false)) {
+                        launchSelectedGame()
+                    } else {
+                        instanceSection = "overview"
+                        route = "instanceDetail"
+                    }
                 },
                 onOpenSettingsSection = { section ->
                     searchOpen = false
@@ -825,7 +1070,7 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                 },
                 onOpenDownloadCategory = { category ->
                     searchOpen = false
-                    downloadCategory = category
+                    setDownloadCategory(category)
                     openMain("download")
                 },
                 onOpenInstanceSection = { section ->
@@ -840,43 +1085,34 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                         route = "instanceDetail"
                     }
                 },
+                onLaunchGame = {
+                    searchOpen = false
+                    launchSelectedGame()
+                },
+                onCheckUpdate = {
+                    searchOpen = false
+                    top.tcraft.launcher.UpdateCenter.check(context, true)
+                },
                 onOpenAccount = {
                     searchOpen = false
                     openAccount()
                 }
             )
             }
+            }
         }
 
-        // Keep dialogs outside the window opacity layer; the launcher can be translucent, dialogs cannot.
-        DialogHost(
-            selected = selected,
-            onSelectInstance = { InstanceStore.select(it) },
-            onOpenDetail = {
-                route = "instanceDetail"
-                instanceSection = "overview"
-            }
-        )
+        DialogHost()
 
         if (legalVisible) {
             LegalDialog(
                 onAccept = {
                     LauncherPrefs.acceptLegal()
                     legalVisible = false
-                    setupVisible = !LauncherPrefs.setupCompleted
                 },
                 onDecline = {
                     activity?.finishAffinity()
                 }
-            )
-            BackHandler(enabled = true) { }
-        } else if (setupVisible) {
-            FirstRunSetup(
-                onFinished = {
-                    LauncherPrefs.completeSetup()
-                    setupVisible = false
-                },
-                onLanguage = { languageMenuOpen = true }
             )
             BackHandler(enabled = true) { }
         }
@@ -963,6 +1199,7 @@ private fun TitleBar(
                     onTab = onTab,
                     onAccount = onAccount,
                     onSearch = onSearch,
+                    onMusic = onMusic,
                     onLanguage = onLanguage,
                     onMinimize = onMinimize,
                     onClose = onClose
@@ -978,7 +1215,6 @@ private fun TitleBar(
         ) {
             Box(Modifier.fillMaxSize()) {
                 if (inSub) {
-                    // Desktop alignment: sub pages swap the main tabs for a back arrow plus page title
                     Row(
                         Modifier
                             .align(Alignment.CenterStart)
@@ -1061,7 +1297,7 @@ private fun TitleBar(
                             TitleTab(
                                 label,
                                 icon,
-                                route == key,
+                                navHighlight(route) == key,
                                 compact = compact,
                                 iconOnly = tiny
                             ) { onTab(key) }
@@ -1076,6 +1312,15 @@ private fun TitleBar(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (top.tcraft.launcher.MusicPlayer.available > 0) {
+                        TclIconButton(
+                            TclIcons.music,
+                            28.dp,
+                            16.dp,
+                            if (top.tcraft.launcher.MusicPlayer.playing) TclColors.Accent else Color.White,
+                            onClick = onMusic
+                        )
+                    }
                     TclIconButton(TclIcons.search, 28.dp, 16.dp, Color.White, onClick = onSearch)
                     TclIconButton(TclIcons.languages, 28.dp, 17.dp, Color.White, onClick = onLanguage)
                     TclIconButton(TclIcons.minus, 28.dp, 16.dp, Color.White, onClick = onMinimize)
@@ -1101,6 +1346,7 @@ private fun TinyTitleBar(
     onTab: (String) -> Unit,
     onAccount: () -> Unit,
     onSearch: () -> Unit,
+    onMusic: () -> Unit,
     onLanguage: () -> Unit,
     onMinimize: () -> Unit,
     onClose: () -> Unit
@@ -1136,6 +1382,15 @@ private fun TinyTitleBar(
                     }
                 }
                 Spacer(Modifier.weight(1f))
+            if (top.tcraft.launcher.MusicPlayer.available > 0) {
+                TclIconButton(
+                    TclIcons.music,
+                    26.dp,
+                    15.dp,
+                    if (top.tcraft.launcher.MusicPlayer.playing) TclColors.Accent else Color.White,
+                    onClick = onMusic
+                )
+            }
             TclIconButton(TclIcons.search, 26.dp, 15.dp, Color.White, onClick = onSearch)
             TclIconButton(TclIcons.languages, 26.dp, 16.dp, Color.White, onClick = onLanguage)
             TclIconButton(TclIcons.minus, 26.dp, 15.dp, Color.White, onClick = onMinimize)
@@ -1146,7 +1401,6 @@ private fun TinyTitleBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (inSub) {
-                // Desktop alignment: sub pages swap the main tabs for a back arrow plus page title
                 TclIconButton(TclIcons.arrow_left, 26.dp, 15.dp, Color.White, onClick = onBack)
                 Spacer(Modifier.width(4.dp))
                 TclText(subTitle, 14f, Color.White, FontWeight.SemiBold, Modifier.weight(1f), 1)
@@ -1160,7 +1414,7 @@ private fun TinyTitleBar(
                         TitleTab(
                             label,
                             icon,
-                            route == key,
+                            navHighlight(route) == key,
                             compact = true,
                             iconOnly = true
                         ) { onTab(key) }
@@ -1186,11 +1440,12 @@ private fun SearchOverlay(
     onOpenMain: (String) -> Unit,
     onOpenVersions: () -> Unit,
     onOpenInstance: (Instance) -> Unit,
-    onOpenSettings: () -> Unit,
     onOpenSettingsSection: (String) -> Unit,
     onOpenOtherSection: (String) -> Unit,
     onOpenDownloadCategory: (String) -> Unit,
     onOpenInstanceSection: (String) -> Unit,
+    onLaunchGame: () -> Unit,
+    onCheckUpdate: () -> Unit,
     onOpenAccount: () -> Unit
 ) {
     var rendered by remember { mutableStateOf(false) }
@@ -1234,31 +1489,63 @@ private fun SearchOverlay(
         }
     }
 
-    val entries = remember(instances) {
+    val hiddenLaunch = LauncherPrefs.settingBool("UiHiddenLaunch", false)
+    val hiddenInstance = LauncherPrefs.settingBool("UiHiddenInstance", false)
+    val hiddenDownload = LauncherPrefs.settingBool("UiHiddenDownload", false)
+    val hiddenLink = LauncherPrefs.settingBool("UiHiddenLink", false)
+    val hiddenOther = LauncherPrefs.settingBool("UiHiddenOther", false)
+    val hideSelect = LauncherPrefs.settingBool("UiHiddenFunctionSelect", false)
+    val hideSetup = LauncherPrefs.settingBool("UiHiddenPageSetup", false)
+    val hideSetupLaunch = LauncherPrefs.settingBool("UiHiddenSetupLaunch", false)
+    val hideSetupLink = LauncherPrefs.settingBool("UiHiddenSetupLink", false)
+    val hideSetupUi = LauncherPrefs.settingBool("UiHiddenSetupUi", false)
+    val hideSetupSystem = LauncherPrefs.settingBool("UiHiddenSetupSystem", false)
+    val hideAbout = LauncherPrefs.settingBool("UiHiddenOtherAbout", false)
+    val hideModUpdate = LauncherPrefs.settingBool("UiHiddenFunctionModUpdate", false)
+    val entries = remember(
+        instances, hiddenLaunch, hiddenInstance, hiddenDownload, hiddenLink,
+        hiddenOther, hideSelect, hideSetup,
+        hideSetupLaunch, hideSetupLink, hideSetupUi, hideSetupSystem, hideAbout, hideModUpdate
+    ) {
         buildList {
+        if (!hiddenLaunch) add(SearchHit("启动", "主页", TclIcons.play) { onOpenMain("launch") })
+        if (!hideSelect) add(SearchHit("版本选择", "启动 → 版本选择", TclIcons.layers) { onOpenVersions() })
+        if (!hiddenInstance) add(SearchHit("实例", "实例管理", TclIcons.box) { onOpenMain("instance") })
+        if (!hiddenDownload) add(SearchHit("下载", "原版游戏与社区资源", TclIcons.download) { onOpenMain("download") })
+        if (!hiddenLink) add(SearchHit("联机", "Terracotta 虚拟局域网", TclIcons.globe) { onOpenMain("link") })
+        if (!hiddenOther) add(SearchHit("更多", "关于、新闻与实用工具", TclIcons.layers) { onOpenMain("other") })
+        add(SearchHit("启动游戏", "启动当前实例", TclIcons.play) { onLaunchGame() })
         add(SearchHit("启动", "主页", TclIcons.play) { onOpenMain("launch") })
         add(SearchHit("版本选择", "启动 → 版本选择", TclIcons.layers) { onOpenVersions() })
         add(SearchHit("实例", "实例管理", TclIcons.box) { onOpenMain("instance") })
         add(SearchHit("下载", "原版游戏与社区资源", TclIcons.download) { onOpenMain("download") })
         add(SearchHit("联机", "Terracotta 虚拟局域网", TclIcons.globe) { onOpenMain("link") })
         add(SearchHit("更多", "关于、新闻与实用工具", TclIcons.layers) { onOpenMain("other") })
-        add(SearchHit("检查更新", "启动器更新", TclIcons.refresh_cw) { onOpenOtherSection("about") })
-        add(SearchHit("创建房间", "联机", TclIcons.create_room) { onOpenMain("link") })
-        add(SearchHit("加入房间", "联机", TclIcons.join_room) { onOpenMain("link") })
-        add(SearchHit("导入整合包", "实例", TclIcons.package_plus) { onOpenMain("instance") })
-        add(SearchHit("添加游戏目录", "实例", TclIcons.folder_plus) { onOpenMain("instance") })
+        add(SearchHit("检查更新", "启动器更新", TclIcons.refresh_cw) { onCheckUpdate() })
+        if (!hiddenLink) {
+            add(SearchHit("创建房间", "联机", TclIcons.create_room) { onOpenMain("link") })
+            add(SearchHit("加入房间", "联机", TclIcons.join_room) { onOpenMain("link") })
+        }
+        if (!hiddenInstance) {
+            add(SearchHit("导入整合包", "实例", TclIcons.package_plus) { onOpenMain("instance") })
+            add(SearchHit("添加游戏目录", "实例", TclIcons.folder_plus) { onOpenMain("instance") })
+        }
         add(SearchHit("更换皮肤", "账户管理", TclIcons.shirt) { onOpenAccount() })
         add(SearchHit("账户管理", "添加或切换账户", TclIcons.user) { onOpenAccount() })
         add(SearchHit("任务管理", "下载与安装任务", TclIcons.layout_list) { onOpenOtherSection("tasks") })
-        add(SearchHit("新闻", "更多 → Minecraft 新闻", TclIcons.newspaper) { onOpenOtherSection("news") })
-        add(SearchHit("实用工具", "更多 → 实用工具", TclIcons.tool_case) { onOpenOtherSection("tools") })
-        if (Lang.activeMode() != 1) add(SearchHit("中文引擎", "更多 → 中文引擎", TclIcons.languages) { onOpenOtherSection("engine") })
-        add(SearchHit("插件", "更多 → 插件", TclIcons.puzzle) { onOpenOtherSection("plugins") })
-        add(SearchHit("今日人品", "实用工具", TclIcons.coffee) { onOpenOtherSection("tools") })
-        add(SearchHit("关于", "更多 → 关于", TclIcons.info) { onOpenOtherSection("about") })
-        add(SearchHit("法律声明", "关于", TclIcons.scroll) { onOpenOtherSection("about") })
-        add(SearchHit("开源地址", "关于", TclIcons.git_pull_request_arrow) { onOpenOtherSection("about") })
-        add(SearchHit("参考与致谢", "关于", TclIcons.heart) { onOpenOtherSection("about") })
+        if (!hiddenOther) {
+            add(SearchHit("新闻", "更多 → Minecraft 新闻", TclIcons.newspaper) { onOpenOtherSection("news") })
+            add(SearchHit("实用工具", "更多 → 实用工具", TclIcons.tool_case) { onOpenOtherSection("tools") })
+            if (Lang.activeMode() != 1) add(SearchHit("中文引擎", "更多 → 中文引擎", TclIcons.languages) { onOpenOtherSection("engine") })
+            add(SearchHit("插件", "更多 → 插件", TclIcons.puzzle) { onOpenOtherSection("plugins") })
+            add(SearchHit("今日人品", "实用工具", TclIcons.coffee) { onOpenOtherSection("tools") })
+            if (!hideAbout) {
+                add(SearchHit("关于", "更多 → 关于", TclIcons.info) { onOpenOtherSection("about") })
+                add(SearchHit("法律声明", "关于", TclIcons.scroll) { onOpenOtherSection("about") })
+                add(SearchHit("开源地址", "关于", TclIcons.git_pull_request_arrow) { onOpenOtherSection("about") })
+                add(SearchHit("参考与致谢", "关于", TclIcons.heart) { onOpenOtherSection("about") })
+            }
+        }
         add(SearchHit("原版游戏", "下载 → 原版游戏", TclIcons.box) { onOpenDownloadCategory("原版游戏") })
         listOf("Mod", "整合包", "数据包", "资源包", "光影包", "世界", "收藏夹").forEach { category ->
             add(SearchHit(category, "下载 → $category", TclIcons.download) {
@@ -1278,6 +1565,7 @@ private fun SearchOverlay(
             "服务器" to "server", "诊断" to "diagnostics", "历史" to "history", "导出" to "export"
         )
         instanceSections.forEach { (label, key) ->
+            if (key == "updates" && hideModUpdate) return@forEach
             add(SearchHit("实例 - $label", "版本设置", TclIcons.settings) {
                 onOpenInstanceSection(key)
             })
@@ -1287,10 +1575,13 @@ private fun SearchOverlay(
             "手机" to "mobile", "运行环境" to "runtime", "Java" to "java", "日志" to "log",
             "存储与清理" to "cache", "网络" to "network", "更多" to "more"
         )
-        setup.forEach { (label, section) ->
-            add(SearchHit("设置 - $label", "设置", TclIcons.settings) {
-                onOpenSettingsSection(section)
-            })
+        if (!hideSetup) {
+            setup.forEach { (label, section) ->
+                if (setupSectionHidden(section)) return@forEach
+                add(SearchHit("设置 - $label", "设置", TclIcons.settings) {
+                    onOpenSettingsSection(section)
+                })
+            }
         }
         val settingNames = listOf(
             "启动选项" to "launch", "默认版本隔离" to "launch", "游戏窗口标题" to "launch",
@@ -1300,9 +1591,11 @@ private fun SearchOverlay(
             "文件下载源" to "system", "HTTP 代理" to "network", "测试当前代理" to "network",
             "语言" to "system", "Java 运行时" to "java", "启动日志" to "log",
             "存储与清理" to "cache", "下载源测速" to "network", "数据备份" to "more",
-            "中文引擎" to "engine"
+            "社区" to "more", "中文引擎" to "engine"
         )
         settingNames.forEach { (label, section) ->
+            if (hideSetup && section != "engine") return@forEach
+            if (setupSectionHidden(section)) return@forEach
             if (section == "engine" && Lang.activeMode() == 1) return@forEach
             if (none { it.title == "设置 - $label" }) {
                 add(SearchHit("设置 - $label", "设置", TclIcons.settings) {
@@ -1405,11 +1698,7 @@ private fun SearchRow(title: String, hint: String, icon: Int, onClick: () -> Uni
 }
 
 @Composable
-private fun DialogHost(
-    selected: Instance?,
-    onSelectInstance: (Instance) -> Unit,
-    onOpenDetail: () -> Unit
-) {
+private fun DialogHost() {
     val ui = LocalUi.current
     var rendered by remember { mutableStateOf<TclDialog?>(null) }
     var visible by remember { mutableStateOf(false) }
@@ -1538,12 +1827,6 @@ private fun DialogHost(
                 is TclDialog.OfflineLogin -> OfflineLoginDialog(ui)
                 is TclDialog.YggdrasilLogin -> YggdrasilLoginDialog(ui, dialog.server)
                 is TclDialog.NideLogin -> NideLoginDialog(ui)
-                is TclDialog.VersionSelect -> VersionSelectDialog(
-                    selected = selected,
-                    onSelect = onSelectInstance,
-                    onClose = { ui.close() },
-                    onOpenDetail = onOpenDetail
-                )
                 is TclDialog.Confirm -> ConfirmDialog(ui, dialog)
                 is TclDialog.Input -> InputDialog(ui, dialog)
                 is TclDialog.Info -> {
@@ -1587,6 +1870,43 @@ private fun DialogHost(
                     }
                 }
                 is TclDialog.FileBrowser -> FileBrowserDialog(ui, dialog)
+                is TclDialog.ErrorReport -> {
+                    val clipboard = LocalClipboardManager.current
+                    DialogTitle(dialog.title)
+                    Spacer(Modifier.height(10.dp))
+                    TclText(dialog.summary, 11.5f, TclColors.TextSecondary, lineHeight = 17f)
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 180.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(TclColors.fieldBg)
+                            .border(1.dp, TclColors.AccentPale, RoundedCornerShape(6.dp))
+                            .verticalScroll(rememberScrollState())
+                            .padding(10.dp)
+                    ) {
+                        // Raw report text (stack / log lines) must not go through Lang.translate.
+                        androidx.compose.material3.Text(
+                            text = dialog.detail,
+                            style = top.tcraft.launcher.ui.theme.tclText(
+                                10.5f, TclColors.Text, FontWeight.Normal, 16f
+                            )
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    DialogButtons {
+                        TclButton("关闭", TclButtonType.Normal, Modifier.height(34.dp)) { ui.close() }
+                        TclButton("复制问题", TclButtonType.Normal, Modifier.height(34.dp)) {
+                            clipboard.setText(AnnotatedString(dialog.detail))
+                            ui.toast("已复制问题信息", "请发送给开发者")
+                        }
+                        TclButton("重试", TclButtonType.Highlight, Modifier.height(34.dp)) {
+                            ui.close()
+                            dialog.onRetry()
+                        }
+                    }
+                }
                 is TclDialog.CrashReport -> {
                     val clipboard = LocalClipboardManager.current
                     DialogTitle("启动器上次崩溃")
@@ -1608,7 +1928,12 @@ private fun DialogHost(
                             .verticalScroll(rememberScrollState())
                             .padding(10.dp)
                     ) {
-                        TclText(dialog.report, 10.5f, TclColors.Text, lineHeight = 16f)
+                        androidx.compose.material3.Text(
+                            text = dialog.report,
+                            style = top.tcraft.launcher.ui.theme.tclText(
+                                10.5f, TclColors.Text, FontWeight.Normal, 16f
+                            )
+                        )
                     }
                     Spacer(Modifier.height(14.dp))
                     DialogButtons {
@@ -1621,58 +1946,6 @@ private fun DialogHost(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun VersionSelectDialog(
-    selected: Instance?,
-    onSelect: (Instance) -> Unit,
-    onClose: () -> Unit,
-    onOpenDetail: () -> Unit
-) {
-    DialogTitle("版本选择")
-    TclText("选择启动游戏时使用的实例。", 11.5f, TclColors.TextSecondary)
-    Spacer(Modifier.height(8.dp))
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(max = 160.dp)
-            .verticalScroll(rememberScrollState())
-    ) {
-        InstanceStore.instances.forEachIndexed { index, instance ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(42.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(
-                        if (selected?.name == instance.name) TclColors.AccentPale2.copy(alpha = 0.35f)
-                        else Color.Transparent
-                    )
-                    .clickNoRipple { onSelect(instance) },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TclPic(instance.icon, 24.dp)
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    TclText(instance.name, 12.5f, TclColors.Text)
-                    TclText("${instance.version} · ${instance.loader}", 10f, TclColors.TextTertiary)
-                }
-                TclRadio(selected?.name == instance.name, "") { onSelect(instance) }
-            }
-            if (index != InstanceStore.instances.lastIndex) DividerLine()
-        }
-    }
-    Spacer(Modifier.height(12.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TclButton("版本设置", TclButtonType.Highlight) {
-            onClose()
-            onOpenDetail()
-        }
-        Spacer(Modifier.weight(1f))
-        TclButton("取消", TclButtonType.Normal, onClick = onClose)
-        TclButton("确定", TclButtonType.Theme, onClick = onClose)
     }
 }
 
@@ -1845,7 +2118,10 @@ private fun LegalLink(text: String, onClick: () -> Unit) {
 
 private fun openBrowser(context: Context, url: String) {
     runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
     }.onFailure {
         android.widget.Toast.makeText(context, top.tcraft.launcher.Lang.translate("无法打开浏览器"), android.widget.Toast.LENGTH_SHORT).show()
     }

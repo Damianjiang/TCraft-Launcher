@@ -77,7 +77,7 @@ private fun loadCape(uuid: String): Bitmap? {
             val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
             val decoded = connection.inputStream.use { BitmapFactory.decodeStream(it, null, options) } ?: return@runCatching null
             if (decoded.width < 64 || decoded.height < 32) null
-            else if (decoded.width > 512) Bitmap.createScaledBitmap(decoded, 512, 256, true)
+            else if (decoded.width > 512) Bitmap.createScaledBitmap(decoded, 512, 256, false)
             else decoded
         } finally {
             connection.disconnect()
@@ -102,7 +102,7 @@ private fun loadSkin(uuid: String): Bitmap? {
             val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
             val decoded = connection.inputStream.use { BitmapFactory.decodeStream(it, null, options) } ?: return@runCatching null
             if (decoded.width < 64 || decoded.height < 32 || decoded.width % 32 != 0) null
-            else if (decoded.width > 512) Bitmap.createScaledBitmap(decoded, 512, 512 * decoded.height / decoded.width, true)
+            else if (decoded.width > 512) Bitmap.createScaledBitmap(decoded, 512, 512 * decoded.height / decoded.width, false)
             else decoded
         } finally {
             connection.disconnect()
@@ -117,7 +117,7 @@ private fun loadLocalSkin(path: String): Bitmap? {
     val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
     val decoded = runCatching { BitmapFactory.decodeFile(path, options) }.getOrNull() ?: return null
     val bitmap = if (decoded.width < 64 || decoded.height < 32 || decoded.width % 32 != 0) null
-    else if (decoded.width > 512) Bitmap.createScaledBitmap(decoded, 512, 512 * decoded.height / decoded.width, true)
+    else if (decoded.width > 512) Bitmap.createScaledBitmap(decoded, 512, 512 * decoded.height / decoded.width, false)
     else decoded
     if (bitmap != null) putLimited(skinCache, path, bitmap)
     return bitmap
@@ -147,7 +147,7 @@ private class ProjectedFace(
 fun Skin3DView(uuid: String, modifier: Modifier = Modifier, skinFile: String? = null) {
     val context = LocalContext.current
     val local = !skinFile.isNullOrBlank()
-    val key = if (local) "file:$skinFile" else uuid.replace("-", "")
+    val key = if (local) skinFile.orEmpty() else uuid.replace("-", "")
     val fallbackPath = remember(uuid) {
         runCatching { Skins.materialize(context, Skins.defaultGender(uuid)) }.getOrDefault("")
     }
@@ -194,7 +194,7 @@ fun Skin3DView(uuid: String, modifier: Modifier = Modifier, skinFile: String? = 
                 buildFaces(bitmap) + buildCapeFace(cape)
             }
             val mesh = 4
-            val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
+            val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
             val shadowPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
             val path = remember { Path() }
             val verts = remember { FloatArray((mesh + 1) * (mesh + 1) * 2) }

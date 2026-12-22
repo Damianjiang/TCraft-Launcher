@@ -382,7 +382,10 @@ fun YggdrasilLoginDialog(ui: UiController, initialServer: String = "https://litt
             )
             Spacer(Modifier.width(8.dp))
             TclButton("打开平台", TclButtonType.Normal, Modifier.width(78.dp).height(32.dp)) {
-                val url = server.trim().substringBefore("/authserver").trimEnd('/')
+                var raw = server.trim().substringBefore("/authserver").trimEnd('/')
+                val cut = raw.lowercase().lastIndexOf("/api/yggdrasil")
+                if (cut > 0) raw = raw.substring(0, cut)
+                val url = if (raw.contains("littleskin.cn", true)) "$raw/user?lang=zh_CN" else raw
                 if (url.isBlank()) {
                     ui.toast("打开平台", "请先填写皮肤站地址")
                 } else {

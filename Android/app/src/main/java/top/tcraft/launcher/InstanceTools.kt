@@ -104,11 +104,174 @@ data class ExportOptions(
     val datapacks: Boolean = true,
     val screenshots: Boolean = false,
     val options: Boolean = true,
-    val servers: Boolean = true
+    val servers: Boolean = true,
+    val name: String = "",
+    val version: String = "1.0.0",
+    val modrinth: Boolean = false,
+    val includeLauncher: Boolean = false,
+    val includeLauncherCustom: Boolean = false,
+    val dontCheckHosted: Boolean = false,
+    val rulesOverride: List<String>? = null,
+    val checked: Map<String, Boolean> = emptyMap(),
+    val subOptions: List<ExportOption> = emptyList()
+)
+
+data class ExportOption(
+    val key: String,
+    val title: String,
+    val rules: String?,
+    val showRules: String?,
+    val defaultChecked: Boolean,
+    val requireModLoader: Boolean,
+    val requireOptiFine: Boolean,
+    val hidden: Boolean = false
+)
+
+private data class HostedFile(
+    val sha1: String,
+    val sha512: String,
+    val url: String,
+    val size: Long,
+    val disabled: Boolean
 )
 
 object InstanceTools {
     val LOG_LEVELS = listOf("全部", "INFO", "WARN", "ERROR", "DEBUG")
+
+    val EXPORT_OPTIONS = listOf(
+        ExportOption("basic", "游戏本体", null, null, true, false, false, true),
+        ExportOption("options", "游戏本体设置", "options.txt|configureddefaults/", null, true, false, false),
+        ExportOption("personal", "游戏本体个人信息", "hotbar.nbt|command_history.txt", null, false, false, false),
+        ExportOption("optifine", "OptiFine 设置", "optionsof.txt|optionsshaders.txt", null, true, false, true),
+        ExportOption("mod", "Mod", "mods/|!mods/*.disabled|!mods/*.old|!mods/.connector/|coremods/|lib/", null, true, true, false),
+        ExportOption("moddisabled", "已禁用的 Mod", "mods/*.disabled|mods/*.old", null, false, true, false),
+        ExportOption("packdata", "整合包重要数据", "hotai/|bansoukou/|addons/|multiblocked/|modpack-update-checker/|global_packs/|global_resource_packs/|global_data_packs/|optional_data_packs/|moonlight-global-datapacks/|maps/|icon.png|mods-resourcepacks/|matmos/|resource_assorts/|resource_assorts.json|patchouli_books/|datapacks/|kubejs*/|!kubejs*/probe/|!kubejs*/exported/|!kubejs*/jsconfig.json|!kubejs*/README.txt|openloader/|worldshape/|resources/|scripts/|structures/|fontfiles/|oresources/|packmenu/|craftpresence/|pointblanks/|template*/|!template*/playerdata/|!template*/stats/", null, true, true, false),
+        ExportOption("modconfig", "Mod 设置", "config/|!config/jei/world/|!config/worldedit/|config/worldedit/worldedit.properties|!config/spark/|config/spark/config.json|defaultconfigs/|journeymap/config/|journeymap/server/|TrashSlotSaveState.json|customfov.txt|gg.essential.mod/|essential/|!essential/*/|!essential/*.jar*|!essential/screenshot-checksum-caches.json|!essential/microsoft_accounts.json|paragliderSettings.nbt|local/client_config.json|local/ftbl.json|local/client/sidebar_buttons.json|local/client/ftblib.cfg|local/client/xencraft.cfg|liteloader.properties|default_reference.xml|CustomSkinLoader/CustomSkinLoader.json|!config/tacz/custom", null, true, true, false),
+        ExportOption("tacz", "TaCZ 枪包", "tacz/|config/tacz/custom/", null, true, true, false),
+        ExportOption("immersive", "已上传的沉浸画", "immersive_paintings/", null, true, true, false),
+        ExportOption("journeys", "已绘制的地图", "journeymap/data/|xaero/|XaeroWaypoints/|XaeroWorldMap/", null, false, true, false),
+        ExportOption("jei", "JEI 个人信息", "config/jei/world/", null, false, true, false),
+        ExportOption("emi", "EMI 个人信息", "emi.json", null, false, true, false),
+        ExportOption("patchouli", "帕秋莉手册个人信息", "patchouli_data.json", null, false, true, false),
+        ExportOption("resourcepacks", "资源包", null, "resourcepacks/|texturepacks/", true, false, false),
+        ExportOption("shaderpacks", "光影包", null, "shaderpacks/", true, false, false)
+    )
+    val EXPORT_EXCLUDES = listOf("!*.log", "!*.dat_old", "!*.BakaCoreInfo", "!log4j2.xml")
+
+    private val PACK_BLACK_LIST = setOf(
+        "usernamecache.json", "usercache.json", "launcher_profiles.json", "launcher.pack.lzma",
+        "launcher_accounts.json", "launcher_cef_log.txt", "launcher_log.txt",
+        "launcher_msa_credentials.bin", "launcher_settings.json", "launcher_ui_state.json",
+        "realms_persistence.json", "webcache2", "treatment_tags.json", "clientid.txt",
+        "backup", "pack.json", "launcher.jar", "cache", "modpack.cfg",
+        "manifest.json", "minecraftinstance.json", ".curseclient", ".fabric", ".mixin.out",
+        "jars", "logs", "versions", "assets", "libraries", "crash-reports", "nvidia", "amd",
+        "screenshots", "natives", "native", "server-resource-packs", "downloads", "asm",
+        "backups", "tcnodetracker", "customdisks", "data", "customskinloader/caches"
+    )
+
+    fun exportOptionList(root: File, instance: Instance): List<ExportOption> {
+        val loader = instance.loader
+        val raw = instance.version.lowercase(Locale.ROOT)
+        val hasLoader = loader in listOf("Forge", "NeoForge", "Fabric", "Quilt", "LegacyFabric") ||
+            listOf("-forge", "-fabric", "fabric-loader-", "-neoforge", "-quilt", "quilt-loader-")
+                .any { raw.contains(it) }
+        val mods = File(root, "mods").listFiles().orEmpty()
+        val hasOptiFine = mods.any { it.name.contains("optifine", true) }
+        return EXPORT_OPTIONS.filter { opt ->
+            if (opt.hidden) return@filter false
+            if (opt.requireModLoader && !hasLoader) return@filter false
+            if (opt.requireOptiFine && !hasOptiFine) return@filter false
+            if (opt.rules != null) return@filter true
+            val dirs = opt.showRules.orEmpty().split("|")
+            dirs.any { d ->
+                val first = d.replace(Regex("[*?].*$"), "").split("/")[0]
+                File(root, first).isDirectory
+            }
+        }
+    }
+
+    fun buildExportRules(options: ExportOptions, visible: List<ExportOption>): List<String> {
+        val rules = ArrayList<String>()
+        rules.add("")
+        rules.add("# 修改下方的规则以控制需要导出的内容。")
+        rules.add("# 以 ! 开头以反选。可以使用 *、?、[] 通配符。靠后的行覆盖靠前的。")
+        rules.add("")
+        for (opt in visible) {
+            val checked = options.checked[opt.key] ?: opt.defaultChecked
+            if (!checked || opt.rules == null) continue
+            rules.add("# " + opt.title)
+            rules.addAll(opt.rules.split("|"))
+            rules.add("")
+        }
+        for (sub in options.subOptions) {
+            val checked = options.checked[sub.key] ?: sub.defaultChecked
+            if (!checked || sub.rules == null) continue
+            rules.add("# " + sub.title)
+            rules.addAll(sub.rules.split("|"))
+            rules.add("")
+        }
+        rules.addAll(EXPORT_EXCLUDES)
+        return options.rulesOverride?.toList() ?: rules
+    }
+
+    private val globCache = HashMap<String, Regex>()
+
+    private fun globToRegex(glob: String): Regex = globCache.getOrPut(glob) {
+        val out = StringBuilder()
+        var i = 0
+        while (i < glob.length) {
+            when (val c = glob[i]) {
+                '*' -> out.append(".*")
+                '?' -> out.append(".")
+                '[' -> {
+                    val end = glob.indexOf(']', i + 1)
+                    if (end > i) {
+                        out.append(glob.substring(i, end + 1))
+                        i = end
+                    } else out.append("\\[")
+                }
+                else -> out.append(Regex.escape(c.toString()))
+            }
+            i++
+        }
+        Regex(out.toString())
+    }
+
+    private fun matchesRules(rules: List<String>, relativePath: String): Boolean {
+        var keep = false
+        val lower = relativePath.lowercase(Locale.ROOT)
+        for (rule in rules) {
+            val r = rule.trim().lowercase(Locale.ROOT)
+            if (r.isEmpty() || r.startsWith("#")) continue
+            val revert = r.startsWith("!")
+            val body = if (revert) r.substring(1) else r
+            val regex = globToRegex(body)
+            val pattern = if (body.endsWith("/")) Regex(regex.pattern + ".*") else regex
+            if (pattern.matches(lower)) keep = !revert
+        }
+        return keep
+    }
+
+    private fun collectExportFiles(root: File, rules: List<String>): List<String> {
+        val skip = listOf("assets/", "versions/", "libraries/", "structureCacheV1/",
+            ".fabric/", ".git/", "avatar-cache/", "cosmetic-cache/")
+        val base = root.canonicalPath
+        val out = ArrayList<String>()
+        root.walkTopDown().maxDepth(20).forEach { file ->
+            if (!file.isFile) return@forEach
+            if (!file.canonicalPath.startsWith(base + File.separator)) return@forEach
+            val rel = file.canonicalPath.removePrefix(base).trimStart(File.separatorChar)
+                .replace(File.separatorChar, '/')
+            if (skip.any { rel.startsWith(it) }) return@forEach
+            val lower = rel.lowercase(Locale.ROOT)
+            if (lower.endsWith(".log")) return@forEach
+            if (lower.split('/').any { it in PACK_BLACK_LIST }) return@forEach
+            if ("customskinloader/caches" in lower) return@forEach
+            if (matchesRules(rules, rel)) out.add(rel)
+        }
+        return out.sorted()
+    }
 
     fun humanSize(bytes: Long): String = when {
         bytes >= 1024L * 1024L * 1024L -> String.format(Locale.ROOT, "%.2f GB", bytes / 1073741824f)
@@ -126,7 +289,6 @@ object InstanceTools {
     fun listDirs(dir: File): List<File> =
         dir.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name.lowercase(Locale.ROOT) }.orEmpty()
 
-    // bounded cache keyed by dir path + mtime, evicts oldest after 64 entries
     private val sizeCache = object : LinkedHashMap<String, Long>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > 64
     }
@@ -457,7 +619,6 @@ object InstanceTools {
     fun saveIcon(entry: SaveEntry): Bitmap? =
         entry.icon?.let { decodeSampledBitmap(it, 96) }
 
-    // decode with power-of-two sample so longest side stays under targetPx
     fun decodeSampledBitmap(file: File, targetPx: Int): Bitmap? {
         if (!file.isFile) return null
         return runCatching {
@@ -1005,7 +1166,6 @@ object InstanceTools {
     }
 
 
-    // bounded LRU cache, key includes path + mtime + size so stale entries are missed
     private val modMetaCache = object : LinkedHashMap<String, ModMeta?>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ModMeta?>?): Boolean = size > 128
     }
@@ -1125,129 +1285,209 @@ object InstanceTools {
 
     fun deletePreset(preset: File): Boolean = preset.delete()
 
-    fun exportInstance(context: Context, instance: Instance, options: ExportOptions): File {
-        val root = InstancePaths.dataDir(instance)
-        require(root.isDirectory) { "实例目录不存在" }
-        val safe = safeName(instance.name)
-        val output = File(context.cacheDir, "$safe-${System.currentTimeMillis()}.zip")
-        val entries = ArrayList<String>()
-        if (options.mods) entries.add("mods")
-        if (options.config) {
-            entries.add("config")
-            entries.add("defaultconfigs")
-        }
-        if (options.resourcepacks) entries.add("resourcepacks")
-        if (options.shaderpacks) entries.add("shaderpacks")
-        if (options.saves) entries.add("saves")
-        if (options.datapacks) entries.add("datapacks")
-        if (options.screenshots) entries.add("screenshots")
-        if (options.options) entries.add("options.txt")
-        if (options.servers) entries.add("servers.dat")
-        ZipOutputStream(output.outputStream().buffered()).use { zip ->
-            entries.forEach { entry ->
-                val file = File(root, entry)
-                if (!file.exists()) return@forEach
-                if (file.isFile) {
-                    zip.putNextEntry(java.util.zip.ZipEntry(entry))
-                    FileInputStream(file).use { it.copyTo(zip) }
-                    zip.closeEntry()
-                } else {
-                    val basePath = file.canonicalPath
-                    file.walkTopDown().forEach { child ->
-                        if (!child.isFile) return@forEach
-                        val relative = "$entry/" + child.canonicalPath.removePrefix(basePath).trimStart(File.separatorChar)
-                        zip.putNextEntry(java.util.zip.ZipEntry(relative))
-                        FileInputStream(child).use { it.copyTo(zip) }
-                        zip.closeEntry()
-                    }
-                }
+    private fun digest(file: File, algorithm: String): String {
+        val md = java.security.MessageDigest.getInstance(algorithm)
+        FileInputStream(file).use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
             }
         }
-        return output
+        return md.digest().joinToString("") { "%02x".format(it) }
     }
 
-    fun exportMrpack(context: Context, instance: Instance, options: ExportOptions): File {
-        val root = InstancePaths.dataDir(instance)
-        require(root.isDirectory) { "实例目录不存在" }
+    private fun matchHostedDownloads(
+        context: Context,
+        root: File,
+        files: List<String>,
+        skipLookup: Boolean
+    ): Map<String, HostedFile> {
+        if (skipLookup || files.isEmpty()) return emptyMap()
+        val candidates = files.filter { rel ->
+            val lower = rel.lowercase(Locale.ROOT)
+            val hostedFolder = listOf("mods", "packs", "openloader", "resource", "shaderpacks", "resourcepacks")
+                .any { lower.contains(it) }
+            hostedFolder && (lower.endsWith(".zip") || lower.endsWith(".rar") ||
+                lower.endsWith(".jar") || lower.endsWith(".disabled") || lower.endsWith(".old"))
+        }
+        if (candidates.isEmpty()) return emptyMap()
+        val sha1ByPath = LinkedHashMap<String, String>()
+        for (rel in candidates) {
+            sha1ByPath[rel] = runCatching { digest(File(root, rel), "SHA-1") }.getOrNull() ?: continue
+        }
+        if (sha1ByPath.isEmpty()) return emptyMap()
+        val urls = runCatching {
+            val hashes = JSONArray()
+            sha1ByPath.values.distinct().forEach { hashes.put(it) }
+            val body = JSONObject().put("hashes", hashes).put("algorithm", "sha1").toString()
+            val connection = NetworkSettings.connection(java.net.URL("https://api.modrinth.com/v2/version_files"))
+            try {
+                connection.requestMethod = "POST"
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                if (code !in 200..299) throw IllegalStateException("HTTP $code")
+                val json = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+                val result = HashMap<String, String>()
+                for ((rel, sha1) in sha1ByPath) {
+                    val hit = json.optJSONObject(sha1) ?: continue
+                    if (!hit.optJSONObject("hashes")?.optString("sha1").orEmpty().equals(sha1, true)) continue
+                    val url = hit.optJSONArray("files")?.optJSONObject(0)?.optString("url").orEmpty()
+                    if (url.isNotBlank()) result[rel] = url
+                }
+                result
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrElse {
+            AppLog.log("Export", "Modrinth SHA-1 lookup failed: ${it.message}")
+            emptyMap()
+        }
+        val out = LinkedHashMap<String, HostedFile>()
+        for ((rel, url) in urls) {
+            val file = File(root, rel)
+            val disabled = rel.endsWith(".disabled", true) || rel.endsWith(".old", true)
+            out[rel] = HostedFile(
+                sha1ByPath[rel].orEmpty(),
+                runCatching { digest(file, "SHA-512") }.getOrDefault(""),
+                url,
+                file.length(),
+                disabled
+            )
+        }
+        return out
+    }
+
+    private fun dependenciesOf(instance: Instance): JSONObject {
         val versionJson = File(File(instance.gameDir), "versions/${instance.version}/${instance.version}.json")
         val json = runCatching { JSONObject(versionJson.readText()) }.getOrNull()
         val baseVersion = json?.optString("inheritsFrom").orEmpty().ifBlank { instance.version }
         val versionId = json?.optString("id").orEmpty().ifBlank { instance.version }
         val dependencies = JSONObject().put("minecraft", baseVersion)
-        val lower = versionId.lowercase(Locale.ROOT)
         val loaderPattern = Regex("(fabric|quilt|neoforge|forge)[-_]?loader?[-_]?([0-9][0-9A-Za-z.+-]*)")
-        val loaderMatch = loaderPattern.find(lower)
+        val loaderMatch = loaderPattern.find(versionId.lowercase(Locale.ROOT))
         if (loaderMatch != null) {
-            val loaderName = loaderMatch.groupValues[1]
             val loaderVersion = loaderMatch.groupValues[2]
-            when (loaderName) {
+            when (loaderMatch.groupValues[1]) {
                 "fabric" -> dependencies.put("fabric-loader", loaderVersion)
                 "quilt" -> dependencies.put("quilt-loader", loaderVersion)
                 "neoforge" -> dependencies.put("neoforge", loaderVersion)
                 "forge" -> dependencies.put("forge", loaderVersion)
             }
         }
-        val safe = safeName(instance.name)
-        val output = File(context.cacheDir, "$safe-${System.currentTimeMillis()}.mrpack")
+        return dependencies
+    }
+
+    private fun writeModrinthIndex(zip: ZipOutputStream, options: ExportOptions,
+                                   instance: Instance, hosted: Map<String, HostedFile>) {
+        val files = JSONArray()
+        for ((rel, hit) in hosted) {
+            val path = if (hit.disabled) rel.removeSuffix(".disabled").removeSuffix(".old") else rel
+            val env = if (hit.disabled) JSONObject().put("client", "optional")
+            else JSONObject().put("client", "required").put("server", "required")
+            files.put(
+                JSONObject()
+                    .put("path", path)
+                    .put("hashes", JSONObject().put("sha1", hit.sha1).put("sha512", hit.sha512))
+                    .put("env", env)
+                    .put("downloads", JSONArray().put(hit.url))
+                    .put("fileSize", hit.size)
+            )
+        }
         val index = JSONObject()
             .put("formatVersion", 1)
             .put("game", "minecraft")
-            .put("versionId", "1.0.0")
-            .put("name", instance.name)
+            .put("versionId", options.version)
+            .put("name", options.name.ifBlank { instance.name })
             .put("summary", "由 TCL 启动器导出")
-            .put("files", JSONArray())
-            .put("dependencies", dependencies)
-        val entries = ArrayList<String>()
-        if (options.mods) entries.add("mods")
-        if (options.config) {
-            entries.add("config")
-            entries.add("defaultconfigs")
+            .put("files", files)
+            .put("dependencies", dependenciesOf(instance))
+        zip.putNextEntry(java.util.zip.ZipEntry("modrinth.index.json"))
+        zip.write(index.toString(2).toByteArray(Charsets.UTF_8))
+        zip.closeEntry()
+    }
+
+    private fun writeTextEntry(zip: ZipOutputStream, name: String, text: String) {
+        zip.putNextEntry(java.util.zip.ZipEntry(name))
+        zip.write(text.toByteArray(Charsets.UTF_8))
+        zip.closeEntry()
+    }
+
+    private fun writeFileEntry(zip: ZipOutputStream, name: String, file: File) {
+        zip.putNextEntry(java.util.zip.ZipEntry(name))
+        FileInputStream(file).use { it.copyTo(zip) }
+        zip.closeEntry()
+    }
+
+    private fun writeLauncherExtras(context: Context, zip: ZipOutputStream) {
+        val apk = runCatching { File(context.applicationInfo.sourceDir) }.getOrNull()
+            ?.takeIf { it.isFile && it.length() > 0L }
+        if (apk != null) writeFileEntry(zip, "TCraftLauncher.apk", apk)
+        val readme = "TCraft Launcher 安卓版整合包附带的启动器文件说明" + System.lineSeparator() +
+            System.lineSeparator() +
+            "本压缩包已包含启动器安装包 TCraftLauncher.apk，安装后可直接导入整合包。" + System.lineSeparator() +
+            "整合包游戏文件位于 overrides 目录（Modrinth 格式请先导入 .mrpack）。" + System.lineSeparator() +
+            "二次分发时请遵守各 Mod 与资源的使用协议。" + System.lineSeparator()
+        writeTextEntry(zip, "启动器文件说明.txt", readme)
+    }
+
+    private fun writeLauncherCustom(context: Context, zip: ZipOutputStream) {
+        val tcl = File(context.filesDir, "TCL")
+        if (!tcl.isDirectory) return
+        for (sub in listOf("Pictures", "Videos", "Musics", "Music", "Help")) {
+            addToZip(zip, tcl, sub, "TCL/")
         }
-        if (options.resourcepacks) entries.add("resourcepacks")
-        if (options.shaderpacks) entries.add("shaderpacks")
-        if (options.saves) entries.add("saves")
-        if (options.datapacks) entries.add("datapacks")
-        ZipOutputStream(output.outputStream().buffered()).use { zip ->
-            zip.putNextEntry(java.util.zip.ZipEntry("modrinth.index.json"))
-            zip.write(index.toString(2).toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-            entries.forEach { entry ->
-                val file = File(root, entry)
-                if (!file.exists()) return@forEach
-                if (file.isFile) {
-                    zip.putNextEntry(java.util.zip.ZipEntry("overrides/$entry"))
-                    FileInputStream(file).use { it.copyTo(zip) }
-                    zip.closeEntry()
+        for (name in listOf("Logo.png", "hints.txt")) {
+            val file = File(tcl, name)
+            if (file.isFile) writeFileEntry(zip, "TCL/$name", file)
+        }
+    }
+
+    fun exportInstance(context: Context, instance: Instance, options: ExportOptions): File {
+        val root = InstancePaths.dataDir(instance)
+        require(root.isDirectory) { "实例目录不存在" }
+        val visible = exportOptionList(root, instance)
+        val rules = buildExportRules(options, visible)
+        val paths = collectExportFiles(root, rules)
+        val hosted = if (options.modrinth) {
+            matchHostedDownloads(context, root, paths, options.dontCheckHosted)
+        } else emptyMap()
+        val safe = safeName(options.name.ifBlank { instance.name })
+        val safeVersion = safeName(options.version).take(64).ifBlank { "1.0.0" }
+        val ext = if (options.modrinth) "mrpack" else "zip"
+        val output = File(context.cacheDir, "$safe-$safeVersion-${System.currentTimeMillis()}.$ext")
+        val part = File(output.absolutePath + ".part")
+        try {
+            ZipOutputStream(part.outputStream().buffered()).use { zip ->
+                if (options.modrinth) {
+                    writeModrinthIndex(zip, options, instance, hosted)
                 } else {
-                    val basePath = file.canonicalPath
-                    file.walkTopDown().forEach { child ->
-                        if (!child.isFile) return@forEach
-                        val relative = "$entry/" + child.canonicalPath.removePrefix(basePath).trimStart(File.separatorChar)
-                        zip.putNextEntry(java.util.zip.ZipEntry("overrides/$relative"))
-                        FileInputStream(child).use { it.copyTo(zip) }
-                        zip.closeEntry()
-                    }
+                    writeTextEntry(zip, "TCraft-Export-Config.txt", rules.joinToString("\n") + "\n")
                 }
-            }
-            if (options.options) {
-                val file = File(root, "options.txt")
-                if (file.isFile) {
-                    zip.putNextEntry(java.util.zip.ZipEntry("overrides/options.txt"))
-                    FileInputStream(file).use { it.copyTo(zip) }
-                    zip.closeEntry()
+                for (rel in paths) {
+                    if (hosted.containsKey(rel)) continue
+                    writeFileEntry(zip, "overrides/$rel", File(root, rel))
                 }
+                if (options.includeLauncher) writeLauncherExtras(context, zip)
+                if (options.includeLauncherCustom) writeLauncherCustom(context, zip)
             }
-            if (options.servers) {
-                val file = File(root, "servers.dat")
-                if (file.isFile) {
-                    zip.putNextEntry(java.util.zip.ZipEntry("overrides/servers.dat"))
-                    FileInputStream(file).use { it.copyTo(zip) }
-                    zip.closeEntry()
-                }
+            if (output.exists()) output.delete()
+            if (!part.renameTo(output)) {
+                part.copyTo(output, overwrite = true)
+                part.delete()
             }
+        } catch (e: Exception) {
+            part.delete()
+            throw e
         }
         return output
     }
+
+    fun exportMrpack(context: Context, instance: Instance, options: ExportOptions): File =
+        exportInstance(context, instance, options.copy(modrinth = true))
 
     fun exportMcbbs(context: Context, instance: Instance, options: ExportOptions): File {
         val root = InstancePaths.dataDir(instance)
@@ -1341,19 +1581,32 @@ object InstanceTools {
     }
 
     private fun exportPaths(options: ExportOptions): List<String> {
+        val checked = options.checked
+        fun pick(key: String, fallback: Boolean): Boolean = checked[key] ?: fallback
+        val mods = if (checked.isEmpty()) options.mods else pick("mod", options.mods)
+        val config = if (checked.isEmpty()) options.config else pick("modconfig", options.config)
+        val resourcepacks = if (checked.isEmpty()) options.resourcepacks else pick("resourcepacks", options.resourcepacks)
+        val shaderpacks = if (checked.isEmpty()) options.shaderpacks else pick("shaderpacks", options.shaderpacks)
+        val saves = if (checked.isEmpty()) options.saves else options.subOptions.any {
+            it.key.startsWith("saves/") && (checked[it.key] ?: it.defaultChecked)
+        }
+        val datapacks = if (checked.isEmpty()) options.datapacks else pick("packdata", false)
+        val screenshots = if (checked.isEmpty()) options.screenshots else false
+        val opt = if (checked.isEmpty()) options.options else pick("options", options.options)
+        val servers = if (checked.isEmpty()) options.servers else false
         val entries = ArrayList<String>()
-        if (options.mods) entries.add("mods")
-        if (options.config) {
+        if (mods) entries.add("mods")
+        if (config) {
             entries.add("config")
             entries.add("defaultconfigs")
         }
-        if (options.resourcepacks) entries.add("resourcepacks")
-        if (options.shaderpacks) entries.add("shaderpacks")
-        if (options.saves) entries.add("saves")
-        if (options.datapacks) entries.add("datapacks")
-        if (options.screenshots) entries.add("screenshots")
-        if (options.options) entries.add("options.txt")
-        if (options.servers) entries.add("servers.dat")
+        if (resourcepacks) entries.add("resourcepacks")
+        if (shaderpacks) entries.add("shaderpacks")
+        if (saves) entries.add("saves")
+        if (datapacks) entries.add("datapacks")
+        if (screenshots) entries.add("screenshots")
+        if (opt) entries.add("options.txt")
+        if (servers) entries.add("servers.dat")
         return entries
     }
 

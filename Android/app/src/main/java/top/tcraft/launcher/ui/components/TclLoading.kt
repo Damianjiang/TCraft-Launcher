@@ -46,7 +46,6 @@ import top.tcraft.launcher.ui.theme.TclColors
 
 private class Motion(val angle: Float, val debris: Float, val flash: Float)
 
-// One frame-synced linear time loop drives the shared piecewise motion, matching the View renderer
 @Composable
 private fun rememberPickaxeMotion(animated: Boolean): Motion {
     if (!animated) return Motion(PickaxeStage.REST_ANGLE, 0f, 0f)
@@ -70,7 +69,7 @@ fun TclLoading(
     text: String? = null,
     color: Color = TclColors.Accent
 ) {
-    // Only a zero animation speed (explicit user opt-out) freezes the pickaxe
+    // Only a zero animation speed (explicit user opt-out) freezes the pickaxe.
     val animated = LauncherPrefs.animSpeed > 0
     val motion = rememberPickaxeMotion(animated)
     val angle = motion.angle
@@ -97,7 +96,6 @@ fun TclLoading(
                 scale(k, k, pivot = Offset.Zero)
             }) {
                 drawGround(color, flash)
-                // Clip at the ground line so no frame draws below it
                 clipRect(0f, 0f, PickaxeStage.W, PickaxeStage.GROUND_Y) {
                     withTransform({
                         rotate(angle, pivot = Offset(PickaxeStage.PIVOT_X, PickaxeStage.PIVOT_Y))
@@ -128,7 +126,6 @@ fun TclLoading(
     }
 }
 
-// Ground line with a fainter echo below it, thickened briefly at the impact point
 private fun DrawScope.drawGround(color: Color, flash: Float) {
     val y = PickaxeStage.GROUND_Y
     drawLine(
@@ -156,7 +153,6 @@ private fun DrawScope.drawGround(color: Color, flash: Float) {
     }
 }
 
-// Impact debris: two chunks fly out spinning, a small one drifts up, all fade with distance
 private fun DrawScope.drawDebris(color: Color, progress: Float) {
     if (progress <= 0.02f) return
     val eased = 1f - (1f - progress) * (1f - progress)

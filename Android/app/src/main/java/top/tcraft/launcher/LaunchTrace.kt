@@ -1,0 +1,134 @@
+package top.tcraft.launcher
+
+import android.content.Context
+import android.os.Build
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+object LaunchTrace {
+    private const val FILE = "launch_trace.txt"
+    private const val END_MARK = "[END]"
+    private const val MAX_BYTES = 64 * 1024L
+    private val stamp = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+
+    private fun file(context: Context): File = File(File(context.filesDir, "logs"), FILE)
+
+    private fun deviceLines(context: Context): String = buildString {
+        appendLine("版本：${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        appendLine("设备：${Build.BRAND} ${Build.MODEL} / Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        appendLine("ABI：${Build.SUPPORTED_ABIS.joinToString(", ")}")
+        appendLine("进程：${if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) android.app.Application.getProcessName() else "?"} pid=${android.os.Process.myPid()}")
+        appendLine("APK 更新时间：${apkUpdateTime(context)}")
+    }
+
+    private fun apkUpdateTime(context: Context): String = runCatching {
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(context.packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0)
+        }
+        "${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(info.lastUpdateTime))} (${info.lastUpdateTime})"
+    }.getOrDefault("未知")
+
+    // Called as the very first line of the game Activity, before any store or payload init.
+    fun begin(context: Context) {
+        val f = file(context)
+        runCatching {
+            f.parentFile?.mkdirs()
+            FileOutputStream(f, false).use { out ->
+                val head = buildString {
+                    appendLine("=== 启动追踪 ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())} ===")
+                    append(deviceLines(context))
+                }
+                out.write(head.toByteArray(Charsets.UTF_8))
+                out.flush()
+            }
+        }
+        mark(context, "begin")
+    }
+
+    fun setSession(context: Context, instance: String, version: String, renderer: String, logPath: String) {
+        mark(context, "session", "$instance / $version / $renderer")
+        runCatching {
+            FileOutputStream(file(context), true).use { out ->
+                out.write("日志：$logPath\n".toByteArray(Charsets.UTF_8))
+                out.flush()
+            }
+        }
+    }
+
+    fun mark(context: Context, stage: String, detail: String = "") {
+        val f = file(context)
+        runCatching {
+            if (f.length() > MAX_BYTES) f.delete()
+            val mem = Runtime.getRuntime().let { "${(it.totalMemory() - it.freeMemory()) / 1024 / 1024}/${it.maxMemory() / 1024 / 1024}MB" }
+            val line = "${stamp.format(Date())} $stage ${if (detail.isBlank()) "" else detail + " "}$mem\n"
+            FileOutputStream(f, true).use { out ->
+                out.write(line.toByteArray(Charsets.UTF_8))
+                out.flush()
+            }
+        }
+    }
+
+    // A clean exit writes the marker so the next launcher start stays silent.
+    fun end(context: Context, reason: String) {
+        mark(context, END_MARK, reason)
+    }
+
+    // Consume the abnormal report so reopening the launcher stays silent.
+    fun finishReport(context: Context) {
+        mark(context, END_MARK, "已生成报告，等待下次启动")
+    }
+
+    fun lastLines(context: Context, count: Int = 80): String = runCatching {
+        val f = file(context)
+        if (!f.isFile) return ""
+        val all = f.readLines(Charsets.UTF_8)
+        all.takeLast(count).joinToString("\n")
+    }.getOrDefault("")
+
+    fun takeAbnormal(context: Context): Pair<String, String>? = runCatching {
+        val text = lastLines(context, 120)
+        if (text.isBlank() || text.lines().any { END_MARK in it }) return null
+        val last = text.lines().lastOrNull { it.isNotBlank() && !it.startsWith("===") }.orEmpty()
+        val tail = gameLogTail(context)
+        val report = buildString {
+            appendLine("【游戏进程异常退出报告】")
+            appendLine("检测时间：${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
+            append(deviceLines(context))
+            appendLine()
+            appendLine("游戏进程没有走完正常退出流程就被系统结束，通常是内存回收或原生层崩溃。")
+            appendLine("最后停留阶段：$last")
+            appendLine()
+            appendLine("【启动阶段追踪】")
+            appendLine(text)
+            appendLine()
+            appendLine("【游戏日志末尾】")
+            appendLine(tail)
+        }
+        "游戏进程异常退出，最后阶段：$last" to report
+    }.getOrNull()
+
+    private fun gameLogTail(context: Context): String = runCatching {
+        val head = file(context).readLines(Charsets.UTF_8)
+        val logPath = head.firstOrNull { it.startsWith("日志：") }?.removePrefix("日志：").orEmpty()
+        val log = File(logPath)
+        if (logPath.isNotBlank() && log.isFile) return tailText(log, 80)
+        val launcherLog = File(File(context.filesDir, "logs"), "launcher.log")
+        if (launcherLog.isFile) "（未找到游戏日志）\n" + tailText(launcherLog, 40) else "（没有游戏日志）"
+    }.getOrDefault("（日志读取失败）")
+
+    private fun tailText(f: File, lines: Int): String = runCatching {
+        val bytes = minOf(f.length(), 64 * 1024L)
+        val raf = java.io.RandomAccessFile(f, "r")
+        raf.seek(f.length() - bytes)
+        val buf = ByteArray(bytes.toInt())
+        raf.readFully(buf)
+        raf.close()
+        buf.toString(Charsets.UTF_8).lines().takeLast(lines).joinToString("\n")
+    }.getOrDefault("")
+}

@@ -2,7 +2,6 @@
 
 package top.tcraft.launcher.ui.pages
 
-import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -28,7 +27,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import top.tcraft.launcher.Lang
+import top.tcraft.launcher.LinkFeature
 import top.tcraft.launcher.LinkStore
 import top.tcraft.launcher.terracotta.TerracottaController
 import top.tcraft.launcher.ui.TclDialog
@@ -45,12 +47,22 @@ import top.tcraft.launcher.ui.components.GlassCard
 import top.tcraft.launcher.ui.components.PageEnterBlock
 import top.tcraft.launcher.ui.components.TclButton
 import top.tcraft.launcher.ui.components.TclButtonType
+import top.tcraft.launcher.ui.components.TclCheckbox
 import top.tcraft.launcher.ui.components.TclIcon
 import top.tcraft.launcher.ui.components.TclText
 import top.tcraft.launcher.ui.theme.TclColors
 
 @Composable
 fun LinkPage(showDialog: (TclDialog) -> Unit) {
+    val context = LocalContext.current
+    var featureEnabled by remember { mutableStateOf(LinkFeature.enabled(context)) }
+    if (!featureEnabled) {
+        LinkFeatureGate {
+            LinkFeature.setEnabled(context, true)
+            featureEnabled = true
+        }
+        return
+    }
     if (LinkStore.connected) {
         LinkRoom(showDialog)
         return
@@ -146,6 +158,54 @@ fun LinkPage(showDialog: (TclDialog) -> Unit) {
                     12.5f,
                     TclColors.Text.copy(alpha = 0.4f)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LinkFeatureGate(onEnable: () -> Unit) {
+    var agreed by remember { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val narrow = maxWidth < 680.dp
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = if (narrow) 14.dp else 0.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Spacer(Modifier.height(12.dp))
+                GlassCard(title = Lang.translate("启用联机功能")) {
+                    TclText("联机基于 EasyTier 虚拟局域网，仅用于在您已授权的设备之间连通 Minecraft。启用前请先确认以下事项：",
+                        12f,
+                        TclColors.TextSecondary,
+                        lineHeight = 19f
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    TclCheckbox(
+                        checked = agreed,
+                        text = Lang.translate("我确认不会将该联机工具用于非法用途"),
+                        onChange = { agreed = it }
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    TclText("启用后，游戏内悬浮球「联机」页签才能创建或加入联机房间；此前该入口不可用。",
+                        11.5f,
+                        TclColors.TextTertiary,
+                        lineHeight = 17f
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    TclButton("启用该功能",
+                        TclButtonType.Theme,
+                        Modifier.height(34.dp),
+                        enabled = agreed,
+                        onClick = onEnable
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                TclText("TCraft", 12.5f, TclColors.Text.copy(alpha = 0.4f))
             }
         }
     }

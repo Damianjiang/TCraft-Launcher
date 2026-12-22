@@ -16,7 +16,6 @@ object ApkUpdater {
 
     private const val REPO = "Damianjiang/TCraft-Launcher"
     private const val API_RELEASES = "https://api.github.com/repos/$REPO/releases?per_page=30"
-    // Same source set as the desktop updater: official plus the mirror pool.
     private val RACE_BASES = listOf(
         "",
         "https://gh-proxy.com/",
@@ -25,11 +24,12 @@ object ApkUpdater {
         "https://ghproxy.net/",
         "https://ghproxy.imciel.com/"
     )
-    // The whole race is capped; stragglers are cancelled once a source wins.
-    private const val RACE_TIMEOUT_MS = 10_000L
+    private const val RACE_TIMEOUT_MS = 6_000L
     private const val MIME_APK = "application/vnd.android.package-archive"
     private const val PROVIDER_SUFFIX = ".fileprovider"
     private const val CACHE_META = "cache.json"
+    private const val CHECK_CACHE = "check_cache.json"
+    private const val CHECK_CACHE_TTL_MS = 6 * 60 * 60 * 1000L
 
     data class Info(
         val versionName: String,
@@ -37,57 +37,122 @@ object ApkUpdater {
         val notes: String,
         val pageUrl: String,
         val apkUrl: String?,
-        val newer: Boolean
+        val newer: Boolean,
+        val versions: Int = 1
     )
 
-    suspend fun check(context: Context): Result<Info> = withContext(Dispatchers.IO) {
+    // Only prompts for tags that differ from the ignored release.
+    fun ignoredTag(): String = LauncherPrefs.settingString("UpdateIgnored")
+
+    fun ignoreTag(tag: String) {
+        LauncherPrefs.setSetting("UpdateIgnored", tag)
+    }
+
+    suspend fun check(context: Context, allowCache: Boolean = false): Result<Info> = withContext(Dispatchers.IO) {
         runCatching {
+            if (allowCache) cachedCheckInfo(context)?.let { return@runCatching it }
             val releases = fetchReleases()
-            var found: Info? = null
+            val android = ArrayList<JSONObject>()
             for (index in 0 until releases.length()) {
                 val root = releases.optJSONObject(index) ?: continue
                 if (root.optBoolean("draft")) continue
                 val tag = root.optString("tag_name").trim()
-                if (!tag.endsWith("-android", ignoreCase = true)) continue
-                val notes = root.optString("body").orEmpty()
-                val pageUrl = root.optString("html_url")
-                    .ifBlank { "https://github.com/$REPO/releases" }
-                val assets = root.optJSONArray("assets")
-                var apkUrl: String? = null
-                if (assets != null) {
-                    for (assetIndex in 0 until assets.length()) {
-                        val item = assets.optJSONObject(assetIndex) ?: continue
-                        val name = item.optString("name")
-                        val url = item.optString("browser_download_url")
-                        if (name.endsWith(".apk", ignoreCase = true) && url.isNotBlank()) {
-                            apkUrl = url
-                            break
-                        }
+                if (tag.endsWith("-android", ignoreCase = true)) android.add(root)
+            }
+            if (android.isEmpty()) throw IllegalStateException("没有找到 Android 版本")
+            val current = BuildConfig.VERSION_NAME
+            val between = android.filter {
+                val v = it.optString("tag_name").trim().removePrefix("v").removeSuffix("-android")
+                compare(v, current) > 0
+            }
+            val shown = between.take(2).ifEmpty { listOf(android.first()) }
+            val notes = buildString {
+                shown.forEachIndexed { i, root ->
+                    if (i > 0) append("\n\n")
+                    val tag = root.optString("tag_name").trim().removePrefix("v").removeSuffix("-android")
+                    append("### v").append(tag).append("\n\n")
+                    val body = root.optString("body").orEmpty().trim()
+                    append(if (body.isEmpty()) Lang.translate("该版本未填写更新日志。") else body)
+                }
+                if (between.size > shown.size) {
+                    append(Lang.translate("\n\n…仅显示最近 2 个版本，更多更新日志请到 GitHub Releases 查看："))
+                    append("https://github.com/$REPO/releases")
+                }
+            }.let { if (it.length > 20000) it.substring(0, 20000) + Lang.translate("\n\n…内容过长已截断") else it }
+
+            val root = android.first()
+            val tag = root.optString("tag_name").trim()
+            val pageUrl = root.optString("html_url")
+                .ifBlank { "https://github.com/$REPO/releases" }
+            val assets = root.optJSONArray("assets")
+            var apkUrl: String? = null
+            if (assets != null) {
+                for (assetIndex in 0 until assets.length()) {
+                    val item = assets.optJSONObject(assetIndex) ?: continue
+                    val name = item.optString("name")
+                    val url = item.optString("browser_download_url")
+                    if (name.endsWith(".apk", ignoreCase = true) && url.isNotBlank()) {
+                        apkUrl = url
+                        break
                     }
                 }
-                val versionName = tag.removePrefix("v").removeSuffix("-android")
-                found = Info(
-                    versionName = versionName,
-                    tag = tag,
-                    notes = notes,
-                    pageUrl = pageUrl,
-                    apkUrl = apkUrl,
-                    newer = isNewer(versionName, BuildConfig.VERSION_NAME)
-                )
-                break
             }
-            found ?: throw IllegalStateException("没有找到 Android 版本")
+            val versionName = tag.removePrefix("v").removeSuffix("-android")
+            Info(
+                versionName = versionName,
+                tag = tag,
+                notes = notes,
+                pageUrl = pageUrl,
+                apkUrl = apkUrl,
+                newer = isNewer(versionName, current),
+                versions = between.size.coerceAtLeast(1)
+            ).also { writeCheckCache(context, it) }
         }.onFailure {
             AppLog.log("ApkUpdater", "check failed: ${it.message}")
         }
     }
 
-    // GitHub API is slow from mainland networks, so like the desktop fetchFastest,
-    // every source is queried in parallel and the first valid JSON list wins;
-    // a dead mirror can no longer stall the check behind a sequential timeout.
+    // A silent startup check must not hit six mirrors on every cold start.
+    private fun cachedCheckInfo(context: Context): Info? = runCatching {
+        val file = File(cacheDir(context), CHECK_CACHE)
+        if (!file.isFile) return null
+        val json = JSONObject(file.readText(Charsets.UTF_8))
+        if (System.currentTimeMillis() - json.optLong("checked", 0L) > CHECK_CACHE_TTL_MS) return null
+        val tag = json.optString("tag")
+        if (tag.isBlank()) return null
+        Info(
+            versionName = json.optString("versionName"),
+            tag = tag,
+            notes = json.optString("notes"),
+            pageUrl = json.optString("pageUrl"),
+            apkUrl = json.optString("apkUrl").takeIf { it.isNotBlank() },
+            newer = isNewer(json.optString("versionName"), BuildConfig.VERSION_NAME),
+            versions = json.optInt("versions", 1)
+        )
+    }.getOrNull()
+
+    private fun writeCheckCache(context: Context, info: Info) {
+        runCatching {
+            val dir = cacheDir(context).apply { mkdirs() }
+            File(dir, CHECK_CACHE).writeText(
+                JSONObject()
+                    .put("checked", System.currentTimeMillis())
+                    .put("versionName", info.versionName)
+                    .put("tag", info.tag)
+                    .put("notes", info.notes)
+                    .put("pageUrl", info.pageUrl)
+                    .put("apkUrl", info.apkUrl ?: "")
+                    .put("versions", info.versions)
+                    .toString(),
+                Charsets.UTF_8
+            )
+        }
+    }
+
     private fun fetchReleases(): JSONArray {
         val winner = AtomicReference<JSONArray>()
         val failure = AtomicReference<Throwable>()
+        val first = java.util.concurrent.CountDownLatch(1)
         val pool = Executors.newFixedThreadPool(RACE_BASES.size) { r ->
             Thread(r, "TCL-Apk-Update-Race").apply { isDaemon = true }
         }
@@ -98,16 +163,14 @@ object ApkUpdater {
                         val json = fetchReleasesFrom(base)
                         if (winner.compareAndSet(null, json)) {
                             AppLog.log("ApkUpdater", "更新源自动选择：" + (base.ifBlank { "官方" }))
+                            first.countDown()
                         }
                     } catch (t: Throwable) {
                         failure.compareAndSet(null, t)
                     }
                 }
             }
-            val end = System.currentTimeMillis() + RACE_TIMEOUT_MS
-            while (winner.get() == null && System.currentTimeMillis() <= end) {
-                Thread.sleep(100L)
-            }
+            first.await(RACE_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
             val result = winner.get()
             if (result == null) {
                 throw IllegalStateException(
@@ -126,8 +189,8 @@ object ApkUpdater {
     // Reject non-JSON responses so a proxy error page is not treated as a release list.
     private fun fetchReleasesFrom(base: String): JSONArray {
         val connection = NetworkSettings.connection(URL(base + API_RELEASES)).apply {
-            connectTimeout = 6000
-            readTimeout = 6000
+            connectTimeout = 4000
+            readTimeout = 4000
             setRequestProperty("Accept", "application/vnd.github+json")
         }
         try {
@@ -142,7 +205,6 @@ object ApkUpdater {
 
     fun cacheDir(context: Context): File = File(context.cacheDir, "update")
 
-    /** Cached APK for this exact release, or null when absent/stale. */
     fun cachedApk(context: Context, info: Info): File? {
         val apkUrl = info.apkUrl ?: return null
         val dir = cacheDir(context)
@@ -158,7 +220,11 @@ object ApkUpdater {
     }
 
     fun deleteCached(context: Context) {
-        runCatching { cacheDir(context).deleteRecursively() }
+        runCatching {
+            cacheDir(context).listFiles()?.forEach {
+                if (it.name != CHECK_CACHE) it.deleteRecursively()
+            }
+        }
     }
 
     suspend fun download(
@@ -170,7 +236,9 @@ object ApkUpdater {
         runCatching {
             val apkUrl = info.apkUrl ?: throw IllegalStateException("该版本未提供安装包")
             val dir = cacheDir(context).apply { mkdirs() }
-            dir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+            dir.listFiles()?.forEach {
+                if (it.name != CHECK_CACHE) runCatching { it.deleteRecursively() }
+            }
             val fileName = "TCraftLauncher-${info.versionName}.apk"
             val target = File(dir, fileName)
             val expectedSha = fetchExpectedSha256(apkUrl, isCancelled)
@@ -203,7 +271,11 @@ object ApkUpdater {
             target
         }.onFailure {
             AppLog.log("ApkUpdater", "download failed: ${it.message}")
-            runCatching { File(context.cacheDir, "update").listFiles()?.forEach { it.delete() } }
+            runCatching {
+                File(context.cacheDir, "update").listFiles()?.forEach {
+                    if (it.name != CHECK_CACHE) it.delete()
+                }
+            }
         }
     }
 

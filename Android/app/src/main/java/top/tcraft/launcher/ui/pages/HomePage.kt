@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -65,6 +65,7 @@ import top.tcraft.launcher.ui.components.PageEnterBlock
 import top.tcraft.launcher.ui.components.tclPress
 import top.tcraft.launcher.ui.components.TclIcon
 import top.tcraft.launcher.ui.components.TclText
+import top.tcraft.launcher.ui.components.InstanceIconView
 import top.tcraft.launcher.ui.components.clickNoRipple
 import top.tcraft.launcher.ui.theme.TclColors
 import top.tcraft.launcher.ui.theme.animDuration
@@ -87,6 +88,9 @@ fun HomePage(
             menuOpen = false
             menuClosedAt = System.currentTimeMillis()
         }
+    }
+    androidx.compose.runtime.LaunchedEffect(hideSelect) {
+        if (hideSelect) closeMenu()
     }
     val animationsOn = LauncherPrefs.animSpeed > 0 && LauncherPrefs.menuAnimation
     val greeting = remember(top.tcraft.launcher.Lang.version) {
@@ -191,7 +195,7 @@ fun HomePage(
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 54.dp),
+                    Modifier.fillMaxWidth().height(56.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     LaunchButton(
@@ -202,12 +206,14 @@ fun HomePage(
                             onLaunch()
                         }
                     )
-                    Spacer(Modifier.width(6.dp))
-                    MenuButton(open = menuOpen) {
-                        if (menuOpen) {
-                            closeMenu()
-                        } else if (System.currentTimeMillis() - menuClosedAt > 250) {
-                            menuOpen = true
+                    if (!hideSelect) {
+                        Spacer(Modifier.width(6.dp))
+                        MenuButton(open = menuOpen) {
+                            if (menuOpen) {
+                                closeMenu()
+                            } else if (System.currentTimeMillis() - menuClosedAt > 250) {
+                                menuOpen = true
+                            }
                         }
                     }
                 }
@@ -302,35 +308,45 @@ private fun LaunchButton(instance: Instance?, modifier: Modifier, onClick: () ->
     )
     Box(
         modifier = modifier
-            .heightIn(min = 54.dp)
+            .height(56.dp)
             .tclPress(pressed, 0.96f)
             .shadow(10.dp, shape, ambientColor = Color(0xFF1A2233).copy(alpha = 0.25f))
             .clip(shape)
             .background(bg)
-            .clickNoRipple(onClick)
+            .clickNoRipple(onClick),
+        contentAlignment = Alignment.Center
     ) {
-        TclText(
-            if (instance != null) "启动游戏" else "下载游戏",
-            14f,
-            Color.White,
-            FontWeight.SemiBold,
-            modifier = Modifier
-                .align(Alignment.Center)
-                .offset(y = (-7.5).dp),
-            lineHeight = 17f,
-            maxLines = 1
-        )
-        TclText(
-            instance?.name ?: "未找到可用的游戏版本",
-            11f,
-            Color.White.copy(alpha = 0.95f),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(start = 15.dp, end = 15.dp, bottom = 10.dp),
-            lineHeight = 13f,
-            maxLines = 1
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            TclText(
+                if (instance != null) "启动游戏" else "下载游戏",
+                15f,
+                Color.White,
+                FontWeight.SemiBold,
+                lineHeight = 18f,
+                maxLines = 1
+            )
+            Spacer(Modifier.height(2.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                if (instance != null) InstanceIconView(instance, 15.dp, corner = 4.dp)
+                TclText(
+                    if (instance != null) versionLine(instance) else "尚未创建实例",
+                    11f,
+                    Color.White.copy(alpha = 0.86f),
+                    lineHeight = 13f,
+                    maxLines = 1
+                )
+            }
+        }
     }
+}
+
+private fun versionLine(instance: Instance): String {
+    val version = instance.version.ifBlank { "未知版本" }
+    val loader = instance.loader
+    return if (loader.isBlank() || loader == "原版") version else "$version · $loader"
 }
 
 @Composable
@@ -346,7 +362,7 @@ private fun MenuButton(open: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .width(48.dp)
-            .heightIn(min = 54.dp)
+            .height(56.dp)
             .shadow(10.dp, RoundedCornerShape(10.dp), ambientColor = Color(0xFF1A2233).copy(alpha = 0.25f))
             .clip(RoundedCornerShape(10.dp))
             .background(TclColors.AccentDark)

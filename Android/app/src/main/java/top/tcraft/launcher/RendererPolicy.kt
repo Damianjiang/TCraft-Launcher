@@ -61,8 +61,6 @@ object RendererPolicy {
         }
     }
 
-    // Validate the chosen renderer against the real .so files in nativeLibraryDir and the
-    // game version. An unavailable renderer degrades to GL4ES instead of mismatching lib names.
     fun resolveRenderer(context: Context, requested: Int, version: String): ResolvedRenderer {
         val nativeDir = context.applicationInfo.nativeLibraryDir
         val exists: (String) -> Boolean = { File(nativeDir, it).isFile }
@@ -96,7 +94,6 @@ object RendererPolicy {
         }
     }
 
-    // Retry target: GL4ES is the widest-compatibility builtin path.
     fun fallback(context: Context, current: ResolvedRenderer): ResolvedRenderer? {
         if (current.renderer == GL4ES) return null
         val nativeDir = context.applicationInfo.nativeLibraryDir

@@ -175,148 +175,6 @@ object CurseForgeService {
         chosen = version
     )
 
-    suspend fun installModpack(
-        context: android.content.Context,
-        project: ModrinthProject,
-        selectedVersion: ResourceFileVersion? = null,
-        onProgress: (String) -> Unit,
-        onBytes: ((Long, Long) -> Unit)? = null
-    ): InstalledResource = withContext(Dispatchers.IO) {
-        onProgress("读取 CurseForge 整合包")
-        val fileName: String
-        val url: String
-        if (selectedVersion != null) {
-            fileName = selectedVersion.fileName
-            url = selectedVersion.downloadUrl
-        } else {
-            val filesRoot = JSONObject(get("${base()}/mods/${project.id}/files?pageSize=10000"))
-            val files = filesRoot.optJSONArray("data") ?: JSONArray()
-            var packFile: JSONObject? = null
-            for (i in 0 until files.length()) {
-                val item = files.optJSONObject(i) ?: continue
-                if (item.optString("fileName").endsWith(".zip", true)) {
-                    packFile = item
-                    break
-                }
-            }
-            val file = packFile ?: throw IllegalStateException("整合包没有可下载的 zip")
-            fileName = file.optString("fileName")
-            val fileId = file.optLong("id")
-            url = file.optString("downloadUrl").ifBlank {
-                if (fileId > 0) "https://edge.forgecdn.net/files/${fileId / 1000}/${fileId % 1000}/$fileName" else ""
-            }
-        }
-        if (url.isBlank()) throw IllegalStateException("整合包下载地址为空")
-        val temp = File(context.cacheDir, "cf-modpack-${project.id}-${System.currentTimeMillis()}.zip")
-        onProgress("下载整合包 $fileName")
-        download(url, temp, onBytes)
-        try {
-            var manifestText: String? = null
-            java.util.zip.ZipInputStream(temp.inputStream().buffered()).use { zip ->
-                while (true) {
-                    val entry = zip.nextEntry ?: break
-                    if (entry.name == "manifest.json") {
-                        manifestText = zip.readBytes().toString(Charsets.UTF_8)
-                        break
-                    }
-                    zip.closeEntry()
-                }
-            }
-            val manifest = JSONObject(manifestText ?: throw IllegalStateException("整合包缺少 manifest.json"))
-            val minecraft = manifest.optJSONObject("minecraft")
-                ?: throw IllegalStateException("整合包缺少 minecraft 信息")
-            val gameVersion = minecraft.optString("version")
-            if (gameVersion.isBlank()) throw IllegalStateException("整合包没有指定游戏版本")
-            val remote = VersionRepository.loadVersions().firstOrNull { it.id == gameVersion }
-                ?: throw IllegalStateException("找不到 Minecraft $gameVersion")
-            val loaderId = minecraft.optJSONArray("modLoaders")?.optJSONObject(0)?.optString("id").orEmpty()
-            val loader = when {
-                loaderId.startsWith("legacyfabric", true) -> "LegacyFabric"
-                loaderId.startsWith("fabric", true) -> "Fabric"
-                loaderId.startsWith("quilt", true) -> "Quilt"
-                loaderId.startsWith("neoforge", true) -> "NeoForge"
-                loaderId.startsWith("forge", true) -> "Forge"
-                else -> ""
-            }
-            onProgress("安装整合包运行环境 $gameVersion${if (loader.isBlank()) "" else " · $loader"}")
-            val profileId = when (loader) {
-                "Fabric", "Quilt", "LegacyFabric" -> VersionRepository.installLoader(context, remote, loader) { p, s ->
-                    onProgress("$s ${(p * 100).toInt()}%")
-                }
-                "Forge", "NeoForge" -> ForgeInstaller.install(context, remote, loader) { p, s ->
-                    onProgress("$s ${(p * 100).toInt()}%")
-                }
-                else -> {
-                    VersionRepository.install(context, remote) { p, s ->
-                        onProgress("$s ${(p * 100).toInt()}%")
-                    }
-                    remote.id
-                }
-            }
-            val created = InstanceStore.selected?.takeIf { it.version == profileId }
-                ?: throw IllegalStateException("整合包运行环境没有生成实例")
-            var packName = project.title.ifBlank { project.slug }.trim().ifBlank { "CurseForge 整合包" }
-            if (InstanceStore.instances.any { it.name == packName && it.version != profileId }) {
-                packName = "$packName · 整合包"
-            }
-            InstanceStore.rename(created, packName)
-            val instance = InstanceStore.selected?.takeIf { it.version == profileId } ?: created
-            val base = InstancePaths.dataDir(instance).apply { mkdirs() }
-            onProgress("释放 overrides")
-            java.util.zip.ZipInputStream(temp.inputStream().buffered()).use { zip ->
-                while (true) {
-                    val entry = zip.nextEntry ?: break
-                    val name = entry.name.replace('\\', '/')
-                    if (name.startsWith("overrides/")) {
-                        val relative = name.removePrefix("overrides/")
-                        if (relative.isNotBlank() && !relative.contains("..") && !relative.startsWith("/")) {
-                            val target = File(base, relative)
-                            if (entry.isDirectory) target.mkdirs() else {
-                                target.parentFile?.mkdirs()
-                                FileOutputStream(target).use { output -> zip.copyTo(output) }
-                            }
-                        }
-                    }
-                    zip.closeEntry()
-                }
-            }
-            val manual = manifest.optJSONArray("files") ?: JSONArray()
-            val entries = ArrayList<Pair<Long, Long>>()
-            for (i in 0 until manual.length()) {
-                val item = manual.optJSONObject(i) ?: continue
-                val projectId = item.optLong("projectID")
-                val itemFileId = item.optLong("fileID")
-                if (projectId > 0 && itemFileId > 0) entries.add(projectId to itemFileId)
-            }
-            val done = java.util.concurrent.atomic.AtomicInteger(0)
-            val semaphore = kotlinx.coroutines.sync.Semaphore(6)
-            coroutineScope {
-                entries.map { (projectId, itemFileId) ->
-                    async {
-                        semaphore.withPermit {
-                            onProgress("下载整合包文件 ${done.get() + 1}/${entries.size}")
-                            val detail = runCatching {
-                                JSONObject(get("${base()}/mods/$projectId/files/$itemFileId")).optJSONObject("data")
-                            }.getOrNull() ?: return@withPermit
-                            val name = detail.optString("fileName")
-                            if (name.isBlank()) return@withPermit
-                            val itemUrl = detail.optString("downloadUrl").ifBlank {
-                                "https://edge.forgecdn.net/files/${itemFileId / 1000}/${itemFileId % 1000}/$name"
-                            }
-                            val target = File(base, "mods/$name")
-                            if (!target.isFile || target.length() == 0L) download(itemUrl, target)
-                            done.incrementAndGet()
-                        }
-                    }
-                }.awaitAll()
-            }
-            onProgress("整合包安装完成")
-            InstalledResource(packName, fileName)
-        } finally {
-            temp.delete()
-        }
-    }
-
     internal suspend fun installLocalArchive(
         zipFile: File,
         base: File,
@@ -367,7 +225,16 @@ object CurseForgeService {
                             "https://edge.forgecdn.net/files/${itemFileId / 1000}/${itemFileId % 1000}/$name"
                         }
                         val target = File(base, "mods/$name")
-                        if (!target.isFile || target.length() == 0L) download(itemUrl, target)
+                        if (!target.isFile || target.length() == 0L) {
+                            try {
+                                download(itemUrl, target)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                runCatching { target.delete() }
+                                AppLog.log("Modpack", "skip $name: ${e.message}")
+                            }
+                        }
                         done.incrementAndGet()
                     }
                 }

@@ -28,7 +28,6 @@ import androidx.compose.ui.graphics.toArgb
 import top.tcraft.launcher.ui.theme.TclColors
 import kotlin.math.min
 
-// Mirrors the desktop launch panel: left drawer, pickaxe loader, staged progress and cancel action.
 class GameLaunchOverlay(context: Context) : FrameLayout(context) {
     private val panel = FrameLayout(context)
     private val content = LinearLayout(context)
@@ -48,13 +47,16 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
     private var state = State.HIDDEN
     private val hideHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var pendingHide: Runnable? = null
+    private var pendingForceReveal: Runnable? = null
 
     // The pickaxe must stay visible for at least this long even if the JVM exits early.
     private val minShowMs = 1200L
+    private val forceRevealMs = 10000L
 
     private enum class State { HIDDEN, WAITING, FAILURE, FINISHED }
 
     var onCancel: (() -> Unit)? = null
+    var onForceReveal: (() -> Unit)? = null
 
     init {
         setBackgroundColor(Color.argb(64, 0, 0, 0))
@@ -185,18 +187,26 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
             }
         }
         widthAnimator.start()
-        content.animate().alpha(1f).setStartDelay(100).setDuration(150).start()
+        content.animate().alpha(1f).setStartDelay(100).setDuration(150)
+            .setInterpolator(DecelerateInterpolator()).start()
         content.animate().scaleX(1f).scaleY(1f).setStartDelay(100).setDuration(500)
             .setInterpolator(OvershootInterpolator(1.2f)).start()
         pickaxe.start()
         startProgress()
+        val force = Runnable {
+            pendingForceReveal = null
+            if (state != State.WAITING) return@Runnable
+            onForceReveal?.invoke()
+            runFinish()
+        }
+        pendingForceReveal = force
+        hideHandler.postDelayed(force, forceRevealMs)
     }
 
-    // Switch to the failure state before the error dialog is shown; the overlay stays up
-    // instead of being hidden first. The pickaxe stops, progress freezes at full.
     fun markFailure(stage: String) {
         if (state == State.HIDDEN || state == State.FINISHED) return
         state = State.FAILURE
+        cancelForceReveal()
         pendingHide?.let { hideHandler.removeCallbacks(it) }
         pendingHide = null
         progressAnimator?.cancel()
@@ -207,6 +217,11 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
         pickaxe.stop()
     }
 
+    fun setProgressVisible(value: Boolean) {
+        progress.visibility = if (value) View.VISIBLE else View.GONE
+        percentValue.visibility = if (value) View.VISIBLE else View.GONE
+    }
+
     fun setStage(text: String, progressValue: Float = -1f) {
         stageValue.text = text
         if (progressValue >= 0f) progress.setProgress(progressValue.coerceIn(0f, 1f))
@@ -214,6 +229,7 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
 
     fun finish() {
         if (state != State.WAITING) return
+        cancelForceReveal()
         val remain = minShowMs - (System.currentTimeMillis() - shownAt)
         if (remain > 0) {
             val token = Runnable { runFinish() }
@@ -228,18 +244,36 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
         if (state == State.FINISHED) return
         state = State.FINISHED
         pendingHide = null
+        cancelForceReveal()
         setStage(Lang.translate("游戏窗口已打开"), 1f)
         percentValue.text = "100 %"
         progressAnimator?.cancel()
-        panel.animate().alpha(0f).setDuration(200).setListener(object : AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: Animator) {
-                visibility = GONE
-                pickaxe.stop()
+        animate().alpha(0f).setDuration(180).start()
+        content.animate().alpha(0f).setDuration(80).start()
+        content.animate().scaleX(0.8f).scaleY(0.8f).setDuration(150)
+            .setInterpolator(DecelerateInterpolator()).start()
+        val from = panel.width
+        ValueAnimator.ofInt(from, 0).apply {
+            duration = 240
+            interpolator = android.view.animation.AccelerateInterpolator()
+            addUpdateListener {
+                panel.layoutParams = (panel.layoutParams as LayoutParams).also { params ->
+                    params.width = it.animatedValue as Int
+                }
+                panel.requestLayout()
             }
-        }).start()
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    visibility = GONE
+                    pickaxe.stop()
+                }
+            })
+            start()
+        }
     }
 
     fun hideNow() {
+        cancelForceReveal()
         pendingHide?.let { hideHandler.removeCallbacks(it) }
         pendingHide = null
         if (shownAt > 0L) {
@@ -257,7 +291,13 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
         progressAnimator?.cancel()
     }
 
+    private fun cancelForceReveal() {
+        pendingForceReveal?.let { hideHandler.removeCallbacks(it) }
+        pendingForceReveal = null
+    }
+
     fun release() {
+        cancelForceReveal()
         pendingHide?.let { hideHandler.removeCallbacks(it) }
         pendingHide = null
         progressAnimator?.cancel()
@@ -271,16 +311,19 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
 
     private fun startProgress() {
         progressAnimator?.cancel()
-        progressAnimator = ValueAnimator.ofFloat(0.03f, 0.9f).apply {
-            duration = 90000
-            interpolator = DecelerateInterpolator(1.6f)
-            addUpdateListener {
-                val value = it.animatedValue as Float
-                progress.setProgress(value)
-                percentValue.text = "${(value * 100).toInt()} %"
+        hideHandler.postDelayed(Runnable {
+            if (state != State.WAITING) return@Runnable
+            progressAnimator = ValueAnimator.ofFloat(0.03f, 0.9f).apply {
+                duration = 90000
+                interpolator = DecelerateInterpolator(1.6f)
+                addUpdateListener {
+                    val value = it.animatedValue as Float
+                    progress.setProgress(value)
+                    percentValue.text = "${(value * 100).toInt()} %"
+                }
+                start()
             }
-            start()
-        }
+        }, 350L)
     }
 
     private fun infoRow(label: String, value: TextView): LinearLayout {
@@ -442,7 +485,6 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
 
             if (debris > 0.02f) drawDebris(canvas, debris)
 
-            // Clip at the ground line so the swing never draws over it
             val glyphSave = canvas.save()
             canvas.clipRect(0f, 0f, PickaxeStage.W, PickaxeStage.GROUND_Y)
             canvas.rotate(angle, PickaxeStage.PIVOT_X, PickaxeStage.PIVOT_Y)
@@ -473,7 +515,7 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
             sparkPaint.alpha = 255
         }
 
-        // Path.getBounds() is API 34, computeBounds is the only option at minSdk 26
+        // Path.getBounds() is API 34, computeBounds is the only option at minSdk 26.
         @Suppress("DEPRECATION")
         private fun boundsOf(p: Path): RectF = RectF().also { p.computeBounds(it, true) }
 

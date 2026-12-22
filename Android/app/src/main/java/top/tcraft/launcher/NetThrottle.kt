@@ -8,17 +8,24 @@ object NetThrottle {
     private var windowStart = 0L
     private var windowBytes = 0L
 
+    @Volatile private var cachedLimit = 0L
+    @Volatile private var cachedAt = 0L
+
     fun limitBytes(): Long {
+        val now = System.currentTimeMillis()
+        if (cachedAt != 0L && now - cachedAt < 1000L) return cachedLimit
         val raw = LauncherPrefs.settingString("SystemSpeedLimit").trim()
-        if (raw.isEmpty()) return 0L
-        val number = raw.filter { it.isDigit() || it == '.' }.toDoubleOrNull() ?: return 0L
-        if (number <= 0) return 0L
-        val upper = raw.uppercase()
-        return when {
-            upper.contains("M") -> (number * 1024 * 1024).toLong()
-            upper.contains("K") -> (number * 1024).toLong()
-            else -> (number * 1024).toLong()
+        val number = raw.filter { it.isDigit() || it == '.' }.toDoubleOrNull()
+        val limit = if (number == null || number <= 0) 0L else {
+            val upper = raw.uppercase()
+            when {
+                upper.contains("M") -> (number * 1024 * 1024).toLong()
+                else -> (number * 1024).toLong()
+            }
         }
+        cachedLimit = limit
+        cachedAt = now
+        return limit
     }
 
     fun throttle(bytes: Int) {

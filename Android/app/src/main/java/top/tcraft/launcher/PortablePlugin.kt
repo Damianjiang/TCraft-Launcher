@@ -16,7 +16,6 @@ import java.net.URL
 import java.util.Properties
 import java.util.zip.ZipFile
 
-// Thrown when an imported package fails validation; reason is a lang table key.
 class PluginException(val reason: String, val detail: String = "") : Exception(reason)
 
 internal object PluginLimits {
@@ -128,7 +127,6 @@ object PortablePlugins {
 
     fun pluginRoot(context: Context, id: String): File = File(rootDir(context), id)
 
-    // Inspect a picked zip without writing into the plugins directory.
     internal suspend fun inspect(context: Context, uri: Uri): Inspection = withContext(Dispatchers.IO) {
         val temp = File(context.cacheDir, "plugin-import-${System.currentTimeMillis()}.zip")
         copyUriLimited(context, uri, temp, PluginLimits.MAX_ZIP_BYTES)
@@ -473,7 +471,6 @@ object PortablePlugins {
         }
     }
 
-    // cap the whole page, not just a single widget array
     private fun countWidgets(widgets: JSONArray): Int {
         var count = 0
         for (i in 0 until widgets.length()) {

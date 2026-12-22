@@ -17,6 +17,12 @@ public class FCLBridge {
     public static final int DEFAULT_WIDTH = 1280;
     public static final int DEFAULT_HEIGHT = 720;
 
+    public static boolean FORCE_RESOLUTION = false;
+    public static float FORCE_RESOLUTION_SCALE = -1;
+    public static int FORCE_RESOLUTION_WIDTH = 1920;
+    public static int FORCE_RESOLUTION_HEIGHT = 1080;
+    public static int FORCE_RESOLUTION_START_SIZE = -1;
+
     public static final int CursorEnabled = 1;
     public static final int CursorDisabled = 0;
 
@@ -114,10 +120,21 @@ public class FCLBridge {
     }
 
     public void pushEventPointer(float x, float y) {
+        if (FORCE_RESOLUTION) {
+            x = (x - FORCE_RESOLUTION_START_SIZE) / FORCE_RESOLUTION_SCALE;
+            y = y / FORCE_RESOLUTION_SCALE;
+        } else {
+            x *= (float) scaleFactor;
+            y *= (float) scaleFactor;
+        }
         CallbackBridge.sendCursorPos(x, y);
     }
 
     public static void pushEventLookDelta(float x, float y) {
+        if (FORCE_RESOLUTION) {
+            x /= FORCE_RESOLUTION_SCALE;
+            y /= FORCE_RESOLUTION_SCALE;
+        }
         CallbackBridge.sendCursorDelta(x, y);
     }
 

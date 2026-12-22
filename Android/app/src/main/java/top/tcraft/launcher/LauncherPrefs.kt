@@ -150,9 +150,9 @@ object LauncherPrefs {
         if (!sp.getBoolean("DownloadThreadsBoosted", false)) {
             val current = sp.getString("SystemMaxThreads", "16")
             if (current == null || current == "16") {
-                extraSettings["SystemMaxThreads"] = "32"
+                extraSettings["SystemMaxThreads"] = "48"
                 save {
-                    putString("SystemMaxThreads", "32")
+                    putString("SystemMaxThreads", "48")
                     putBoolean("DownloadThreadsBoosted", true)
                 }
             } else {
@@ -161,7 +161,6 @@ object LauncherPrefs {
         }
 
         if (!sp.getBoolean("LanguageFollowSystemMigrated", false)) {
-            // Old builds defaulted to 0 (Simplified Chinese). Treat that untouched default as follow-system once.
             val current = if (sp.contains("SystemLanguage")) sp.getInt("SystemLanguage", 3) else 3
             val target = if (current == 0) 3 else current
             extraSettings["SystemLanguage"] = target
@@ -215,19 +214,39 @@ object LauncherPrefs {
     fun settingString(key: String, fallback: String = ""): String =
         (extraSettings[key] as? String) ?: fallback
 
-    fun setSetting(key: String, value: Any) {
-        extraSettings[key] = value
+    fun setSetting(key: String, value: Any, sync: Boolean = false) {
+        // Float values are persisted as Int.
+        val stored: Any = if (value is Float) value.toInt() else value
+        extraSettings[key] = stored
         when (key) {
-            "MobileNotchSafe" -> notchSafe = value as? Boolean ?: notchSafe
-            "MobileSidebarSide" -> sidebarSide = (value as? Int ?: sidebarSide).coerceIn(0, 2)
+            "MobileNotchSafe" -> notchSafe = stored as? Boolean ?: notchSafe
+            "MobileSidebarSide" -> sidebarSide = (stored as? Int ?: sidebarSide).coerceIn(0, 2)
         }
-        save {
-            when (value) {
-                is Int -> putInt(key, value)
-                is Boolean -> putBoolean(key, value)
-                is String -> putString(key, value)
-                is Float -> putInt(key, value.toInt())
+        val write: SharedPreferences.Editor.() -> Unit = {
+            when (stored) {
+                is Int -> putInt(key, stored)
+                is Boolean -> putBoolean(key, stored)
+                is String -> putString(key, stored)
             }
+        }
+        if (sync) {
+            // Game overlay settings are written from the :game process.
+            if (!::sp.isInitialized) return
+            val editor = sp.edit()
+            editor.write()
+            editor.commit()
+        } else {
+            save(write)
+        }
+    }
+
+    // Settings written by the :game process are invisible to the main process cache.
+    @Suppress("DEPRECATION")
+    fun syncFromDisk() {
+        if (!::sp.isInitialized || appContext == null) return
+        val fresh = appContext!!.getSharedPreferences("tcl_launcher", Context.MODE_MULTI_PROCESS)
+        fresh.all.forEach { (key, value) ->
+            if (value != null) extraSettings[key] = value
         }
     }
 
@@ -570,8 +589,9 @@ object LauncherPrefs {
         "SystemBmclRoot" to "",
         "GameRoot" to "",
         "SystemDownloadMode" to 0,
-        "SystemMaxThreads" to "32",
+        "SystemMaxThreads" to "48",
         "SystemSpeedLimit" to "",
+        "SystemTaskNotification" to true,
         "SystemToolDownloadMod" to 0,
         "SystemToolModLocalNameStyle" to 0,
         "SystemToolDownloadTranslateV2" to 0,

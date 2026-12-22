@@ -5,4 +5,21 @@
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/logo</item>
         <item name="android:windowSplashScreenIconBackgroundColor">#00000000</item>
     </style>
+    <style name="Theme.TCraft.Crash" parent="Theme.TCraft.Base">
+        <item name="android:windowBackground">#FF181C23</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowSplashScreenBackground">#FF181C23</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@null</item>
+    </style>
+    <style name="Theme.TCraft.Game" parent="Theme.TCraft.Base">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowSplashScreenBackground">@android:color/transparent</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@null</item>
+    </style>
 </resources>

@@ -11,4 +11,20 @@
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
     <style name="Theme.TCraft" parent="Theme.TCraft.Base" />
+
+    <!-- The launch panel sits on top of the launcher home, matching the desktop
+         launchLayer; the game surface is only revealed once the JVM is ready. -->
+    <style name="Theme.TCraft.Crash" parent="Theme.TCraft.Base">
+        <item name="android:windowBackground">#FF181C23</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+    <style name="Theme.TCraft.Game" parent="Theme.TCraft.Base">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowContentOverlay">@null</item>
+    </style>
 </resources>

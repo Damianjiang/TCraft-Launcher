@@ -98,7 +98,6 @@ import top.tcraft.launcher.ui.components.TclButton
 import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclDropdown
 import top.tcraft.launcher.ui.components.TclIcon
-import top.tcraft.launcher.ui.components.TclPic
 import top.tcraft.launcher.ui.components.TclIconButton
 import top.tcraft.launcher.ui.components.TclSwitch
 import top.tcraft.launcher.ui.components.TclText
@@ -122,9 +121,12 @@ fun InstancePage(
     onToast: (String, String) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
-    var sort by remember { mutableStateOf("最近游玩") }
+    val hideModify = LauncherPrefs.settingBool("UiHiddenFunctionInstanceModify", false)
     val sortOptions = listOf("最近游玩", "名称 A→Z", "版本 新→旧", "安装时间")
-    var gridView by remember { mutableStateOf(false) }
+    var sort by remember {
+        mutableIntStateOf(LauncherPrefs.settingInt("UiInstanceSort", 0).coerceIn(0, sortOptions.lastIndex))
+    }
+    var gridView by remember { mutableStateOf(LauncherPrefs.settingBool("UiInstanceGridView", false)) }
     var collectionFilter by remember { mutableStateOf("") }
     var pageNo by remember { mutableIntStateOf(0) }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -244,16 +246,21 @@ fun InstancePage(
         }
     }
 
+    fun chooseInstance(ins: Instance) {
+        onSelect(ins)
+        if (selectMode) {
+            onToast(Lang.translate("版本选择"), Lang.translate("已选择 ${ins.name}"))
+            onVersionChosen()
+        } else if (hideModify) {
+            startGame(ins)
+        } else {
+            onOpenDetail(ins)
+        }
+    }
+
     fun runInstanceMenu(instance: Instance, action: String) {
         when (action) {
-            "play" -> {
-                if (selectMode) {
-                    onSelect(instance)
-                    onVersionChosen()
-                } else {
-                    startGame(instance)
-                }
-            }
+            "play" -> startGame(instance)
             "settings" -> {
                 onSelect(instance)
                 onOpenSettings(instance)
@@ -374,9 +381,6 @@ fun InstancePage(
         }
     }
 
-    // Version select reuses the standard instance layout (folder panel + instance
-    // list) as the desktop PageVersionSelect does; row clicks already route to
-    // onVersionChosen when selectMode is on. The title lives in the top bar.
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val narrow = maxWidth < 760.dp
@@ -404,7 +408,7 @@ fun InstancePage(
                         title = folder.name,
                         icon = if (active) TclIcons.folder_open else TclIcons.folder,
                         selected = active,
-                        subtitle = folder.name,
+                        subtitle = folder.path,
                         height = 40.dp
                     ) {
                         if (!active) {
@@ -421,7 +425,7 @@ fun InstancePage(
                                         GameFolders.belongsTo(it.gameDir, folder.path)
                                     }?.let(onSelect)
                                 }
-                                onToast("已切换文件夹", folder.name)
+                                onToast("已切换文件夹", folder.path)
                             }
                         }
                     }
@@ -449,7 +453,7 @@ fun InstancePage(
                 ) {
                     TclText("游戏目录", 10.5f, TclColors.TextTertiary, maxLines = 1)
                     TclText(
-                        File(gameRoot).name,
+                        gameRoot,
                         8.5f,
                         TclColors.TextTertiary,
                         lineHeight = 11f
@@ -465,7 +469,8 @@ fun InstancePage(
             ) {
                 val pad = if (maxWidth < 640.dp) 14.dp else 25.dp
                 val contentWidth = maxWidth
-                val sortWidth = if (maxWidth < 400.dp) 96.dp else 116.dp
+                val sortWidth = if (Lang.activeMode() == 1) 175.dp
+                else if (maxWidth < 400.dp) 96.dp else 116.dp
                 Column(
                     Modifier
                         .fillMaxSize()
@@ -488,6 +493,7 @@ fun InstancePage(
                                 ) {
                                     TclIconButton(TclIcons.grid_2x2, 30.dp, 14.dp) {
                                         gridView = !gridView
+                                        LauncherPrefs.setSetting("UiInstanceGridView", gridView)
                                     }
                                     TclIconButton(TclIcons.refresh_cw, 30.dp, 14.dp) {
                                         InstanceStore.reload()
@@ -511,9 +517,12 @@ fun InstancePage(
                                     SearchField(query, "搜索实例", Modifier.weight(1f), height = 36.dp) { query = it }
                                     TclDropdown(
                                         sortOptions,
-                                        sortOptions.indexOf(sort).coerceAtLeast(0),
+                                        sort,
                                         Modifier.width(sortWidth).height(32.dp)
-                                    ) { index -> sort = sortOptions.getOrElse(index) { sortOptions.first() } }
+                                    ) { index ->
+                                        sort = index.coerceIn(0, sortOptions.lastIndex)
+                                        LauncherPrefs.setSetting("UiInstanceSort", sort)
+                                    }
                                 }
                                 Spacer(Modifier.height(2.dp))
                                 Row(
@@ -532,27 +541,30 @@ fun InstancePage(
                                     SearchField(query, "搜索实例", Modifier.width(260.dp), height = 40.dp) { query = it }
                                     TclDropdown(
                                         sortOptions,
-                                        sortOptions.indexOf(sort).coerceAtLeast(0),
+                                        sort,
                                         Modifier.width(sortWidth).height(32.dp)
-                                    ) { index -> sort = sortOptions.getOrElse(index) { sortOptions.first() } }
+                                    ) { index ->
+                                        sort = index.coerceIn(0, sortOptions.lastIndex)
+                                        LauncherPrefs.setSetting("UiInstanceSort", sort)
+                                    }
                                     toolsRow()
                                 }
                             }
                         }
                     }
-                    PageEnterBlock(1) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(36.dp)
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val collectionNames = InstanceStore.instances.map { it.collection }
-                                .filter { it.isNotBlank() }
-                                .distinct()
-                            if (collectionNames.isNotEmpty()) {
+                    val collectionNames = InstanceStore.instances.map { it.collection }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                    if (collectionNames.isNotEmpty()) {
+                        PageEnterBlock(1) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(36.dp)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 CollectionChip(
                                     text = "全部",
                                     selected = collectionFilter.isEmpty(),
@@ -613,12 +625,12 @@ fun InstancePage(
                             collectionFilter.isBlank() || it.collection == collectionFilter
                         }.let { list ->
                             when (sort) {
-                                "名称 A→Z" -> list.sortedBy { it.name.lowercase() }
-                                "版本 新→旧" -> list.sortedWith(
+                                1 -> list.sortedBy { it.name.lowercase() }
+                                2 -> list.sortedWith(
                                     compareByDescending<Instance> { versionWeight(it.version) }
                                         .thenByDescending { it.version }
                                 )
-                                "安装时间" -> list.sortedByDescending { it.installedAt }
+                                3 -> list.sortedByDescending { it.installedAt }
                                 else -> list.sortedByDescending { if (it.lastPlayed.startsWith("20")) it.lastPlayed else "" }
                             }
                         }
@@ -642,15 +654,7 @@ fun InstancePage(
                                         InstanceGridCard(
                                             instance = ins,
                                             modifier = Modifier.width(cardWidth),
-                                            onClick = {
-                                                onSelect(ins)
-                                                if (selectMode) {
-                                                    onToast("版本选择", "已选择 ${ins.name}")
-                                                    onVersionChosen()
-                                                } else {
-                                                    onOpenDetail(ins)
-                                                }
-                                            }
+                                            onClick = { chooseInstance(ins) }
                                         )
                                     }
                                 }
@@ -667,15 +671,8 @@ fun InstancePage(
                                 InstanceRow(
                                     instance = ins,
                                     selected = selected?.name == ins.name,
-                                    onClick = {
-                                        onSelect(ins)
-                                        if (selectMode) {
-                                            onToast("版本选择", "已选择 ${ins.name}")
-                                            onVersionChosen()
-                                        } else {
-                                            onOpenDetail(ins)
-                                        }
-                                    },
+                                    hideModify = hideModify,
+                                    onClick = { chooseInstance(ins) },
                                     onMenuAction = { action -> runInstanceMenu(ins, action) }
                                 )
                                 Spacer(Modifier.height(1.dp))
@@ -687,15 +684,8 @@ fun InstancePage(
                                 InstanceRow(
                                     instance = ins,
                                     selected = selected?.name == ins.name,
-                                    onClick = {
-                                        onSelect(ins)
-                                        if (selectMode) {
-                                            onToast("版本选择", "已选择 ${ins.name}")
-                                            onVersionChosen()
-                                        } else {
-                                            onOpenDetail(ins)
-                                        }
-                                    },
+                                    hideModify = hideModify,
+                                    onClick = { chooseInstance(ins) },
                                     onMenuAction = { action -> runInstanceMenu(ins, action) }
                                 )
                             }
@@ -706,15 +696,8 @@ fun InstancePage(
                                 InstanceRow(
                                     instance = ins,
                                     selected = selected?.name == ins.name,
-                                    onClick = {
-                                        onSelect(ins)
-                                        if (selectMode) {
-                                            onToast("版本选择", "已选择 ${ins.name}")
-                                            onVersionChosen()
-                                        } else {
-                                            onOpenDetail(ins)
-                                        }
-                                    },
+                                    hideModify = hideModify,
+                                    onClick = { chooseInstance(ins) },
                                     onMenuAction = { action -> runInstanceMenu(ins, action) }
                                 )
                                 Spacer(Modifier.height(1.dp))
@@ -955,6 +938,7 @@ private fun GroupHeader(text: String) {
 private fun InstanceRow(
     instance: Instance,
     selected: Boolean,
+    hideModify: Boolean = false,
     onClick: () -> Unit,
     onMenuAction: (String) -> Unit
 ) {
@@ -1053,6 +1037,7 @@ private fun InstanceRow(
             ) {
                 InstanceContextMenu(
                     instance = instance,
+                    hideModify = hideModify,
                     onAction = { action ->
                         menuOpen = false
                         onMenuAction(action)
@@ -1091,7 +1076,11 @@ private class InstanceMenuPosition(
 }
 
 @Composable
-private fun InstanceContextMenu(instance: Instance, onAction: (String) -> Unit) {
+private fun InstanceContextMenu(
+    instance: Instance,
+    hideModify: Boolean = false,
+    onAction: (String) -> Unit
+) {
     var entered by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         if (entered) 1f else 0.94f,
@@ -1128,7 +1117,9 @@ private fun InstanceContextMenu(instance: Instance, onAction: (String) -> Unit) 
     ) {
         InstanceMenuRow("启动游戏", TclIcons.play) { onAction("play") }
         InstanceMenuSeparator()
-        InstanceMenuRow("实例设置", TclIcons.settings) { onAction("settings") }
+        if (!hideModify) {
+            InstanceMenuRow("实例设置", TclIcons.settings) { onAction("settings") }
+        }
         InstanceMenuRow("重命名", TclIcons.pencil) { onAction("rename") }
         InstanceMenuRow("复制实例", TclIcons.copy) { onAction("duplicate") }
         InstanceMenuRow("备份为压缩包", TclIcons.archive) { onAction("backup") }
@@ -1217,6 +1208,12 @@ fun InstanceDetailPage(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val effectiveSection = if (
+        section == "updates" && LauncherPrefs.settingBool("UiHiddenFunctionModUpdate", false)
+    ) "overview" else section
+    androidx.compose.runtime.LaunchedEffect(effectiveSection, section) {
+        if (effectiveSection != section) onSection(effectiveSection)
+    }
     var jobLabel by remember { mutableStateOf<String?>(null) }
     var jobDone by remember { mutableIntStateOf(0) }
     var jobTotal by remember { mutableIntStateOf(0) }
@@ -1395,7 +1392,7 @@ fun InstanceDetailPage(
                         onLog = { showLog() }
                     )
                 } else {
-                    DetailSectionContent(section, instance, showDialog, onToast, onSection, onOpenDownloadCategory)
+                    DetailSectionContent(effectiveSection, instance, showDialog, onToast, onSection, onOpenDownloadCategory)
                 }
             }
         }
@@ -1974,7 +1971,6 @@ private fun backupFileName(instance: Instance): String {
     return "TCraft-$safe-$stamp.zip"
 }
 
-// Mirrors the desktop delete dialog: isolated instances lose their data directory.
 private fun confirmDeleteInstance(
     instance: Instance,
     showDialog: (TclDialog) -> Unit,

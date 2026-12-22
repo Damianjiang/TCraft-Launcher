@@ -47,7 +47,6 @@ private fun putAvatarCache(key: String, bitmap: ImageBitmap) {
     }
 }
 
-// desktop clips the head with a 3px rounded square
 private val HeadShape = RoundedCornerShape(3.dp)
 
 fun invalidateAvatars() {
@@ -61,7 +60,6 @@ fun AccountAvatar(account: AccountItem, size: Dp, modifier: Modifier = Modifier)
     val context = LocalContext.current
     val pixels = with(LocalDensity.current) { size.roundToPx() }.coerceAtLeast(1)
     val version = avatarVersion
-    // signed-in accounts without a local skin read the official head instead
     val remoteHead = account.online && account.skin.isBlank() && account.uuid.isNotBlank()
     val key = "${account.skin}|${account.uuid}|$pixels"
     val image by produceState<ImageBitmap?>(
@@ -69,15 +67,13 @@ fun AccountAvatar(account: AccountItem, size: Dp, modifier: Modifier = Modifier)
         key1 = key,
         key2 = version
     ) {
-        // the slot keeps the previous key's bitmap, so always re-resolve
+        // The slot keeps the previous key's bitmap, so always re-resolve.
         value = avatarCache[key]
         if (value != null) return@produceState
         value = withContext(Dispatchers.IO) {
-            if (remoteHead) {
-                fetchHead(account.uuid, pixels)?.also { putAvatarCache(key, it) }
-            } else {
-                Skins.head(context, account, pixels)?.asImageBitmap()?.also { putAvatarCache(key, it) }
-            }
+            val head = if (remoteHead) fetchHead(account.uuid, pixels) else null
+            (head ?: Skins.head(context, account, pixels)?.asImageBitmap())
+                ?.also { putAvatarCache(key, it) }
         }
     }
     Box(

@@ -126,8 +126,7 @@ fun PluginManagerPage(
     GlassCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                TclText(
-                    Lang.translate("便携插件包"),
+                TclText("便携插件包",
                     13f,
                     TclColors.Text,
                     androidx.compose.ui.text.font.FontWeight.Bold
@@ -140,10 +139,10 @@ fun PluginManagerPage(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TclButton(Lang.translate("文档"), TclButtonType.Normal) {
+                TclButton("文档", TclButtonType.Normal) {
                     top.tcraft.launcher.MiscService.openUrl(context, docsUrl())
                 }
-                TclButton(Lang.translate("导入插件"), TclButtonType.Theme) {
+                TclButton("导入插件", TclButtonType.Theme) {
                     picker.launch(arrayOf("application/zip", "application/octet-stream"))
                 }
             }
@@ -209,7 +208,7 @@ private fun PluginCard(
     onRunCommand: (PortableCommand) -> Unit
 ) {
     val context = LocalContext.current
-    val enabled = PortablePlugins.isEnabled(plugin.id)
+    val enabled = PortablePlugins.isEnabled(plugin.id) && plugin.loadError.isBlank()
     GlassCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             PluginIcon(plugin, context)
@@ -233,9 +232,16 @@ private fun PluginCard(
                 if (enabled) TclColors.Green else TclColors.TextTertiary
             )
         }
+        if (plugin.loadError.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            TclText(
+                Lang.translate("插件无法加载") + "：" + plugin.loadError,
+                11.5f, TclColors.RedDark, lineHeight = 17f
+            )
+        }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            if (!plugin.desktopOnly) {
+            if (!plugin.desktopOnly && plugin.loadError.isBlank()) {
                 TclButton(
                     if (enabled) Lang.translate("禁用") else Lang.translate("启用"),
                     TclButtonType.Normal,
@@ -243,9 +249,9 @@ private fun PluginCard(
                     onClick = onToggleEnabled
                 )
             }
-            TclButton(Lang.translate("详情"), TclButtonType.Normal, Modifier.height(28.dp), onClick = onToggleExpand)
+            TclButton("详情", TclButtonType.Normal, Modifier.height(28.dp), onClick = onToggleExpand)
             if (!plugin.desktopOnly) {
-                TclButton(Lang.translate("删除"), TclButtonType.Red, Modifier.height(28.dp), onClick = onDelete)
+                TclButton("删除", TclButtonType.Red, Modifier.height(28.dp), onClick = onDelete)
             }
         }
         if (expanded) {
@@ -261,23 +267,22 @@ private fun PluginCard(
                 72.dp
             )
             Spacer(Modifier.height(8.dp))
-            TclText(Lang.translate("权限"), 12f, TclColors.TextSecondary)
+            TclText("权限", 12f, TclColors.TextSecondary)
             Spacer(Modifier.height(4.dp))
             if (plugin.permissions.isEmpty()) {
-                TclText(Lang.translate("未声明权限"), 11f, TclColors.TextTertiary)
+                TclText("未声明权限", 11f, TclColors.TextTertiary)
             } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     plugin.permissions.forEach { Tag(it, TclColors.Accent) }
                 }
             }
             Spacer(Modifier.height(8.dp))
-            TclText(Lang.translate("页面"), 12f, TclColors.TextSecondary)
+            TclText("页面", 12f, TclColors.TextSecondary)
             Spacer(Modifier.height(4.dp))
             plugin.pages.forEach { page ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                     TclText(page.title, 12.5f, TclColors.Text, modifier = Modifier.weight(1f), maxLines = 1)
-                    TclText(
-                        Lang.translate("查看插件页面"),
+                    TclText("查看插件页面",
                         11.5f,
                         TclColors.Accent,
                         modifier = Modifier.clickNoRipple { onOpenPage(page.id) }
@@ -285,10 +290,10 @@ private fun PluginCard(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            TclText(Lang.translate("命令"), 12f, TclColors.TextSecondary)
+            TclText("命令", 12f, TclColors.TextSecondary)
             Spacer(Modifier.height(4.dp))
             if (plugin.commands.isEmpty()) {
-                TclText(Lang.translate("没有命令"), 11f, TclColors.TextTertiary)
+                TclText("没有命令", 11f, TclColors.TextTertiary)
             } else {
                 plugin.commands.forEach { cmd ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -298,7 +303,7 @@ private fun PluginCard(
                                 TclText(cmd.description, 11f, TclColors.TextSecondary, maxLines = 1)
                             }
                         }
-                        TclButton(Lang.translate("运行"), TclButtonType.Normal, Modifier.height(28.dp)) {
+                        TclButton("运行", TclButtonType.Normal, Modifier.height(28.dp)) {
                             onRunCommand(cmd)
                         }
                     }
@@ -372,7 +377,7 @@ fun PluginRenderPage(
     }
     val page = remember(pluginId, pageId) { PortablePlugins.loadPage(context, plugin, pageMeta) }
     if (page == null) {
-        GlassCard { TclText(Lang.translate("页面格式无效"), 12f, TclColors.RedDark) }
+        GlassCard { TclText("页面格式无效", 12f, TclColors.RedDark) }
         return
     }
 
@@ -434,7 +439,7 @@ fun PluginRenderPage(
     ) {
         PageHeader(page.title, page.subtitle)
         if (sourceFailed) {
-            TclText(Lang.translate("网络请求失败"), 11.5f, TclColors.RedDark)
+            TclText("网络请求失败", 11.5f, TclColors.RedDark)
             Spacer(Modifier.height(8.dp))
         }
         page.widgets.forEach { widget ->
@@ -594,7 +599,7 @@ private fun RenderWidget(
             val submit = widget.optJSONObject("submit")
             if (submit != null) {
                 Spacer(Modifier.height(6.dp))
-                TclButton(Lang.translate("提交"), TclButtonType.Theme, Modifier.height(30.dp)) {
+                TclButton("提交", TclButtonType.Theme, Modifier.height(30.dp)) {
                     scope.launch {
                         runCatching { runner.execute(submit, ctx) }
                             .onFailure { onToastFailure(onToast, it) }

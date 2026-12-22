@@ -7,9 +7,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -31,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +47,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,9 +57,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.tcraft.launcher.BatteryOptimization
 import top.tcraft.launcher.DownloadMonitor
 import top.tcraft.launcher.GameLauncher
-import top.tcraft.launcher.GamePaths
 import top.tcraft.launcher.InstanceStore
 import top.tcraft.launcher.JreManager
 import top.tcraft.launcher.Lang
@@ -76,30 +81,52 @@ import top.tcraft.launcher.ui.components.TclPic
 import top.tcraft.launcher.ui.components.TclProgress
 import top.tcraft.launcher.ui.components.TclRadio
 import top.tcraft.launcher.ui.components.TclText
+import top.tcraft.launcher.ui.components.clickNoRipple
 import top.tcraft.launcher.ui.theme.BackOut2
 import top.tcraft.launcher.ui.theme.FluentOut2
+import top.tcraft.launcher.ui.theme.FluentOut3
 import top.tcraft.launcher.ui.theme.TclColors
 import top.tcraft.launcher.ui.theme.animDuration
 import kotlin.math.roundToInt
 
-private const val STEP_PERMISSION = 0
-private const val STEP_RUNTIME = 1
-private const val STEP_COUNT = 2
+private const val STEP_WELCOME = 0
+private const val STEP_PERMISSION = 1
+private const val STEP_RUNTIME = 2
+private const val STEP_COUNT = 3
 
 @Composable
-fun FirstRunSetup(onFinished: () -> Unit, onLanguage: () -> Unit = {}) {
+@Suppress("DEPRECATION") // LocalLifecycleOwner keeps working with the current Compose BOM.
+fun FirstRunSetup(
+    onFinished: () -> Unit,
+    onLanguage: () -> Unit = {},
+    onOpenUrl: (String) -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val selected = InstanceStore.selected
-    val recommendedMajor = remember(selected?.name, selected?.version) {
-        selected?.let { GameLauncher.requiredJavaMajor(context, it) } ?: 21
+    val recommendedMajor = remember {
+        InstanceStore.selected?.let { GameLauncher.requiredJavaMajor(context, it) } ?: 21
+    }
+    // Single timeline drives every welcome reveal; read only in the draw phase.
+    val speed = LauncherPrefs.animSpeed
+    val reveal = remember { Animatable(if (speed <= 0) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (speed <= 0) {
+            reveal.snapTo(1f)
+            return@LaunchedEffect
+        }
+        reveal.animateTo(1f, tween(animDuration(900, speed), easing = LinearEasing))
     }
     val nativeSupported = remember { NativeGameLauncher.isSupported(context) }
     val abi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
 
-    var step by remember { mutableIntStateOf(STEP_PERMISSION) }
-    var storageGranted by remember { mutableStateOf(StorageAccess.hasStorage(context)) }
-    var notificationGranted by remember { mutableStateOf(StorageAccess.hasNotification(context)) }
+    var step by remember { mutableIntStateOf(STEP_WELCOME) }
+    val permissions = remember {
+        PermissionState(
+            StorageAccess.hasStorage(context),
+            StorageAccess.hasNotification(context),
+            BatteryOptimization.ignored(context)
+        )
+    }
 
     var javaMajor by remember { mutableIntStateOf(recommendedMajor) }
     var renderer by remember {
@@ -122,21 +149,26 @@ fun FirstRunSetup(onFinished: () -> Unit, onLanguage: () -> Unit = {}) {
     val legacyStorage = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
-        storageGranted = StorageAccess.hasStorage(context)
+        permissions.storage = StorageAccess.hasStorage(context)
     }
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) {
-        notificationGranted = StorageAccess.hasNotification(context)
+        permissions.notification = StorageAccess.hasNotification(context)
     }
 
     fun refreshPermissions(showFeedback: Boolean = false) {
-        storageGranted = StorageAccess.hasStorage(context)
-        notificationGranted = StorageAccess.hasNotification(context)
+        val storage = StorageAccess.hasStorage(context)
+        val notification = StorageAccess.hasNotification(context)
+        val battery = BatteryOptimization.ignored(context)
+        // Only changed values write state; the 900ms poll must not recompose the step.
+        if (permissions.storage != storage) permissions.storage = storage
+        if (permissions.notification != notification) permissions.notification = notification
+        if (permissions.battery != battery) permissions.battery = battery
         if (showFeedback) {
             Toast.makeText(
                 context,
-                if (storageGranted) Lang.translate("权限状态已刷新") else Lang.translate("应用目录可直接使用；自定义目录需要所有文件访问"),
+                if (permissions.storage) Lang.translate("权限状态已刷新") else Lang.translate("应用目录可直接使用；自定义目录需要所有文件访问"),
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -214,7 +246,7 @@ fun FirstRunSetup(onFinished: () -> Unit, onLanguage: () -> Unit = {}) {
     val overlayVisible = runtimeBusy || installingJava != 0
     BackHandler(enabled = overlayVisible) { }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(TclColors.bodyBrush)) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxWidth < 400.dp
         val narrow = maxWidth < 600.dp
         val edge = if (narrow) 14.dp else 28.dp
@@ -236,142 +268,176 @@ fun FirstRunSetup(onFinished: () -> Unit, onLanguage: () -> Unit = {}) {
                                 bottom = 26.dp
                             )
                     ) {
-                        PageHeader(
-                            when (step) {
-                                STEP_PERMISSION -> "访问权限"
-                                else -> "运行环境"
-                            },
-                            when (step) {
-                                STEP_PERMISSION -> "确认 TCraft 能读写游戏目录"
-                                else -> "检查设备架构、Java 与图形后端"
-                            }
-                        )
-                        when (step) {
-                            STEP_PERMISSION -> PermissionStep(
-                                storageGranted = storageGranted,
-                                notificationGranted = notificationGranted,
-                                onStorage = ::requestStorage,
-                                onNotification = {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                                    } else {
-                                        StorageAccess.openNotificationSettings(context)
+                        StepTransition(step) {
+                            if (step != STEP_WELCOME) {
+                                PageHeader(
+                                    when (step) {
+                                        STEP_PERMISSION -> "访问权限"
+                                        else -> "运行环境"
+                                    },
+                                    when (step) {
+                                        STEP_PERMISSION -> "确认 TCraft 能读写游戏目录"
+                                        else -> "检查设备架构、Java 与图形后端"
                                     }
-                                }
-                            )
-                            STEP_RUNTIME -> RuntimeStep(
-                                abi = abi,
-                                nativeSupported = nativeSupported,
-                                javaMajor = javaMajor,
-                                renderer = renderer,
-                                installingJava = installingJava,
-                                busy = runtimeBusy,
-                                onSelectJava = {
-                                    javaMajor = it
-                                    runtimeReady = false
-                                    runtimeError = null
-                                },
-                                onSelectRenderer = {
-                                    renderer = it
-                                    runtimeReady = false
-                                    runtimeError = null
-                                    LauncherPrefs.setSetting("LaunchAdvanceRenderer", it)
-                                },
-                                onInstallJava = { major ->
-                                    if (installingJava == 0) {
-                                        installingJava = major
-                                        runtimeStarted = true
-                                        runtimeProgress = 0f
-                                        runtimeReady = false
-                                        runtimeMessage = "正在准备 Java $major…"
-                                        scope.launch {
-                                            val ok = withContext(Dispatchers.IO) {
-                                                JreManager.ensureDetailed(
-                                                    context,
-                                                    major,
-                                                    onProgress = { progress, value ->
-                                                        scope.launch {
-                                                            runtimeMessage = progress
-                                                            runtimeProgress = value.coerceIn(0f, 1f)
-                                                        }
-                                                    },
-                                                    onDetail = { name, _, _ ->
-                                                        scope.launch { runtimeMessage = "${Lang.translate("正在解压")} $name" }
-                                                    }
-                                                )
-                                            }
-                                            installingJava = 0
-                                            runtimeMessage = if (ok) {
-                                                "Java $major 已安装"
-                                            } else {
-                                                "Java $major 安装失败，请检查网络和存储空间"
-                                            }
-                                            if (ok) runtimeProgress = 1f
-                                            if (ok && javaMajor == major) runtimeReady = false
+                                )
+                            }
+                            when (step) {
+                                STEP_WELCOME -> WelcomeStep(reveal, onOpenUrl)
+                                STEP_PERMISSION -> PermissionStep(
+                                    permissions = permissions,
+                                    onStorage = ::requestStorage,
+                                    onBattery = { BatteryOptimization.request(context) },
+                                    onNotification = {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                        } else {
+                                            StorageAccess.openNotificationSettings(context)
                                         }
                                     }
-                                }
-                            )
-                        }
-                        if (runtimeStarted && runtimeMessage.isNotBlank() && step == STEP_RUNTIME && !overlayVisible) {
-                            Spacer(Modifier.height(10.dp))
-                            RuntimeProgressCard(
-                                message = runtimeMessage,
-                                progress = runtimeProgress,
-                                active = false,
-                                ready = runtimeReady,
-                                failed = runtimeError != null
-                            )
-                        }
-                        runtimeError?.let {
-                            Spacer(Modifier.height(6.dp))
-                            TclText(it, 10.5f, TclColors.RedDark, lineHeight = 15f)
+                                )
+                                STEP_RUNTIME -> RuntimeStep(
+                                    abi = abi,
+                                    nativeSupported = nativeSupported,
+                                    javaMajor = javaMajor,
+                                    renderer = renderer,
+                                    installingJava = installingJava,
+                                    busy = runtimeBusy,
+                                    onSelectJava = {
+                                        javaMajor = it
+                                        runtimeReady = false
+                                        runtimeError = null
+                                    },
+                                    onSelectRenderer = {
+                                        renderer = it
+                                        runtimeReady = false
+                                        runtimeError = null
+                                        LauncherPrefs.setSetting("LaunchAdvanceRenderer", it)
+                                    },
+                                    onInstallJava = { major ->
+                                        if (installingJava == 0) {
+                                            installingJava = major
+                                            runtimeStarted = true
+                                            runtimeProgress = 0f
+                                            runtimeReady = false
+                                            runtimeMessage = "正在准备 Java $major…"
+                                            scope.launch {
+                                                val ok = withContext(Dispatchers.IO) {
+                                                    JreManager.ensureDetailed(
+                                                        context,
+                                                        major,
+                                                        onProgress = { progress, value ->
+                                                            scope.launch {
+                                                                runtimeMessage = progress
+                                                                runtimeProgress = value.coerceIn(0f, 1f)
+                                                            }
+                                                        },
+                                                        onDetail = { name, _, _ ->
+                                                            scope.launch { runtimeMessage = "${Lang.translate("正在解压")} $name" }
+                                                        }
+                                                    )
+                                                }
+                                                installingJava = 0
+                                                runtimeMessage = if (ok) {
+                                                    "Java $major 已安装"
+                                                } else {
+                                                    "Java $major 安装失败，请检查网络和存储空间"
+                                                }
+                                                if (ok) runtimeProgress = 1f
+                                                if (ok && javaMajor == major) runtimeReady = false
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                            if (runtimeStarted && runtimeMessage.isNotBlank() && step == STEP_RUNTIME && !overlayVisible) {
+                                Spacer(Modifier.height(10.dp))
+                                RuntimeProgressCard(
+                                    message = runtimeMessage,
+                                    progress = runtimeProgress,
+                                    active = false,
+                                    ready = runtimeReady,
+                                    failed = runtimeError != null
+                                )
+                            }
+                            runtimeError?.let {
+                                Spacer(Modifier.height(6.dp))
+                                TclText(it, 10.5f, TclColors.RedDark, lineHeight = 15f)
+                            }
                         }
                     }
                 }
 
-                DividerLine()
-                Row(
+                Box(
                     Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = edge, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(start = edge, end = edge, top = 10.dp, bottom = 14.dp)
                 ) {
-                    if (step == STEP_PERMISSION) {
-                        TclButton(Lang.translate("刷新状态"), TclButtonType.Normal) {
-                            refreshPermissions(showFeedback = true)
-                        }
-                    } else {
-                        TclButton(Lang.translate("上一步"), TclButtonType.Normal, enabled = !runtimeBusy) {
-                            step = (step - 1).coerceAtLeast(STEP_PERMISSION)
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    TclButton(
-                        Lang.translate("忽略"),
-                        TclButtonType.Normal,
-                        enabled = !runtimeBusy
-                    ) { onFinished() }
-                    Spacer(Modifier.width(10.dp))
-                    when (step) {
-                        STEP_PERMISSION -> TclButton(
-                            Lang.translate("下一步"),
-                            TclButtonType.Theme
-                        ) {
-                            refreshPermissions()
-                            step = STEP_RUNTIME
-                        }
-                        else -> {
-                            val done = runtimeReady &&
-                                preparedJava == javaMajor &&
-                                preparedRenderer == renderer
-                            TclButton(
-                                if (runtimeBusy) Lang.translate("正在准备…") else if (done) Lang.translate("完成") else Lang.translate("下一步"),
-                                TclButtonType.Theme,
-                                enabled = !runtimeBusy && installingJava == 0 && nativeSupported
-                            ) {
-                                prepareRuntime()
+                    val barShape = RoundedCornerShape(18.dp)
+                    val barDensity = LocalDensity.current.density
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                val p = if (step == STEP_WELCOME) {
+                                    ((reveal.value - 0.30f) / 0.35f).coerceIn(0f, 1f)
+                                } else 1f
+                                alpha = p
+                                translationY = 18f * barDensity * (1f - p)
+                            }
+                            .shadow(
+                                16.dp,
+                                barShape,
+                                ambientColor = Color.Black.copy(alpha = 0.28f),
+                                spotColor = Color.Black.copy(alpha = 0.28f)
+                            )
+                            .clip(barShape)
+                            .background(TclColors.cardBg.copy(alpha = 0.55f))
+                            .border(1.dp, TclColors.CardBorder, barShape)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        when (step) {
+                            STEP_WELCOME -> {
+                                Spacer(Modifier.weight(1f))
+                                TclButton("开始配置", TclButtonType.Theme) { step = STEP_PERMISSION }
+                            }
+                            else -> {
+                                if (step == STEP_PERMISSION) {
+                                    TclButton("刷新状态", TclButtonType.Normal) {
+                                        refreshPermissions(showFeedback = true)
+                                    }
+                                } else {
+                                    TclButton("上一步", TclButtonType.Normal, enabled = !runtimeBusy) {
+                                        step = (step - 1).coerceAtLeast(STEP_PERMISSION)
+                                    }
+                                }
+                                Spacer(Modifier.weight(1f))
+                                TclButton("忽略",
+                                    TclButtonType.Normal,
+                                    enabled = !runtimeBusy
+                                ) { onFinished() }
+                                Spacer(Modifier.width(10.dp))
+                                when (step) {
+                                    STEP_PERMISSION -> TclButton("下一步",
+                                        TclButtonType.Theme
+                                    ) {
+                                        refreshPermissions()
+                                        step = STEP_RUNTIME
+                                    }
+                                    else -> {
+                                        val done = runtimeReady &&
+                                            preparedJava == javaMajor &&
+                                            preparedRenderer == renderer
+                                        TclButton(
+                                            if (runtimeBusy) Lang.translate("正在准备…") else if (done) Lang.translate("完成") else Lang.translate("下一步"),
+                                            TclButtonType.Theme,
+                                            enabled = !runtimeBusy && installingJava == 0 && nativeSupported
+                                        ) {
+                                            prepareRuntime()
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -518,8 +584,7 @@ private fun RuntimeProgressDialog(
                 )
             }
             Spacer(Modifier.height(12.dp))
-            TclText(
-                Lang.translate("安装完成前请勿退出应用。"),
+            TclText("安装完成前请勿退出应用。",
                 10f,
                 TclColors.TextTertiary,
                 lineHeight = 15f
@@ -552,17 +617,10 @@ private fun SetupTopBar(step: Int, onLanguage: () -> Unit) {
                 .padding(start = 19.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TclPic(R.drawable.logo, 24.dp)
-            Spacer(Modifier.width(12.dp))
+            TclPic(R.drawable.logo, 26.dp)
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                TclText("TCraft", 14f, Color.White, FontWeight.Bold, lineHeight = 18f, maxLines = 1)
-                TclText(
-                    Lang.translate("初始设置"),
-                    9.5f,
-                    Color.White.copy(alpha = 0.72f),
-                    lineHeight = 12f,
-                    maxLines = 1
-                )
+                TclText("TCL", 17f, Color.White, FontWeight.Bold, lineHeight = 20f, maxLines = 1)
             }
             TclIconButton(TclIcons.languages, 26.dp, 15.dp, Color.White, onClick = onLanguage)
             Spacer(Modifier.width(10.dp))
@@ -576,6 +634,148 @@ private fun SetupTopBar(step: Int, onLanguage: () -> Unit) {
     }
 }
 
+@Stable
+private class PermissionState(
+    storage: Boolean,
+    notification: Boolean,
+    battery: Boolean
+) {
+    var storage by mutableStateOf(storage)
+    var notification by mutableStateOf(notification)
+    var battery by mutableStateOf(battery)
+}
+
+private typealias Reveal = Animatable<Float, AnimationVector1D>
+
+private fun Float.easeOut(): Float = FluentOut3.transform(this)
+
+@Composable
+private fun WelcomeStep(reveal: Reveal, onOpenUrl: (String) -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = if (LocalConfiguration.current.screenWidthDp > 600) 34.dp else 22.dp, bottom = 24.dp)
+    ) {
+        RevealHeadline(reveal)
+        Spacer(Modifier.height(14.dp))
+        RevealLine(reveal, 0.30f, 0.62f, "配置一些必要选项，然后就可以开始使用。", 14f, Color.White.copy(alpha = 0.80f))
+        Spacer(Modifier.height(8.dp))
+        RevealLine(reveal, 0.44f, 0.76f, "继续表示你已阅读并同意以下文档", 11f, Color.White.copy(alpha = 0.55f))
+        Spacer(Modifier.height(8.dp))
+        RevealLegalLinks(reveal, onOpenUrl)
+    }
+}
+
+@Composable
+private fun RevealHeadline(reveal: Reveal) {
+    val density = LocalDensity.current.density
+    val text = "Welcome"
+    val stagger = 0.07f
+    val span = 0.42f
+    Column {
+        Row {
+            text.forEachIndexed { index, ch ->
+                Box(Modifier.graphicsLayer {
+                    val p = ((reveal.value - index * stagger) / span).coerceIn(0f, 1f)
+                    val eased = p.easeOut()
+                    alpha = eased
+                    translationY = -26f * density * (1f - eased)
+                }) {
+                    TclText(ch.toString(), 48f, Color.White, FontWeight.Bold, lineHeight = 56f)
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Box(
+            Modifier
+                .width(56.dp)
+                .height(2.dp)
+                .graphicsLayer {
+                    val p = ((reveal.value - 0.36f) / 0.34f).coerceIn(0f, 1f)
+                    alpha = p
+                    scaleX = p.easeOut()
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                }
+                .background(TclColors.Accent)
+        )
+    }
+}
+
+@Composable
+private fun RevealLine(
+    reveal: Reveal,
+    start: Float,
+    end: Float,
+    text: String,
+    size: Float,
+    color: Color
+) {
+    val density = LocalDensity.current.density
+    Box(Modifier.graphicsLayer {
+        val p = ((reveal.value - start) / (end - start)).coerceIn(0f, 1f)
+        val eased = p.easeOut()
+        alpha = eased
+        translationY = 16f * density * (1f - eased)
+    }) {
+        TclText(text, size, color, lineHeight = size * 1.5f)
+    }
+}
+
+@Composable
+private fun RevealLegalLinks(reveal: Reveal, onOpenUrl: (String) -> Unit) {
+    val density = LocalDensity.current.density
+    Row(
+        Modifier.graphicsLayer {
+            val p = ((reveal.value - 0.56f) / 0.34f).coerceIn(0f, 1f)
+            val eased = p.easeOut()
+            alpha = eased
+            translationY = 12f * density * (1f - eased)
+        },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        LegalText("用户协议") { onOpenUrl(LauncherPrefs.TERMS_URL) }
+        Spacer(Modifier.width(10.dp))
+        TclText("·", 12f, Color.White.copy(alpha = 0.45f))
+        Spacer(Modifier.width(10.dp))
+        LegalText("隐私政策") { onOpenUrl(LauncherPrefs.PRIVACY_URL) }
+    }
+}
+
+@Composable
+private fun LegalText(text: String, onClick: () -> Unit) {
+    TclText(
+        text,
+        12f,
+        Color.White.copy(alpha = 0.92f),
+        FontWeight.Medium,
+        modifier = Modifier.clickNoRipple(onClick),
+        maxLines = 1,
+        decoration = androidx.compose.ui.text.style.TextDecoration.Underline
+    )
+}
+
+@Composable
+private fun StepTransition(step: Int, content: @Composable ColumnScope.() -> Unit) {
+    val speed = LauncherPrefs.animSpeed
+    val progress = remember { Animatable(1f) }
+    val lastStep = remember { intArrayOf(step) }
+    LaunchedEffect(step) {
+        if (step == lastStep[0]) return@LaunchedEffect
+        lastStep[0] = step
+        if (speed <= 0) {
+            progress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(animDuration(280, speed), easing = FluentOut3))
+    }
+    val density = LocalDensity.current.density
+    Column(Modifier.graphicsLayer {
+        alpha = progress.value
+        translationY = 14f * density * (1f - progress.value)
+    }, content = content)
+}
+
 @Composable
 private fun SetupSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     GlassCard(
@@ -587,14 +787,13 @@ private fun SetupSection(title: String, content: @Composable ColumnScope.() -> U
 
 @Composable
 private fun PermissionStep(
-    storageGranted: Boolean,
-    notificationGranted: Boolean,
+    permissions: PermissionState,
     onStorage: () -> Unit,
-    onNotification: () -> Unit
+    onNotification: () -> Unit,
+    onBattery: () -> Unit
 ) {
     SetupSection(Lang.translate("界面语言")) {
-        TclText(
-            Lang.translate("默认跟随系统语言；如果界面显示不正常，可在这里手动选择。"),
+        TclText("默认跟随系统语言；如果界面显示不正常，可在这里手动选择。",
             10.5f,
             TclColors.TextTertiary,
             lineHeight = 15f
@@ -602,9 +801,8 @@ private fun PermissionStep(
         Spacer(Modifier.height(8.dp))
         TclLanguageChips()
     }
-    SetupSection(Lang.translate("存储与通知")) {
-        TclText(
-            Lang.translate("授权后，新实例会写入共享目录；未授权则退回应用私有目录，之后可在设置中更改。"),
+    SetupSection(Lang.translate("存储与后台")) {
+        TclText("授权后，新实例会写入共享目录；未授权则退回应用私有目录，之后可在设置中更改。",
             11f,
             TclColors.TextSecondary,
             lineHeight = 16f
@@ -618,11 +816,11 @@ private fun PermissionStep(
             } else {
                 Lang.translate("读取与写入游戏目录")
             },
-            status = if (storageGranted) Lang.translate("已授权") else Lang.translate("未授权"),
-            statusColor = if (storageGranted) TclColors.Green else TclColors.RedDark,
+            status = if (permissions.storage) Lang.translate("已授权") else Lang.translate("未授权"),
+            statusColor = if (permissions.storage) TclColors.Green else TclColors.RedDark,
             action = {
                 TclButton(
-                    if (storageGranted) Lang.translate("重新授权") else Lang.translate("去授权"),
+                    if (permissions.storage) Lang.translate("重新授权") else Lang.translate("去授权"),
                     TclButtonType.Normal,
                     Modifier.height(28.dp)
                 ) { onStorage() }
@@ -630,21 +828,35 @@ private fun PermissionStep(
         )
         DividerLine()
         EnvRow(
-            icon = TclIcons.circle_help,
+            icon = TclIcons.cloud_download,
             title = Lang.translate("通知权限"),
-            summary = Lang.translate("后台下载、安装完成提醒"),
-            status = if (notificationGranted) Lang.translate("已授权") else Lang.translate("可选"),
-            statusColor = if (notificationGranted) TclColors.Green else TclColors.TextTertiary,
+            summary = Lang.translate("下载与安装任务会在通知栏常驻，避免后台被系统回收"),
+            status = if (permissions.notification) Lang.translate("已授权") else Lang.translate("未授权"),
+            statusColor = if (permissions.notification) TclColors.Green else TclColors.RedDark,
             action = {
-                TclButton(Lang.translate("去授权"), TclButtonType.Normal, Modifier.height(28.dp)) { onNotification() }
+                TclButton("去授权", TclButtonType.Normal, Modifier.height(28.dp)) { onNotification() }
+            }
+        )
+        DividerLine()
+        EnvRow(
+            icon = TclIcons.smartphone,
+            title = Lang.translate("忽略电池优化"),
+            summary = Lang.translate("允许启动器在后台继续完成下载与安装"),
+            status = if (permissions.battery) Lang.translate("已允许") else Lang.translate("未允许"),
+            statusColor = if (permissions.battery) TclColors.Green else TclColors.RedDark,
+            action = {
+                TclButton(
+                    if (permissions.battery) Lang.translate("查看") else Lang.translate("去允许"),
+                    TclButtonType.Normal,
+                    Modifier.height(28.dp)
+                ) { onBattery() }
             }
         )
         Spacer(Modifier.height(6.dp))
-        TclText(
-            Lang.translate("授权后返回本页会自动刷新；如果系统没有跳转，请到系统设置 → 应用 → TCraft → 权限中手动开启。"),
-            10f,
+        TclText("授权后返回本页会自动刷新；常驻通知可在「设置 → 系统 → 下载」中关闭。",
+            11f,
             TclColors.TextTertiary,
-            lineHeight = 15f
+            lineHeight = 16f
         )
     }
 }
@@ -730,13 +942,12 @@ private fun RuntimeStep(
         )
         if (!nativeSupported) {
             Spacer(Modifier.height(6.dp))
-            TclText(Lang.translate("当前设备无法启动游戏，请安装 arm64-v8a 版本。"), 10.5f, TclColors.RedDark)
+            TclText("当前设备无法启动游戏，请安装 arm64-v8a 版本。", 10.5f, TclColors.RedDark)
         }
     }
     Spacer(Modifier.height(10.dp))
     SetupSection(Lang.translate("Java 运行时")) {
-        TclText(
-            Lang.translate("新实例默认使用 Java $javaMajor，游戏要求的版本不同时会自动切换。"),
+        TclText("新实例默认使用 Java $javaMajor，游戏要求的版本不同时会自动切换。",
             10.5f,
             TclColors.TextTertiary,
             lineHeight = 15f
@@ -797,16 +1008,14 @@ private fun RuntimeStep(
                 )
             }
         }
-        TclText(
-            Lang.translate("MobileGlues 适用于 1.17 及以上；低版本会自动回退 GL4ES。"),
+        TclText("MobileGlues 适用于 1.17 及以上；低版本会自动回退 GL4ES。",
             10f,
             TclColors.TextTertiary,
             lineHeight = 15f
         )
     }
     Spacer(Modifier.height(8.dp))
-    TclText(
-        Lang.translate("忽略后仍可进入主界面，之后在「设置 → 运行环境」继续配置。"),
+    TclText("忽略后仍可进入主界面，之后在「设置 → 运行环境」继续配置。",
         10f,
         TclColors.TextTertiary,
         lineHeight = 15f
@@ -823,19 +1032,19 @@ private fun EnvRow(
     action: (@Composable () -> Unit)? = null
 ) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 46.dp).padding(vertical = 5.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        TclIcon(icon, 16.dp, TclColors.TextSecondary)
+        TclIcon(icon, 18.dp, TclColors.TextSecondary)
         Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
-            TclText(title, 12.5f, TclColors.Text, maxLines = 1)
+            TclText(title, 13f, TclColors.Text, maxLines = 1)
             if (summary.isNotBlank()) {
-                TclText(summary, 9.5f, TclColors.TextTertiary, maxLines = 2, lineHeight = 13f)
+                TclText(summary, 11f, TclColors.TextTertiary, maxLines = 2, lineHeight = 15f)
             }
         }
         Spacer(Modifier.width(6.dp))
-        TclText(status, 10f, statusColor, maxLines = 1)
+        TclText(status, 11f, statusColor, maxLines = 1)
         if (action != null) {
             Spacer(Modifier.width(7.dp))
             action()

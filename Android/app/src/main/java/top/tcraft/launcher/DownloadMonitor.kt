@@ -49,8 +49,6 @@ object DownloadMonitor {
     fun begin(): Long {
         val id = nextId.getAndIncrement()
         entries[id] = Entry()
-        // reset() owns the sampling window; starting another file must not
-        // restart it or the aggregate speed drops on every new connection.
         return id
     }
 

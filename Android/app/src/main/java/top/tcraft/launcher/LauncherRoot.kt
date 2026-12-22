@@ -12,7 +12,6 @@ import top.tcraft.launcher.ui.LauncherApp
 
 @Composable
 fun LauncherRoot(activity: ComponentActivity) {
-    // Compose the home screen first; load data in parallel in the background.
     LaunchedEffect(Unit) {
         val started = SystemClock.elapsedRealtime()
         withContext(Dispatchers.IO) {
@@ -20,7 +19,6 @@ fun LauncherRoot(activity: ComponentActivity) {
                 val accounts = async { runCatching { AccountStore.init(activity) } }
                 val instances = async { runCatching { InstanceStore.init(activity) } }
                 val config = async { runCatching { InstanceConfig.init(activity) } }
-                val logs = async { runCatching { AppLog.init(activity) } }
                 val folders = async { runCatching { GameFolders.init(activity) } }
 
                 accounts.await().onFailure {
@@ -32,14 +30,10 @@ fun LauncherRoot(activity: ComponentActivity) {
                 config.await().onFailure {
                     AppLog.log("Startup", "InstanceConfig init failed: ${it.message}")
                 }
-                logs.await().onFailure {
-                    AppLog.log("Startup", "AppLog init failed: ${it.message}")
-                }
                 folders.await().onFailure {
                     AppLog.log("Startup", "GameFolders init failed: ${it.message}")
                 }
             }
-            // Fonts and local stores are not needed for the first frame.
             runCatching { TclFonts.refresh(activity) }
             runCatching { FavoriteStore.init(activity) }
             runCatching { HistoryStore.init(activity) }

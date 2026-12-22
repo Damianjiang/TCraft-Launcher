@@ -22,6 +22,12 @@ object InstallManager {
         val message: String
     )
 
+    data class SubTask(
+        val name: String,
+        val state: String = STATE_QUEUED,
+        val progress: Float = 0f
+    )
+
     data class Task(
         val id: Long,
         val version: RemoteVersion,
@@ -38,7 +44,8 @@ object InstallManager {
         val progress: Float = 0f,
         val status: String = "等待开始",
         val result: Result? = null,
-        val finishedAt: Long = 0L
+        val finishedAt: Long = 0L,
+        val subs: List<SubTask> = emptyList()
     ) {
         val finished: Boolean
             get() = state == STATE_DONE || state == STATE_FAILED || state == STATE_CANCELLED
@@ -81,7 +88,10 @@ object InstallManager {
     var cancelRequested: Boolean = false
         private set
 
-    // Java runtime downloads share this queue, so the orb and task center show them
+    @Volatile
+    var lastFailedJavaMajor: Int = 0
+        private set
+
     fun startJava(context: Context, major: Int): Boolean {
         if (tasks.any { !it.finished && it.javaMajor == major }) return false
         val app = context.applicationContext
@@ -96,7 +106,8 @@ object InstallManager {
         )
         tasks = tasks + task
         lastResult = null
-        if (job == null) {
+        // A finished worker may still hold a non-null job while its final main-thread post runs.
+        if (job?.isActive != true) {
             running = true
             job = scope.launch { worker(app) }
         }
@@ -105,7 +116,6 @@ object InstallManager {
 
     fun javaTask(major: Int): Task? = tasks.firstOrNull { !it.finished && it.javaMajor == major }
 
-    // Resources (mod, modpack, pack) go through the same queue as game installs
     fun startResource(
         context: Context,
         project: ModrinthProject,
@@ -133,7 +143,7 @@ object InstallManager {
         )
         tasks = tasks + task
         lastResult = null
-        if (job == null) {
+        if (job?.isActive != true) {
             running = true
             job = scope.launch { worker(app) }
         }
@@ -161,8 +171,7 @@ object InstallManager {
             ensureRunningFlag()
             return
         }
-        // Do not cancel the worker job: the queue must keep running after the
-        // active task notices the flag and unwinds.
+        // Do not cancel the worker job.
         cancelRequested = true
         status = "正在取消"
     }
@@ -212,7 +221,7 @@ object InstallManager {
         )
         tasks = tasks + task
         lastResult = null
-        if (job == null) {
+        if (job?.isActive != true) {
             running = true
             job = scope.launch { worker(app) }
         }
@@ -220,6 +229,7 @@ object InstallManager {
     }
 
     private suspend fun worker(context: Context) {
+        TaskNotification.start(context)
         while (true) {
             val next = tasks.firstOrNull { it.state == STATE_QUEUED } ?: break
             activeId = next.id
@@ -253,7 +263,7 @@ object InstallManager {
                     if (!ok) {
                         throw IllegalStateException(
                             if (cancelRequested) "已取消"
-                            else "Java ${next.javaMajor} 下载失败，检查网络后重试"
+                            else JreManager.lastError ?: "Java ${next.javaMajor} 下载失败，检查网络后重试"
                         )
                     }
                     JreManager.javaPath(context, next.javaMajor).absolutePath
@@ -318,7 +328,8 @@ object InstallManager {
                         it.copy(
                             state = STATE_CANCELLED,
                             status = "已取消",
-                            finishedAt = System.currentTimeMillis()
+                            finishedAt = System.currentTimeMillis(),
+                            subs = settleSubs(it.subs, STATE_CANCELLED)
                         )
                     }
                     lastResult = Result(
@@ -334,7 +345,8 @@ object InstallManager {
                             progress = 1f,
                             status = doneTitle,
                             result = Result(true, doneTitle, doneMessage),
-                            finishedAt = System.currentTimeMillis()
+                            finishedAt = System.currentTimeMillis(),
+                            subs = settleSubs(it.subs, STATE_DONE)
                         )
                     }
                     progress = 1f
@@ -342,6 +354,7 @@ object InstallManager {
                     lastResult = Result(true, doneTitle, doneMessage)
                 } else {
                     val error = result.exceptionOrNull()
+                    if (isJava) lastFailedJavaMajor = next.javaMajor
                     val failTitle = if (isJava) "Java ${next.javaMajor} 下载失败"
                     else if (isResource) "$resourceName 安装失败" else "安装失败"
                     val failed = Result(false, failTitle, error?.message ?: "未知错误")
@@ -350,7 +363,8 @@ object InstallManager {
                             state = STATE_FAILED,
                             status = failTitle,
                             result = failed,
-                            finishedAt = System.currentTimeMillis()
+                            finishedAt = System.currentTimeMillis(),
+                            subs = settleSubs(it.subs, STATE_FAILED)
                         )
                     }
                     status = failTitle
@@ -362,15 +376,15 @@ object InstallManager {
             }
             kotlinx.coroutines.delay(80)
         }
+        TaskNotification.stop(context)
         main.post {
             activeId = 0L
+            cancelRequested = false
             ensureRunningFlag()
             if (!running) job = null
         }
     }
 
-    // Byte counts drive progress while downloading; later phases step per callback
-    // Progress never goes backwards, so a retry cannot jump the bar back
     private suspend fun installResource(context: Context, task: Task): String {
         val project = task.resourceProject ?: throw IllegalStateException("缺少资源信息")
         val version = task.resourceVersion ?: throw IllegalStateException("缺少文件信息")
@@ -390,12 +404,39 @@ object InstallManager {
         }
         try {
             return if (task.resourceCategory == "整合包") {
-                val installed = if (project.source == "curseforge")
-                    CurseForgeService.installModpack(context, project, version, onStatus, onBytes)
-                else
-                    ModrinthService.installModpack(context, project, version, onStatus, onBytes)
-                push(0.99f, "整合包已就绪")
-                installed.title
+                val url = version.downloadUrl
+                if (url.isBlank()) throw IllegalStateException(Lang.translate("整合包下载地址为空"))
+                val safeId = version.id.replace(Regex("[^A-Za-z0-9_-]"), "")
+                val temp = File(context.cacheDir, "modpack-${project.id}-$safeId.zip")
+                onStatus(Lang.translate("下载整合包文件"))
+                try {
+                    Downloader.fetch(
+                        url = url,
+                        target = temp,
+                        isCancelled = { cancelRequested }
+                    ) { p -> onBytes(p.bytes, p.total) }
+                    onStatus(Lang.translate("解析整合包"))
+                    val info = LocalModpack.readInfoFile(temp)
+                    if (!info.valid) {
+                        throw IllegalStateException(info.error.ifBlank { Lang.translate("无法识别整合包") })
+                    }
+                    if (info.unsupportedLoaders.isNotEmpty()) {
+                        throw IllegalStateException(
+                            Lang.translate("该整合包使用了 TCL 不支持的加载器：") +
+                                info.unsupportedLoaders.joinToString(Lang.translate("、"))
+                        )
+                    }
+                    onStatus(Lang.translate("安装整合包内容"))
+                    val name = project.title.ifBlank { project.slug }.trim()
+                    val result = LocalModpack.installFile(context, temp, info, name) { status, done, total ->
+                        if (total > 0) push(0.55f + 0.4f * done / total, status)
+                        else onStatus(status)
+                    }
+                    push(0.99f, Lang.translate("整合包已就绪"))
+                    result
+                } finally {
+                    temp.delete()
+                }
             } else {
                 val target = InstanceStore.instances.firstOrNull { it.name == task.resourceTarget }
                     ?: throw IllegalStateException("实例 ${task.resourceTarget} 不存在")
@@ -412,6 +453,41 @@ object InstallManager {
         }
     }
 
+    private val countSuffix = Regex("""\s+\d+\s*/\s*\d+\s*$""")
+
+    private fun stageOf(text: String): String = countSuffix.replace(text.trim(), "").trim()
+
+    private fun stageProgress(text: String, fallback: Float): Float {
+        val m = Regex("""(\d+)\s*/\s*(\d+)\s*$""").find(text)
+        if (m == null) return fallback
+        val done = m.groupValues[1].toLongOrNull() ?: return fallback
+        val total = m.groupValues[2].toLongOrNull() ?: return fallback
+        return if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else fallback
+    }
+
+    private fun advanceSubs(subs: List<SubTask>, text: String, fallback: Float): List<SubTask> {
+        val name = stageOf(text)
+        if (name.isBlank() || name.startsWith("准备")) return subs
+        val value = stageProgress(text, fallback)
+        val index = subs.indexOfFirst { it.name == name }
+        val list = (if (index >= 0) subs else subs + SubTask(name)).toMutableList()
+        val at = if (index >= 0) index else list.lastIndex
+        for (i in list.indices) {
+            list[i] = when {
+                i < at -> list[i].copy(state = STATE_DONE, progress = 1f)
+                i == at -> list[i].copy(state = STATE_RUNNING, progress = value)
+                else -> list[i].copy(state = STATE_QUEUED, progress = 0f)
+            }
+        }
+        return list
+    }
+
+    private fun settleSubs(subs: List<SubTask>, state: String): List<SubTask> =
+        subs.map { sub ->
+            if (state == STATE_FAILED && sub.state == STATE_RUNNING) sub.copy(state = STATE_FAILED)
+            else sub.copy(state = STATE_DONE, progress = 1f)
+        }
+
     private fun report(taskId: Long, value: Float, text: String) {
         if (cancelRequested || activeId != taskId) return
         main.post {
@@ -419,7 +495,11 @@ object InstallManager {
             progress = value.coerceIn(0f, 1f)
             status = text
             updateTask(taskId) {
-                it.copy(progress = value.coerceIn(0f, 1f), status = text)
+                it.copy(
+                    progress = value.coerceIn(0f, 1f),
+                    status = text,
+                    subs = advanceSubs(it.subs, text, value.coerceIn(0f, 1f))
+                )
             }
         }
     }

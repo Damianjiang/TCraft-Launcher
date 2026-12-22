@@ -4,6 +4,10 @@ import com.tungsten.fclauncher.bridge.FCLBridge;
 import com.tungsten.fclauncher.keycodes.FCLKeycodes;
 import com.tungsten.fclauncher.keycodes.LwjglKeycodeMap;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+
 public class CallbackBridge {
     public static final int Button1 = 0;
     public static final int Button2 = 1;
@@ -14,8 +18,14 @@ public class CallbackBridge {
 
     public static volatile int windowWidth;
     public static volatile int windowHeight;
+    public static volatile int physicalWidth;
+    public static volatile int physicalHeight;
     public static volatile float mouseX;
     public static volatile float mouseY;
+
+    public static final ByteBuffer sGamepadButtonBuffer;
+    public static final FloatBuffer sGamepadAxisBuffer;
+    public static boolean sGamepadDirectInput = false;
 
     private static volatile boolean isGrabbing;
     private static volatile boolean holdingShift;
@@ -25,6 +35,16 @@ public class CallbackBridge {
 
     static {
         System.loadLibrary("pojavexec");
+        ByteBuffer buttons = null;
+        FloatBuffer axes = null;
+        try {
+            buttons = nativeCreateGamepadButtonBuffer();
+            ByteBuffer rawAxes = nativeCreateGamepadAxisBuffer();
+            if (rawAxes != null) axes = rawAxes.order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer();
+        } catch (Throwable ignored) {
+        }
+        sGamepadButtonBuffer = buttons != null ? buttons : ByteBuffer.allocateDirect(0);
+        sGamepadAxisBuffer = axes != null ? axes : ByteBuffer.allocateDirect(0).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer();
     }
 
     public static void setFCLBridge(FCLBridge bridge) {
@@ -98,6 +118,10 @@ public class CallbackBridge {
         nativeSendScreenSize(width, height);
     }
 
+    public static void sendUpdateWindowSize(int width, int height) {
+        sendScreenSize(width, height);
+    }
+
     public static void resetInputState() {
         holdingShift = false;
         holdingCtrl = false;
@@ -128,10 +152,16 @@ public class CallbackBridge {
     }
 
     public static void onDirectInputEnable() {
+        sGamepadDirectInput = true;
     }
 
     public static boolean notifyLauncher(int type, int... action) {
         return false;
+    }
+
+    @SuppressWarnings("unused")
+    public static void nativeNotifyLauncher(int type, int... action) {
+        notifyLauncher(type, action);
     }
 
     public static native void nativeSetUseInputStackQueue(boolean useInputStackQueue);
@@ -159,4 +189,8 @@ public class CallbackBridge {
     public static native void nativeSetGrabbing(boolean grab);
 
     public static native int getFps();
+
+    private static native ByteBuffer nativeCreateGamepadButtonBuffer();
+
+    private static native ByteBuffer nativeCreateGamepadAxisBuffer();
 }

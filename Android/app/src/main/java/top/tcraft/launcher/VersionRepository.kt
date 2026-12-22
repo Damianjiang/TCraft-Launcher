@@ -88,7 +88,6 @@ object VersionRepository {
     private var versionMemory: List<RemoteVersion>? = null
     private var versionMemoryAt = 0L
 
-    // bounded sha1 cache keyed by path + length + mtime, evicts oldest after 64 entries
     private val sha1Cache = object : LinkedHashMap<String, String>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 64
     }
@@ -148,8 +147,6 @@ object VersionRepository {
 
     fun fetchText(url: String): String = fetchText(url, 2)
 
-    // Source fallbacks already provide retries. Keep per-URL attempts low so a slow
-    // mirror cannot stall the whole download page behind long backoff sleeps.
     private fun fetchText(url: String, attempts: Int): String {
         var last: Exception? = null
         for (attempt in 0 until attempts.coerceAtLeast(1)) {
@@ -168,7 +165,6 @@ object VersionRepository {
             instanceFollowRedirects = true
             requestMethod = "GET"
             setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
-            // Text responses are small; gzip cuts manifest/list transfer substantially.
             setRequestProperty("Accept-Encoding", "gzip")
             connectTimeout = 25_000
             readTimeout = 25_000
@@ -354,8 +350,7 @@ object VersionRepository {
                 libraryJobs.add(DownloadJob(url, File(librariesRoot, path), native.optString("sha1")))
             }
         }
-        val threads = downloadThreads()
-        downloadBatch(libraryJobs, threads) { done, total ->
+        downloadBatch(libraryJobs) { done, total ->
             onProgress(0.26f + done.toFloat() / total.coerceAtLeast(1) * 0.24f, "下载依赖库 $done/$total")
         }
 
@@ -400,7 +395,7 @@ object VersionRepository {
                         )
                     }
                 }
-                downloadBatch(jobs, threads) { done, total ->
+                downloadBatch(jobs) { done, total ->
                     onProgress(0.50f + done.toFloat() / total.coerceAtLeast(1) * 0.42f, "下载资源文件 $done/$total")
                 }
             }
@@ -530,7 +525,7 @@ object VersionRepository {
                 jobs.add(DownloadJob(url, File(librariesRoot, path), artifact?.optString("sha1").orEmpty()))
             }
         }
-        downloadBatch(jobs, downloadThreads()) { done, total ->
+        downloadBatch(jobs) { done, total ->
             onProgress(0.10f + done.toFloat() / total.coerceAtLeast(1) * 0.55f, "下载 $label 依赖库 $done/$total")
         }
 
@@ -555,12 +550,8 @@ object VersionRepository {
         profileId
     }
 
-    suspend fun repairLibraries(
-        gameRoot: File,
-        merged: JSONObject,
-        onProgress: (String) -> Unit = {}
-    ): Int = withContext(Dispatchers.IO) {
-        val librariesRoot = File(gameRoot, "libraries").apply { mkdirs() }
+    private fun collectMissingLibraries(gameRoot: File, merged: JSONObject): List<DownloadJob> {
+        val librariesRoot = File(gameRoot, "libraries")
         val jobs = ArrayList<DownloadJob>()
         val libraries = merged.optJSONArray("libraries") ?: JSONArray()
         for (i in 0 until libraries.length()) {
@@ -585,10 +576,10 @@ object VersionRepository {
                 }
                 continue
             }
-            val path = artifact?.optString("path").orEmpty().ifBlank { GamePaths.mavenPath(library.optString("name")) }
+            val path = artifact.optString("path").orEmpty().ifBlank { GamePaths.mavenPath(library.optString("name")) }
             if (path.isBlank()) continue
             val base = library.optString("url").trimEnd('/')
-            val url = artifact?.optString("url").orEmpty().ifBlank {
+            val url = artifact.optString("url").orEmpty().ifBlank {
                 when {
                     base.isNotBlank() -> "$base/$path"
                     library.optString("name").isNotBlank() -> "https://libraries.minecraft.net/$path"
@@ -598,15 +589,111 @@ object VersionRepository {
             if (url.isBlank()) continue
             val target = File(librariesRoot, path)
             if (!target.isFile || target.length() == 0L) {
-                jobs.add(DownloadJob(url, target, artifact?.optString("sha1").orEmpty()))
+                jobs.add(DownloadJob(url, target, artifact.optString("sha1").orEmpty()))
             }
         }
+        return jobs
+    }
+
+    suspend fun repairLibraries(
+        gameRoot: File,
+        merged: JSONObject,
+        onProgress: (String) -> Unit = {}
+    ): Int = withContext(Dispatchers.IO) {
+        val jobs = collectMissingLibraries(gameRoot, merged)
         if (jobs.isEmpty()) return@withContext 0
         onProgress("补全 ${jobs.size} 个运行库")
-        downloadBatch(jobs, downloadThreads()) { done, total ->
+        downloadBatch(jobs) { done, total ->
             onProgress("补全运行库 $done/$total")
         }
         jobs.size
+    }
+
+    suspend fun repairGameFiles(
+        gameRoot: File,
+        versionId: String,
+        merged: JSONObject,
+        onProgress: (String) -> Unit = {}
+    ): Int = withContext(Dispatchers.IO) {
+        val jobs = ArrayList<DownloadJob>(collectMissingLibraries(gameRoot, merged))
+
+        val chain = ArrayList<String>()
+        var cursor = versionId
+        while (cursor.isNotBlank() && cursor !in chain) {
+            chain.add(cursor)
+            val file = File(gameRoot, "versions/$cursor/$cursor.json")
+            if (!file.isFile) {
+                val entry = runCatching {
+                    (cachedVersions() ?: loadVersions()).firstOrNull { it.id == cursor }
+                }.getOrNull()
+                val url = entry?.url.orEmpty()
+                if (url.isNotBlank()) jobs.add(DownloadJob(url, file, ""))
+            }
+            cursor = runCatching { JSONObject(file.readText()).optString("inheritsFrom") }.getOrNull().orEmpty()
+        }
+
+        val jarId = merged.optString("jar").ifBlank { versionId }
+        val client = merged.optJSONObject("downloads")?.optJSONObject("client")
+        val clientUrl = client?.optString("url").orEmpty()
+        val clientJar = File(gameRoot, "versions/$jarId/$jarId.jar")
+        if (clientUrl.isNotBlank() && !clientJar.isFile) {
+            jobs.add(DownloadJob(clientUrl, clientJar, client?.optString("sha1").orEmpty()))
+        }
+
+        val assetIndex = merged.optJSONObject("assetIndex")
+        if (assetIndex != null) {
+            val indexId = assetIndex.optString("id", versionId)
+            val indexFile = File(gameRoot, "assets/indexes/$indexId.json")
+            val indexUrl = assetIndex.optString("url")
+            if (indexUrl.isNotBlank() && (!indexFile.isFile || indexFile.length() == 0L)) {
+                jobs.add(DownloadJob(indexUrl, indexFile, assetIndex.optString("sha1")))
+            }
+            val objects = runCatching { JSONObject(indexFile.readText()).optJSONObject("objects") }.getOrNull()
+            if (objects != null) {
+                val present = HashSet<String>(objects.length() * 2)
+                File(gameRoot, "assets/objects").listFiles()?.forEach { sub ->
+                    if (sub.isDirectory) sub.list()?.forEach { present.add(it) }
+                }
+                val names = objects.keys()
+                while (names.hasNext()) {
+                    val item = objects.optJSONObject(names.next()) ?: continue
+                    val hash = item.optString("hash")
+                    if (hash.length < 2 || hash in present) continue
+                    val target = File(gameRoot, "assets/objects/${hash.substring(0, 2)}/$hash")
+                    jobs.add(
+                        DownloadJob(
+                            "https://resources.download.minecraft.net/${hash.substring(0, 2)}/$hash",
+                            target,
+                            hash
+                        )
+                    )
+                }
+            }
+        }
+
+        val logging = merged.optJSONObject("logging")?.optJSONObject("client")?.optJSONObject("file")
+        if (logging != null) {
+            val url = logging.optString("url")
+            val id = logging.optString("id", "client")
+            val target = File(gameRoot, "assets/log_configs/$id")
+            if (url.isNotBlank() && (!target.isFile || target.length() == 0L)) {
+                jobs.add(DownloadJob(url, target, logging.optString("sha1")))
+            }
+        }
+
+        val pending = jobs.filter { !it.target.isFile || it.target.length() == 0L }
+        if (pending.isEmpty()) return@withContext 0
+        onProgress("补全 ${pending.size} 个文件")
+        downloadBatch(pending) { done, total ->
+            onProgress("补全文件 $done/$total")
+        }
+        if (assetIndex != null) {
+            val indexId = assetIndex.optString("id", versionId)
+            val indexFile = File(gameRoot, "assets/indexes/$indexId.json")
+            val indexJson = runCatching { JSONObject(indexFile.readText()) }.getOrNull()
+            if (indexJson != null) buildVirtualAssets(gameRoot, indexJson)
+        }
+        pending.size
     }
 
     private fun buildVirtualAssets(root: File, index: JSONObject) {
@@ -673,16 +760,8 @@ object VersionRepository {
         return allowed
     }
 
-    private fun downloadThreads(): Int {
-        if (LauncherPrefs.settingInt("SystemDownloadMode", 0) == 1) return 1
-        val configured = LauncherPrefs.settingString("SystemMaxThreads", "32").toIntOrNull() ?: 32
-        val lowMemory = LauncherPrefs.appContext?.let { LauncherPerformance.lowMemory(it) } ?: false
-        return if (lowMemory) configured.coerceIn(1, 8) else configured.coerceIn(1, 64)
-    }
-
     private suspend fun downloadBatch(
         jobs: List<DownloadJob>,
-        threads: Int,
         onTick: (Int, Int) -> Unit
     ) {
         val pending = jobs.filter { job ->
@@ -691,7 +770,7 @@ object VersionRepository {
             else !job.sha1.equals(cachedSha1(job.target), ignoreCase = true)
         }
         if (pending.isEmpty()) return
-        val limit = threads.coerceIn(1, pending.size)
+        val limit = Downloader.autoThreads(pending.size).coerceIn(1, pending.size)
         val semaphore = Semaphore(limit)
         val done = AtomicInteger(0)
         val errors = ConcurrentLinkedQueue<Throwable>()
@@ -729,34 +808,32 @@ object VersionRepository {
         val sources = listOf(rewrite(url), url).distinct()
         val monitorId = DownloadMonitor.begin()
         try {
-            for (round in 0 until 3) {
+            for (round in 0 until 2) {
                 if (InstallManager.cancelRequested) throw IllegalStateException("已取消")
-                for (candidate in sources) {
-                    try {
-                        Downloader.fetch(
-                            url = candidate,
-                            target = target,
-                            expectedSha256 = null,
-                            mirrors = emptyList(),
-                            isCancelled = { InstallManager.cancelRequested }
-                        ) { p ->
-                            DownloadMonitor.update(monitorId, p.bytes, p.total, p.connections)
-                            progress(p.bytes, p.total)
-                        }
-                        if (sha1.isNotBlank() && !sha1.equals(sha1Of(target), ignoreCase = true)) {
-                            throw IllegalStateException("SHA-1 校验失败")
-                        }
-                        return
-                    } catch (e: Exception) {
-                        lastError = e
-                        target.delete()
-                        val throttled = e.message?.contains("429") == true || e.message?.contains("503") == true
-                        if (throttled) {
-                            runCatching { Thread.sleep(1200L + round * 1500L) }
-                        }
+                try {
+                    Downloader.fetch(
+                        url = sources.first(),
+                        target = target,
+                        expectedSha256 = null,
+                        mirrors = sources.drop(1),
+                        isCancelled = { InstallManager.cancelRequested }
+                    ) { p ->
+                        DownloadMonitor.update(monitorId, p.bytes, p.total, p.connections)
+                        progress(p.bytes, p.total)
+                    }
+                    if (sha1.isNotBlank() && !sha1.equals(sha1Of(target), ignoreCase = true)) {
+                        throw IllegalStateException("SHA-1 校验失败")
+                    }
+                    return
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    lastError = e
+                    runCatching { target.delete() }
+                    val throttled = e.message?.contains("429") == true || e.message?.contains("503") == true
+                    if (round == 0) {
+                        runCatching { Thread.sleep(if (throttled) 1200L else 300L) }
                     }
                 }
-                if (round < 2) runCatching { Thread.sleep(400L + round * 700L) }
             }
             throw lastError ?: IllegalStateException("下载失败")
         } finally {
