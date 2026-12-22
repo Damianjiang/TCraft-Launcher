@@ -12,6 +12,10 @@ object RendererPolicy {
 
     val GLOBAL_OPTIONS = listOf(MOBILE_GLUES, GL4ES, VGPU)
     val INDEPENDENT_OPTIONS = listOf(AUTO, MOBILE_GLUES, GL4ES, VGPU)
+    const val KEY_VERSION_ADAPT = "LaunchRendererVersionAdapt"
+    const val KEY_MG_MIN_MINOR = "LaunchRendererMgMinMinor"
+    const val VGPU_MAX_MINOR = 16
+    val MG_MIN_OPTIONS = listOf(14, 16, 17, 18, 20, 21)
 
     const val GL4ES_LIB = "libgl4es_114.so"
     const val VGPU_LIB = "libvgpu.so"
@@ -31,21 +35,39 @@ object RendererPolicy {
         val isMg: Boolean get() = renderer == MOBILE_GLUES
     }
 
+    fun versionAdaptEnabled(): Boolean = LauncherPrefs.settingBool(KEY_VERSION_ADAPT, true)
+
+    fun mobileGluesMinMinor(): Int = LauncherPrefs.settingInt(KEY_MG_MIN_MINOR, 17).coerceIn(8, 40)
+
+    private fun versionParts(version: String): Pair<Int, Int>? = versionPattern.findAll(version)
+        .mapNotNull { result ->
+            val major = result.groupValues[1].toIntOrNull() ?: return@mapNotNull null
+            val minor = result.groupValues[2].toIntOrNull() ?: return@mapNotNull null
+            major to minor
+        }
+        .firstOrNull { it.first >= 1 }
+
     fun supportsMobileGlues(version: String): Boolean {
-        val match = versionPattern.findAll(version)
-            .mapNotNull { result ->
-                val major = result.groupValues[1].toIntOrNull() ?: return@mapNotNull null
-                val minor = result.groupValues[2].toIntOrNull() ?: return@mapNotNull null
-                major to minor
-            }
-            .firstOrNull { it.first >= 1 } ?: return false
-        return match.first > 1 || (match.first == 1 && match.second >= 17)
+        val match = versionParts(version) ?: return false
+        return match.first > 1 || (match.first == 1 && match.second >= mobileGluesMinMinor())
     }
 
-    private fun legacyVersion(version: String): Boolean = !supportsMobileGlues(version)
+    private fun vgpuSupported(version: String): Boolean {
+        val match = versionParts(version) ?: return false
+        return match.first == 1 && match.second <= VGPU_MAX_MINOR
+    }
 
-    fun autoFor(version: String): Int =
-        if (supportsMobileGlues(version)) MOBILE_GLUES else GL4ES
+    fun incompatibleReason(renderer: Int, version: String): String? = when (renderer) {
+        MOBILE_GLUES -> if (supportsMobileGlues(version)) null else "MobileGlues 不支持该游戏版本"
+        VGPU -> if (vgpuSupported(version)) null else "VGPU 只支持 1.$VGPU_MAX_MINOR 及以下版本"
+        else -> null
+    }
+
+    fun autoFor(version: String): Int = when {
+        supportsMobileGlues(version) -> MOBILE_GLUES
+        vgpuSupported(version) -> VGPU
+        else -> GL4ES
+    }
 
     fun resolve(global: Int, followGlobal: Boolean, instance: Int, version: String): Int {
         val requested = when {
@@ -55,7 +77,7 @@ object RendererPolicy {
         }
         return when {
             requested == AUTO -> autoFor(version)
-            requested == MOBILE_GLUES && !supportsMobileGlues(version) -> GL4ES
+            versionAdaptEnabled() && incompatibleReason(requested, version) != null -> autoFor(version)
             requested in GL4ES..MOBILE_GLUES -> requested
             else -> autoFor(version)
         }
@@ -64,7 +86,6 @@ object RendererPolicy {
     fun resolveRenderer(context: Context, requested: Int, version: String): ResolvedRenderer {
         val nativeDir = context.applicationInfo.nativeLibraryDir
         val exists: (String) -> Boolean = { File(nativeDir, it).isFile }
-        val legacy = legacyVersion(version)
 
         fun gl4es(downgraded: Boolean, reason: String?): ResolvedRenderer =
             if (exists(GL4ES_LIB)) ResolvedRenderer(
@@ -76,14 +97,14 @@ object RendererPolicy {
 
         return when (requested) {
             MOBILE_GLUES -> when {
-                legacy -> gl4es(true, "该版本不支持 MobileGlues，已切换到 GL4ES")
+                !supportsMobileGlues(version) -> gl4es(true, "该版本不支持 MobileGlues，已切换到 GL4ES")
                 exists(MG_LIB) -> ResolvedRenderer(
                     MOBILE_GLUES, "opengles3_mobileglues", MG_LIB, MG_LIB, false, null
                 )
                 else -> gl4es(true, "缺少 MobileGlues 渲染库（$MG_LIB），已切换到 GL4ES")
             }
             VGPU -> when {
-                !legacy -> gl4es(true, "VGPU 不支持该版本，已切换到 GL4ES")
+                !vgpuSupported(version) -> gl4es(true, "VGPU 不支持该版本，已切换到 GL4ES")
                 exists(VGPU_LIB) -> ResolvedRenderer(
                     VGPU, "opengles2_vgpu", SYSTEM_EGL, VGPU_LIB, false, null
                 )

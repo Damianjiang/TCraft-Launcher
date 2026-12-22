@@ -197,6 +197,11 @@ object InstallManager {
         tasks = tasks.filter { !it.finished }
     }
 
+    fun removeTasks(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        tasks = tasks.filter { it.id !in ids || !it.finished }
+    }
+
     fun start(
         context: Context,
         version: RemoteVersion,
@@ -454,21 +459,40 @@ object InstallManager {
     }
 
     private val countSuffix = Regex("""\s+\d+\s*/\s*\d+\s*$""")
+    private val percentSuffix = Regex("""\s+\d+%\s*$""")
+    private val installerLog = Regex("""^(运行 .+? 安装器)：.*$""")
 
-    private fun stageOf(text: String): String = countSuffix.replace(text.trim(), "").trim()
-
-    private fun stageProgress(text: String, fallback: Float): Float {
-        val m = Regex("""(\d+)\s*/\s*(\d+)\s*$""").find(text)
-        if (m == null) return fallback
-        val done = m.groupValues[1].toLongOrNull() ?: return fallback
-        val total = m.groupValues[2].toLongOrNull() ?: return fallback
-        return if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else fallback
+    private fun stageOf(text: String): String {
+        var name = percentSuffix.replace(countSuffix.replace(text.trim(), "").trim(), "").trim()
+        val log = installerLog.find(name)
+        if (log != null) name = log.groupValues[1]
+        return name
     }
 
-    private fun advanceSubs(subs: List<SubTask>, text: String, fallback: Float): List<SubTask> {
+    private fun stageProgress(text: String): Float {
+        val m = Regex("""(\d+)\s*/\s*(\d+)\s*$""").find(text)
+        if (m != null) {
+            val done = m.groupValues[1].toLongOrNull() ?: return 0f
+            val total = m.groupValues[2].toLongOrNull() ?: return 0f
+            return if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+        }
+        val p = Regex("""(\d+)%\s*$""").find(text)
+        if (p != null) return (p.groupValues[1].toLongOrNull() ?: return 0f).toFloat() / 100f
+        return 0f
+    }
+
+    private fun advanceSubs(subs: List<SubTask>, text: String): List<SubTask> {
         val name = stageOf(text)
         if (name.isBlank() || name.startsWith("准备")) return subs
-        val value = stageProgress(text, fallback)
+        // Log lines update the running stage without adding rows.
+        if (name.length > 24 || name.startsWith("[") || name.contains("://")) {
+            val at = subs.indexOfFirst { it.state == STATE_RUNNING }
+            if (at < 0) return subs
+            val list = subs.toMutableList()
+            list[at] = list[at].copy(progress = stageProgress(text))
+            return list
+        }
+        val value = stageProgress(text)
         val index = subs.indexOfFirst { it.name == name }
         val list = (if (index >= 0) subs else subs + SubTask(name)).toMutableList()
         val at = if (index >= 0) index else list.lastIndex
@@ -498,7 +522,7 @@ object InstallManager {
                 it.copy(
                     progress = value.coerceIn(0f, 1f),
                     status = text,
-                    subs = advanceSubs(it.subs, text, value.coerceIn(0f, 1f))
+                    subs = advanceSubs(it.subs, text)
                 )
             }
         }

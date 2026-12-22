@@ -362,7 +362,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
             prefs.edit().putInt("menu_alpha", menuBgAlpha).commit()
             applyMenuAlpha()
         })
-        content.addView(hint("透明度与配色即时生效；FCL 为固定半透明，此处可随游戏画面调整。"))
+        content.addView(hint("透明度与配色即时生效，可随游戏画面调整。"))
         content.addView(optionSwitch("强制分辨率", GameMenuOptions.FORCE_RESOLUTION))
         if (GameMenuOptions.bool(context, GameMenuOptions.FORCE_RESOLUTION)) {
             content.addView(optionNumber("强制分辨率宽度", GameMenuOptions.FORCE_RESOLUTION_WIDTH, 1920, 320, 4096))

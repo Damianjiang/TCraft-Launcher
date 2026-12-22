@@ -3,22 +3,28 @@ package top.tcraft.launcher.ui.pages
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,19 +32,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import top.tcraft.launcher.DownloadMonitor
 import top.tcraft.launcher.InstallManager
-import top.tcraft.launcher.ui.components.EmptyHint
+import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.components.GlassCard
 import top.tcraft.launcher.ui.components.PageHeader
 import top.tcraft.launcher.ui.components.SidebarScaffold
 import top.tcraft.launcher.ui.components.TclButton
 import top.tcraft.launcher.ui.components.TclButtonType
-import top.tcraft.launcher.ui.components.TclProgress
+import top.tcraft.launcher.ui.components.TclIcon
 import top.tcraft.launcher.ui.components.TclText
+import top.tcraft.launcher.ui.theme.CardShape
 import top.tcraft.launcher.ui.theme.TclColors
 
 @Composable
@@ -48,7 +60,7 @@ fun TaskCenter() {
         if (InstallManager.running) {
             while (InstallManager.running) {
                 stats = DownloadMonitor.snapshot()
-                delay(320L)
+                delay(300L)
             }
         }
         stats = DownloadMonitor.Stats()
@@ -69,9 +81,9 @@ fun TaskCenter() {
                     .weight(1f)
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 12.dp)
+                    .padding(start = 25.dp, end = 25.dp, top = 22.dp, bottom = 12.dp)
             ) {
-                TaskList(overall, tasks, stats)
+                TaskList(tasks, stats)
             }
         }
     )
@@ -83,6 +95,8 @@ private fun overallProgress(tasks: List<InstallManager.Task>): Float {
     if (tasks.any { it.state == InstallManager.STATE_DONE } && !tasks.any { it.state == InstallManager.STATE_FAILED }) return 1f
     return if (tasks.isEmpty()) 1f else 0f
 }
+
+private fun gray4(): Color = if (TclColors.dark) Color(0xFF6E757F) else Color(0xFFA6A6A6)
 
 @Composable
 private fun TaskStats(overall: Float, stats: DownloadMonitor.Stats, downloading: Boolean) {
@@ -102,7 +116,7 @@ private fun TaskStats(overall: Float, stats: DownloadMonitor.Stats, downloading:
 @Composable
 private fun StatCell(title: String, value: String) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        TclText(title, 14f, TclColors.AccentText, maxLines = 1)
+        TclText(title, 14f, TclColors.Accent, maxLines = 1)
         Spacer(Modifier.height(7.dp))
         Box(
             Modifier
@@ -116,50 +130,69 @@ private fun StatCell(title: String, value: String) {
     }
 }
 
+private fun sortedTasks(tasks: List<InstallManager.Task>): List<InstallManager.Task> =
+    tasks.sortedWith(
+        compareBy<InstallManager.Task> {
+            when {
+                it.state == InstallManager.STATE_RUNNING -> 0
+                it.state == InstallManager.STATE_QUEUED -> 1
+                else -> 2
+            }
+        }.thenByDescending { it.createdAt }
+    )
+
 @Composable
-private fun TaskList(
-    overall: Float,
-    tasks: List<InstallManager.Task>,
-    stats: DownloadMonitor.Stats
-) {
+private fun TaskList(tasks: List<InstallManager.Task>, stats: DownloadMonitor.Stats) {
     PageHeader(
         title = "任务管理",
         subtitle = "下载、安装与解压任务会在这里排队。",
         action = {
-            if (tasks.any { it.finished }) {
-                TclButton("清除已完成", TclButtonType.Normal, Modifier.height(28.dp)) {
-                    InstallManager.clearFinished()
-                }
+            TclButton("清除已完成", TclButtonType.Normal, Modifier.height(34.dp)) {
+                InstallManager.clearFinished()
             }
         }
     )
-    Spacer(Modifier.height(20.dp))
-    when {
-        tasks.isEmpty() -> GlassCard {
-            Box(Modifier.fillMaxWidth().padding(vertical = 60.dp), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    EmptyHint("暂无任务")
-                    Spacer(Modifier.height(10.dp))
-                    TclText("下载或安装游戏时，任务会显示在这里。", 12.5f, TclColors.TextSecondary)
-                }
+    if (tasks.isEmpty()) {
+        GlassCard(contentPadding = PaddingValues(0.dp)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 60.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TclIcon(TclIcons.circle_check, 40.dp, gray4())
+                TclText("暂无任务", 18f, TclColors.Text, FontWeight.Bold, maxLines = 1)
+                TclText("下载或安装游戏时，任务会显示在这里。", 12.5f, TclColors.TextSecondary)
             }
         }
-        else -> {
-            tasks.forEachIndexed { index, task ->
-                TaskCard(task, stats)
-                if (index != tasks.lastIndex) Spacer(Modifier.height(12.dp))
-            }
-        }
+        return
     }
+    val sorted = sortedTasks(tasks)
+    sorted.forEachIndexed { index, task ->
+        if (index > 0) Spacer(Modifier.height(12.dp))
+        TaskCard(task, stats)
+    }
+}
+
+private fun netText(task: InstallManager.Task, stats: DownloadMonitor.Stats): String {
+    if (task.state != InstallManager.STATE_RUNNING) return ""
+    val sb = StringBuilder()
+    if (stats.speed > 0L) sb.append(DownloadMonitor.formatSpeed(stats.speed))
+    if (stats.active > 0) {
+        if (sb.isNotEmpty()) sb.append(" · ")
+        sb.append("${stats.active} 线程")
+    }
+    return sb.toString()
 }
 
 @Composable
 private fun TaskCard(task: InstallManager.Task, stats: DownloadMonitor.Stats) {
-    val title = taskTitle(task)
     val stateColor = when (task.state) {
+        InstallManager.STATE_RUNNING -> TclColors.Accent
         InstallManager.STATE_DONE -> TclColors.Green
-        InstallManager.STATE_FAILED -> TclColors.RedDark
-        else -> TclColors.AccentText
+        InstallManager.STATE_FAILED -> TclColors.Red
+        else -> TclColors.TextTertiary
     }
     val stateText = when (task.state) {
         InstallManager.STATE_DONE -> "已完成"
@@ -168,66 +201,126 @@ private fun TaskCard(task: InstallManager.Task, stats: DownloadMonitor.Stats) {
         InstallManager.STATE_QUEUED -> "排队中"
         else -> "进行中"
     }
-    val net = if (task.state == InstallManager.STATE_RUNNING && stats.speed > 0L) {
-        DownloadMonitor.formatSpeed(stats.speed) + (if (stats.active > 0) " · ${stats.active} 线程" else "")
-    } else ""
+    val net = netText(task, stats)
+    var cancelPressed by remember(task.id) { mutableStateOf(false) }
+    val progress = if (task.state == InstallManager.STATE_DONE) 1f else task.progress.coerceIn(0f, 1f)
+    val trackColor = if (TclColors.dark) Color.White.copy(alpha = 0.10f) else Color(0xFF343D4A).copy(alpha = 0.10f)
 
-    GlassCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TclText(title, 14f, TclColors.Text, FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
-            TclText(stateText, 11.5f, stateColor, maxLines = 1)
-            Spacer(Modifier.width(8.dp))
-            if (task.state == InstallManager.STATE_RUNNING) {
-                TclButton("取消任务", TclButtonType.Normal, Modifier.height(28.dp)) {
-                    InstallManager.cancel(task.id)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .shadow(
+                3.dp,
+                CardShape,
+                clip = false,
+                ambientColor = TclColors.Text.copy(alpha = 0.14f),
+                spotColor = TclColors.Text.copy(alpha = 0.14f)
+            )
+            .clip(CardShape)
+            .background(TclColors.cardBg, CardShape)
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TclText(taskTitle(task), 14f, TclColors.Text, FontWeight.Bold, Modifier.weight(1f), maxLines = 1)
+                TclText(stateText, 11.5f, stateColor, maxLines = 1)
+                if (task.state == InstallManager.STATE_RUNNING) {
+                    TclButton("取消任务", TclButtonType.Normal, enabled = !cancelPressed) {
+                        cancelPressed = true
+                        InstallManager.cancel(task.id)
+                    }
                 }
             }
-        }
-        Spacer(Modifier.height(7.dp))
-        TclProgress(task.progress.coerceIn(0f, 1f), Modifier.fillMaxWidth())
-        Spacer(Modifier.height(5.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TclText(task.status.ifBlank { "准备中" }, 11.5f, TclColors.TextSecondary, modifier = Modifier.weight(1f), maxLines = 1)
-            if (net.isNotEmpty()) TclText(net, 11f, TclColors.TextTertiary, maxLines = 1)
-        }
-        if (task.state == InstallManager.STATE_FAILED) {
-            Spacer(Modifier.height(4.dp))
-            val context = LocalContext.current
-            TclText(
-                task.result?.message ?: "安装失败",
-                11f,
-                TclColors.RedDark,
-                maxLines = 2,
-                modifier = Modifier.clickable { copyError(context, task.result?.message.orEmpty()) }
-            )
-        }
-        if (task.subs.isNotEmpty()) {
-            Spacer(Modifier.height(4.dp))
-            task.subs.forEach { sub -> SubTaskRow(sub) }
+            Box(Modifier.fillMaxWidth().height(6.dp).background(trackColor)) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(progress)
+                        .background(TclColors.Accent)
+                )
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TclText(
+                    task.status.ifBlank { "准备中" },
+                    11.5f,
+                    TclColors.TextSecondary,
+                    modifier = Modifier.weight(1f, fill = false),
+                    maxLines = 1
+                )
+                if (net.isNotEmpty()) TclText(net, 11f, TclColors.TextSecondary, maxLines = 1)
+            }
+            val error = task.result?.message.orEmpty()
+            if (task.state == InstallManager.STATE_FAILED && error.isNotBlank()) {
+                val context = LocalContext.current
+                TclText(
+                    error,
+                    11f,
+                    TclColors.RedDark,
+                    modifier = Modifier.clickable { copyError(context, error) }
+                )
+            }
+            if (task.subs.isNotEmpty()) {
+                val activeIndex = task.subs.indexOfFirst { it.state == InstallManager.STATE_RUNNING }
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    task.subs.forEachIndexed { index, sub ->
+                        SubTaskRow(sub, index == activeIndex)
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun SubTaskRow(sub: InstallManager.SubTask) {
-    val color = when (sub.state) {
-        InstallManager.STATE_DONE -> TclColors.Text
-        InstallManager.STATE_FAILED -> TclColors.RedDark
-        InstallManager.STATE_RUNNING -> TclColors.AccentText
-        else -> TclColors.TextTertiary
+private fun SubTaskRow(sub: InstallManager.SubTask, active: Boolean) {
+    val color = when {
+        active || sub.state == InstallManager.STATE_DONE -> TclColors.Text
+        else -> TclColors.TextSecondary
     }
-    val marker = when (sub.state) {
-        InstallManager.STATE_DONE -> "✓"
-        InstallManager.STATE_FAILED -> "✗"
-        InstallManager.STATE_RUNNING ->
-            if (sub.progress > 0f) "${Math.round(sub.progress * 100)}%" else "›"
-        else -> "·"
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        TclText(marker, 11.5f, color, maxLines = 1)
-        Spacer(Modifier.width(7.dp))
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        SubTaskIcon(sub, active)
         TclText(sub.name, 11.5f, color, maxLines = 1)
     }
+}
+
+@Composable
+private fun SubTaskIcon(sub: InstallManager.SubTask, active: Boolean) {
+    when (sub.state) {
+        InstallManager.STATE_DONE -> TclIcon(TclIcons.circle_check, 14.dp, TclColors.Green)
+        InstallManager.STATE_FAILED -> TclIcon(TclIcons.circle_minus, 14.dp, TclColors.Red)
+        InstallManager.STATE_CANCELLED -> TclIcon(TclIcons.x, 14.dp, TclColors.TextTertiary)
+        else -> when {
+            sub.progress > 0f -> Box(Modifier.width(30.dp), contentAlignment = Alignment.CenterEnd) {
+                TclText("${Math.round(sub.progress * 100)}%", 11.5f, TclColors.TextTertiary, maxLines = 1)
+            }
+            active -> LoadingIcon()
+            else -> Box(Modifier.size(7.dp).clip(CircleShape).background(gray4()))
+        }
+    }
+}
+
+@Composable
+private fun LoadingIcon() {
+    val angle = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            angle.snapTo(0f)
+            angle.animateTo(360f, tween(1600, easing = LinearEasing))
+        }
+    }
+    TclIcon(
+        TclIcons.refresh_cw,
+        14.dp,
+        TclColors.Accent,
+        Modifier.graphicsLayer { rotationZ = angle.value }
+    )
 }
 
 private fun copyError(context: Context, text: String) {

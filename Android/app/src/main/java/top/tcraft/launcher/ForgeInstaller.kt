@@ -93,7 +93,7 @@ object ForgeInstaller {
                 val line = tail.lineSequence().lastOrNull { it.isNotBlank() }
                 if (line != null && (line.contains("download", true) || line.contains("extract", true) || line.contains("patch", true))) {
                     progress = (progress + 0.005f).coerceAtMost(0.94f)
-                    onProgress(progress, line.take(90))
+                    onProgress(progress, "运行 $label 安装器：${line.take(90)}")
                 }
             }
             kotlinx.coroutines.delay(600)

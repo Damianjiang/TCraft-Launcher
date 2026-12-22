@@ -4586,7 +4586,7 @@ MobileGlues（内置）	MobileGlues (Built-in)	MobileGlues（內建）
 个	items	個
 未找到任何版本的游戏，请先下载任意版本的游戏。	No game versions found. Download one first.	找不到任何版本的遊戲，請先下載任意版本的遊戲。
 联机入口在游戏内	Multiplayer is available in-game	連線入口在遊戲內
-创建 / 加入房间在游戏的悬浮球「联机」页签里操作（对照 FCL 的做法，本页不提供创建入口）：	Create or join rooms from the in-game floating menu's Multiplayer tab (this page has no create entry, matching FCL):	建立 / 加入房間在遊戲的懸浮球「連線」頁籤裡操作（對照 FCL 的做法，本頁不提供建立入口）：
+创建 / 加入房间在游戏的悬浮球「联机」页签里操作，本页不提供创建入口：	Create or join rooms from the in-game floating menu's Multiplayer tab; this page has no create entry:/t建立 / 加入房間在遊戲的懸浮球「連線」頁籤裡操作，本頁不提供建立入口：
 房主：开单人游戏并在游戏里「对局域网开放」后，点悬浮球 → 联机 → 创建房间，把联机码发给朋友。	Host: open a single-player world to LAN, then tap the floating menu → Multiplayer → Create room and send the code to friends.	房主：開單人遊戲並在遊戲裡「對區域網路開放」後，點懸浮球 → 連線 → 建立房間，把連線碼傳給朋友。
 访客：在游戏里点悬浮球 → 联机 → 加入房间，粘贴联机码即可。	Guest: tap the floating menu → Multiplayer → Join room and paste the code.	訪客：在遊戲裡點懸浮球 → 連線 → 加入房間，貼上連線碼即可。
 节点可在 设置 → 联机 调整；首次使用需允许 VPN 权限，隧道运行期间请保持通知常驻。	Nodes can be changed in Settings → Multiplayer. Allow VPN permission on first use and keep the notification visible while the tunnel runs.	節點可在 設定 → 連線 調整；首次使用需允許 VPN 權限，通道執行期間請保持通知常駐。
@@ -4717,7 +4717,7 @@ Y 轴灵敏度	Y-axis sensitivity	Y 軸靈敏度
 设备无陀螺仪传感器时开关会自动保持关闭。	The switch stays off when the device has no gyroscope sensor.	裝置沒有陀螺儀感測器時開關會自動保持關閉。
 软键盘调整画面	Resize for soft keyboard	軟體鍵盤調整畫面
 迷你悬浮球	Mini floating button	迷你懸浮球
-透明度与配色即时生效；FCL 为固定半透明，此处可随游戏画面调整。	Opacity applies instantly; FCL uses a fixed translucent color, here it can be tuned to the game.	選單透明度即時生效；FCL 為固定半透明，此處可隨遊戲畫面調整。
+透明度与配色即时生效，可随游戏画面调整。	Opacity applies instantly and can be tuned to the game.	選單透明度即時生效，可隨遊戲畫面調整。
 重置控件布局	Reset control layout	重設控制布局
 锁定悬浮球位置	Lock floating button position	鎖定懸浮球位置
 锁定时悬浮球不可拖动；迷你化后仍可点击打开菜单。	The button cannot be dragged while locked; it stays clickable when miniaturized.	鎖定時懸浮球無法拖曳；迷你化後仍可點擊開啟選單。
@@ -4918,3 +4918,45 @@ Y / 使用	Y / Use	Y / 使用
 检测到外接键鼠，已隐藏触控控件	External keyboard/mouse detected, touch controls hidden	檢測到外接鍵鼠，已隱藏觸控控件
 悬浮球已隐藏，按音量键唤回菜单	Floating button hidden, press a volume key to reopen the menu	懸浮球已隱藏，按音量鍵喚回菜單
 外接键鼠	External keyboard/mouse	外接鍵鼠
+MobileGlues 最低版本	Minimum MC version for MobileGlues	MobileGlues 最低版本
+上次运行异常报告	Last Run Report	上次執行異常報告
+下次启动游戏生效；旧版本会自动回退到 GL4ES	Applies on next launch; older versions fall back to GL4ES	下次啟動遊戲生效；舊版本會自動回退到 GL4ES
+任务统计	Task stats	任務統計
+低于该版本不使用 MobileGlues，旧版本优先使用 VGPU	MobileGlues is skipped below this version; legacy versions prefer VGPU	低於該版本不使用 MobileGlues，舊版本優先使用 VGPU
+全屏、刘海、屏幕方向、渲染器、界面缩放与系统交互，改动立即生效。	Fullscreen, notch, orientation, renderer, UI scale and system behaviour; changes apply instantly.	全螢幕、劉海、螢幕方向、渲染器、介面縮放與系統互動，改動立即生效。
+全部删除	Delete all	全部刪除
+历史任务	Task history	歷史任務
+历史任务已清空	Task history cleared	歷史任務已清空
+已使用相册图片	Gallery image applied	已使用相簿圖片
+已删除所选任务	Selected tasks deleted	已刪除所選任務
+已恢复背景图片或默认背景	Restored image or default background	已恢復背景圖片或預設背景
+开始配置	Start setup	開始設定
+按游戏版本自动适配渲染器	Adapt renderer to game version	按遊戲版本自動適配渲染器
+播放失败	Playback failed	播放失敗
+新建	New	新增
+无法播放，请检查音频文件	Cannot play: check the audio file	無法播放，請檢查音訊檔案
+无法读取所选图片	Cannot read the selected image	無法讀取所選圖片
+暂无历史任务	No task history	暫無歷史任務
+暂无历史任务。	No task history.	暫無歷史任務。
+未生成	Not generated	未產生
+未选择任务	No tasks selected	未選擇任務
+架构：	Arch: 	架構：
+查看历史任务，可多选删除或全部清除。	Review task history; remove selected entries or clear all.	查看歷史任務，可多選刪除或全部清除。
+正在准备游戏	Preparing game	正在準備遊戲
+正在加载布局…	Loading layout…	正在載入佈局…
+没有需要清除的记录	Nothing to clear	沒有需要清除的記錄
+游戏内按键布局	In-game control layout	遊戲內按鍵佈局
+游戏渲染器	Game renderer	遊戲渲染器
+版本规则已更新	Version rule updated	版本規則已更新
+管理中文引擎	Manage Chinese engine	管理中文引擎
+触控布局	Touch layout	觸控佈局
+请先勾选要删除的任务	Select tasks to delete first	請先勾選要刪除的任務
+调整虚拟按键的位置、大小、透明度与按键，支持拖动预览并自动保存	Adjust virtual button position, size, opacity and key; drag to preview and save automatically	調整虛擬按鍵的位置、大小、透明度與按鍵，支援拖動預覽並自動保存
+按主要问题、错误输出、启动阶段与日志末尾排列，可复制发给开发者排查。	Ordered by main issue, error output, launch stages and log tail; copy it for the developer.	按主要問題、錯誤輸出、啟動階段與日誌末尾排列，可複製給開發者排查。
+开启后，所选渲染器与当前游戏版本不兼容时自动切换到适配的渲染器；关闭则始终使用所选渲染器。	When enabled, an incompatible renderer switches to a compatible one; when disabled, the chosen renderer is always used.	開啟後，所選渲染器與目前遊戲版本不相容時自動切換到適配的渲染器；關閉則始終使用所選渲染器。
+VGPU 仅支持 1.16 及更早版本；其余版本自动使用 GL4ES。实例可在自己的设置里独立选择或跟随全局。	VGPU supports 1.16 and earlier only; other versions use GL4ES. Instances can choose independently or follow the global setting.	VGPU 僅支援 1.16 及更早版本；其餘版本自動使用 GL4ES。實例可在自己的設定裡獨立選擇或跟隨全域。
+确定删除所选的 # 个历史任务吗？此操作不可撤销。	Delete the selected # tasks? This cannot be undone.	確定刪除所選的 # 個歷史任務嗎？此操作無法復原。
+确定清除全部历史任务吗？此操作不可撤销。	Clear all task history? This cannot be undone.	確定清除全部歷史任務嗎？此操作無法復原。
+删除历史任务	Delete task history	刪除歷史任務
+清除历史任务	Clear task history	清除歷史任務
+共清除 # 个	# cleared	共清除 # 個

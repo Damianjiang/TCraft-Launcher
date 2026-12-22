@@ -1909,10 +1909,10 @@ private fun DialogHost() {
                 }
                 is TclDialog.CrashReport -> {
                     val clipboard = LocalClipboardManager.current
-                    DialogTitle("启动器上次崩溃")
+                    DialogTitle("上次运行异常报告")
                     Spacer(Modifier.height(10.dp))
                     TclText(
-                        "很抱歉，上次运行发生异常。下面包含错误堆栈和最近日志，可以复制发给开发者协助排查。",
+                        "按主要问题、错误输出、启动阶段与日志末尾排列，可复制发给开发者排查。",
                         11.5f,
                         TclColors.TextSecondary,
                         lineHeight = 17f

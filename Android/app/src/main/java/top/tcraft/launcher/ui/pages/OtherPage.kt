@@ -99,6 +99,7 @@ import top.tcraft.launcher.ui.components.PageHeader
 import top.tcraft.launcher.ui.components.SideNavItem
 import top.tcraft.launcher.ui.components.SidebarScaffold
 import top.tcraft.launcher.ui.components.TclButton
+import top.tcraft.launcher.ui.components.TclCheckbox
 import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclIcon
 import top.tcraft.launcher.ui.components.TclLoadCard
@@ -132,7 +133,7 @@ fun OtherPage(
                     .verticalScroll(rememberScrollState())
                     .padding(start = edge, end = edge, top = if (narrow) 16.dp else 25.dp, bottom = 28.dp)
             ) {
-                AutoCascadeContent("tasks") { TasksContent(onToast) }
+                AutoCascadeContent("tasks") { TasksContent(showDialog, onToast) }
             }
         }
         return
@@ -178,6 +179,9 @@ fun OtherPage(
                 SideNavItem("Minecraft 新闻", TclIcons.newspaper, selected = section == "news", height = 36.dp) {
                     onSection("news")
                 }
+                SideNavItem("任务管理", TclIcons.layout_list, selected = section == "tasks", height = 36.dp) {
+                    onSection("tasks")
+                }
                 if (!top.tcraft.launcher.LauncherPrefs.settingBool("UiHiddenPageSetup", false)) {
                     Spacer(Modifier.height(8.dp))
                     SideNavItem("设置", TclIcons.settings, height = 36.dp, onClick = onOpenSettings)
@@ -196,7 +200,7 @@ fun OtherPage(
                         )
                 ) {
                     when (current) {
-                        "tasks" -> AutoCascadeContent(current) { TasksContent(onToast) }
+                        "tasks" -> AutoCascadeContent(current) { TasksContent(showDialog, onToast) }
                         "tools" -> AutoCascadeContent(current) {
                             ToolsContent(showDialog, onToast, onSection, onOpenAccount)
                         }
@@ -959,7 +963,7 @@ private fun EngineContent(showDialog: (TclDialog) -> Unit, onToast: (String, Str
 }
 
 @Composable
-private fun TasksContent(onToast: (String, String) -> Unit) {
+private fun TasksContent(showDialog: (TclDialog) -> Unit, onToast: (String, String) -> Unit) {
     val context = LocalContext.current
     var stats by remember { mutableStateOf(DownloadMonitor.Stats()) }
     LaunchedEffect(InstallManager.running) {
@@ -972,17 +976,27 @@ private fun TasksContent(onToast: (String, String) -> Unit) {
         stats = DownloadMonitor.Stats()
     }
     val tasks = InstallManager.tasks
-    val activeTasks = tasks.filter { !it.finished }
+    val active = tasks.filter { !it.finished }
+    val history = tasks.filter { it.finished }.sortedByDescending { it.finishedAt }
     val overallProgress = when {
         stats.total > 0L -> stats.percent
-        activeTasks.isNotEmpty() -> activeTasks.map { it.progress.coerceIn(0f, 1f) }.average().toFloat()
+        active.isNotEmpty() -> active.map { it.progress.coerceIn(0f, 1f) }.average().toFloat()
         tasks.any { it.state == InstallManager.STATE_DONE } -> 1f
         tasks.isEmpty() -> 1f
         else -> 0f
     }
     val runningGame = top.tcraft.launcher.GameLauncher.runningInstance
-    PageHeader("任务", "安装任务按顺序执行，可以同时排队多个版本；游戏运行状态也集中在这里。")
-    GlassCard(title = if (InstallManager.running) "任务队列 · 进行中" else "任务队列") {
+    var multiMode by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var page by remember { mutableIntStateOf(0) }
+    val pageSize = 10
+    val pageCount = ((history.size + pageSize - 1) / pageSize).coerceAtLeast(1)
+    val currentPage = page.coerceIn(0, pageCount - 1)
+    val shown = history.drop(currentPage * pageSize).take(pageSize)
+    val stamp = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA)
+
+    PageHeader("任务管理", "查看历史任务，可多选删除或全部清除。")
+    GlassCard(title = "任务统计") {
         Row(
             Modifier.fillMaxWidth().padding(bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -994,95 +1008,157 @@ private fun TasksContent(onToast: (String, String) -> Unit) {
                 if (stats.speed > 0L) "${DownloadMonitor.formatBytes(stats.speed)}/秒" else "0 B/秒"
             )
         }
-        if (tasks.isEmpty()) {
+    }
+    Spacer(Modifier.height(10.dp))
+    GlassCard(title = "任务队列") {
+        if (active.isEmpty()) {
             TclText("暂无安装任务。", 12f, TclColors.TextSecondary)
         } else {
-            tasks.forEachIndexed { index, task ->
+            active.forEachIndexed { index, task ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        TclText(
-                            when {
-                                task.javaMajor > 0 -> "Java ${task.javaMajor} 运行时"
-                                task.isResource -> task.resourceProject?.title.orEmpty() +
-                                    " · ${taskResourceLabel(task.resourceCategory)}" +
-                                    (task.resourceTarget.takeIf { it.isNotBlank() }?.let { " → $it" } ?: "")
-                                else -> "${task.version.id} · ${taskTypeLabel(task.type)}" +
-                                    (task.loaderVersion?.takeIf { it.isNotBlank() }?.let { " $it" } ?: "")
-                            },
-                            12.5f,
-                            TclColors.Text,
-                            FontWeight.SemiBold,
-                            maxLines = 1
-                        )
+                        TclText(taskHistoryTitle(task), 12.5f, TclColors.Text, FontWeight.SemiBold, maxLines = 1)
                         TclText(
                             when (task.state) {
-                                InstallManager.STATE_RUNNING ->
-                                    "${task.status}（${(task.progress * 100).toInt()}%）"
-                                InstallManager.STATE_QUEUED -> "排队中 · 前面还有 ${tasks.take(index).count { !it.finished }} 个任务"
-                                InstallManager.STATE_DONE -> task.result?.message ?: "安装完成"
-                                InstallManager.STATE_FAILED -> task.result?.message ?: "安装失败"
-                                else -> "已取消"
+                                InstallManager.STATE_RUNNING -> "${task.status}（${(task.progress * 100).toInt()}%）"
+                                InstallManager.STATE_QUEUED -> "排队中 · 前面还有 ${active.take(index).count { !it.finished }} 个任务"
+                                else -> task.status
                             },
                             11f,
-                            when (task.state) {
-                                InstallManager.STATE_DONE -> TclColors.Green
-                                InstallManager.STATE_FAILED -> TclColors.RedDark
-                                else -> TclColors.TextSecondary
-                            },
+                            TclColors.TextSecondary,
                             lineHeight = 15f,
                             maxLines = 2
                         )
                     }
-                    if (!task.finished) {
-                        TclButton("取消", TclButtonType.Normal, Modifier.height(28.dp)) {
-                            InstallManager.cancel(task.id)
-                        }
-                    } else {
-                        Tag(taskStateLabel(task.state), if (task.state == InstallManager.STATE_DONE) TclColors.Green else TclColors.TextTertiary)
+                    TclButton("取消", TclButtonType.Normal, Modifier.height(28.dp)) {
+                        InstallManager.cancel(task.id)
                     }
                 }
                 if (task.state == InstallManager.STATE_RUNNING) {
                     Spacer(Modifier.height(5.dp))
                     TclProgress(task.progress, Modifier.fillMaxWidth())
-                    if (!task.isResource || stats.bytes > 0L) {
-                        Spacer(Modifier.height(4.dp))
-                        val detail = buildList {
-                            if (stats.bytes > 0L) add("已下载 ${DownloadMonitor.formatBytes(stats.bytes)}")
-                            if (stats.filesTotal > 0) add("文件 ${stats.filesDone}/${stats.filesTotal}")
-                        }.joinToString(" · ")
-                        Row {
-                            TclText(
-                                detail.ifBlank { "准备下载" },
-                                10.5f,
-                                TclColors.TextTertiary,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1
-                            )
-                            if (stats.speed > 0L) {
-                                TclText("${DownloadMonitor.formatBytes(stats.speed)}/秒", 10.5f, TclColors.TextTertiary)
-                            }
+                    val detail = buildList {
+                        if (stats.bytes > 0L) add("已下载 ${DownloadMonitor.formatBytes(stats.bytes)}")
+                        if (stats.filesTotal > 0) add("文件 ${stats.filesDone}/${stats.filesTotal}")
+                    }.joinToString(" · ")
+                    Row {
+                        TclText(detail.ifBlank { "准备下载" }, 10.5f, TclColors.TextTertiary, modifier = Modifier.weight(1f), maxLines = 1)
+                        if (stats.speed > 0L) {
+                            TclText("${DownloadMonitor.formatBytes(stats.speed)}/秒", 10.5f, TclColors.TextTertiary)
                         }
                     }
                 }
-                if (index != tasks.lastIndex) {
+                if (index != active.lastIndex) {
                     Spacer(Modifier.height(8.dp))
                     DividerLine()
                     Spacer(Modifier.height(8.dp))
                 }
             }
-            if (tasks.any { !it.finished } || tasks.any { it.finished }) {
-                Spacer(Modifier.height(10.dp))
-                ButtonFlow {
-                    if (tasks.any { !it.finished }) {
-                        TclButton(if (InstallManager.running) "取消全部任务" else "清空排队", TclButtonType.Normal) {
-                            InstallManager.cancelAll()
-                        }
+            Spacer(Modifier.height(10.dp))
+            ButtonFlow {
+                TclButton(if (InstallManager.running) "取消全部任务" else "清空排队", TclButtonType.Normal) {
+                    InstallManager.cancelAll()
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    GlassCard(title = "历史任务") {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TclButton(if (multiMode) "完成" else "多选", TclButtonType.Normal, Modifier.height(28.dp)) {
+                multiMode = !multiMode
+                if (!multiMode) picked = emptySet()
+            }
+            if (multiMode) {
+                TclButton("删除所选", TclButtonType.Red, Modifier.height(28.dp)) {
+                    if (picked.isEmpty()) {
+                        onToast("未选择任务", "请先勾选要删除的任务")
+                    } else {
+                        showDialog(
+                            TclDialog.Confirm(
+                                "删除历史任务",
+                                "确定删除所选的 ${picked.size} 个历史任务吗？此操作不可撤销。",
+                                "删除",
+                                true
+                            ) {
+                                InstallManager.removeTasks(picked)
+                                onToast("已删除所选任务", "共 ${picked.size} 个")
+                                picked = emptySet()
+                                multiMode = false
+                            }
+                        )
                     }
-                    if (tasks.any { it.finished }) {
-                        TclButton("清除已结束", TclButtonType.Normal) {
-                            InstallManager.clearFinished()
+                }
+            }
+            TclButton("全部删除", TclButtonType.Normal, Modifier.height(28.dp)) {
+                if (history.isEmpty()) {
+                    onToast("暂无历史任务", "没有需要清除的记录")
+                } else {
+                    showDialog(
+                        TclDialog.Confirm(
+                            "清除历史任务",
+                            "确定清除全部历史任务吗？此操作不可撤销。",
+                            "清除",
+                            true
+                        ) {
+                            InstallManager.removeTasks(history.map { it.id }.toSet())
+                            picked = emptySet()
+                            multiMode = false
+                            page = 0
+                            onToast("历史任务已清空", "共清除 ${history.size} 个")
                         }
+                    )
+                }
+            }
+        }
+        if (history.isEmpty()) {
+            TclText("暂无历史任务。", 12f, TclColors.TextSecondary)
+        } else {
+            shown.forEachIndexed { index, task ->
+                Row(Modifier.fillMaxWidth().height(42.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (multiMode) {
+                        TclCheckbox(picked.contains(task.id), "") { checked ->
+                            picked = if (checked) picked + task.id else picked - task.id
+                        }
+                        Spacer(Modifier.width(6.dp))
                     }
+                    Column(Modifier.weight(1f).clickNoRipple {
+                        if (multiMode) picked = if (picked.contains(task.id)) picked - task.id else picked + task.id
+                    }) {
+                        TclText(taskHistoryTitle(task), 11.5f, TclColors.Text, FontWeight.SemiBold, maxLines = 1)
+                        TclText(
+                            "${stamp.format(java.util.Date(task.finishedAt))} · ${task.result?.message ?: task.status}",
+                            10f,
+                            TclColors.TextTertiary,
+                            maxLines = 1
+                        )
+                    }
+                    Tag(taskStateLabel(task.state), if (task.state == InstallManager.STATE_DONE) TclColors.Green else TclColors.TextTertiary)
+                }
+                if (index != shown.lastIndex) DividerLine()
+            }
+            DividerLine()
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                TclText("已选 ${picked.size} 个", 10f, TclColors.TextSecondary, modifier = Modifier.weight(1f), maxLines = 1)
+                TclButton("上一页", TclButtonType.Normal, Modifier.height(28.dp), enabled = currentPage > 0) {
+                    page = currentPage - 1
+                }
+                TclText(
+                    "第 ${currentPage + 1} / $pageCount 页 · 共 ${history.size} 项",
+                    10f,
+                    TclColors.TextSecondary,
+                    maxLines = 1
+                )
+                TclButton("下一页", TclButtonType.Normal, Modifier.height(28.dp), enabled = currentPage < pageCount - 1) {
+                    page = currentPage + 1
                 }
             }
         }
@@ -1110,6 +1186,15 @@ private fun TasksContent(onToast: (String, String) -> Unit) {
             TclText(last.message, 11.5f, TclColors.TextSecondary, lineHeight = 16f)
         }
     }
+}
+
+private fun taskHistoryTitle(task: InstallManager.Task): String = when {
+    task.javaMajor > 0 -> "Java ${task.javaMajor} 运行时"
+    task.isResource -> task.resourceProject?.title.orEmpty() +
+        " · ${taskResourceLabel(task.resourceCategory)}" +
+        (task.resourceTarget.takeIf { it.isNotBlank() }?.let { " → $it" } ?: "")
+    else -> "${task.version.id} · ${taskTypeLabel(task.type)}" +
+        (task.loaderVersion?.takeIf { it.isNotBlank() }?.let { " $it" } ?: "")
 }
 
 @Composable

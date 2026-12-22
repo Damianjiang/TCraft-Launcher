@@ -13,6 +13,12 @@ object LaunchTrace {
     private const val END_MARK = "[END]"
     private const val MAX_BYTES = 64 * 1024L
     private val stamp = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+    private val errorPattern = Regex(
+        "(?i)(error|exception|fatal|signal|abort|tombstone|stacktrace|unsatisfied|outofmemory|anr|lowmemorykiller|崩溃|错误|异常|失败)"
+    )
+    private val logcatPattern = Regex(
+        "(?i)(^E/|^F/|fatal|libc|debug|tombstone|top\\.tcraft\\.launcher|lowmemorykiller|anr|signal)"
+    )
 
     private fun file(context: Context): File = File(File(context.filesDir, "logs"), FILE)
 
@@ -96,13 +102,22 @@ object LaunchTrace {
         if (text.isBlank() || text.lines().any { END_MARK in it }) return null
         val last = text.lines().lastOrNull { it.isNotBlank() && !it.startsWith("===") }.orEmpty()
         val tail = gameLogTail(context)
+        val errors = errorOutput(context, text)
+        val headline = errors.firstOrNull()?.take(240)
+            ?: "未捕获到 Java 异常或原生错误输出，进程在最后阶段后被系统结束。"
         val report = buildString {
             appendLine("【游戏进程异常退出报告】")
             appendLine("检测时间：${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
             append(deviceLines(context))
             appendLine()
-            appendLine("游戏进程没有走完正常退出流程就被系统结束，通常是内存回收或原生层崩溃。")
+            appendLine("【主要问题】")
+            appendLine(headline)
+            appendLine("进程未写入 [END] 标记，Java 崩溃处理器未生成异常报告。")
             appendLine("最后停留阶段：$last")
+            appendLine()
+            appendLine("【错误输出】")
+            if (errors.isEmpty()) appendLine("（没有捕获到错误输出）")
+            else errors.forEach { appendLine(it) }
             appendLine()
             appendLine("【启动阶段追踪】")
             appendLine(text)
@@ -110,8 +125,59 @@ object LaunchTrace {
             appendLine("【游戏日志末尾】")
             appendLine(tail)
         }
-        "游戏进程异常退出，最后阶段：$last" to report
+        "游戏进程异常退出，${headline.take(120)}" to report
     }.getOrNull()
+
+    // Collect raw error output from sources that survive a killed process.
+    private fun errorOutput(context: Context, trace: String): List<String> {
+        val out = ArrayList<String>()
+        val logPath = trace.lines().firstOrNull { it.startsWith("日志：") }?.removePrefix("日志：").orEmpty()
+        val logFile = File(logPath)
+        val dir = logFile.parentFile
+        if (dir != null) {
+            val analysis = File(dir, "crash-analysis.txt")
+            if (analysis.isFile) {
+                runCatching {
+                    analysis.readLines(Charsets.UTF_8).filter { it.startsWith("原因：") || it.startsWith("退出码：") }
+                        .forEach { out.add(it) }
+                }
+            }
+        }
+        if (logFile.isFile) {
+            runCatching {
+                tailText(logFile, 200).lines().filter { errorPattern.containsMatchIn(it) }
+                    .take(30).forEach { out.add(it) }
+            }
+        }
+        val launcherLog = File(File(context.filesDir, "logs"), "launcher.log")
+        if (launcherLog.isFile) {
+            runCatching {
+                tailText(launcherLog, 200).lines()
+                    .filter { "[Crash]" in it || errorPattern.containsMatchIn(it) }
+                    .takeLast(20).forEach { out.add(it) }
+            }
+        }
+        val crashFile = File(File(context.filesDir, "logs"), "last_crash.txt")
+        if (crashFile.isFile) {
+            runCatching {
+                crashFile.readText().lines().filter { it.isNotBlank() }.take(30).forEach { out.add(it) }
+            }
+        }
+        readLogcat().forEach { out.add(it) }
+        return out.distinct().take(80)
+    }
+
+    // Native signal and LMK messages survive only in logcat.
+    private fun readLogcat(): List<String> = runCatching {
+        val process = ProcessBuilder("logcat", "-d", "-t", "400").start()
+        val all: List<String> = process.inputStream.bufferedReader(Charsets.UTF_8).readLines()
+        val lines: List<String> = all
+            .filter { logcatPattern.containsMatchIn(it) && errorPattern.containsMatchIn(it) }
+            .takeLast(40)
+        process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)
+        process.destroy()
+        lines
+    }.getOrDefault(emptyList())
 
     private fun gameLogTail(context: Context): String = runCatching {
         val head = file(context).readLines(Charsets.UTF_8)

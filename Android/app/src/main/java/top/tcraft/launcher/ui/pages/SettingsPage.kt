@@ -751,6 +751,10 @@ private fun MobileSettings(
     val rendererValueMobile = LauncherPrefs.settingInt("LaunchAdvanceRenderer", RendererPolicy.MOBILE_GLUES)
         .takeIf { it in RendererPolicy.GLOBAL_OPTIONS } ?: RendererPolicy.MOBILE_GLUES
     val rendererIndexMobile = RendererPolicy.GLOBAL_OPTIONS.indexOf(rendererValueMobile)
+    var versionAdapt by remember { mutableStateOf(RendererPolicy.versionAdaptEnabled()) }
+    val mgMinMinor = RendererPolicy.mobileGluesMinMinor()
+    val mgMinLabels = RendererPolicy.MG_MIN_OPTIONS.map { "1.$it" }
+    val mgMinIndex = RendererPolicy.MG_MIN_OPTIONS.indexOf(mgMinMinor).coerceAtLeast(0)
 
     PageHeader("手机", "全屏、刘海、屏幕方向、渲染器、界面缩放与系统交互，改动立即生效。")
     GlassCard(title = "触控布局") {
@@ -777,8 +781,26 @@ private fun MobileSettings(
                 onToast("渲染器已切换", rendererItemsMobile.getOrElse(i) { "" })
             }
         }
+        TclCheckbox(versionAdapt, "按游戏版本自动适配渲染器") {
+            versionAdapt = it
+            LauncherPrefs.setSetting(RendererPolicy.KEY_VERSION_ADAPT, it)
+        }
         TclText(
-            "MobileGlues 需要 Minecraft 1.17 及以上；低于该版本会自动使用 GL4ES。实例可在自己的设置里独立选择或跟随全局。",
+            "开启后，所选渲染器与当前游戏版本不兼容时自动切换到适配的渲染器；关闭则始终使用所选渲染器。",
+            11.5f, TclColors.TextTertiary, lineHeight = 16f
+        )
+        Spacer(Modifier.height(6.dp))
+        SettingRow("MobileGlues 最低版本", "低于该版本不使用 MobileGlues，旧版本优先使用 VGPU") {
+            TclDropdown(mgMinLabels, mgMinIndex, width = 120.dp) { i ->
+                LauncherPrefs.setSetting(
+                    RendererPolicy.KEY_MG_MIN_MINOR,
+                    RendererPolicy.MG_MIN_OPTIONS.getOrElse(i) { 17 }
+                )
+                onToast("版本规则已更新", mgMinLabels.getOrElse(i) { "" })
+            }
+        }
+        TclText(
+            "VGPU 仅支持 1.16 及更早版本；其余版本自动使用 GL4ES。实例可在自己的设置里独立选择或跟随全局。",
             11.5f, TclColors.TextTertiary, lineHeight = 16f
         )
     }
