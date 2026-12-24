@@ -1960,6 +1960,7 @@ public final class MainWindow {
             case "instanceSetup" -> new PageInstanceSetup(this);
             case "resourceDetail" -> new PageResourceDetail(this);
             case "tasks" -> new PageTasks(this);
+            case "taskHistory" -> new PageTaskHistory(this);
             case "account" -> new PageAccountManager(this);
             default -> new PageLaunch(this);
         };
@@ -2720,7 +2721,7 @@ public final class MainWindow {
             case "instance", "instanceSetup", "versions" -> "instance";
             case "resourceDetail" -> "download";
             case "setup" -> "launch";
-            case "tasks" -> "";
+            case "tasks", "taskHistory" -> "";
             default -> key;
         };
         for (NavTab tab : navTabs) {
@@ -2736,6 +2737,8 @@ public final class MainWindow {
                 return Lang.t("设置");
             case "tasks":
                 return Lang.t("任务管理");
+            case "taskHistory":
+                return Lang.t("历史任务");
             case "instanceSetup": {
                 Data.Instance ins = data.instance();
                 return Lang.tf("版本设置 - %s", ins == null ? Lang.t("未知版本") : ins.name);
@@ -3742,6 +3745,8 @@ public final class MainWindow {
         entries.add(searchEntry("更换皮肤", "账户管理", "shirt", (Runnable) this::showAccountDialog));
         entries.add(searchEntry("账户管理", "添加或切换账户", "user", (Runnable) this::showAccountDialog));
         entries.add(searchEntry("任务管理", "下载与安装任务", "layout-list", (Runnable) () -> openPage("tasks", true)));
+        entries.add(searchEntry("历史任务", "任务管理", "layout-list",
+                (Runnable) () -> openPage("taskHistory", true)));
         if (!pageHidden("other")) {
             entries.add(searchEntry("新闻", "更多", "newspaper", (Runnable) () -> openPage("other", true)));
             entries.add(searchEntry("实用工具", "更多", "tool-case", (Runnable) () -> openPage("other", true)));

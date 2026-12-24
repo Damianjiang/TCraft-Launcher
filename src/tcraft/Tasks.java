@@ -114,4 +114,11 @@ public final class Tasks {
     public void clearFinished() {
         list.removeIf(t -> t.state != State.RUNNING);
     }
+
+    public void removeFinished(java.util.Collection<Task> tasks) {
+        if (tasks == null || tasks.isEmpty()) return;
+        for (Task t : tasks) {
+            if (t.state != State.RUNNING) list.remove(t);
+        }
+    }
 }

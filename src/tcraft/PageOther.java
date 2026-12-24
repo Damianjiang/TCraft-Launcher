@@ -76,6 +76,10 @@ public class PageOther implements Page {
             panel.getChildren().add(item);
         }
         panel.getChildren().add(nav("Minecraft 新闻", "newspaper", "news"));
+        Ui.ListItem tasks = new Ui.ListItem(Theme.icon("layout-list", 17, Theme.text),
+                Lang.t("任务管理"), null, 34);
+        tasks.setOnMouseClicked(e -> win.openPage("taskHistory", true));
+        panel.getChildren().add(tasks);
         if (!data.getBool("UiHiddenPageSetup", false)) {
             Ui.ListItem setup = new Ui.ListItem(Theme.icon("settings", 17, Theme.text), "设置", null, 34);
             VBox.setMargin(setup, new Insets(8, 0, 0, 0));

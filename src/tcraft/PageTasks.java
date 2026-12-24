@@ -105,7 +105,9 @@ public class PageTasks implements Page {
             Tasks.INSTANCE.clearFinished();
             rebuild();
         });
-        head.getChildren().addAll(titles, clear);
+        StackPane history = Ui.button(Lang.t("历史任务"), Ui.BTN_NORMAL,
+                () -> win.openPage("taskHistory", true));
+        head.getChildren().addAll(titles, clear, history);
         VBox.setMargin(head, new Insets(0, 0, 20, 0));
 
         taskList = new VBox(12);
