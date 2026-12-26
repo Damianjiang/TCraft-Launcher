@@ -215,7 +215,7 @@ object LauncherPrefs {
         (extraSettings[key] as? String) ?: fallback
 
     fun setSetting(key: String, value: Any, sync: Boolean = false) {
-        // Float values are persisted as Int.
+        // Floats are persisted as Int.
         val stored: Any = if (value is Float) value.toInt() else value
         extraSettings[key] = stored
         when (key) {
@@ -230,7 +230,6 @@ object LauncherPrefs {
             }
         }
         if (sync) {
-            // Game overlay settings are written from the :game process.
             if (!::sp.isInitialized) return
             val editor = sp.edit()
             editor.write()
@@ -240,7 +239,7 @@ object LauncherPrefs {
         }
     }
 
-    // Settings written by the :game process are invisible to the main process cache.
+    // Main-process cache cannot see :game writes.
     @Suppress("DEPRECATION")
     fun syncFromDisk() {
         if (!::sp.isInitialized || appContext == null) return
@@ -559,7 +558,9 @@ object LauncherPrefs {
         "LaunchPriority" to 1,
         "LaunchWindowType" to 1,
         "LaunchRamType" to 0,
-        "LaunchRamMax" to 4096,
+        // Default to the 256MB floor; a 4096MB default would kill a 2GB
+        // device before the auto value is applied.
+        "LaunchRamMax" to 256,
         "LaunchRamMin" to 0,
         "LaunchOptimizeRam" to true,
         "LaunchJvmArgs" to "",
@@ -567,7 +568,9 @@ object LauncherPrefs {
         "LaunchPreCommand" to "",
         "LaunchPreCommandWait" to true,
         "LaunchJavaPath" to "",
-        "LaunchAdvanceGC" to 4,
+        // Default to "don't specify" so the JRE8 VM uses its own collector;
+        // no GC flag is injected unless the user configures one.
+        "LaunchAdvanceGC" to 3,
         "LaunchIpStack" to 1,
         "LaunchAdvanceClasspathHead" to "",
         "LaunchAdvanceLockMemory" to false,
@@ -599,7 +602,7 @@ object LauncherPrefs {
         "SystemLanguage" to 3,
         "SystemDebugMode" to false,
         "SystemLowMemoryMode" to "auto",
-        "CheckUpdateOnStartup" to true,
+        "CheckUpdateOnStartup" to false,
         "ToolHelpChinese" to true
     )
 

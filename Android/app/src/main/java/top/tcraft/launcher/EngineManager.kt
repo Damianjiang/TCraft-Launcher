@@ -480,10 +480,7 @@ object EngineManager {
                     throw IllegalStateException("引擎校验失败，请重试")
                 }
                 val target = dataFile(context)
-                if (!temp.renameTo(target)) {
-                    temp.copyTo(target, overwrite = true)
-                    temp.delete()
-                }
+                temp.commitTo(target)
                 writeMeta(folder, manifest)
                 reload()
                 return@withContext manifest.version
@@ -507,10 +504,7 @@ object EngineManager {
         val temp = File(folder, "$META_FILE.part")
         temp.writeText(text, Charsets.UTF_8)
         val target = File(folder, META_FILE)
-        if (!temp.renameTo(target)) {
-            temp.copyTo(target, overwrite = true)
-            temp.delete()
-        }
+        temp.commitTo(target)
     }
 
     private fun bases(): List<String> {
@@ -519,7 +513,7 @@ object EngineManager {
             "raw" -> listOf(RAW)
             "ghfast" -> listOf(GHFAST)
             "ghproxy" -> listOf(GHPROXY)
-            else -> listOf(CDN, RAW, GHFAST, GHPROXY)
+            else -> listOf(CDN, RAW, GHPROXY, GHFAST)
         }
     }
 
@@ -595,22 +589,16 @@ object EngineManager {
         expectedSize: Long,
         onProgress: (Float) -> Unit
     ) {
-        val monitorId = DownloadMonitor.begin()
-        try {
-            Downloader.fetch(
-                url = url,
-                target = target,
-                mirrors = emptyList(),
-                isCancelled = { cancelRequested },
-                timeoutMs = 15000
-            ) { progress ->
-                DownloadMonitor.update(monitorId, progress.bytes, progress.total, progress.connections)
-                if (progress.total > 0L) {
-                    onProgress((progress.bytes.toFloat() / progress.total).coerceIn(0f, 1f))
-                }
+        Downloader.fetchMonitored(
+            url = url,
+            target = target,
+            mirrors = emptyList(),
+            isCancelled = { cancelRequested },
+            timeoutMs = 15000
+        ) { progress ->
+            if (progress.total > 0L) {
+                onProgress((progress.bytes.toFloat() / progress.total).coerceIn(0f, 1f))
             }
-        } finally {
-            DownloadMonitor.finish(monitorId)
         }
         if (target.length() > MAX_SIZE) throw IllegalStateException("引擎文件过大")
         if (target.length() != expectedSize) throw IllegalStateException("引擎文件大小不一致")

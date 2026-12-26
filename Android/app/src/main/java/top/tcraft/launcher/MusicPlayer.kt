@@ -137,7 +137,7 @@ object MusicPlayer {
                 true
             }
             mp.setOnPreparedListener {
-                // Ignore callbacks after release or replacement by a newer player.
+                // Ignore callbacks from released or replaced players.
                 if (player !== mp) return@setOnPreparedListener
                 isPreparing = false
                 runCatching { it.start() }

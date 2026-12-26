@@ -108,7 +108,7 @@ class GyroInput(
 
     override fun onSensorChanged(event: SensorEvent) {
         if (!enabled || event.sensor.type != Sensor.TYPE_GYROSCOPE) return
-        // Do not accumulate timestamps while uncaptured; restart from the current frame.
+        // Restart timestamps from the current frame when uncaptured.
         if (!isGrabbing()) {
             timestamp = 0L
             return

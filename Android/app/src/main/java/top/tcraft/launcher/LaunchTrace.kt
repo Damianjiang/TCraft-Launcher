@@ -14,10 +14,10 @@ object LaunchTrace {
     private const val MAX_BYTES = 64 * 1024L
     private val stamp = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     private val errorPattern = Regex(
-        "(?i)(error|exception|fatal|signal|abort|tombstone|stacktrace|unsatisfied|outofmemory|anr|lowmemorykiller|崩溃|错误|异常|失败)"
+        "(?i)(error|exception|fatal|signal|abort|tombstone|stacktrace|unsatisfied|outofmemory|anr|lowmemorykiller|lmkd|killed|sigsegv|sigbus|sigabrt|sigill|崩溃|错误|异常|失败)"
     )
     private val logcatPattern = Regex(
-        "(?i)(^E/|^F/|fatal|libc|debug|tombstone|top\\.tcraft\\.launcher|lowmemorykiller|anr|signal)"
+        "(?i)(^E/|^F/|fatal|libc|debug|tombstone|top\\.tcraft\\.launcher|lowmemorykiller|lmkd|killed|am_kill|anr|signal|sigsegv|sigbus|sigabrt|sigill|backtrace)"
     )
 
     private fun file(context: Context): File = File(File(context.filesDir, "logs"), FILE)
@@ -40,7 +40,7 @@ object LaunchTrace {
         "${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(info.lastUpdateTime))} (${info.lastUpdateTime})"
     }.getOrDefault("未知")
 
-    // Called as the very first line of the game Activity, before any store or payload init.
+    // Must be the first call in the game Activity.
     fun begin(context: Context) {
         val f = file(context)
         runCatching {
@@ -80,12 +80,10 @@ object LaunchTrace {
         }
     }
 
-    // A clean exit writes the marker so the next launcher start stays silent.
     fun end(context: Context, reason: String) {
         mark(context, END_MARK, reason)
     }
 
-    // Consume the abnormal report so reopening the launcher stays silent.
     fun finishReport(context: Context) {
         mark(context, END_MARK, "已生成报告，等待下次启动")
     }
@@ -104,7 +102,7 @@ object LaunchTrace {
         val tail = gameLogTail(context)
         val errors = errorOutput(context, text)
         val headline = errors.firstOrNull()?.take(240)
-            ?: "未捕获到 Java 异常或原生错误输出，进程在最后阶段后被系统结束。"
+            ?: "未捕获到 Java 异常或原生错误输出（最后停留阶段：$last）"
         val report = buildString {
             appendLine("【游戏进程异常退出报告】")
             appendLine("检测时间：${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
@@ -128,7 +126,6 @@ object LaunchTrace {
         "游戏进程异常退出，${headline.take(120)}" to report
     }.getOrNull()
 
-    // Collect raw error output from sources that survive a killed process.
     private fun errorOutput(context: Context, trace: String): List<String> {
         val out = ArrayList<String>()
         val logPath = trace.lines().firstOrNull { it.startsWith("日志：") }?.removePrefix("日志：").orEmpty()
@@ -149,12 +146,31 @@ object LaunchTrace {
                     .take(30).forEach { out.add(it) }
             }
         }
+        hsErrFiles(trace).forEach { file ->
+            runCatching {
+                file.readLines(Charsets.UTF_8).take(40).forEach { out.add("hs_err: $it") }
+            }
+        }
         val launcherLog = File(File(context.filesDir, "logs"), "launcher.log")
         if (launcherLog.isFile) {
+            val since = runCatching {
+                file(context).readLines(Charsets.UTF_8).firstOrNull { it.startsWith("=== 启动追踪 ") }
+                    ?.removePrefix("=== 启动追踪 ")?.trimEnd(' ', '=')?.trim().orEmpty()
+            }.getOrDefault("")
             runCatching {
                 tailText(launcherLog, 200).lines()
                     .filter { "[Crash]" in it || errorPattern.containsMatchIn(it) }
+                    .filter { "应用已稳定启动" !in it }
+                    .filter { since.isBlank() || it.take(19) >= since }
                     .takeLast(20).forEach { out.add(it) }
+            }
+        }
+        val selfCheck = File(File(context.filesDir, "logs"), "launch_selfcheck.log")
+        if (selfCheck.isFile) {
+            runCatching {
+                tailText(selfCheck, 160).lines()
+                    .filter { it.startsWith("redirectStdio:") && !it.contains("code=0 ") }
+                    .takeLast(4).forEach { out.add(it) }
             }
         }
         val crashFile = File(File(context.filesDir, "logs"), "last_crash.txt")
@@ -167,25 +183,50 @@ object LaunchTrace {
         return out.distinct().take(80)
     }
 
-    // Native signal and LMK messages survive only in logcat.
+    // HotSpot writes hs_err_pid<PID>.log into its working directory (the
+    // instance directory) when its own crash handler fires.
+    private fun hsErrFiles(trace: String): List<File> {
+        val dir = trace.lines().lastOrNull { it.contains(" game-dir ") }
+            ?.substringAfter(" game-dir ")
+            ?.replace(Regex("\\s+\\d+/\\d+MB\\s*$"), "")
+            ?.trim()
+            ?.let { File(it) }
+            ?: return emptyList()
+        if (!dir.isDirectory) return emptyList()
+        return dir.listFiles()
+            ?.filter { it.isFile && it.name.startsWith("hs_err_pid") && it.name.endsWith(".log") }
+            ?.sortedByDescending { it.lastModified() }
+            ?.take(1)
+            .orEmpty()
+    }
+
+    // Native signals and LMK kills appear only in logcat.
     private fun readLogcat(): List<String> = runCatching {
-        val process = ProcessBuilder("logcat", "-d", "-t", "400").start()
+        val process = ProcessBuilder("logcat", "-d", "-b", "main", "-b", "crash", "-t", "1500")
+            .redirectErrorStream(true)
+            .start()
         val all: List<String> = process.inputStream.bufferedReader(Charsets.UTF_8).readLines()
         val lines: List<String> = all
             .filter { logcatPattern.containsMatchIn(it) && errorPattern.containsMatchIn(it) }
-            .takeLast(40)
-        process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)
+            .takeLast(60)
+        process.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
         process.destroy()
-        lines
+        if (lines.isNotEmpty()) lines
+        else all.filter { it.isNotBlank() }.takeLast(8).map { "logcat-raw: $it" }
     }.getOrDefault(emptyList())
 
     private fun gameLogTail(context: Context): String = runCatching {
         val head = file(context).readLines(Charsets.UTF_8)
         val logPath = head.firstOrNull { it.startsWith("日志：") }?.removePrefix("日志：").orEmpty()
         val log = File(logPath)
-        if (logPath.isNotBlank() && log.isFile) return tailText(log, 80)
+        val game = if (logPath.isNotBlank() && log.isFile) tailText(log, 80) else ""
         val launcherLog = File(File(context.filesDir, "logs"), "launcher.log")
-        if (launcherLog.isFile) "（未找到游戏日志）\n" + tailText(launcherLog, 40) else "（没有游戏日志）"
+        val selfCheck = File(File(context.filesDir, "logs"), "launch_selfcheck.log")
+        buildString {
+            if (game.isBlank()) appendLine("（未找到游戏日志）") else appendLine(game)
+            if (launcherLog.isFile) appendLine("--- 启动器日志 ---").appendLine(tailText(launcherLog, 30))
+            if (selfCheck.isFile) appendLine("--- 启动自检 ---").appendLine(tailText(selfCheck, 160))
+        }.trim().ifBlank { "（没有游戏日志）" }
     }.getOrDefault("（日志读取失败）")
 
     private fun tailText(f: File, lines: Int): String = runCatching {

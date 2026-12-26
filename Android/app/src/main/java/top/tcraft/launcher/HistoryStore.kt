@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
-import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -29,11 +28,7 @@ object HistoryStore {
         sp = context.getSharedPreferences("tcl_history", Context.MODE_PRIVATE)
     }
 
-    fun stableId(instance: top.tcraft.launcher.model.Instance): String {
-        val raw = "${instance.gameDir}|${instance.version}"
-        val digest = MessageDigest.getInstance("SHA-1")
-        return digest.digest(raw.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 0xff) }
-    }
+    fun stableId(instance: top.tcraft.launcher.model.Instance): String = Digests.stableId(instance)
 
     fun add(instance: top.tcraft.launcher.model.Instance, action: String, detail: String) {
         if (!::sp.isInitialized) return

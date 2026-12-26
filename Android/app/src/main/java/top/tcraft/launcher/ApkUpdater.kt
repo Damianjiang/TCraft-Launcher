@@ -18,9 +18,8 @@ object ApkUpdater {
     private const val API_RELEASES = "https://api.github.com/repos/$REPO/releases?per_page=30"
     private val RACE_BASES = listOf(
         "",
-        "https://gh-proxy.com/",
         "https://gh-proxy.org/",
-        "https://ghfast.top/",
+        "https://gh-proxy.com/",
         "https://ghproxy.net/",
         "https://ghproxy.imciel.com/"
     )
@@ -28,8 +27,24 @@ object ApkUpdater {
     private const val MIME_APK = "application/vnd.android.package-archive"
     private const val PROVIDER_SUFFIX = ".fileprovider"
     private const val CACHE_META = "cache.json"
-    private const val CHECK_CACHE = "check_cache.json"
+    const val CHECK_CACHE = "check_cache.json"
     private const val CHECK_CACHE_TTL_MS = 6 * 60 * 60 * 1000L
+
+    @Volatile
+    private var checksSuspended = false
+    private val raceLatch = AtomicReference<java.util.concurrent.CountDownLatch?>(null)
+    private val racePool = AtomicReference<java.util.concurrent.ExecutorService?>(null)
+
+    // Stop the whole race, not just the coroutine that awaits it.
+    fun suspendChecks() {
+        checksSuspended = true
+        raceLatch.getAndSet(null)?.countDown()
+        racePool.getAndSet(null)?.shutdownNow()
+    }
+
+    fun resumeChecks() {
+        checksSuspended = false
+    }
 
     data class Info(
         val versionName: String,
@@ -41,7 +56,6 @@ object ApkUpdater {
         val versions: Int = 1
     )
 
-    // Only prompts for tags that differ from the ignored release.
     fun ignoredTag(): String = LauncherPrefs.settingString("UpdateIgnored")
 
     fun ignoreTag(tag: String) {
@@ -112,7 +126,7 @@ object ApkUpdater {
         }
     }
 
-    // A silent startup check must not hit six mirrors on every cold start.
+    // Silent checks must not hit every mirror on each cold start.
     private fun cachedCheckInfo(context: Context): Info? = runCatching {
         val file = File(cacheDir(context), CHECK_CACHE)
         if (!file.isFile) return null
@@ -156,10 +170,14 @@ object ApkUpdater {
         val pool = Executors.newFixedThreadPool(RACE_BASES.size) { r ->
             Thread(r, "TCL-Apk-Update-Race").apply { isDaemon = true }
         }
+        raceLatch.set(first)
+        racePool.set(pool)
         try {
+            if (checksSuspended) throw IllegalStateException("检查更新已取消")
             for (base in RACE_BASES) {
                 pool.execute {
                     try {
+                        if (checksSuspended) return@execute
                         val json = fetchReleasesFrom(base)
                         if (winner.compareAndSet(null, json)) {
                             AppLog.log("ApkUpdater", "更新源自动选择：" + (base.ifBlank { "官方" }))
@@ -171,6 +189,7 @@ object ApkUpdater {
                 }
             }
             first.await(RACE_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+            if (checksSuspended) throw IllegalStateException("检查更新已取消")
             val result = winner.get()
             if (result == null) {
                 throw IllegalStateException(
@@ -182,12 +201,15 @@ object ApkUpdater {
         } catch (e: InterruptedException) {
             throw IllegalStateException("检查更新被中断")
         } finally {
+            raceLatch.compareAndSet(first, null)
+            racePool.compareAndSet(pool, null)
             pool.shutdownNow()
         }
     }
 
-    // Reject non-JSON responses so a proxy error page is not treated as a release list.
+    // Reject non-JSON so proxy error pages are not parsed as releases.
     private fun fetchReleasesFrom(base: String): JSONArray {
+        if (checksSuspended) throw IllegalStateException("检查更新已取消")
         val connection = NetworkSettings.connection(URL(base + API_RELEASES)).apply {
             connectTimeout = 4000
             readTimeout = 4000

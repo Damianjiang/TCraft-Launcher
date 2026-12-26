@@ -3,13 +3,8 @@ package top.tcraft.launcher.ui.pages
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -33,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,13 +36,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,10 +50,15 @@ import top.tcraft.launcher.R
 import top.tcraft.launcher.Skins
 import top.tcraft.launcher.model.AccountItem
 import top.tcraft.launcher.ui.TclIcons
+import top.tcraft.launcher.ui.components.LocalTclDialogAnim
+import top.tcraft.launcher.ui.components.LocalTclDialogDismiss
 import top.tcraft.launcher.ui.components.Skin3DView
 import top.tcraft.launcher.ui.components.TclButton
+import top.tcraft.launcher.ui.components.TclDialogWindow
+import top.tcraft.launcher.ui.components.tclDialogTransform
 import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclIcon
+import top.tcraft.launcher.ui.components.TclIconButton
 import top.tcraft.launcher.ui.components.TclInputField
 import top.tcraft.launcher.ui.components.TclPic
 import top.tcraft.launcher.ui.components.TclText
@@ -94,10 +93,12 @@ fun SkinPickerDialog(
     var previewPath by remember(account.uuid) { mutableStateOf<String?>(null) }
     var nameInput by remember { mutableStateOf("") }
     var apiInput by remember { mutableStateOf("") }
+    var fetchDialog by remember { mutableIntStateOf(-1) }
+    var fetchDismiss by remember { mutableStateOf<(() -> Unit)?>(null) }
     var busy by remember { mutableStateOf(false) }
 
     LaunchedEffect(preview) {
-        val skin = preview.ifBlank { Skins.defaultGender(account.uuid) }
+        val skin = preview.ifBlank { Skins.defaultGender(account) }
         previewPath = withContext(Dispatchers.IO) {
             runCatching { Skins.materialize(context, skin) }.getOrDefault("")
         }
@@ -107,9 +108,10 @@ fun SkinPickerDialog(
         if (busy) return
         type = index
         when (index) {
-            0 -> preview = Skins.defaultGender(account.uuid)
+            0 -> preview = Skins.defaultGender(account)
             1 -> preview = "Steve"
             2 -> preview = "Alex"
+            3, 5, 6 -> if (!isOnlineAccount) fetchDialog = index
         }
     }
 
@@ -153,6 +155,7 @@ fun SkinPickerDialog(
             }
             result.onSuccess {
                 preview = it
+                fetchDismiss?.invoke()
                 onToast("已获取皮肤", who)
             }.onFailure {
                 onToast("获取皮肤失败", it.message ?: "请检查玩家名或网络")
@@ -161,19 +164,34 @@ fun SkinPickerDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    TclDialogWindow(onDismiss = onDismiss) {
+        val dismissDialog = LocalTclDialogDismiss.current
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val sideBySide = maxWidth >= 380.dp
             val cardWidth = if (sideBySide) (maxWidth * 0.92f).coerceAtMost(580.dp) else maxWidth * 0.94f
+            val contentHeight = (maxHeight - 160.dp).coerceIn(150.dp, 560.dp)
+            val availableHeight = contentHeight - 15.dp
+            val previewHeight = if (sideBySide) availableHeight else (availableHeight * 0.42f).coerceAtMost(180.dp)
+            val previewWidth = (previewHeight * 0.9f)
+                .coerceAtMost(if (sideBySide) cardWidth * 0.44f else cardWidth * 0.5f)
+                .coerceAtLeast(96.dp)
+            val previewBoxHeight = (previewWidth / 0.9f).coerceAtMost(previewHeight)
             Column(
                 Modifier
                     .width(cardWidth)
-                    .heightIn(max = maxHeight - 16.dp)
+                    .tclDialogTransform(LocalTclDialogAnim.current)
+                    .shadow(
+                        20.dp,
+                        RoundedCornerShape(7.dp),
+                        ambientColor = TclColors.Text.copy(alpha = 0.32f),
+                        spotColor = TclColors.Text.copy(alpha = 0.32f)
+                    )
                     .clip(RoundedCornerShape(7.dp))
                     .background(TclColors.DialogBg)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {}
                     .padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 18.dp)
             ) {
                 TclText(
@@ -189,40 +207,38 @@ fun SkinPickerDialog(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState())
+                        .height(contentHeight)
                         .padding(start = 7.dp, end = 7.dp, top = 15.dp)
                 ) {
                     if (sideBySide) {
                         Row(
-                            Modifier.fillMaxWidth(),
+                            Modifier.fillMaxHeight(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.Top
                         ) {
-                            PreviewBox(
-                                account = account,
-                                path = previewPath,
-                                width = (cardWidth * 0.372f).coerceIn(140.dp, 216.dp)
-                            )
-                            Column(Modifier.weight(1f)) {
+                            PreviewBox(account, previewPath, previewWidth, previewBoxHeight)
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState())
+                            ) {
                                 SourceList(account, type) { index ->
                                     if (index == 4 && !isOnlineAccount) localPicker.launch("image/png") else pick(index)
                                 }
-                                Spacer(Modifier.height(8.dp))
-                                InputArea(type, isOnlineAccount, nameInput, apiInput, busy, { nameInput = it }, { apiInput = it }, ::fetch)
                             }
                         }
                     } else {
-                        Column(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxHeight()) {
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                PreviewBox(account, previewPath, 132.dp)
+                                PreviewBox(account, previewPath, previewWidth, previewBoxHeight)
                             }
                             Spacer(Modifier.height(10.dp))
-                            SourceList(account, type) { index ->
-                                if (index == 4 && !isOnlineAccount) localPicker.launch("image/png") else pick(index)
+                            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                                SourceList(account, type) { index ->
+                                    if (index == 4 && !isOnlineAccount) localPicker.launch("image/png") else pick(index)
+                                }
                             }
-                            Spacer(Modifier.height(8.dp))
-                            InputArea(type, isOnlineAccount, nameInput, apiInput, busy, { nameInput = it }, { apiInput = it }, ::fetch)
                         }
                     }
                 }
@@ -248,10 +264,10 @@ fun SkinPickerDialog(
                             }
                         }
                         Spacer(Modifier.width(10.dp))
-                        TclButton("关闭", TclButtonType.Normal, Modifier.height(32.dp)) { onDismiss() }
+                        TclButton("关闭", TclButtonType.Normal, Modifier.height(32.dp)) { dismissDialog() }
                     } else {
                         Spacer(Modifier.width(10.dp))
-                        TclButton("取消", TclButtonType.Normal, Modifier.height(32.dp)) { onDismiss() }
+                        TclButton("取消", TclButtonType.Normal, Modifier.height(32.dp)) { dismissDialog() }
                         Spacer(Modifier.width(10.dp))
                         TclButton("确定", TclButtonType.Highlight, Modifier.height(32.dp), enabled = !busy) {
                             if (preview.isBlank()) {
@@ -264,32 +280,80 @@ fun SkinPickerDialog(
                                 onToast("保存失败", "账户已不存在。")
                                 return@TclButton
                             }
-                            AccountStore.setSkin(index, preview)
+                            // Store a blank marker for the default option so the
+                            // model keeps following the player name.
+                            val saved = if (type == 0) "" else preview
+                            AccountStore.setSkin(index, saved)
                             invalidateAvatars()
-                            onToast("皮肤已更换", "${account.name} · ${skinLabel(preview)}")
-                            onDismiss()
+                            onToast("皮肤已更换", "${account.name} · ${skinLabel(saved)}")
+                            dismissDialog()
                         }
                     }
                 }
             }
         }
     }
+    if (fetchDialog >= 0) {
+        SkinFetchDialog(
+            type = fetchDialog,
+            nameInput = nameInput,
+            apiInput = apiInput,
+            busy = busy,
+            onName = { nameInput = it },
+            onApi = { apiInput = it },
+            onFetch = ::fetch,
+            onDismiss = { fetchDialog = -1 },
+            onRegisterDismiss = { fetchDismiss = it }
+        )
+    }
 }
 
 @Composable
-private fun PreviewBox(account: AccountItem, path: String?, width: androidx.compose.ui.unit.Dp) {
+private fun PreviewBox(
+    account: AccountItem,
+    path: String?,
+    width: androidx.compose.ui.unit.Dp,
+    height: androidx.compose.ui.unit.Dp
+) {
+    var animated by remember { mutableStateOf(true) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    val buttonBg = TclColors.DialogBg.copy(alpha = 0.85f)
     Box(
         Modifier
             .width(width)
-            .height(width * 1.111f)
+            .height(height)
             .clip(RoundedCornerShape(5.dp))
             .background(TclColors.fieldBg)
     ) {
         Skin3DView(
             uuid = account.uuid,
             skinFile = path,
+            animated = animated,
+            zoomTarget = zoom,
             modifier = Modifier.fillMaxSize()
         )
+        Box(Modifier.fillMaxSize().padding(6.dp)) {
+            Row(
+                Modifier.align(Alignment.BottomStart),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                TclIconButton(TclIcons.plus, 26.dp, 14.dp, TclColors.Text, buttonBg) {
+                    zoom = (zoom + 0.2f).coerceIn(0.6f, 2.2f)
+                }
+                TclIconButton(TclIcons.minus, 26.dp, 14.dp, TclColors.Text, buttonBg) {
+                    zoom = (zoom - 0.2f).coerceIn(0.6f, 2.2f)
+                }
+            }
+            Box(Modifier.align(Alignment.BottomEnd)) {
+                TclIconButton(
+                    if (animated) TclIcons.pause else TclIcons.play,
+                    26.dp,
+                    14.dp,
+                    TclColors.Text,
+                    buttonBg
+                ) { animated = !animated }
+            }
+        }
     }
 }
 
@@ -303,36 +367,66 @@ private fun SourceList(account: AccountItem, type: Int, onClick: (Int) -> Unit) 
 }
 
 @Composable
-private fun InputArea(
+private fun SkinFetchDialog(
     type: Int,
-    isOnlineAccount: Boolean,
     nameInput: String,
     apiInput: String,
     busy: Boolean,
     onName: (String) -> Unit,
     onApi: (String) -> Unit,
-    fetch: () -> Unit
+    onFetch: () -> Unit,
+    onDismiss: () -> Unit,
+    onRegisterDismiss: (() -> Unit) -> Unit
 ) {
-    AnimatedVisibility(
-        visible = (type == 3 || type == 5 || type == 6) && !isOnlineAccount,
-        enter = fadeIn(tween(160)) + expandVertically(tween(200)),
-        exit = fadeOut(tween(120)) + shrinkVertically(tween(160))
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(4.dp))
-                .background(TclColors.fieldBg)
-                .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 10.dp)
-        ) {
-            TclInputField(nameInput, "玩家名 / 角色名", Modifier.fillMaxWidth(), 32.dp) { onName(it) }
-            if (type == 6) {
-                Spacer(Modifier.height(6.dp))
-                TclInputField(apiInput, "皮肤站地址，例如 https://littleskin.cn/csl", Modifier.fillMaxWidth(), 32.dp) { onApi(it) }
-            }
-            Spacer(Modifier.height(6.dp))
-            TclButton(if (busy) "获取中…" else "获取皮肤", TclButtonType.Theme, Modifier.height(30.dp), enabled = !busy) {
-                fetch()
+    val source = skinSources[type]
+    TclDialogWindow(onDismiss = onDismiss, dismissible = !busy, dismissOnMask = !busy) {
+        val dismissDialog = LocalTclDialogDismiss.current
+        LaunchedEffect(Unit) { onRegisterDismiss(dismissDialog) }
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier
+                    .width((maxWidth * 0.9f).coerceAtMost(420.dp))
+                    .tclDialogTransform(LocalTclDialogAnim.current)
+                    .shadow(
+                        20.dp,
+                        RoundedCornerShape(7.dp),
+                        ambientColor = TclColors.Text.copy(alpha = 0.32f),
+                        spotColor = TclColors.Text.copy(alpha = 0.32f)
+                    )
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(TclColors.DialogBg)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {}
+                    .padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 18.dp)
+            ) {
+                TclText(source.title, 20f, TclColors.AccentDark, FontWeight.SemiBold, maxLines = 1)
+                Spacer(Modifier.height(8.dp))
+                Box(Modifier.fillMaxWidth().height(2.dp).background(TclColors.AccentDark))
+                Spacer(Modifier.height(14.dp))
+                TclText(source.info, 12f, TclColors.TextSecondary, lineHeight = 18f)
+                Spacer(Modifier.height(12.dp))
+                TclInputField(nameInput, "玩家名 / 角色名", Modifier.fillMaxWidth(), 32.dp) { onName(it) }
+                if (type == 6) {
+                    Spacer(Modifier.height(6.dp))
+                    TclInputField(apiInput, "皮肤站地址，例如 https://littleskin.cn/csl", Modifier.fillMaxWidth(), 32.dp) { onApi(it) }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TclButton("取消", TclButtonType.Normal, Modifier.height(32.dp), enabled = !busy) { dismissDialog() }
+                    Spacer(Modifier.width(10.dp))
+                    TclButton(
+                        if (busy) "获取中…" else "获取皮肤",
+                        TclButtonType.Theme,
+                        Modifier.height(32.dp),
+                        enabled = !busy
+                    ) { onFetch() }
+                }
             }
         }
     }
@@ -378,7 +472,7 @@ private fun SkinSourceRow(
         Box(Modifier.width(34.dp).padding(start = 2.dp, end = 9.dp), contentAlignment = Alignment.Center) {
             when (index) {
                 0 -> TclPic(
-                    if (Skins.defaultGender(account.uuid) == "Alex") R.drawable.alex_head
+                    if (Skins.defaultGender(account) == "Alex") R.drawable.alex_head
                     else R.drawable.steve_head,
                     18.dp
                 )
@@ -411,7 +505,7 @@ private fun SkinSourceRow(
 private fun initialSkin(account: AccountItem, type: Int): String = when (type) {
     1 -> "Steve"
     2 -> "Alex"
-    0 -> Skins.defaultGender(account.uuid)
+    0 -> Skins.defaultGender(account)
     else -> account.skin
 }
 

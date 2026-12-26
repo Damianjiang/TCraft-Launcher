@@ -66,7 +66,8 @@ fun TaskOrb(
             press.animateTo(1f, tween(animDuration(300, LauncherPrefs.animSpeed), easing = BackOut15))
         }
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(visible) {
+        if (!visible) return@LaunchedEffect
         while (isActive) {
             liquid.setProgress(overallProgress())
             delay(1000L)

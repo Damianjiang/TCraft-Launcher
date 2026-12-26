@@ -2,18 +2,14 @@ package top.tcraft.launcher.ui
 
 import android.os.Build
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -32,13 +28,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,13 +49,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import top.tcraft.launcher.BatteryOptimization
-import top.tcraft.launcher.DownloadMonitor
 import top.tcraft.launcher.GameLauncher
+import top.tcraft.launcher.InstallManager
 import top.tcraft.launcher.InstanceStore
 import top.tcraft.launcher.JreManager
 import top.tcraft.launcher.Lang
@@ -68,7 +61,6 @@ import top.tcraft.launcher.NativeGameLauncher
 import top.tcraft.launcher.R
 import top.tcraft.launcher.RendererPolicy
 import top.tcraft.launcher.StorageAccess
-import top.tcraft.launcher.ui.components.DialogTitle
 import top.tcraft.launcher.ui.components.DividerLine
 import top.tcraft.launcher.ui.components.GlassCard
 import top.tcraft.launcher.ui.components.PageHeader
@@ -76,18 +68,14 @@ import top.tcraft.launcher.ui.components.TclButton
 import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclIcon
 import top.tcraft.launcher.ui.components.TclIconButton
-import top.tcraft.launcher.ui.components.TclLanguageChips
+import top.tcraft.launcher.ui.components.TclLoading
 import top.tcraft.launcher.ui.components.TclPic
-import top.tcraft.launcher.ui.components.TclProgress
 import top.tcraft.launcher.ui.components.TclRadio
 import top.tcraft.launcher.ui.components.TclText
 import top.tcraft.launcher.ui.components.clickNoRipple
-import top.tcraft.launcher.ui.theme.BackOut2
-import top.tcraft.launcher.ui.theme.FluentOut2
 import top.tcraft.launcher.ui.theme.FluentOut3
 import top.tcraft.launcher.ui.theme.TclColors
 import top.tcraft.launcher.ui.theme.animDuration
-import kotlin.math.roundToInt
 
 private const val STEP_WELCOME = 0
 private const val STEP_PERMISSION = 1
@@ -102,11 +90,10 @@ fun FirstRunSetup(
     onOpenUrl: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val recommendedMajor = remember {
         InstanceStore.selected?.let { GameLauncher.requiredJavaMajor(context, it) } ?: 21
     }
-    // Single timeline drives every welcome reveal; read only in the draw phase.
+    // Read the reveal timeline only in the draw phase.
     val speed = LauncherPrefs.animSpeed
     val reveal = remember { Animatable(if (speed <= 0) 1f else 0f) }
     LaunchedEffect(Unit) {
@@ -129,22 +116,18 @@ fun FirstRunSetup(
     }
 
     var javaMajor by remember { mutableIntStateOf(recommendedMajor) }
-    var renderer by remember {
-        mutableIntStateOf(
-            LauncherPrefs.settingInt("LaunchAdvanceRenderer", RendererPolicy.MOBILE_GLUES)
-                .takeIf { it in RendererPolicy.GLOBAL_OPTIONS }
-                ?: RendererPolicy.MOBILE_GLUES
-        )
+
+    // The last step hands Java installation to the task system, then returns
+    // home; nothing blocking runs on this page, so nothing needs cancelling.
+    fun finishSetup() {
+        LauncherPrefs.setSetting("LaunchAdvanceRenderer", RendererPolicy.MOBILE_GLUES)
+        onFinished()
     }
-    var installingJava by remember { mutableIntStateOf(0) }
-    var runtimeBusy by remember { mutableStateOf(false) }
-    var runtimeStarted by remember { mutableStateOf(false) }
-    var runtimeProgress by remember { mutableStateOf(0f) }
-    var runtimeReady by remember { mutableStateOf(false) }
-    var runtimeMessage by remember { mutableStateOf("") }
-    var runtimeError by remember { mutableStateOf<String?>(null) }
-    var preparedJava by remember { mutableIntStateOf(0) }
-    var preparedRenderer by remember { mutableIntStateOf(-1) }
+
+    fun startJavaTask(major: Int): Boolean {
+        if (!JreManager.archSupported(major)) return false
+        return InstallManager.startJava(context, major)
+    }
 
     val legacyStorage = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -161,7 +144,7 @@ fun FirstRunSetup(
         val storage = StorageAccess.hasStorage(context)
         val notification = StorageAccess.hasNotification(context)
         val battery = BatteryOptimization.ignored(context)
-        // Only changed values write state; the 900ms poll must not recompose the step.
+        // Poll must not recompose when values are unchanged.
         if (permissions.storage != storage) permissions.storage = storage
         if (permissions.notification != notification) permissions.notification = notification
         if (permissions.battery != battery) permissions.battery = battery
@@ -175,9 +158,15 @@ fun FirstRunSetup(
     }
 
     val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    var setupForeground by remember { mutableStateOf(true) }
     androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) refreshPermissions()
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> setupForeground = true
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> setupForeground = false
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> refreshPermissions()
+                else -> Unit
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -191,8 +180,8 @@ fun FirstRunSetup(
         }
     }
 
-    LaunchedEffect(step) {
-        if (step == STEP_PERMISSION) {
+    LaunchedEffect(step, setupForeground) {
+        if (step == STEP_PERMISSION && setupForeground) {
             while (true) {
                 delay(900)
                 refreshPermissions()
@@ -200,54 +189,7 @@ fun FirstRunSetup(
         }
     }
 
-    fun prepareRuntime() {
-        if (runtimeBusy) return
-        if (runtimeReady && preparedJava == javaMajor && preparedRenderer == renderer) {
-            onFinished()
-            return
-        }
-        if (!RendererPolicy.isBuiltInAvailable(context, renderer)) {
-            runtimeError = "内置渲染器缺失，请重新安装启动器"
-            runtimeMessage = "环境检查未通过"
-            return
-        }
-        runtimeBusy = true
-        runtimeStarted = true
-        runtimeProgress = 0f
-        runtimeReady = false
-        runtimeError = null
-        runtimeMessage = "正在检查原生运行库与 Java $javaMajor…"
-        LauncherPrefs.setSetting("LaunchAdvanceRenderer", renderer)
-        scope.launch {
-            val problem = withContext(Dispatchers.IO) {
-                NativeGameLauncher.prepareDetailed(context, javaMajor) { progress, value, _ ->
-                    scope.launch {
-                        runtimeMessage = progress
-                        runtimeProgress = value.coerceIn(0f, 1f)
-                    }
-                }
-            }
-            runtimeBusy = false
-            if (problem == null) {
-                val javaPath = JreManager.javaPath(context, javaMajor)
-                LauncherPrefs.setSetting("JavaDefaultPath", javaPath.absolutePath)
-                runtimeMessage = "Java $javaMajor 与原生运行库已就绪"
-                runtimeProgress = 1f
-                preparedJava = javaMajor
-                preparedRenderer = renderer
-                runtimeReady = true
-            } else {
-                runtimeError = problem
-                runtimeMessage = "环境检查未通过"
-            }
-        }
-    }
-
-    val overlayVisible = runtimeBusy || installingJava != 0
-    BackHandler(enabled = overlayVisible) { }
-
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val compact = maxWidth < 400.dp
         val narrow = maxWidth < 600.dp
         val edge = if (narrow) 14.dp else 28.dp
         Row(Modifier.fillMaxSize()) {
@@ -277,7 +219,7 @@ fun FirstRunSetup(
                                     },
                                     when (step) {
                                         STEP_PERMISSION -> "确认 TCraft 能读写游戏目录"
-                                        else -> "检查设备架构、Java 与图形后端"
+                                        else -> "检查设备架构与 Java 运行时"
                                     }
                                 )
                             }
@@ -299,69 +241,13 @@ fun FirstRunSetup(
                                     abi = abi,
                                     nativeSupported = nativeSupported,
                                     javaMajor = javaMajor,
-                                    renderer = renderer,
-                                    installingJava = installingJava,
-                                    busy = runtimeBusy,
-                                    onSelectJava = {
-                                        javaMajor = it
-                                        runtimeReady = false
-                                        runtimeError = null
-                                    },
-                                    onSelectRenderer = {
-                                        renderer = it
-                                        runtimeReady = false
-                                        runtimeError = null
-                                        LauncherPrefs.setSetting("LaunchAdvanceRenderer", it)
-                                    },
+                                    onSelectJava = { javaMajor = it },
                                     onInstallJava = { major ->
-                                        if (installingJava == 0) {
-                                            installingJava = major
-                                            runtimeStarted = true
-                                            runtimeProgress = 0f
-                                            runtimeReady = false
-                                            runtimeMessage = "正在准备 Java $major…"
-                                            scope.launch {
-                                                val ok = withContext(Dispatchers.IO) {
-                                                    JreManager.ensureDetailed(
-                                                        context,
-                                                        major,
-                                                        onProgress = { progress, value ->
-                                                            scope.launch {
-                                                                runtimeMessage = progress
-                                                                runtimeProgress = value.coerceIn(0f, 1f)
-                                                            }
-                                                        },
-                                                        onDetail = { name, _, _ ->
-                                                            scope.launch { runtimeMessage = "${Lang.translate("正在解压")} $name" }
-                                                        }
-                                                    )
-                                                }
-                                                installingJava = 0
-                                                runtimeMessage = if (ok) {
-                                                    "Java $major 已安装"
-                                                } else {
-                                                    "Java $major 安装失败，请检查网络和存储空间"
-                                                }
-                                                if (ok) runtimeProgress = 1f
-                                                if (ok && javaMajor == major) runtimeReady = false
-                                            }
-                                        }
+                                        javaMajor = major
+                                        startJavaTask(major)
+                                        finishSetup()
                                     }
                                 )
-                            }
-                            if (runtimeStarted && runtimeMessage.isNotBlank() && step == STEP_RUNTIME && !overlayVisible) {
-                                Spacer(Modifier.height(10.dp))
-                                RuntimeProgressCard(
-                                    message = runtimeMessage,
-                                    progress = runtimeProgress,
-                                    active = false,
-                                    ready = runtimeReady,
-                                    failed = runtimeError != null
-                                )
-                            }
-                            runtimeError?.let {
-                                Spacer(Modifier.height(6.dp))
-                                TclText(it, 10.5f, TclColors.RedDark, lineHeight = 15f)
                             }
                         }
                     }
@@ -408,15 +294,12 @@ fun FirstRunSetup(
                                         refreshPermissions(showFeedback = true)
                                     }
                                 } else {
-                                    TclButton("上一步", TclButtonType.Normal, enabled = !runtimeBusy) {
+                                    TclButton("上一步", TclButtonType.Normal) {
                                         step = (step - 1).coerceAtLeast(STEP_PERMISSION)
                                     }
                                 }
                                 Spacer(Modifier.weight(1f))
-                                TclButton("忽略",
-                                    TclButtonType.Normal,
-                                    enabled = !runtimeBusy
-                                ) { onFinished() }
+                                TclButton("忽略", TclButtonType.Normal) { finishSetup() }
                                 Spacer(Modifier.width(10.dp))
                                 when (step) {
                                     STEP_PERMISSION -> TclButton("下一步",
@@ -425,17 +308,15 @@ fun FirstRunSetup(
                                         refreshPermissions()
                                         step = STEP_RUNTIME
                                     }
-                                    else -> {
-                                        val done = runtimeReady &&
-                                            preparedJava == javaMajor &&
-                                            preparedRenderer == renderer
-                                        TclButton(
-                                            if (runtimeBusy) Lang.translate("正在准备…") else if (done) Lang.translate("完成") else Lang.translate("下一步"),
-                                            TclButtonType.Theme,
-                                            enabled = !runtimeBusy && installingJava == 0 && nativeSupported
-                                        ) {
-                                            prepareRuntime()
+                                    else -> TclButton(
+                                        "继续",
+                                        TclButtonType.Theme,
+                                        enabled = nativeSupported
+                                    ) {
+                                        if (!JreManager.installed(context, javaMajor)) {
+                                            startJavaTask(javaMajor)
                                         }
+                                        finishSetup()
                                     }
                                 }
                             }
@@ -445,160 +326,6 @@ fun FirstRunSetup(
             }
         }
 
-        if (overlayVisible) {
-            RuntimeProgressDialog(
-                title = if (installingJava != 0) "正在安装 Java $installingJava" else "正在准备运行环境",
-                message = runtimeMessage,
-                progress = runtimeProgress,
-                compact = compact
-            )
-        }
-    }
-}
-
-@Composable
-private fun RuntimeProgressDialog(
-    title: String,
-    message: String,
-    progress: Float,
-    compact: Boolean
-) {
-    val cardInteraction = remember { MutableInteractionSource() }
-    var stats by remember { mutableStateOf(DownloadMonitor.snapshot()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            stats = DownloadMonitor.snapshot()
-            delay(400)
-        }
-    }
-    val downloading = stats.active > 0 && stats.total > 0L
-    val shown by animateFloatAsState(
-        targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(420, easing = LinearEasing),
-        label = "runtimeProgress"
-    )
-    val mask = remember { Animatable(0f) }
-    val cardAlpha = remember { Animatable(0f) }
-    val cardY = remember { Animatable(40f) }
-    val cardRotate = remember { Animatable(-4f) }
-    LaunchedEffect(Unit) {
-        launch {
-            mask.animateTo(
-                0.353f,
-                tween(animDuration(200, LauncherPrefs.animSpeed), easing = LinearEasing)
-            )
-        }
-        delay(animDuration(60, LauncherPrefs.animSpeed).toLong())
-        launch {
-            cardAlpha.animateTo(
-                1f,
-                tween(animDuration(120, LauncherPrefs.animSpeed), easing = LinearEasing)
-            )
-        }
-        launch {
-            cardY.animateTo(0f, tween(animDuration(300, LauncherPrefs.animSpeed), easing = BackOut2))
-        }
-        launch {
-            cardRotate.animateTo(0f, tween(animDuration(300, LauncherPrefs.animSpeed), easing = FluentOut2))
-        }
-    }
-    BoxWithConstraints(
-        Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = mask.value))
-            .clickable(interactionSource = cardInteraction, indication = null) {},
-        contentAlignment = Alignment.Center
-    ) {
-        val cardMaxHeight = minOf(maxHeight - if (compact) 16.dp else 24.dp, 620.dp)
-        Column(
-            Modifier
-                .widthIn(max = 410.dp)
-                .fillMaxWidth(if (compact) 0.96f else 0.92f)
-                .heightIn(max = cardMaxHeight)
-                .graphicsLayer {
-                    alpha = cardAlpha.value
-                    translationY = cardY.value * density
-                    rotationZ = cardRotate.value
-                    transformOrigin = TransformOrigin(0f, 0.5f)
-                }
-                .shadow(
-                    20.dp,
-                    RoundedCornerShape(7.dp),
-                    ambientColor = TclColors.Text.copy(alpha = 0.8f),
-                    spotColor = TclColors.Text.copy(alpha = 0.8f)
-                )
-                .clip(RoundedCornerShape(7.dp))
-                .background(TclColors.DialogBg)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    start = if (compact) 14.dp else 22.dp,
-                    end = if (compact) 14.dp else 22.dp,
-                    top = if (compact) 16.dp else 22.dp,
-                    bottom = if (compact) 14.dp else 18.dp
-                )
-        ) {
-            DialogTitle(title)
-            Spacer(Modifier.height(14.dp))
-            TclText(
-                Lang.translate(message).ifBlank { Lang.translate("正在下载") },
-                12.5f,
-                TclColors.TextSecondary,
-                maxLines = 2,
-                lineHeight = 18f
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TclProgress(shown, Modifier.weight(1f))
-                Spacer(Modifier.width(12.dp))
-                TclText(
-                    "${(shown * 100).roundToInt()}%",
-                    13f,
-                    TclColors.Accent,
-                    FontWeight.Bold,
-                    maxLines = 1
-                )
-            }
-            Spacer(Modifier.height(14.dp))
-            DividerLine()
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth()) {
-                RuntimeStat(
-                    Lang.translate("速度"),
-                    if (downloading && stats.speed > 0L) "${DownloadMonitor.formatBytes(stats.speed)}/s" else "—",
-                    Modifier.weight(1f)
-                )
-                RuntimeStat(
-                    Lang.translate("已下载"),
-                    if (downloading) {
-                        "${DownloadMonitor.formatBytes(stats.bytes)} / ${DownloadMonitor.formatBytes(stats.total)}"
-                    } else {
-                        "—"
-                    },
-                    Modifier.weight(1.5f)
-                )
-                RuntimeStat(
-                    Lang.translate("线程"),
-                    if (downloading) JreManager.activeConnections.coerceAtLeast(1).toString() else "—",
-                    Modifier.weight(0.7f)
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            TclText("安装完成前请勿退出应用。",
-                10f,
-                TclColors.TextTertiary,
-                lineHeight = 15f
-            )
-        }
-    }
-}
-
-@Composable
-private fun RuntimeStat(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier) {
-        TclText(label, 9.5f, TclColors.TextTertiary, maxLines = 1)
-        Spacer(Modifier.height(3.dp))
-        TclText(value, 11.5f, TclColors.Text, FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -759,8 +486,10 @@ private fun StepTransition(step: Int, content: @Composable ColumnScope.() -> Uni
     val speed = LauncherPrefs.animSpeed
     val progress = remember { Animatable(1f) }
     val lastStep = remember { intArrayOf(step) }
+    val direction = remember { intArrayOf(1) }
     LaunchedEffect(step) {
         if (step == lastStep[0]) return@LaunchedEffect
+        direction[0] = if (step > lastStep[0]) 1 else -1
         lastStep[0] = step
         if (speed <= 0) {
             progress.snapTo(1f)
@@ -770,10 +499,23 @@ private fun StepTransition(step: Int, content: @Composable ColumnScope.() -> Uni
         progress.animateTo(1f, tween(animDuration(280, speed), easing = FluentOut3))
     }
     val density = LocalDensity.current.density
-    Column(Modifier.graphicsLayer {
-        alpha = progress.value
-        translationY = 14f * density * (1f - progress.value)
-    }, content = content)
+    val pickaxeActive by remember { derivedStateOf { progress.value < 0.999f } }
+    Box(Modifier.fillMaxWidth()) {
+        Column(Modifier.graphicsLayer {
+            val p = progress.value
+            alpha = p
+            translationX = direction[0] * 28f * density * (1f - p)
+            translationY = 14f * density * (1f - p)
+        }, content = content)
+        TclLoading(
+            size = 26.dp,
+            active = pickaxeActive,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 4.dp, end = 4.dp)
+                .graphicsLayer { alpha = 1f - progress.value }
+        )
+    }
 }
 
 @Composable
@@ -792,15 +534,6 @@ private fun PermissionStep(
     onNotification: () -> Unit,
     onBattery: () -> Unit
 ) {
-    SetupSection(Lang.translate("界面语言")) {
-        TclText("默认跟随系统语言；如果界面显示不正常，可在这里手动选择。",
-            10.5f,
-            TclColors.TextTertiary,
-            lineHeight = 15f
-        )
-        Spacer(Modifier.height(8.dp))
-        TclLanguageChips()
-    }
     SetupSection(Lang.translate("存储与后台")) {
         TclText("授权后，新实例会写入共享目录；未授权则退回应用私有目录，之后可在设置中更改。",
             11f,
@@ -862,65 +595,11 @@ private fun PermissionStep(
 }
 
 @Composable
-private fun RuntimeProgressCard(
-    message: String,
-    progress: Float,
-    active: Boolean,
-    ready: Boolean,
-    failed: Boolean
-) {
-    val accent = when {
-        failed -> TclColors.Red
-        ready -> TclColors.Green
-        else -> TclColors.Accent
-    }
-    SetupSection(Lang.translate("环境准备进度")) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                TclText(
-                    Lang.translate(message).ifBlank { Lang.translate("准备中") },
-                    12f,
-                    TclColors.Text,
-                    maxLines = 2,
-                    lineHeight = 17f
-                )
-                TclText(
-                    when {
-                        failed -> Lang.translate("安装失败，请查看下方错误")
-                        ready -> Lang.translate("已准备完成")
-                        active -> Lang.translate("正在解压并安装，请稍候")
-                        progress >= 0.999f -> Lang.translate("已完成")
-                        else -> Lang.translate("等待继续")
-                    },
-                    10f,
-                    if (failed) TclColors.RedDark else TclColors.TextTertiary,
-                    lineHeight = 14f
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            TclText(
-                "${(progress.coerceIn(0f, 1f) * 100).roundToInt()} %",
-                14f,
-                accent,
-                FontWeight.Bold,
-                maxLines = 1
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        TclProgress(progress, Modifier.fillMaxWidth())
-    }
-}
-
-@Composable
 private fun RuntimeStep(
     abi: String,
     nativeSupported: Boolean,
     javaMajor: Int,
-    renderer: Int,
-    installingJava: Int,
-    busy: Boolean,
     onSelectJava: (Int) -> Unit,
-    onSelectRenderer: (Int) -> Unit,
     onInstallJava: (Int) -> Unit
 ) {
     val context = LocalContext.current
@@ -975,47 +654,17 @@ private fun RuntimeStep(
                 )
                 Spacer(Modifier.width(6.dp))
                 TclButton(
-                    when {
-                        installingJava == major -> Lang.translate("安装中…")
-                        installed -> Lang.translate("重装")
-                        else -> Lang.translate("安装")
-                    },
+                    if (installed) Lang.translate("重装") else Lang.translate("安装"),
                     TclButtonType.Normal,
                     Modifier.height(26.dp),
-                    enabled = installingJava == 0 && !busy && supported
+                    enabled = supported
                 ) { onInstallJava(major) }
             }
             if (index != majors.lastIndex) DividerLine()
         }
     }
-    Spacer(Modifier.height(10.dp))
-    SetupSection(Lang.translate("图形后端")) {
-        RendererPolicy.GLOBAL_OPTIONS.forEach { option ->
-            val builtIn = RendererPolicy.isBuiltInAvailable(context, option)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 34.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TclRadio(renderer == option, RendererPolicy.globalLabel(option)) { onSelectRenderer(option) }
-                Spacer(Modifier.weight(1f))
-                TclText(
-                    if (builtIn) Lang.translate("内置可用") else Lang.translate("内置缺失"),
-                    9.5f,
-                    if (builtIn) TclColors.Green else TclColors.RedDark,
-                    maxLines = 1
-                )
-            }
-        }
-        TclText("MobileGlues 适用于 1.17 及以上；低版本会自动回退 GL4ES。",
-            10f,
-            TclColors.TextTertiary,
-            lineHeight = 15f
-        )
-    }
     Spacer(Modifier.height(8.dp))
-    TclText("忽略后仍可进入主界面，之后在「设置 → 运行环境」继续配置。",
+    TclText("点「继续」立刻回到首页，Java 会在任务悬浮球中后台下载，可随时取消。",
         10f,
         TclColors.TextTertiary,
         lineHeight = 15f

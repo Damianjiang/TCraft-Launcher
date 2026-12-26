@@ -88,7 +88,7 @@ object CrashReporter {
         }
         runCatching {
             File(logDir(context), "launcher.log").appendText(
-                "${stamp()}.000 [Crash] $STABLE_MARK\n"
+                "${stamp()}.000 [App] $STABLE_MARK\n"
             )
         }
     }
@@ -124,7 +124,7 @@ object CrashReporter {
         if (crash != null) return crash
         val pending = takePendingExit(context)
         if (pending != null) return pending
-        // Native signals and LMK kills never reach the uncaught exception handler.
+        // Native signals and LMK kills bypass the exception handler.
         return LaunchTrace.takeAbnormal(context)?.also { LaunchTrace.finishReport(context) }
     }
 
@@ -137,7 +137,7 @@ object CrashReporter {
         summarize(text) to text
     }.getOrNull()
 
-    // Only a launch that never reached the first frame is reported.
+    // Report only launches that never reached the first frame.
     private fun takePendingExit(context: Context): Pair<String, String>? = runCatching {
         val file = pendingFile(context)
         if (!file.isFile) return null

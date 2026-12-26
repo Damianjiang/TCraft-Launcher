@@ -3,6 +3,8 @@ package top.tcraft.launcher.ui.components
 import android.os.Environment
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,12 +27,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import top.tcraft.launcher.StorageAccess
 import top.tcraft.launcher.Lang
 import top.tcraft.launcher.ui.TclIcons
@@ -63,6 +64,7 @@ fun DirectoryPickerDialog(
     var newName by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var granted by remember { mutableStateOf(StorageAccess.hasStorage(context)) }
+    var pendingPick by remember { mutableStateOf<File?>(null) }
 
     val canWrite by produceState(initialValue = false, current, granted) {
         value = granted && withContext(Dispatchers.IO) {
@@ -83,27 +85,35 @@ fun DirectoryPickerDialog(
                 .orEmpty()
         }
     }
-    val up = runCatching {
-        current.canonicalPath != File(rootPath).canonicalPath && current.parentFile != null
-    }.getOrDefault(false)
+    val up by produceState(initialValue = false, current, rootPath) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                current.canonicalPath != File(rootPath).canonicalPath && current.parentFile != null
+            }.getOrDefault(false)
+        }
+    }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    TclDialogWindow(onDismiss = {
+        pendingPick?.let(onPick)
+        onDismiss()
+    }) {
+        val dismissDialog = LocalTclDialogDismiss.current
         Box(Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.Center) {
             Column(
                 Modifier
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
                     .heightIn(max = 560.dp)
+                    .tclDialogTransform(LocalTclDialogAnim.current)
+                    .shadow(20.dp, RoundedCornerShape(4.dp), ambientColor = TclColors.Text.copy(alpha = 0.32f), spotColor = TclColors.Text.copy(alpha = 0.32f))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .background(TclColors.DialogBg, RoundedCornerShape(4.dp))
                     .border(1.dp, TclColors.Line, RoundedCornerShape(4.dp))
                     .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TclText(Lang.translate(title), 14f, TclColors.Text, FontWeight.Bold, modifier = Modifier.weight(1f))
-                    TclIconButton(TclIcons.x, 26.dp, 13.dp, TclColors.TextSecondary, onClick = onDismiss)
+                    TclIconButton(TclIcons.x, 26.dp, 13.dp, TclColors.TextSecondary, onClick = dismissDialog)
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -208,11 +218,12 @@ fun DirectoryPickerDialog(
                         error = null
                     }
                     Spacer(Modifier.weight(1f))
-                    TclButton("取消", TclButtonType.Normal, Modifier.height(30.dp)) { onDismiss() }
-                    Spacer(Modifier.width(8.dp))
                     TclButton("选择此目录", TclButtonType.Highlight, Modifier.height(30.dp), enabled = canWrite) {
-                        onPick(current)
+                        pendingPick = current
+                        dismissDialog()
                     }
+                    Spacer(Modifier.width(8.dp))
+                    TclButton("取消", TclButtonType.Normal, Modifier.height(30.dp)) { dismissDialog() }
                 }
                 if (Environment.getExternalStorageState() != Environment.MEDIA_MOUNTED) {
                     Spacer(Modifier.height(5.dp))

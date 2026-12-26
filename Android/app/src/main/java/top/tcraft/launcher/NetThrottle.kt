@@ -2,6 +2,12 @@ package top.tcraft.launcher
 
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.RandomAccessFile
+
+class RandomAccessOutputStream(private val raf: RandomAccessFile) : OutputStream() {
+    override fun write(b: Int) = raf.write(b)
+    override fun write(b: ByteArray, off: Int, len: Int) = raf.write(b, off, len)
+}
 
 object NetThrottle {
     private val lock = Any()
@@ -50,15 +56,24 @@ object NetThrottle {
         }
     }
 
-    fun copy(input: InputStream, output: OutputStream, onBytes: ((Long) -> Unit)? = null): Long {
-        val buffer = ByteArray(64 * 1024)
+    // Single stream-copy primitive for every download path; onBytes reports each chunk.
+    fun copy(
+        input: InputStream,
+        output: OutputStream,
+        maxBytes: Long = Long.MAX_VALUE,
+        bufferSize: Int = 64 * 1024,
+        onBytes: (Long) -> Unit = {}
+    ): Long {
+        val buffer = ByteArray(bufferSize)
+        var remain = maxBytes
         var total = 0L
-        while (true) {
-            val count = input.read(buffer)
+        while (remain > 0L) {
+            val count = input.read(buffer, 0, minOf(buffer.size.toLong(), remain).toInt())
             if (count < 0) break
             output.write(buffer, 0, count)
             total += count
-            onBytes?.invoke(total)
+            remain -= count
+            onBytes(count.toLong())
             throttle(count)
         }
         return total

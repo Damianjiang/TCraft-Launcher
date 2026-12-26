@@ -215,10 +215,6 @@ object PortablePlugins {
         callback?.invoke()
     }
 
-    internal suspend fun discard(inspection: Inspection) = withContext(Dispatchers.IO) {
-        inspection.temp.delete()
-    }
-
     fun delete(context: Context, id: String) {
         File(rootDir(context), id).deleteRecursively()
         LauncherPrefs.setSetting("Plugin.$id.enabled", false)

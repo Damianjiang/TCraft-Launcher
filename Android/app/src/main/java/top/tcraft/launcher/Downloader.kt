@@ -74,11 +74,29 @@ object Downloader {
             } catch (e: Exception) {
                 lastError = e
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                // Keep the partial file: downloadFromSource() resumes from it when the next mirror is tried.
+                // Keep the partial file so the next mirror can resume.
             }
         }
         runCatching { part.delete() }
         throw lastError ?: IllegalStateException("下载失败")
+    }
+
+    // fetch + DownloadMonitor update in one call; use instead of hand-writing begin/finally.
+    suspend fun fetchMonitored(
+        url: String,
+        target: File,
+        expectedSha256: String? = null,
+        mirrors: List<String> = emptyList(),
+        isCancelled: () -> Boolean = { false },
+        timeoutMs: Int = 0,
+        onProgress: (Progress) -> Unit = {}
+    ) {
+        DownloadMonitor.tracked { id ->
+            fetch(url, target, expectedSha256, mirrors, isCancelled, timeoutMs) { p ->
+                DownloadMonitor.update(id, p.bytes, p.total, p.connections)
+                onProgress(p)
+            }
+        }
     }
 
     suspend fun fetchAll(
@@ -172,7 +190,7 @@ object Downloader {
         val resume = if (part.isFile) part.length() else 0L
         val useRange = probe.supportsRange && probe.total >= MIN_SEGMENT_BYTES
         if (useRange) {
-            // A cancelled segment run can leave holes, so its length cannot be trusted.
+            // Cancelled segments can leave holes; length is unreliable.
             runCatching { part.delete() }
             val links = segmentCount(probe.total)
             runCatching {
@@ -194,11 +212,7 @@ object Downloader {
     private fun finishPart(part: File, target: File, total: Long) {
         if (part.length() <= 0L) throw IllegalStateException("下载内容为空")
         if (total > 0L && part.length() != total) throw IllegalStateException("文件长度不一致")
-        if (target.exists()) target.delete()
-        if (!part.renameTo(target)) {
-            part.copyTo(target, overwrite = true)
-            part.delete()
-        }
+        part.commitTo(target)
     }
 
     private suspend fun downloadSegmented(
@@ -264,16 +278,10 @@ object Downloader {
                 RandomAccessFile(part, "rw").use { raf ->
                     raf.seek(from)
                     connection.inputStream.use { input ->
-                        val buffer = ByteArray(BUFFER_SIZE)
-                        while (remain > 0L) {
+                        remain -= NetThrottle.copy(input, RandomAccessOutputStream(raf), remain) { delta ->
                             checkCancelled(isCancelled)
-                            val count = input.read(buffer, 0, min(buffer.size.toLong(), remain).toInt())
-                            if (count < 0) break
-                            raf.write(buffer, 0, count)
-                            remain -= count
-                            written += count
-                            NetThrottle.throttle(count)
-                            onBytes(count.toLong())
+                            written += delta
+                            onBytes(delta)
                         }
                     }
                 }
@@ -323,15 +331,10 @@ object Downloader {
                 RandomAccessFile(part, "rw").use { raf ->
                     if (resume == 0L) raf.setLength(0L) else raf.seek(resume)
                     connection.inputStream.use { input ->
-                        val buffer = ByteArray(BUFFER_SIZE)
                         var reported = 0L
-                        while (true) {
+                        NetThrottle.copy(input, RandomAccessOutputStream(raf)) { count ->
                             checkCancelled(isCancelled)
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            raf.write(buffer, 0, count)
-                            NetThrottle.throttle(count)
-                            tracker.add(count.toLong())
+                            tracker.add(count)
                             reported += count
                             if (reported >= BUFFER_SIZE) {
                                 report(part.length(), probe.total, tracker, 1, lastReport, onProgress)
@@ -350,7 +353,7 @@ object Downloader {
                 connection = null
                 attempts++
                 if (attempts >= RETRY_PER_SOURCE) throw e
-                // Keep the bytes already on disk so the retry resumes instead of restarting.
+                // Keep downloaded bytes so retries resume.
                 resume = if (part.isFile) part.length() else 0L
                 runCatching { Thread.sleep(300L + attempts * 500L) }
             }

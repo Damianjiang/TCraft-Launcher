@@ -1,7 +1,6 @@
 package top.tcraft.launcher.ui.pages
 
 import android.app.Activity
-import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -27,9 +26,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -656,7 +659,7 @@ private fun UiSettings(showDialog: (TclDialog) -> Unit, onToast: (String, String
                 showDialog(TclDialog.FileBrowser("字体目录", top.tcraft.launcher.TclFonts.dir(context).absolutePath))
             }
         }
-        val fonts = top.tcraft.launcher.TclFonts.list(context)
+        val fonts = remember(refresh) { top.tcraft.launcher.TclFonts.list(context) }
         if (fonts.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
             var fontIndex by remember(fonts.size, refresh) {
@@ -951,21 +954,31 @@ private fun LaunchSettings(
     val ipItems = listOf("IPv4 优先", "Java 默认", "IPv6 优先")
     val rendererItems = RendererPolicy.GLOBAL_OPTIONS.map { RendererPolicy.globalLabel(it) }
 
-    val physicalMb = remember(context) {
-        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val info = ActivityManager.MemoryInfo()
-        manager.getMemoryInfo(info)
-        (info.totalMem / 1024L / 1024L).toInt().coerceAtLeast(1024)
-    }
-    val maxMemory = ((physicalMb / 512) * 512).coerceIn(4096, 32768)
+    val physicalMb = remember(context) { AutoRam.deviceTotalMb(context) }
+    // Reserve 800/1024MB for the system on big devices and cap at
+    // min(1024MB, total) on small or 32-bit ones; the 4096MB ceiling let a
+    // 2GB device pick -Xmx4096M. Cache it: getMemoryInfo() is a system call.
+    val maxMemory = remember(context) { AutoRam.maxSettingMb(context) }
     val isolation = LauncherPrefs.settingInt("LaunchIsolation", 4).coerceIn(0, 4)
     val visibilityValue = LauncherPrefs.settingInt("LaunchVisibility", 5)
     val visibilityIndex = visibilityValues.indexOf(visibilityValue).let { if (it < 0) 0 else it }
     val priority = LauncherPrefs.settingInt("LaunchPriority", 1).coerceIn(0, 4)
     val windowType = LauncherPrefs.settingInt("LaunchWindowType", 1).coerceIn(0, 4)
     val ramType = LauncherPrefs.settingInt("LaunchRamType", 0)
-    val ramMax = LauncherPrefs.settingInt("LaunchRamMax", 4096).coerceIn(512, maxMemory)
+    val autoMb = remember(context) { top.tcraft.launcher.AutoRam.recommendedMb(context) }
+    // Sync the stored value in both modes so the preview matches launch args;
+    // AutoRam.apply() writes the recommendation in auto mode and only clamps
+    // legacy values in custom mode.
+    LaunchedEffect(ramType, autoMb) {
+        AutoRam.apply(context)
+    }
+    val ramMax = LauncherPrefs.settingInt("LaunchRamMax", AutoRam.MIN_MB)
+        .coerceIn(AutoRam.MIN_MB, maxMemory)
     val ramMin = LauncherPrefs.settingInt("LaunchRamMin", 0).coerceIn(0, ramMax)
+    val customRam = ramType == 1
+    val shownMax = if (customRam) ramMax else autoMb.coerceIn(AutoRam.MIN_MB, maxMemory)
+    val shownMin = if (customRam) ramMin else 0
+    var ramOverrides by remember { mutableIntStateOf(top.tcraft.launcher.InstanceConfig.ramOverrides()) }
     val optimizeRam = LauncherPrefs.settingBool("LaunchOptimizeRam", true)
     val jvmArgs = LauncherPrefs.settingString("LaunchJvmArgs")
     val gameArgs = LauncherPrefs.settingString("LaunchGameArgs")
@@ -973,7 +986,7 @@ private fun LaunchSettings(
     val preWait = LauncherPrefs.settingBool("LaunchPreCommandWait", true)
     val javaPaths = javaRuntimePaths(context)
     val selectedJava = LauncherPrefs.settingString("LaunchJavaPath")
-    val gc = LauncherPrefs.settingInt("LaunchAdvanceGC", 4).coerceIn(0, 4)
+    val gc = LauncherPrefs.settingInt("LaunchAdvanceGC", 3).coerceIn(0, 4)
     val ipStack = LauncherPrefs.settingInt("LaunchIpStack", 1).coerceIn(0, 2)
     val classpathHead = LauncherPrefs.settingString("LaunchAdvanceClasspathHead")
     val lockMemory = LauncherPrefs.settingBool("LaunchAdvanceLockMemory", false)
@@ -1035,7 +1048,7 @@ private fun LaunchSettings(
         Row(verticalAlignment = Alignment.CenterVertically) {
             TclRadio(ramType == 0, "自动配置") {
                 LauncherPrefs.setSetting("LaunchRamType", 0)
-                LauncherPrefs.setSetting("LaunchRamMax", AutoRam.recommendedMb(context))
+                LauncherPrefs.setSetting("LaunchRamMax", autoMb)
                 LauncherPrefs.setSetting("LaunchRamMin", 0)
             }
             Spacer(Modifier.width(22.dp))
@@ -1044,23 +1057,37 @@ private fun LaunchSettings(
             }
         }
         Spacer(Modifier.height(4.dp))
-        SliderRow("最大内存", ramMax.toFloat(), 512f, maxMemory.toFloat(), " MB") { raw ->
-            val value = ((raw / 512f).roundToInt() * 512).coerceIn(512, maxMemory)
-            LauncherPrefs.setSetting("LaunchRamType", 1)
+        SliderRow("最大内存", shownMax.toFloat(), AutoRam.MIN_MB.toFloat(), maxMemory.toFloat(), " MB", enabled = customRam) { raw ->
+            val value = ((raw / 128f).roundToInt() * 128).coerceIn(AutoRam.MIN_MB, maxMemory)
             LauncherPrefs.setSetting("LaunchRamMax", value)
             if (ramMin > value) LauncherPrefs.setSetting("LaunchRamMin", value)
         }
-        SliderRow("初始内存", ramMin.toFloat(), 0f, ramMax.toFloat(), " MB") { raw ->
-            val value = ((raw / 256f).roundToInt() * 256).coerceIn(0, ramMax)
-            LauncherPrefs.setSetting("LaunchRamType", 1)
+        SliderRow("初始内存", shownMin.toFloat(), 0f, shownMax.toFloat(), " MB", enabled = customRam) { raw ->
+            val value = ((raw / 128f).roundToInt() * 128).coerceIn(0, shownMax)
             LauncherPrefs.setSetting("LaunchRamMin", value)
         }
         TclText(
-            "设备物理内存 ${physicalMb / 1024} GB。自动配置按设备内存约 40% 分配（当前 ${AutoRam.recommendedMb(context)} MB），不超过一半，避免游戏中途被系统回收；手动设置时初始内存可留为 0。",
+            "设备物理内存 ${physicalMb / 1024f} GB，可设置上限 ${maxMemory} MB（为系统预留内存）。自动配置按设备内存约 35% 与可用内存 45% 取较小值（当前 ${autoMb} MB）；自定义范围 ${AutoRam.MIN_MB}–${maxMemory} MB，初始内存可留为 0。",
             11.5f,
             TclColors.TextTertiary,
             lineHeight = 16f
         )
+        if (ramOverrides > 0) {
+            TclButton("清除实例内存覆盖", TclButtonType.Normal, Modifier.height(26.dp)) {
+                showDialog(
+                    TclDialog.Confirm(
+                        "清除实例内存覆盖",
+                        "将清除所有实例单独设置的最大/最小内存，之后一律使用这里的全局分配；其它实例设置不受影响。",
+                        "清除",
+                        true
+                    ) {
+                        val n = top.tcraft.launcher.InstanceConfig.clearRamOverrides()
+                        ramOverrides = top.tcraft.launcher.InstanceConfig.ramOverrides()
+                        onToast("已清除", "${n} 个实例改用全局内存设置")
+                    }
+                )
+            }
+        }
         TclCheckbox(optimizeRam, "启动游戏前进行内存优化") {
             LauncherPrefs.setSetting("LaunchOptimizeRam", it)
         }
@@ -1098,7 +1125,14 @@ private fun LaunchSettings(
                 LauncherPrefs.setSetting("LaunchJavaPath", if (index == 0) "" else javaPaths.getOrElse(index - 1) { "" })
             }
         }
-        ChoiceSetting("内存管理", null, gcItems, gc, showDialog = showDialog, width = 180.dp) {
+        ChoiceSetting(
+            "垃圾回收器",
+            "Java 8 运行时一律跟随 JVM 默认回收器，避免强制 G1GC 在初始化阶段失败",
+            gcItems,
+            gc,
+            showDialog = showDialog,
+            width = 180.dp
+        ) {
             LauncherPrefs.setSetting("LaunchAdvanceGC", it)
         }
         ChoiceSetting("IP 栈偏好", null, ipItems, ipStack, showDialog = showDialog, width = 130.dp) {
@@ -1172,7 +1206,8 @@ private fun LinkSettings(
             "自定义节点",
             "多个节点用英文逗号分隔",
             customPeer,
-            220.dp
+            220.dp,
+            enabled = peer == 4
         ) { LauncherPrefs.setSetting("LinkCustomPeer", it) }
         ChoiceSetting("节点", null, peerItems, peer, showDialog = showDialog, width = 190.dp) {
             LauncherPrefs.setSetting("LinkPeer", it)
@@ -1338,7 +1373,7 @@ private fun SystemSettings(
             }
         }
         TclCheckbox(
-            LauncherPrefs.settingBool("CheckUpdateOnStartup", true),
+            LauncherPrefs.settingBool("CheckUpdateOnStartup", false),
             "进入下载页时自动检查启动器更新"
         ) { LauncherPrefs.setSetting("CheckUpdateOnStartup", it) }
         TclCheckbox(
@@ -1427,7 +1462,8 @@ private fun RuntimeSettings(
     var advanced by remember { mutableStateOf(false) }
     var fixing by remember { mutableStateOf(false) }
     var fixMessage by remember { mutableStateOf("") }
-    val root = GamePaths.root(context)
+    val configuredRoot = LauncherPrefs.settingString("GameRoot")
+    val root = remember(context, configuredRoot) { GamePaths.root(context) }
     val selected = InstanceStore.selected
     val requiredMajor = selected?.let { GameLauncher.requiredJavaMajor(context, it) } ?: 21
     val nativeReady = NativeGameLauncher.isSupported(context)
@@ -2034,7 +2070,7 @@ private fun NodeChoiceRow(
 private fun JavaVersionRow(major: Int, showDialog: (TclDialog) -> Unit, onChanged: () -> Unit) {
     val context = LocalContext.current
     val java = JreManager.javaPath(context, major)
-    // Bin/java alone means a half-extracted runtime.
+    // bin/java alone means a half-extracted runtime.
     val installed = JreManager.isComplete(java)
     val broken = java.isFile && !installed
     val task = InstallManager.javaTask(major)
@@ -2137,7 +2173,7 @@ private fun LogSettings(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    val scrollState = rememberScrollState()
+    val listState = rememberLazyListState()
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain")
     ) { uri ->
@@ -2154,15 +2190,14 @@ private fun LogSettings(
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(visible) {
+        if (!visible) return@LaunchedEffect
         while (isActive) {
-            if (visible) {
-                val snapshot = withContext(Dispatchers.IO) {
-                    AppLog.readTail() to DownloadMonitor.formatBytes(AppLog.sizeBytes())
-                }
-                raw = snapshot.first
-                rawSizeLabel = snapshot.second
+            val snapshot = withContext(Dispatchers.IO) {
+                AppLog.readTail() to DownloadMonitor.formatBytes(AppLog.sizeBytes())
             }
+            if (snapshot.first != raw) raw = snapshot.first
+            if (snapshot.second != rawSizeLabel) rawSizeLabel = snapshot.second
             delay(1000)
         }
     }
@@ -2173,14 +2208,14 @@ private fun LogSettings(
             val lines = text.lineSequence().toList()
             Triple(text, lines.size, lines.takeLast(600))
         }
-        filteredText = result.first
-        lineCount = result.second
-        visibleLines = result.third
+        if (result.first != filteredText) filteredText = result.first
+        if (result.second != lineCount) lineCount = result.second
+        if (result.third != visibleLines) visibleLines = result.third
     }
 
     LaunchedEffect(visibleLines, autoScroll) {
-        if (autoScroll && scrollState.maxValue > 0) {
-            scrollState.animateScrollTo(scrollState.maxValue)
+        if (autoScroll && visibleLines.isNotEmpty()) {
+            listState.animateScrollToItem(visibleLines.lastIndex)
         }
     }
 
@@ -2227,24 +2262,29 @@ private fun LogSettings(
             }
         } else {
             SelectionContainer {
-                Column(
+                val logNormal = remember(TclColors.TextSecondary) {
+                    TextStyle(fontSize = 8.5.sp, color = TclColors.TextSecondary, fontFamily = FontFamily.Monospace)
+                }
+                val logError = remember(TclColors.Red) {
+                    TextStyle(fontSize = 8.5.sp, color = TclColors.Red, fontFamily = FontFamily.Monospace)
+                }
+                val logWarn = remember(TclColors.Orange) {
+                    TextStyle(fontSize = 8.5.sp, color = TclColors.Orange, fontFamily = FontFamily.Monospace)
+                }
+                LazyColumn(
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 180.dp, max = 360.dp)
-                        .verticalScroll(scrollState)
+                        .heightIn(min = 180.dp, max = 360.dp),
+                    state = listState
                 ) {
-                    visibleLines.forEach { line ->
+                    items(visibleLines) { line ->
                         Text(
                             text = Lang.translate(line),
-                            style = TextStyle(
-                                fontSize = 8.5.sp,
-                                color = when {
-                                    line.contains("ERROR", true) || line.contains("失败") -> TclColors.Red
-                                    line.contains("WARN", true) -> TclColors.Orange
-                                    else -> TclColors.TextSecondary
-                                },
-                                fontFamily = FontFamily.Monospace
-                            ),
+                            style = when {
+                                line.contains("ERROR", true) || line.contains("失败") -> logError
+                                line.contains("WARN", true) -> logWarn
+                                else -> logNormal
+                            },
                             softWrap = wrap,
                             maxLines = if (wrap) Int.MAX_VALUE else 1,
                             overflow = TextOverflow.Clip,
@@ -2315,7 +2355,7 @@ private fun CacheSettings(onToast: (String, String) -> Unit) {
         SizeBar("日志文件", sizeLabel(logSize), log.toFloat() / maxSize)
         Spacer(Modifier.height(4.dp))
         TclText(
-            "应用缓存包含远程图标、版本清单、皮肤图片、下载临时包与解压临时目录。",
+            "应用缓存包含远程图标、版本清单、下载的临时文件与安装器；不会删除账户、皮肤、背景与游戏数据。",
             11f,
             TclColors.TextTertiary,
             lineHeight = 15f
@@ -2323,7 +2363,7 @@ private fun CacheSettings(onToast: (String, String) -> Unit) {
     }
     Spacer(Modifier.height(12.dp))
     GlassCard(title = "清理") {
-        SettingRow("应用缓存", "远程图标、版本清单、皮肤图片与下载临时文件") {
+        SettingRow("应用缓存", "远程图标、版本清单、临时文件与已下载安装器") {
             TclButton("清理", TclButtonType.Normal, Modifier.height(25.dp)) {
                 scope.launch {
                     val freed = withContext(Dispatchers.IO) { MiscService.clearCache(context) }
@@ -2356,7 +2396,8 @@ private fun CacheSettings(onToast: (String, String) -> Unit) {
         TclButton("清理全部缓存", TclButtonType.Red) {
             scope.launch {
                 val freed = withContext(Dispatchers.IO) {
-                    MiscService.clearCache(context) + MiscService.clearCodeCache(context)
+                    MiscService.clearCache(context) + MiscService.clearCodeCache(context) +
+                        AppLog.sizeBytes().also { AppLog.clear() }
                 }
                 refresh += 1
                 onToast("已清理全部缓存", DownloadMonitor.formatBytes(freed))
@@ -2367,6 +2408,8 @@ private fun CacheSettings(onToast: (String, String) -> Unit) {
     GlassCard(title = "缓存路径") {
         KVRow("应用缓存", context.cacheDir.absolutePath, 72.dp)
         KVRow("外部缓存", context.externalCacheDir?.absolutePath ?: "未挂载", 72.dp)
+        KVRow("下载缓存", context.getExternalFilesDir("Download")?.absolutePath
+            ?: File(context.filesDir, "downloadCache").absolutePath, 72.dp)
         TclText("账户、偏好与实例数据不在清理范围内。", 11.5f, TclColors.TextTertiary)
     }
 }
@@ -2722,7 +2765,7 @@ fun HiddenFeatureCard(showDialog: (TclDialog) -> Unit, onToast: (String, String)
     )
 
     fun togglePage(label: String, key: String, willHide: Boolean) {
-        // Keep at least one main tab reachable.
+        // At least one main tab must stay reachable.
         if (willHide) {
             val visible = pageDefs.count { def ->
                 val hiddenNow = def.second == key && willHide ||
@@ -2810,10 +2853,11 @@ private fun TextSetting(
     description: String?,
     value: String,
     width: Dp,
+    enabled: Boolean = true,
     onChange: (String) -> Unit
 ) {
     SettingRow(title, description) {
-        PlainField(value, Modifier.width(width), onChange)
+        PlainField(value, Modifier.width(width), enabled, onChange)
     }
 }
 
@@ -2854,6 +2898,7 @@ private fun SettingArea(
 private fun PlainField(
     value: String,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onChange: (String) -> Unit = {}
 ) {
     var text by remember(value) { mutableStateOf(value) }
@@ -2863,7 +2908,8 @@ private fun PlainField(
             .clip(RoundedCornerShape(3.dp))
             .background(TclColors.fieldBg)
             .border(1.dp, TclColors.AccentPale, RoundedCornerShape(3.dp))
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 8.dp)
+            .alpha(if (enabled) 1f else 0.45f),
         contentAlignment = Alignment.CenterStart
     ) {
         BasicTextField(
@@ -2873,6 +2919,7 @@ private fun PlainField(
                 onChange(it)
             },
             singleLine = true,
+            enabled = enabled,
             textStyle = TextStyle(fontSize = 12.5.sp, color = TclColors.Text),
             cursorBrush = SolidColor(TclColors.Accent),
             modifier = Modifier.fillMaxWidth()
@@ -2935,16 +2982,19 @@ private suspend fun pingAll(targets: Map<String, String>): Map<String, Long?> = 
 private fun ping(url: String): Long? {
     return runCatching {
         val connection = top.tcraft.launcher.NetworkSettings.connection(URL(url))
-        connection.requestMethod = "GET"
-        connection.connectTimeout = top.tcraft.launcher.NetworkSettings.timeoutMs().coerceAtMost(5000)
-        connection.readTimeout = top.tcraft.launcher.NetworkSettings.timeoutMs().coerceAtMost(5000)
-        connection.instanceFollowRedirects = true
-        connection.setRequestProperty("User-Agent", "TCraft-Launcher-Android")
-        val started = System.nanoTime()
-        val code = connection.responseCode
-        val elapsed = (System.nanoTime() - started) / 1_000_000L
-        connection.disconnect()
-        if (code in 100..599) elapsed else null
+        try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = top.tcraft.launcher.NetworkSettings.timeoutMs().coerceAtMost(5000)
+            connection.readTimeout = top.tcraft.launcher.NetworkSettings.timeoutMs().coerceAtMost(5000)
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty("User-Agent", "TCraft-Launcher-Android")
+            val started = System.nanoTime()
+            val code = connection.responseCode
+            val elapsed = (System.nanoTime() - started) / 1_000_000L
+            if (code in 100..599) elapsed else null
+        } finally {
+            connection.disconnect()
+        }
     }.getOrNull()
 }
 

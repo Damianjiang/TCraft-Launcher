@@ -23,20 +23,22 @@ object InstanceConfig {
         if (::sp.isInitialized) sp.edit().putString(name, json.toString()).apply()
     }
 
+    // 256MB floor; the device-aware ceiling is applied at launch by
+    // AutoRam.clampMb(context, ...), including stale stored overrides.
     fun ram(name: String): Int = read(name)
-        .optInt("ram", LauncherPrefs.settingInt("LaunchRamMax", 4096))
-        .coerceIn(512, 32768)
+        .optInt("ram", LauncherPrefs.settingInt("LaunchRamMax", AutoRam.MIN_MB))
+        .coerceAtLeast(AutoRam.MIN_MB)
 
     fun setRam(name: String, value: Int) {
-        write(name, read(name).put("ram", value.coerceIn(512, 32768)))
+        write(name, read(name).put("ram", value.coerceAtLeast(AutoRam.MIN_MB)))
     }
 
     fun minRam(name: String): Int = read(name)
         .optInt("minRam", LauncherPrefs.settingInt("LaunchRamMin", 0))
-        .coerceIn(0, 32768)
+        .coerceAtLeast(0)
 
     fun setMinRam(name: String, value: Int) {
-        write(name, read(name).put("minRam", value.coerceIn(0, 32768)))
+        write(name, read(name).put("minRam", value.coerceAtLeast(0)))
     }
 
     fun fullscreen(name: String): Boolean =
@@ -183,5 +185,32 @@ object InstanceConfig {
 
     fun remove(name: String) {
         if (::sp.isInitialized) sp.edit().remove(name).apply()
+    }
+
+    // Instances with an explicit ram/minRam override ignore the global memory setting.
+    fun ramOverrides(): Int = runCatching {
+        if (!::sp.isInitialized) return 0
+        sp.all.keys.count { name ->
+            val json = JSONObject(sp.getString(name, "{}") ?: "{}")
+            json.has("ram") || json.has("minRam")
+        }
+    }.getOrDefault(0)
+
+    fun clearRamOverrides(): Int {
+        if (!::sp.isInitialized) return 0
+        val names = sp.all.keys.toList()
+        val editor = sp.edit()
+        var cleared = 0
+        names.forEach { name ->
+            val json = runCatching { JSONObject(sp.getString(name, "{}") ?: "{}") }.getOrDefault(JSONObject())
+            if (json.has("ram") || json.has("minRam")) {
+                json.remove("ram")
+                json.remove("minRam")
+                if (json.length() == 0) editor.remove(name) else editor.putString(name, json.toString())
+                cleared++
+            }
+        }
+        editor.apply()
+        return cleared
     }
 }

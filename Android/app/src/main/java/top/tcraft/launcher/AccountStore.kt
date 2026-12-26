@@ -19,6 +19,7 @@ object AccountStore {
         private set
 
     private var prefs: SharedPreferences? = null
+    private var legacySkinMigrated = false
 
     val current: AccountItem?
         get() = accounts.getOrNull(selected)
@@ -44,7 +45,9 @@ object AccountStore {
             online = false,
             userType = "offline",
             uuid = offlineUuid(clean),
-            skin = "Steve"
+            // Blank means "default": the model (Steve/Alex) is derived from the
+            // player name/uuid at render time instead of being frozen to Steve.
+            skin = ""
         )
         selected = accounts.lastIndex
         persist()
@@ -175,6 +178,7 @@ object AccountStore {
     }
 
     private fun load() {
+        legacySkinMigrated = false
         val raw = prefs?.getString("AccountsJson", null) ?: return
         val parsed = runCatching {
             val array = JSONArray(raw)
@@ -182,6 +186,14 @@ object AccountStore {
             for (i in 0 until array.length()) {
                 val item = array.getJSONObject(i)
                 val storedType = item.optString("userType", "offline")
+                // Older builds hardcoded "Steve" at creation, freezing the model.
+                // Treat that stored value as "default" so the name decides again.
+                val storedSkin = item.optString("skin")
+                val migratedSkin = if (storedType == "offline" &&
+                    (storedSkin == "Steve" || storedSkin == "Steve.png")
+                ) "" else storedSkin
+                val migrated = migratedSkin != storedSkin
+                if (migrated) legacySkinMigrated = true
                 list.add(
                     AccountItem(
                         name = item.optString("name"),
@@ -194,7 +206,7 @@ object AccountStore {
                         clientToken = item.optString("clientToken"),
                         refreshToken = item.optString("refreshToken"),
                         xuid = item.optString("xuid"),
-                        skin = item.optString("skin")
+                        skin = migratedSkin
                     )
                 )
             }
@@ -209,6 +221,10 @@ object AccountStore {
         if (list.isNotEmpty()) {
             accounts = list
             selected = (prefs?.getInt("SelectedAccount", 0) ?: 0).coerceIn(0, list.lastIndex)
+            if (legacySkinMigrated) {
+                legacySkinMigrated = false
+                persist()
+            }
         }
     }
 

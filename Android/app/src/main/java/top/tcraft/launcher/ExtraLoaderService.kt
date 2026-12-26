@@ -19,7 +19,6 @@ object ExtraLoaderService {
         when (type) {
             "OptiFine" -> optifineVersions(mc).map { it.label }
             "Cleanroom" -> if (mc == "1.12.2") cleanroomVersions() else emptyList()
-            "LabyMod" -> listOf("production", "snapshot")
             else -> emptyList()
         }
     }
@@ -37,11 +36,6 @@ object ExtraLoaderService {
                 label,
                 "cleanroom-$label-installer.jar",
                 "https://github.com/CleanroomMC/Cleanroom/releases/download/$label/cleanroom-$label-installer.jar"
-            )
-            "LabyMod" -> ExtraInstaller(
-                label,
-                "LabyMod4${if (label == "snapshot") "Snapshot" else "Production"}Installer.jar",
-                "https://releases.labymod.net/api/v1/installer/$label/java"
             )
             else -> throw IllegalStateException("未知安装器：$type")
         }

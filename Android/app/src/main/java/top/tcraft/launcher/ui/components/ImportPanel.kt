@@ -142,7 +142,6 @@ fun ImportPanelHost() {
     val shown = current ?: lastState
     val visible = current != null
 
-    // Swallow the system back gesture while an import task is running.
     BackHandler(enabled = ImportUI.busy) { }
 
     AnimatedVisibility(
@@ -321,15 +320,6 @@ private fun ImportProgressBar(fraction: Float?, finished: Boolean, failed: Boole
     } else {
         Brush.horizontalGradient(listOf(TclColors.AccentLight, TclColors.Accent))
     }
-    val transition = rememberInfiniteTransition(label = "importIndeterminate")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1100, easing = LinearEasing)
-        ),
-        label = "importPhase"
-    )
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
@@ -344,6 +334,7 @@ private fun ImportProgressBar(fraction: Float?, finished: Boolean, failed: Boole
                     .background(brush)
             )
         } else {
+            val phase = importIndeterminatePhase()
             val segment = 92.dp
             Box(
                 Modifier
@@ -354,4 +345,18 @@ private fun ImportProgressBar(fraction: Float?, finished: Boolean, failed: Boole
             )
         }
     }
+}
+
+@Composable
+private fun importIndeterminatePhase(): Float {
+    val transition = rememberInfiniteTransition(label = "importIndeterminate")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1100, easing = LinearEasing)
+        ),
+        label = "importPhase"
+    )
+    return phase
 }

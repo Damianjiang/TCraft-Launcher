@@ -316,7 +316,7 @@ object TerracottaController {
         runCatching { ContextCompat.startForegroundService(context, intent) }
     }
 
-    // Close a pending native VPN request so the callback thread does not spin until the 30s timeout.
+    // Close pending VPN requests so callbacks do not spin.
     private fun rejectPendingRequest() {
         runCatching {
             TerracottaAndroidAPI.getPendingVpnServiceRequest().reject()

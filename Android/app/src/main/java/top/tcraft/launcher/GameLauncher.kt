@@ -1,17 +1,21 @@
 package top.tcraft.launcher
 
 import android.content.Context
+import top.tcraft.launcher.ui.components.RemoteIcons
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 object GameLauncher {
     const val EXTRA_GAME_EXIT = "game_exit"
 
     private val launchLock = Any()
+    private val launching = AtomicBoolean(false)
+    val isLaunching: Boolean get() = launching.get()
 
     @Volatile
     var runningInstance: String? = null
@@ -116,60 +120,75 @@ object GameLauncher {
         onProgress: (String) -> Unit = {},
         onResult: (String?, String) -> Unit
     ) {
+        if (GameRunState.isRunning(context.applicationContext)) return
+        if (!launching.compareAndSet(false, true)) return
+        val finishResult: (String?, String) -> Unit = { error, log ->
+            launching.set(false)
+            onResult(error, log)
+        }
         Thread {
-            val appContext = context.applicationContext
-            val root = File(instance.gameDir)
-            val major = requiredJavaMajor(appContext, instance)
-            val account = AccountStore.current
-            if (account != null && account.online) {
-                val index = AccountStore.selected
-                val refreshed = runCatching { runBlocking { AuthService.refreshAccount(account) } }
-                if (refreshed.isFailure) {
-                    val reason = when (account.userType) {
-                        "microsoft" -> "微软登录状态已失效"
-                        "legacy" -> "外置登录已失效"
-                        "nide" -> "统一通行证登录已失效"
-                        else -> "在线账户登录状态已失效"
+            try {
+                val appContext = context.applicationContext
+                val root = File(instance.gameDir)
+                val major = requiredJavaMajor(appContext, instance)
+                val account = AccountStore.current
+                if (account != null && account.online) {
+                    val index = AccountStore.selected
+                    val refreshed = runCatching { runBlocking { AuthService.refreshAccount(account) } }
+                    if (refreshed.isFailure) {
+                        val reason = when (account.userType) {
+                            "microsoft" -> "微软登录状态已失效"
+                            "legacy" -> "外置登录已失效"
+                            "nide" -> "统一通行证登录已失效"
+                            else -> "在线账户登录状态已失效"
+                        }
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            finishResult(
+                                "$reason：${refreshed.exceptionOrNull()?.message ?: "请重新登录"}",
+                                ""
+                            )
+                        }
+                        return@Thread
                     }
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        onResult(
-                            "$reason：${refreshed.exceptionOrNull()?.message ?: "请重新登录"}",
-                            ""
-                        )
-                    }
-                    return@Thread
+                    AccountStore.replace(index, refreshed.getOrThrow())
                 }
-                AccountStore.replace(index, refreshed.getOrThrow())
-            }
-            runPreCommand(instance)
-            val manualPath = InstanceConfig.javaPath(instance.name).ifBlank {
-                LauncherPrefs.settingString("LaunchJavaPath")
-            }.trim()
-            val manual = File(manualPath)
-            if (manualPath.isNotBlank() && !JreManager.isComplete(manual)) {
-                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    onResult("指定的 Java 路径不可用或文件不完整：$manualPath", "")
-                }
-            } else {
-                val ready = (manualPath.isNotBlank() && manual.isFile) || ensureJavaForLaunch(appContext, major)
-                if (!ready) {
+                runPreCommand(instance)
+                val manualPath = InstanceConfig.javaPath(instance.name).ifBlank {
+                    LauncherPrefs.settingString("LaunchJavaPath")
+                }.trim()
+                val manual = File(manualPath)
+                if (manualPath.isNotBlank() && !JreManager.isComplete(manual)) {
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        onResult("Java $major 还没下载好，请到设置 → Java 重新下载", "")
+                        finishResult("指定的 Java 路径不可用或文件不完整：$manualPath", "")
                     }
                 } else {
-                    launchInternal(appContext, instance, major, extraArgs, { error, log ->
+                    val ready = (manualPath.isNotBlank() && manual.isFile) || ensureJavaForLaunch(appContext, major)
+                    if (!ready) {
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
-                            onResult(error, log)
+                            finishResult("Java $major 还没下载好，请到设置 → Java 重新下载", "")
                         }
-                    }) { text ->
-                        android.os.Handler(android.os.Looper.getMainLooper()).post { onProgress(text) }
+                    } else {
+                        launchInternal(appContext, instance, major, extraArgs, { error, log ->
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                finishResult(error, log)
+                            }
+                        }) { text ->
+                            android.os.Handler(android.os.Looper.getMainLooper()).post { onProgress(text) }
+                        }
                     }
+                }
+            } catch (t: Throwable) {
+                launching.set(false)
+                AppLog.log("GameLauncher", "启动线程异常：${t.javaClass.simpleName} ${t.message ?: ""}")
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    finishResult("启动失败：${t.message ?: t.javaClass.simpleName}", "")
                 }
             }
         }.apply { isDaemon = true; name = "tcl-runtime" }.start()
     }
 
     private fun ensureJavaForLaunch(context: Context, major: Int): Boolean {
+        JreManager.ensurePostProcessing(context, major)
         if (JreManager.installed(context, major)) return true
         InstallManager.startJava(context, major)
         val deadline = System.currentTimeMillis() + 30L * 60L * 1000L
@@ -203,9 +222,13 @@ object GameLauncher {
         onResult: (String?, String) -> Unit,
         onProgress: (String) -> Unit
     ) {
+        UpdateCenter.suspendForGame()
+        if (InstanceConfig.optimizeRam(instance.name)) RemoteIcons.clearMemory()
         val repairRoot = File(instance.gameDir)
         val repairJson = loadVersionWithInheritance(repairRoot, instance.version)
-        if (repairJson != null) {
+        if (repairJson != null &&
+            VersionRepository.repairRequired(repairRoot, instance.version, repairJson)
+        ) {
             runCatching {
                 runBlocking {
                     var notified = false
@@ -231,7 +254,8 @@ object GameLauncher {
                 GameRunState.clear(context)
             }
             if (runningInstance != null || GameRunState.isRunning(context)) {
-                onResult("已有游戏正在运行：${runningInstance ?: GameRunState.instanceName(context)}", "")
+                AppLog.log("GameLauncher", "忽略重复启动请求：${runningInstance ?: GameRunState.instanceName(context)}")
+                onResult(null, "")
                 return
             }
             if (GameRunState.marked(context)) GameRunState.clear(context)
@@ -345,8 +369,11 @@ object GameLauncher {
         )
 
         AutoRam.apply(context)
+        // Final clamp before -Xmx/-Xms is written; covers auto, custom,
+        // the 4096MB legacy default and any oversized instance override.
+        val ramMb = AutoRam.clampMb(context, InstanceConfig.ram(instance.name))
         val jvmArgs = ArrayList<String>()
-        jvmArgs.add("-Xmx${InstanceConfig.ram(instance.name)}M")
+        jvmArgs.add("-Xmx${ramMb}M")
         val lockMode = InstanceConfig.lockMemoryMode(instance.name)
         val lockMemory = when (lockMode) {
             1 -> true
@@ -354,9 +381,9 @@ object GameLauncher {
             else -> LauncherPrefs.settingBool("LaunchAdvanceLockMemory", false)
         }
         if (lockMemory) {
-            jvmArgs.add("-Xms${InstanceConfig.ram(instance.name)}M")
+            jvmArgs.add("-Xms${ramMb}M")
         } else {
-            val minimum = InstanceConfig.minRam(instance.name)
+            val minimum = InstanceConfig.minRam(instance.name).coerceAtMost(ramMb)
             if (minimum > 0) jvmArgs.add("-Xms${minimum}M")
         }
         jvmArgs.add("-Dfile.encoding=UTF-8")
@@ -384,7 +411,7 @@ object GameLauncher {
             }
         }
         val instanceGc = InstanceConfig.gcMode(instance.name)
-        when ((if (instanceGc >= 0) instanceGc else LauncherPrefs.settingInt("LaunchAdvanceGC", 4)).coerceIn(0, 4)) {
+        when ((if (instanceGc >= 0) instanceGc else LauncherPrefs.settingInt("LaunchAdvanceGC", 3)).coerceIn(0, 4)) {
             0 -> {
                 if (javaMajor >= 21) jvmArgs.add("-XX:+UseZGC")
                 else if (javaMajor >= 17) {
@@ -396,8 +423,11 @@ object GameLauncher {
                 jvmArgs.add("-XX:+UseZGC")
                 jvmArgs.add("-XX:+ZGenerational")
             }
-            2 -> jvmArgs.add("-XX:+UseG1GC")
-            4 -> {
+            // Java 8 always uses the VM default GC: forcing G1 on the bundled
+            // JRE8 can abort during VM creation with no JVM output. Custom flags
+            // supplied by the user are still honoured below.
+            2 -> if (actualJava > 8 || javaMajor > 8) jvmArgs.add("-XX:+UseG1GC")
+            4 -> if (actualJava > 8 || javaMajor > 8) {
                 jvmArgs.add("-XX:+UseG1GC")
                 jvmArgs.add("-XX:MaxGCPauseMillis=50")
             }
@@ -572,7 +602,7 @@ object GameLauncher {
             runningInstance = instance.name
             lastStatus = "游戏窗口已打开"
             InstanceStore.markPlayed(instance)
-            HistoryStore.add(instance, "启动游戏", "内存 ${InstanceConfig.ram(instance.name)} MB")
+            HistoryStore.add(instance, "启动游戏", "内存 ${ramMb} MB")
             onResult(null, logFile.absolutePath)
             return
         }
@@ -621,7 +651,7 @@ object GameLauncher {
             runningInstance = instance.name
             lastStatus = "游戏进程已启动"
             InstanceStore.markPlayed(instance)
-            HistoryStore.add(instance, "启动游戏", "内存 ${InstanceConfig.ram(instance.name)} MB")
+            HistoryStore.add(instance, "启动游戏", "内存 ${ramMb} MB")
             onResult(null, logFile.absolutePath)
         }.onFailure {
             runningInstance = null

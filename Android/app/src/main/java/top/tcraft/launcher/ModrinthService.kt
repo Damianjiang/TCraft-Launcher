@@ -364,7 +364,7 @@ object ModrinthService {
             ?.filter { it.isFile && it.name.endsWith(".jar") }.orEmpty()
         if (jars.isEmpty()) return@withContext emptyList()
         val hashToFile = LinkedHashMap<String, File>()
-        jars.forEach { jar -> runCatching { hashToFile[sha1(jar)] = jar } }
+        jars.forEach { jar -> runCatching { hashToFile[Digests.sha1(jar)] = jar } }
         if (hashToFile.isEmpty()) return@withContext emptyList()
         val hashes = JSONArray().apply { hashToFile.keys.forEach { put(it) } }
         val body = JSONObject()
@@ -418,11 +418,7 @@ object ModrinthService {
             runCatching { target.copyTo(File(backupDir, target.name), overwrite = true) }
         }
         pruneBackups(parent)
-        if (target.exists()) target.delete()
-        if (!temp.renameTo(target)) {
-            temp.copyTo(target, overwrite = true)
-            temp.delete()
-        }
+        temp.commitTo(target)
         if (target.absolutePath != update.file.absolutePath && update.file.isFile) {
             update.file.delete()
         }
@@ -454,7 +450,7 @@ object ModrinthService {
             ?.filter { it.isFile && it.name.endsWith(".zip", true) }.orEmpty()
         if (files.isEmpty()) return@withContext emptyList()
         val hashToFile = LinkedHashMap<String, File>()
-        files.forEach { file -> runCatching { hashToFile[sha1(file)] = file } }
+        files.forEach { file -> runCatching { hashToFile[Digests.sha1(file)] = file } }
         if (hashToFile.isEmpty()) return@withContext emptyList()
         val hashes = JSONArray().apply { hashToFile.keys.forEach { put(it) } }
         val current = JSONObject(post("$API/version_files", JSONObject().put("hashes", hashes).put("algorithm", "sha1")))
@@ -495,19 +491,6 @@ object ModrinthService {
         instance.loader.contains("Forge", true) -> "forge"
         instance.loader.contains("Quilt", true) -> "quilt"
         else -> null
-    }
-
-    private fun sha1(file: File): String {
-        val digest = java.security.MessageDigest.getInstance("SHA-1")
-        file.inputStream().buffered().use { input ->
-            val buffer = ByteArray(8192)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                digest.update(buffer, 0, count)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun post(url: String, body: JSONObject): String {
@@ -623,7 +606,7 @@ object ModrinthService {
                                 val target = File(base, path)
                                 target.parentFile?.mkdirs()
                                 onProgress("下载 $path", finished.get(), total)
-                                // Missing files deleted by the pack author are tolerable; the rest of the pack still installs.
+                                // Tolerate missing files deleted by the pack author.
                                 try {
                                     download(url, target)
                                 } catch (e: kotlinx.coroutines.CancellationException) {

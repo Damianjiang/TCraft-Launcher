@@ -51,8 +51,10 @@ object TclIcons {
     val package_plus = R.drawable.ic_package_plus
     val packageIcon = R.drawable.ic_package
     val palette = R.drawable.ic_palette
+    val pause = R.drawable.ic_pause
     val pencil = R.drawable.ic_pencil
     val play = R.drawable.ic_play
+    val plus = R.drawable.ic_plus
     val puzzle = R.drawable.ic_puzzle
     val refresh_cw = R.drawable.ic_refresh_cw
     val rotate_ccw = R.drawable.ic_rotate_ccw

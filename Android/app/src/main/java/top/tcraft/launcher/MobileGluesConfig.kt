@@ -89,10 +89,7 @@ object MobileGluesConfig {
                 output.write(content.toByteArray(Charsets.UTF_8))
                 output.fd.sync()
             }
-            if (!tmp.renameTo(file)) {
-                tmp.copyTo(file, overwrite = true)
-                tmp.delete()
-            }
+            tmp.commitTo(file)
         }
     }
 }

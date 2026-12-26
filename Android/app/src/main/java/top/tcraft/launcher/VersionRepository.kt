@@ -12,7 +12,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.URL
-import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -322,7 +321,7 @@ object VersionRepository {
                     libraryJobs.add(DownloadJob(url, File(librariesRoot, path), artifact.optString("sha1")))
                 }
             } else if (downloads?.optJSONObject("classifiers") == null) {
-                // 1.7 and earlier had only name/url, no downloads node.
+                // 1.7 and earlier have no downloads node.
                 val path = GamePaths.mavenPath(library.optString("name"))
                 val base = library.optString("url").trimEnd('/').ifBlank { "https://libraries.minecraft.net" }
                 if (path.isNotBlank() && base.isNotBlank()) {
@@ -557,6 +556,7 @@ object VersionRepository {
         for (i in 0 until libraries.length()) {
             val library = libraries.optJSONObject(i) ?: continue
             if (!rulesAllow(library.optJSONArray("rules"))) continue
+            if (library.has("clientreq") && !library.optBoolean("clientreq", true)) continue
             val name = library.optString("name")
             if (name.startsWith("org.lwjgl") || name.startsWith("net.java.jinput")) continue
             val downloads = library.optJSONObject("downloads")
@@ -607,6 +607,46 @@ object VersionRepository {
             onProgress("补全运行库 $done/$total")
         }
         jobs.size
+    }
+
+    private const val REPAIR_INTERVAL_MS = 24L * 60L * 60L * 1000L
+
+    private fun repairStamp(gameRoot: File): File = File(gameRoot, ".tcl-repair")
+
+    private fun repairFingerprint(gameRoot: File, versionId: String, merged: JSONObject): String =
+        buildString {
+            append(versionId)
+            var cursor = versionId
+            val chain = HashSet<String>()
+            while (cursor.isNotBlank() && chain.add(cursor)) {
+                val file = File(gameRoot, "versions/$cursor/$cursor.json")
+                append('/').append(file.length()).append(':').append(file.lastModified())
+                cursor = runCatching { JSONObject(file.readText()).optString("inheritsFrom") }
+                    .getOrNull().orEmpty()
+            }
+            val jarId = merged.optString("jar").ifBlank { versionId }
+            append('/').append(File(gameRoot, "versions/$jarId/$jarId.jar").length())
+            val indexId = merged.optJSONObject("assetIndex")?.optString("id", versionId).orEmpty()
+            if (indexId.isNotBlank()) {
+                val index = File(gameRoot, "assets/indexes/$indexId.json")
+                append('/').append(index.length()).append(':').append(index.lastModified())
+            }
+        }
+
+    private fun markRepaired(gameRoot: File, versionId: String, merged: JSONObject) {
+        runCatching {
+            repairStamp(gameRoot).writeText(
+                repairFingerprint(gameRoot, versionId, merged) + "|" + System.currentTimeMillis()
+            )
+        }
+    }
+
+    fun repairRequired(gameRoot: File, versionId: String, merged: JSONObject): Boolean {
+        val parts = runCatching { repairStamp(gameRoot).readText().trim() }.getOrDefault("").split("|")
+        if (parts.firstOrNull() != repairFingerprint(gameRoot, versionId, merged)) return true
+        val last = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+        if (System.currentTimeMillis() - last > REPAIR_INTERVAL_MS) return true
+        return collectMissingLibraries(gameRoot, merged).isNotEmpty()
     }
 
     suspend fun repairGameFiles(
@@ -682,7 +722,10 @@ object VersionRepository {
         }
 
         val pending = jobs.filter { !it.target.isFile || it.target.length() == 0L }
-        if (pending.isEmpty()) return@withContext 0
+        if (pending.isEmpty()) {
+            markRepaired(gameRoot, versionId, merged)
+            return@withContext 0
+        }
         onProgress("补全 ${pending.size} 个文件")
         downloadBatch(pending) { done, total ->
             onProgress("补全文件 $done/$total")
@@ -693,6 +736,7 @@ object VersionRepository {
             val indexJson = runCatching { JSONObject(indexFile.readText()) }.getOrNull()
             if (indexJson != null) buildVirtualAssets(gameRoot, indexJson)
         }
+        markRepaired(gameRoot, versionId, merged)
         pending.size
     }
 
@@ -821,7 +865,7 @@ object VersionRepository {
                         DownloadMonitor.update(monitorId, p.bytes, p.total, p.connections)
                         progress(p.bytes, p.total)
                     }
-                    if (sha1.isNotBlank() && !sha1.equals(sha1Of(target), ignoreCase = true)) {
+                    if (sha1.isNotBlank() && !sha1.equals(Digests.sha1(target), ignoreCase = true)) {
                         throw IllegalStateException("SHA-1 校验失败")
                     }
                     return
@@ -844,21 +888,9 @@ object VersionRepository {
     private fun cachedSha1(file: File): String {
         val key = "${file.absolutePath}|${file.length()}|${file.lastModified()}"
         synchronized(sha1Cache) { sha1Cache[key]?.let { return it } }
-        val hash = sha1Of(file)
+        val hash = Digests.sha1(file)
         synchronized(sha1Cache) { sha1Cache[key] = hash }
         return hash
     }
 
-    private fun sha1Of(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-1")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                digest.update(buffer, 0, count)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
-    }
 }

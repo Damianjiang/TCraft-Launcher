@@ -27,15 +27,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Deferred
-import top.tcraft.launcher.BuildConfig
 import top.tcraft.launcher.InstanceIcon
-import top.tcraft.launcher.LauncherPerformance
+import top.tcraft.launcher.BuildConfig
 import top.tcraft.launcher.NetworkSettings
+import top.tcraft.launcher.LauncherPerformance
 import top.tcraft.launcher.model.Instance
 import top.tcraft.launcher.ui.theme.TclColors
 import java.io.File
 import java.net.URL
-import java.security.MessageDigest
 import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
 
@@ -167,9 +166,7 @@ object RemoteIcons {
 
     private fun cacheFile(context: android.content.Context, url: String): File {
         val dir = File(context.cacheDir, "remote-icons").apply { mkdirs() }
-        val hash = MessageDigest.getInstance("SHA-1")
-            .digest(url.toByteArray())
-            .joinToString("") { "%02x".format(it) }
+        val hash = top.tcraft.launcher.Digests.of(url)
         return File(dir, hash)
     }
 

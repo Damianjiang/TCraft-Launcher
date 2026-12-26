@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.Path
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -33,19 +35,30 @@ import kotlinx.coroutines.withContext
 import top.tcraft.launcher.BuildConfig
 import top.tcraft.launcher.NetworkSettings
 import top.tcraft.launcher.Skins
+import top.tcraft.launcher.ui.theme.FluentOut3
 import java.net.URL
 import java.util.Collections
 import java.util.LinkedHashMap
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
 
-private const val SKIN_CACHE_MAX = 32
+private const val SKIN_CACHE_MAX = 12
 private val skinCache = Collections.synchronizedMap(LinkedHashMap<String, Bitmap>())
 private val capeCache = Collections.synchronizedMap(LinkedHashMap<String, Bitmap>())
+
+private fun prepareSkin(bitmap: Bitmap): Bitmap = when {
+    bitmap.width > 512 -> Bitmap.createScaledBitmap(bitmap, 512, 512 * bitmap.height / bitmap.width, false)
+    bitmap.width < 512 && 512 % bitmap.width == 0 -> {
+        val factor = 512 / bitmap.width
+        Bitmap.createScaledBitmap(bitmap, 512, bitmap.height * factor, false)
+    }
+    else -> bitmap
+}
 
 private fun putLimited(map: MutableMap<String, Bitmap>, key: String, value: Bitmap) {
     synchronized(map) {
@@ -77,8 +90,7 @@ private fun loadCape(uuid: String): Bitmap? {
             val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
             val decoded = connection.inputStream.use { BitmapFactory.decodeStream(it, null, options) } ?: return@runCatching null
             if (decoded.width < 64 || decoded.height < 32) null
-            else if (decoded.width > 512) Bitmap.createScaledBitmap(decoded, 512, 256, false)
-            else decoded
+            else prepareSkin(decoded)
         } finally {
             connection.disconnect()
         }
@@ -102,8 +114,7 @@ private fun loadSkin(uuid: String): Bitmap? {
             val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
             val decoded = connection.inputStream.use { BitmapFactory.decodeStream(it, null, options) } ?: return@runCatching null
             if (decoded.width < 64 || decoded.height < 32 || decoded.width % 32 != 0) null
-            else if (decoded.width > 512) Bitmap.createScaledBitmap(decoded, 512, 512 * decoded.height / decoded.width, false)
-            else decoded
+            else prepareSkin(decoded)
         } finally {
             connection.disconnect()
         }
@@ -117,8 +128,7 @@ private fun loadLocalSkin(path: String): Bitmap? {
     val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
     val decoded = runCatching { BitmapFactory.decodeFile(path, options) }.getOrNull() ?: return null
     val bitmap = if (decoded.width < 64 || decoded.height < 32 || decoded.width % 32 != 0) null
-    else if (decoded.width > 512) Bitmap.createScaledBitmap(decoded, 512, 512 * decoded.height / decoded.width, false)
-    else decoded
+    else prepareSkin(decoded)
     if (bitmap != null) putLimited(skinCache, path, bitmap)
     return bitmap
 }
@@ -144,7 +154,13 @@ private class ProjectedFace(
 )
 
 @Composable
-fun Skin3DView(uuid: String, modifier: Modifier = Modifier, skinFile: String? = null) {
+fun Skin3DView(
+    uuid: String,
+    modifier: Modifier = Modifier,
+    skinFile: String? = null,
+    animated: Boolean = true,
+    zoomTarget: Float = 1f
+) {
     val context = LocalContext.current
     val local = !skinFile.isNullOrBlank()
     val key = if (local) skinFile.orEmpty() else uuid.replace("-", "")
@@ -167,11 +183,15 @@ fun Skin3DView(uuid: String, modifier: Modifier = Modifier, skinFile: String? = 
     }
     var yaw by remember(key) { mutableFloatStateOf(22f) }
     var pitch by remember(key) { mutableFloatStateOf(6f) }
-    var zoom by remember(key) { mutableFloatStateOf(1f) }
+    val zoom = remember { Animatable(1f) }
     var tick by remember { mutableStateOf(0) }
 
-    LaunchedEffect(skin, key) {
-        if (skin == null) return@LaunchedEffect
+    LaunchedEffect(zoomTarget) {
+        zoom.animateTo(zoomTarget, tween(260, easing = FluentOut3))
+    }
+
+    LaunchedEffect(skin, key, animated) {
+        if (skin == null || !animated) return@LaunchedEffect
         while (isActive) {
             withFrameNanos { }
             yaw = (yaw + 0.35f) % 360f
@@ -193,9 +213,16 @@ fun Skin3DView(uuid: String, modifier: Modifier = Modifier, skinFile: String? = 
             val faces = remember(bitmap, cape) {
                 buildFaces(bitmap) + buildCapeFace(cape)
             }
-            val mesh = 4
-            val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+            val mesh = 6
+            val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { setFilterBitmap(false) } }
             val shadowPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+            val strokePaint = remember {
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1f
+                    color = android.graphics.Color.argb(46, 0, 0, 0)
+                }
+            }
             val path = remember { Path() }
             val verts = remember { FloatArray((mesh + 1) * (mesh + 1) * 2) }
             Canvas(
@@ -215,8 +242,9 @@ fun Skin3DView(uuid: String, modifier: Modifier = Modifier, skinFile: String? = 
                 val h = size.height
                 val originX = w / 2f
                 val originY = h / 2f + h * 0.02f
-                val focal = (w / 2f) / tan(22.5f * PI.toFloat() / 180f)
-                val dist = 40f / max(0.55f, zoom)
+                val base = min(w, h)
+                val focal = (base / 2f) / tan(22.5f * PI.toFloat() / 180f)
+                val dist = 48f / max(0.55f, zoom.value)
                 val rad = PI.toFloat() / 180f
                 val cp = cos(pitch * rad)
                 val sp = sin(pitch * rad)
@@ -287,6 +315,13 @@ fun Skin3DView(uuid: String, modifier: Modifier = Modifier, skinFile: String? = 
                             }
                         }
                         native.drawBitmapMesh(crop, mesh, mesh, verts, 0, null, 0, paint)
+                        path.reset()
+                        path.moveTo(pf.sx[0], pf.sy[0])
+                        path.lineTo(pf.sx[1], pf.sy[1])
+                        path.lineTo(pf.sx[2], pf.sy[2])
+                        path.lineTo(pf.sx[3], pf.sy[3])
+                        path.close()
+                        native.drawPath(path, strokePaint)
                         if (!f.overlay) {
                             val lx = -0.35f
                             val ly = -0.55f
@@ -295,12 +330,6 @@ fun Skin3DView(uuid: String, modifier: Modifier = Modifier, skinFile: String? = 
                             val lambert = max(0f, (f.nx * lx + f.ny * ly + f.nz * lz) / ln)
                             val shade = (1f - (0.52f + 0.48f * lambert)) * 0.55f
                             if (shade > 0.02f) {
-                                path.reset()
-                                path.moveTo(pf.sx[0], pf.sy[0])
-                                path.lineTo(pf.sx[1], pf.sy[1])
-                                path.lineTo(pf.sx[2], pf.sy[2])
-                                path.lineTo(pf.sx[3], pf.sy[3])
-                                path.close()
                                 shadowPaint.color = android.graphics.Color.argb((shade * 255).toInt(), 0, 0, 0)
                                 native.drawPath(path, shadowPaint)
                             }

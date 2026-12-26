@@ -200,6 +200,7 @@ fun HomePage(
                 ) {
                     LaunchButton(
                         instance = instance,
+                        busy = top.tcraft.launcher.ui.LaunchUiState.busy.value,
                         modifier = Modifier.weight(1f),
                         onClick = {
                             closeMenu()
@@ -297,7 +298,7 @@ fun HomePage(
 }
 
 @Composable
-private fun LaunchButton(instance: Instance?, modifier: Modifier, onClick: () -> Unit) {
+private fun LaunchButton(instance: Instance?, busy: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(8.dp)
@@ -312,13 +313,13 @@ private fun LaunchButton(instance: Instance?, modifier: Modifier, onClick: () ->
             .tclPress(pressed, 0.96f)
             .shadow(10.dp, shape, ambientColor = Color(0xFF1A2233).copy(alpha = 0.25f))
             .clip(shape)
-            .background(bg)
-            .clickNoRipple(onClick),
+            .background(if (busy) bg.copy(alpha = 0.65f) else bg)
+            .clickNoRipple({ if (!busy) onClick() }),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             TclText(
-                if (instance != null) "启动游戏" else "下载游戏",
+                if (busy) "正在启动游戏" else if (instance != null) "启动游戏" else "下载游戏",
                 15f,
                 Color.White,
                 FontWeight.SemiBold,

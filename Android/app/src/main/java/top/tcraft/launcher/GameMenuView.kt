@@ -575,7 +575,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         })
     }
 
-    // Multiplayer appears only after the launcher-side feature gate is enabled.
+    // Multiplayer requires the launcher-side feature gate.
     private fun buildLinkTab() {
         content.addView(sectionLabel(categoryNames[6]))
         if (!LinkFeature.enabled(context)) {
@@ -838,7 +838,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         }
     }
 
-    // Commit() keeps settings on disk before the game process is killed.
+    // commit() must be synchronous; :game can die at any time.
     private fun putSetting(key: String, value: Any) {
         LauncherPrefs.setSetting(key, value, sync = true)
         notifySetting(key)
@@ -1037,7 +1037,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
                 drawerDragStartX = event.x
                 drawerDragStartY = event.y
                 drawerDragging = false
-                // Consume DOWN so MOVE/UP are delivered to this listener.
+                // Consume DOWN or MOVE/UP are lost.
                 view.onTouchEvent(event)
                 return true
             }
@@ -1115,7 +1115,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
             }
             MotionEvent.ACTION_UP -> {
                 if (dragging) {
-                    // Store as a screen ratio so rotation or a different device cannot put the ball off screen.
+                    // Ratios keep the ball on screen after rotation.
                     prefs.edit()
                         .putFloat("ball_rx", if (width > 0) ballX / width else 0.8f)
                         .putFloat("ball_ry", if (height > 0) ballY / height else 0.28f)
@@ -1153,7 +1153,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
                     .apply()
             }
         }
-        // OnSizeChanged runs before children are laid out, so width/height may be 0.
+        // Size callbacks can arrive before layout.
         val bw = if (ball.width > 0) ball.width else if (ballMini) dp(32) else ballSize
         val bh = if (ball.height > 0) ball.height else bw
         ballX = ballX.coerceIn(0f, (w - bw).toFloat())

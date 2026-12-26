@@ -11,7 +11,7 @@ object LinkFeature {
     }.getOrDefault(false)
 
     fun setEnabled(context: Context, value: Boolean) {
-        // Commit synchronously: the game process reads this file directly.
+        // commit() is required; :game reads this file directly.
         runCatching {
             context.getSharedPreferences("tcl_launcher", Context.MODE_PRIVATE)
                 .edit().putBoolean(KEY, value).commit()

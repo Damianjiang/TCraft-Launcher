@@ -1,20 +1,13 @@
 package top.tcraft.launcher.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -33,28 +26,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import top.tcraft.launcher.BuildConfig
 import top.tcraft.launcher.DownloadMonitor
 import top.tcraft.launcher.Lang
-import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.MiscService
 import top.tcraft.launcher.UpdateCenter
 import top.tcraft.launcher.ui.components.TclButton
 import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclProgress
 import top.tcraft.launcher.ui.components.TclText
-import top.tcraft.launcher.ui.theme.BackOut2
-import top.tcraft.launcher.ui.theme.FluentIn2
-import top.tcraft.launcher.ui.theme.FluentOut2
-import top.tcraft.launcher.ui.theme.FluentOut3
 import top.tcraft.launcher.ui.theme.TclColors
-import top.tcraft.launcher.ui.theme.animDuration
+import top.tcraft.launcher.ui.components.TclDialogOverlay
+import top.tcraft.launcher.ui.components.rememberTclDialogAnim
+import top.tcraft.launcher.ui.components.tclDialogTransform
 
 @Composable
 fun UpdateDialogHost() {
@@ -71,73 +58,14 @@ fun UpdateDialogHost() {
         }
     }
 
-    val mask = remember { Animatable(0f) }
-    val cardAlpha = remember { Animatable(0f) }
-    val cardY = remember { Animatable(40f) }
-    val cardRotate = remember { Animatable(-4f) }
+    val anim = rememberTclDialogAnim()
 
     LaunchedEffect(visible) {
         if (visible) {
             alive = true
-            launch {
-                mask.animateTo(
-                    0.353f,
-                    tween(animDuration(200, LauncherPrefs.animSpeed), easing = LinearEasing)
-                )
-            }
-            cardAlpha.snapTo(0f)
-            cardY.snapTo(40f)
-            cardRotate.snapTo(-4f)
-            delay(animDuration(60, LauncherPrefs.animSpeed).toLong())
-            launch {
-                cardAlpha.animateTo(
-                    1f,
-                    tween(animDuration(120, LauncherPrefs.animSpeed), easing = LinearEasing)
-                )
-            }
-            launch {
-                cardY.animateTo(
-                    0f,
-                    tween(animDuration(300, LauncherPrefs.animSpeed), easing = BackOut2)
-                )
-            }
-            launch {
-                cardRotate.animateTo(
-                    0f,
-                    tween(animDuration(300, LauncherPrefs.animSpeed), easing = FluentOut2)
-                )
-            }
+            anim.enter()
         } else if (alive) {
-            delay(animDuration(20, LauncherPrefs.animSpeed).toLong())
-            launch {
-                cardAlpha.animateTo(
-                    0f,
-                    tween(animDuration(80, LauncherPrefs.animSpeed), easing = LinearEasing)
-                )
-            }
-            launch {
-                cardY.animateTo(
-                    20f,
-                    tween(animDuration(150, LauncherPrefs.animSpeed), easing = FluentOut3)
-                )
-            }
-            launch {
-                cardRotate.animateTo(
-                    6f,
-                    tween(animDuration(150, LauncherPrefs.animSpeed), easing = FluentIn2)
-                )
-            }
-            launch {
-                mask.animateTo(
-                    0f,
-                    tween(
-                        animDuration(200, LauncherPrefs.animSpeed),
-                        delayMillis = animDuration(30, LauncherPrefs.animSpeed),
-                        easing = LinearEasing
-                    )
-                )
-            }
-            delay(animDuration(230, LauncherPrefs.animSpeed).toLong())
+            anim.exit()
             if (!UpdateCenter.visible) alive = false
         }
     }
@@ -145,30 +73,18 @@ fun UpdateDialogHost() {
     if (!alive && !visible) return
     val phase = shownPhase
     val info = shownInfo
-    val interaction = remember { MutableInteractionSource() }
     val context = LocalContext.current
     val shape = RoundedCornerShape(7.dp)
 
     BackHandler(enabled = true) { UpdateCenter.dismiss() }
 
-    BoxWithConstraints(
-        Modifier
-            .fillMaxSize()
-            .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = mask.value))
-            .clickable(interactionSource = interaction, indication = null) { },
-        contentAlignment = Alignment.Center
-    ) {
+    TclDialogOverlay(anim) {
         val cardWidth = minOf(520.dp, (maxWidth - 32.dp).coerceAtLeast(280.dp))
         val logHeight = minOf(190.dp, maxHeight * 0.30f).coerceAtLeast(110.dp)
         Column(
             Modifier
                 .width(cardWidth)
-                .graphicsLayer {
-                    alpha = cardAlpha.value
-                    translationY = cardY.value * density
-                    rotationZ = cardRotate.value
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-                }
+                .tclDialogTransform(anim)
                 .shadow(
                     20.dp,
                     shape,

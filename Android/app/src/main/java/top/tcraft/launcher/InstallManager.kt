@@ -106,7 +106,7 @@ object InstallManager {
         )
         tasks = tasks + task
         lastResult = null
-        // A finished worker may still hold a non-null job while its final main-thread post runs.
+        // A finished worker can still hold a job.
         if (job?.isActive != true) {
             running = true
             job = scope.launch { worker(app) }
@@ -171,7 +171,6 @@ object InstallManager {
             ensureRunningFlag()
             return
         }
-        // Do not cancel the worker job.
         cancelRequested = true
         status = "正在取消"
     }
@@ -259,10 +258,11 @@ object InstallManager {
             DownloadMonitor.reset()
             val result = runCatching<Any?> {
                 if (next.javaMajor > 0) {
-                    val ok = JreManager.ensure(
+                    val ok = JreManager.ensureDetailed(
                         context,
                         next.javaMajor,
                         onProgress = { text, value -> report(next.id, value, text) },
+                        onDetail = javaExtractDetail(next.id, next.javaMajor),
                         isCancelled = { cancelRequested }
                     )
                     if (!ok) {
@@ -462,10 +462,14 @@ object InstallManager {
     private val percentSuffix = Regex("""\s+\d+%\s*$""")
     private val installerLog = Regex("""^(运行 .+? 安装器)：.*$""")
 
+    private val extractDetail = Regex("""^解压\s+(.+)$""")
+
     private fun stageOf(text: String): String {
         var name = percentSuffix.replace(countSuffix.replace(text.trim(), "").trim(), "").trim()
         val log = installerLog.find(name)
         if (log != null) name = log.groupValues[1]
+        val detail = extractDetail.find(name)?.groupValues?.getOrNull(1).orEmpty()
+        if (detail.contains("/") || detail.length > 12) name = "解压"
         return name
     }
 
@@ -484,7 +488,7 @@ object InstallManager {
     private fun advanceSubs(subs: List<SubTask>, text: String): List<SubTask> {
         val name = stageOf(text)
         if (name.isBlank() || name.startsWith("准备")) return subs
-        // Log lines update the running stage without adding rows.
+        // Log lines must not create new stage rows.
         if (name.length > 24 || name.startsWith("[") || name.contains("://")) {
             val at = subs.indexOfFirst { it.state == STATE_RUNNING }
             if (at < 0) return subs
@@ -511,6 +515,37 @@ object InstallManager {
             if (state == STATE_FAILED && sub.state == STATE_RUNNING) sub.copy(state = STATE_FAILED)
             else sub.copy(state = STATE_DONE, progress = 1f)
         }
+
+    // Update the grey status line in place with entry count and current path;
+    // keep it to one line instead of growing a scrolling log.
+    private fun javaExtractDetail(taskId: Long, major: Int): (String, Long, Long) -> Unit {
+        var count = 0
+        var lastPath = ""
+        var lastShown = 0L
+        return { name, _, _ ->
+            if (name.isNotBlank() && name != "解压完成") {
+                count++
+                lastPath = name
+                val now = System.currentTimeMillis()
+                if (now - lastShown >= 300L) {
+                    lastShown = now
+                    val path = if (lastPath.length > 36) "…" + lastPath.takeLast(35) else lastPath
+                    reportStatus(taskId, "解压 Java $major · $count 项 · $path")
+                }
+            }
+            Unit
+        }
+    }
+
+    // Only the grey status text changes; stage rows (subs) are left untouched.
+    private fun reportStatus(taskId: Long, text: String) {
+        if (cancelRequested || activeId != taskId) return
+        main.post {
+            if (cancelRequested || activeId != taskId) return@post
+            status = text
+            updateTask(taskId) { it.copy(status = text) }
+        }
+    }
 
     private fun report(taskId: Long, value: Float, text: String) {
         if (cancelRequested || activeId != taskId) return

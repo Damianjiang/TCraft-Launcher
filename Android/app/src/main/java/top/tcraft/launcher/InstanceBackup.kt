@@ -38,7 +38,7 @@ object InstanceBackup {
         var done = 0
         var cancelled = false
         try {
-            // Stage into cache first so a mid-way failure never leaves a truncated target file.
+            // Stage into cache to avoid truncated targets.
             ZipOutputStream(part.outputStream().buffered()).use { zip ->
                 zip.setLevel(Deflater.BEST_SPEED)
                 onProgress(0, files.size)
@@ -103,7 +103,7 @@ object InstanceBackup {
                     }
                     if (totalBytes > MAX_TOTAL_BYTES) throw IllegalStateException("备份解压体积过大")
                     done++
-                    // Zip streams carry no upfront entry count, total stays 0 (unknown).
+                    // Zip streams have no upfront entry count.
                     onProgress(done, 0)
                 }
                 zip.closeEntry()

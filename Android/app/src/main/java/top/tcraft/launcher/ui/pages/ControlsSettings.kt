@@ -223,7 +223,7 @@ internal fun ControlsSettings(showDialog: (TclDialog) -> Unit, onToast: (String,
             return
         }
         showDialog(
-            TclDialog.Confirm(Lang.translate("删除布局"), Lang.translate("确定删除「#」吗？").replace("#", current.name), "删除", true) {
+            TclDialog.Confirm(Lang.translate("删除布局"), Lang.translate("确定删除「#」吗？").replace("#", current.name)) {
                 ControlSchemeStore.delete(context, current.id)
                 val next = ControlSchemeStore.list(context).firstOrNull()
                 if (next != null) {

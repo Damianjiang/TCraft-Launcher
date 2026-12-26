@@ -19,7 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-// Keeps an ongoing notification while tasks run so the system treats the launcher as active work.
+// Ongoing notification keeps tasks classified as active work.
 object TaskNotification {
     private const val CHANNEL_ID = "tcraft_download_tasks"
     private const val NOTIFICATION_ID = 4102

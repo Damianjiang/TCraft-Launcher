@@ -45,12 +45,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -65,7 +65,11 @@ import top.tcraft.launcher.ui.components.AccountAvatar
 import top.tcraft.launcher.ui.components.invalidateAvatars
 import top.tcraft.launcher.ui.components.GlassCard
 import top.tcraft.launcher.ui.components.PageEnterBlock
+import top.tcraft.launcher.ui.components.LocalTclDialogAnim
+import top.tcraft.launcher.ui.components.LocalTclDialogDismiss
 import top.tcraft.launcher.ui.components.TclButton
+import top.tcraft.launcher.ui.components.TclDialogWindow
+import top.tcraft.launcher.ui.components.tclDialogTransform
 import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclIconButton
 import top.tcraft.launcher.ui.components.TclIconTextButton
@@ -635,16 +639,25 @@ private fun PlatformAccountsDialog(
     val groups = AccountStore.accounts.mapIndexedNotNull { index, item ->
         if (item.userType == "legacy" && item.online) index to item else null
     }.groupBy { serverKey(it.second.server) }.values.toList()
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    TclDialogWindow(onDismiss = onDismiss) {
+        val dismissDialog = LocalTclDialogDismiss.current
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(
                 Modifier
                     .width((maxWidth * 0.92f).coerceAtMost(460.dp))
+                    .tclDialogTransform(LocalTclDialogAnim.current)
+                    .shadow(
+                        20.dp,
+                        RoundedCornerShape(7.dp),
+                        ambientColor = TclColors.Text.copy(alpha = 0.32f),
+                        spotColor = TclColors.Text.copy(alpha = 0.32f)
+                    )
                     .clip(RoundedCornerShape(7.dp))
                     .background(TclColors.DialogBg)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {}
                     .padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 18.dp)
             ) {
                 TclText(
@@ -687,7 +700,7 @@ private fun PlatformAccountsDialog(
                                         .clickNoRipple {
                                             AccountStore.select(index)
                                             onToast("已切换启动账户。", item.name)
-                                            onDismiss()
+                                            dismissDialog()
                                         }
                                         .padding(end = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -761,7 +774,7 @@ private fun PlatformAccountsDialog(
                         Spacer(Modifier.width(8.dp))
                         TclButton("添加账户", TclButtonType.Normal, Modifier.height(32.dp)) { onAdd(server) }
                         Spacer(Modifier.width(8.dp))
-                        TclButton("关闭", TclButtonType.Normal, Modifier.height(32.dp)) { onDismiss() }
+                        TclButton("关闭", TclButtonType.Normal, Modifier.height(32.dp)) { dismissDialog() }
                     }
                 }
             }

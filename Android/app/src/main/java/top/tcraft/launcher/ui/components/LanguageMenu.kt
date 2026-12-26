@@ -1,5 +1,3 @@
-@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-
 package top.tcraft.launcher.ui.components
 
 import androidx.compose.animation.core.Animatable
@@ -8,12 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -123,23 +118,6 @@ fun LanguageMenuOverlay(
                     Lang.switchTo(index)
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun TclLanguageChips(modifier: Modifier = Modifier) {
-    FlowRow(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Lang.languageLabels().forEachIndexed { index, name ->
-            TclButton(
-                name,
-                if (index == Lang.mode) TclButtonType.Highlight else TclButtonType.Normal,
-                Modifier.height(28.dp)
-            ) { Lang.switchTo(index) }
         }
     }
 }

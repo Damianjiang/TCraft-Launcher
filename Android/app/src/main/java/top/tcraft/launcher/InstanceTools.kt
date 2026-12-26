@@ -1285,19 +1285,6 @@ object InstanceTools {
 
     fun deletePreset(preset: File): Boolean = preset.delete()
 
-    private fun digest(file: File, algorithm: String): String {
-        val md = java.security.MessageDigest.getInstance(algorithm)
-        FileInputStream(file).use { input ->
-            val buf = ByteArray(64 * 1024)
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                md.update(buf, 0, n)
-            }
-        }
-        return md.digest().joinToString("") { "%02x".format(it) }
-    }
-
     private fun matchHostedDownloads(
         context: Context,
         root: File,
@@ -1315,7 +1302,7 @@ object InstanceTools {
         if (candidates.isEmpty()) return emptyMap()
         val sha1ByPath = LinkedHashMap<String, String>()
         for (rel in candidates) {
-            sha1ByPath[rel] = runCatching { digest(File(root, rel), "SHA-1") }.getOrNull() ?: continue
+            sha1ByPath[rel] = runCatching { Digests.of(File(root, rel), "SHA-1") }.getOrNull() ?: continue
         }
         if (sha1ByPath.isEmpty()) return emptyMap()
         val urls = runCatching {
@@ -1352,7 +1339,7 @@ object InstanceTools {
             val disabled = rel.endsWith(".disabled", true) || rel.endsWith(".old", true)
             out[rel] = HostedFile(
                 sha1ByPath[rel].orEmpty(),
-                runCatching { digest(file, "SHA-512") }.getOrDefault(""),
+                runCatching { Digests.of(file, "SHA-512") }.getOrDefault(""),
                 url,
                 file.length(),
                 disabled
@@ -1474,11 +1461,7 @@ object InstanceTools {
                 if (options.includeLauncher) writeLauncherExtras(context, zip)
                 if (options.includeLauncherCustom) writeLauncherCustom(context, zip)
             }
-            if (output.exists()) output.delete()
-            if (!part.renameTo(output)) {
-                part.copyTo(output, overwrite = true)
-                part.delete()
-            }
+            part.commitTo(output)
         } catch (e: Exception) {
             part.delete()
             throw e

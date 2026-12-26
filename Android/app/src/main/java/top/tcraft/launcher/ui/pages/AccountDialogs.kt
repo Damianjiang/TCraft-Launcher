@@ -599,7 +599,6 @@ fun ConfirmDialog(ui: UiController, dialog: TclDialog.Confirm) {
             ui.close()
             dialog.onConfirm()
         }
-        Spacer(Modifier.width(8.dp))
         TclButton("取消", TclButtonType.Normal) { ui.close() }
     }
 }
@@ -618,7 +617,6 @@ fun InputDialog(ui: UiController, dialog: TclDialog.Input) {
             ui.close()
             dialog.onConfirm(value.trim())
         }
-        Spacer(Modifier.width(8.dp))
         TclButton("取消", TclButtonType.Normal) { ui.close() }
     }
 }

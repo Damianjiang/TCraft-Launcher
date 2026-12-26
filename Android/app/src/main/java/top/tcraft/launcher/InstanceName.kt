@@ -8,7 +8,7 @@ object InstanceName {
         if (value == "." || value == "..") return Lang.translate("名称不合法。")
         for (c in "\\/:*?\"<>|") {
             if (value.contains(c)) {
-                // Uses the # template row in langtables.txt, so EN/TW are translated too.
+                // # template row supplies EN/TW.
                 return Lang.translate("名称不能包含字符：$c")
             }
         }

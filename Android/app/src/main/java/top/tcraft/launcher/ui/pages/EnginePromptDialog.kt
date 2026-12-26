@@ -1,6 +1,5 @@
 package top.tcraft.launcher.ui.pages
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -24,39 +23,23 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import top.tcraft.launcher.EngineManager
-import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.ui.components.TclButton
 import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclProgress
 import top.tcraft.launcher.ui.components.TclText
-import top.tcraft.launcher.ui.theme.BackOut2
-import top.tcraft.launcher.ui.theme.FluentIn2
-import top.tcraft.launcher.ui.theme.FluentOut2
-import top.tcraft.launcher.ui.theme.FluentOut3
 import top.tcraft.launcher.ui.theme.TclColors
-import top.tcraft.launcher.ui.theme.animDuration
+import top.tcraft.launcher.ui.components.LocalTclDialogAnim
+import top.tcraft.launcher.ui.components.LocalTclDialogDismiss
+import top.tcraft.launcher.ui.components.TclDialogWindow
+import top.tcraft.launcher.ui.components.tclDialogTransform
 
 internal sealed interface EnginePrompt {
     data object Loading : EnginePrompt
@@ -119,90 +102,11 @@ internal fun EnginePromptDialog(
                 "引擎只保存在本地，不会写入游戏目录。（$kb KB）"
         }
     }
-    val view = LocalView.current
-    val dialogWindow = (view.parent as? DialogWindowProvider)?.window
-    SideEffect { dialogWindow?.setDimAmount(0f) }
-
-    val mask = remember { Animatable(0f) }
-    val cardAlpha = remember { Animatable(0f) }
-    val cardY = remember { Animatable(40f) }
-    val cardRotate = remember { Animatable(-4f) }
-    LaunchedEffect(Unit) {
-        launch {
-            mask.animateTo(
-                0.353f,
-                tween(animDuration(200, LauncherPrefs.animSpeed), easing = LinearEasing)
-            )
-        }
-        delay(animDuration(60, LauncherPrefs.animSpeed).toLong())
-        launch {
-            cardAlpha.animateTo(
-                1f,
-                tween(animDuration(120, LauncherPrefs.animSpeed), easing = LinearEasing)
-            )
-        }
-        launch {
-            cardY.animateTo(
-                0f,
-                tween(animDuration(300, LauncherPrefs.animSpeed), easing = BackOut2)
-            )
-        }
-        launch {
-            cardRotate.animateTo(
-                0f,
-                tween(animDuration(300, LauncherPrefs.animSpeed), easing = FluentOut2)
-            )
-        }
-    }
-
-    val scope = rememberCoroutineScope()
-    var closing by remember { mutableStateOf(false) }
-    fun dismissAnimated() {
-        if (closing) return
-        closing = true
-        scope.launch {
-            delay(animDuration(20, LauncherPrefs.animSpeed).toLong())
-            launch {
-                cardAlpha.animateTo(
-                    0f,
-                    tween(animDuration(80, LauncherPrefs.animSpeed), easing = LinearEasing)
-                )
-            }
-            launch {
-                cardY.animateTo(
-                    20f,
-                    tween(animDuration(150, LauncherPrefs.animSpeed), easing = FluentOut3)
-                )
-            }
-            launch {
-                cardRotate.animateTo(
-                    6f,
-                    tween(animDuration(150, LauncherPrefs.animSpeed), easing = FluentIn2)
-                )
-            }
-            launch {
-                mask.animateTo(
-                    0f,
-                    tween(
-                        animDuration(200, LauncherPrefs.animSpeed),
-                        delayMillis = animDuration(30, LauncherPrefs.animSpeed),
-                        easing = LinearEasing
-                    )
-                )
-            }
-            delay(animDuration(230, LauncherPrefs.animSpeed).toLong())
-            onDismiss()
-        }
-    }
-
-    Dialog(
-        onDismissRequest = { dismissAnimated() },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    TclDialogWindow(onDismiss = onDismiss) {
+        val dismissDialog = LocalTclDialogDismiss.current
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = mask.value))
                 .padding(22.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -210,12 +114,7 @@ internal fun EnginePromptDialog(
                 Modifier
                     .fillMaxWidth()
                     .widthIn(max = 430.dp)
-                    .graphicsLayer {
-                        alpha = cardAlpha.value
-                        translationY = cardY.value * density
-                        rotationZ = cardRotate.value
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-                    }
+                    .tclDialogTransform(LocalTclDialogAnim.current)
                     .shadow(
                         20.dp,
                         RoundedCornerShape(7.dp),
@@ -260,13 +159,13 @@ internal fun EnginePromptDialog(
                     ) {
                         when (state) {
                             EnginePrompt.Loading -> {
-                                TclButton("以后再说", TclButtonType.Normal) { dismissAnimated() }
+                                TclButton("以后再说", TclButtonType.Normal) { dismissDialog() }
                             }
                             is EnginePrompt.Offer -> {
                                 TclButton(if (update) "更新" else "下载引擎", TclButtonType.Highlight) {
                                     onDownload(state.manifest, state.update)
                                 }
-                                TclButton("以后再说", TclButtonType.Normal) { dismissAnimated() }
+                                TclButton("以后再说", TclButtonType.Normal) { dismissDialog() }
                             }
                             is EnginePrompt.Downloading -> {
                                 TclButton(
@@ -274,13 +173,13 @@ internal fun EnginePromptDialog(
                                     TclButtonType.Highlight,
                                     enabled = false
                                 ) {}
-                                TclButton("取消", TclButtonType.Normal) { dismissAnimated() }
+                                TclButton("取消", TclButtonType.Normal) { dismissDialog() }
                             }
                             is EnginePrompt.Failed -> {
                                 TclButton("重试", TclButtonType.Highlight) {
                                     onRetry(state.manifest, state.update)
                                 }
-                                TclButton("关闭", TclButtonType.Normal) { dismissAnimated() }
+                                TclButton("关闭", TclButtonType.Normal) { dismissDialog() }
                             }
                         }
                     }

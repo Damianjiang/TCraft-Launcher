@@ -25,7 +25,7 @@ object JreManifest {
             cache[version] = now to fresh
             return fresh
         }
-        // Cache the failure too, otherwise every retry waits for the same timeout.
+        // Cache failures so retries skip the timeout.
         if (hit == null) cache[version] = now to emptyMap()
         return hit?.second ?: emptyMap()
     }

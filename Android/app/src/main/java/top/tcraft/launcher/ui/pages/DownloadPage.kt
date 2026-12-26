@@ -369,7 +369,7 @@ fun DownloadPage(
                 val downloading = prompt is EnginePrompt.Downloading
                 if (downloading) EngineManager.cancelDownload()
                 if (prompt == EnginePrompt.Loading) engineCancelled = true
-                // Only the first-install prompt is dismissed forever; update offers stay available.
+                // Only the first-install prompt stays dismissed.
                 if (!downloading && !prompt.isUpdate()) EngineManager.dismissPromptForever()
                 enginePrompt = null
             }
@@ -496,13 +496,11 @@ private const val LoaderNeoForge = "NeoForge"
 private const val LoaderOptiFine = "OptiFine"
 
 private val loaderSpecs = listOf(
-    LoaderSpec("原版", "原版"),
     LoaderSpec("Forge", "Forge"),
     LoaderSpec("NeoForge", "NeoForge"),
     LoaderSpec("Fabric", "Fabric"),
     LoaderSpec("LegacyFabric", "LegacyFabric"),
     LoaderSpec("Cleanroom", "Cleanroom（仅支持 1.12.2，点击下载安装器）", manual = true),
-    LoaderSpec("LabyMod", "LabyMod（点击下载安装器）", manual = true),
     LoaderSpec("OptiFine", "OptiFine")
 )
 

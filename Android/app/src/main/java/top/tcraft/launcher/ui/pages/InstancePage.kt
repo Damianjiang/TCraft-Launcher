@@ -62,9 +62,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.tcraft.launcher.AutoRam
 import top.tcraft.launcher.GameFolders
 import top.tcraft.launcher.GameLauncher
 import top.tcraft.launcher.Lang
@@ -131,7 +133,10 @@ fun InstancePage(
     var pageNo by remember { mutableIntStateOf(0) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val storageRoot = top.tcraft.launcher.GamePaths.root(context).absolutePath
+    val configuredRoot = top.tcraft.launcher.LauncherPrefs.settingString("GameRoot")
+    val storageRoot = remember(context, configuredRoot) {
+        top.tcraft.launcher.GamePaths.root(context).absolutePath
+    }
     val gameRoot = GameFolders.current.ifBlank { storageRoot }
     var showFolderPicker by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(query, sort, collectionFilter, gridView) { pageNo = 0 }
@@ -239,8 +244,6 @@ fun InstancePage(
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 if (error != null) {
                     showDialog(TclDialog.Info("无法启动游戏", "$error\n\n日志：${logPath.ifBlank { "未生成" }}"))
-                } else {
-                    onToast("游戏已启动", "日志：${logPath.substringAfterLast('/')}")
                 }
             }
         }
@@ -591,9 +594,7 @@ fun InstancePage(
                                             showDialog(
                                                 TclDialog.Confirm(
                                                     "删除合集",
-                                                    "只会移除合集标签，不会删除实例与存档。",
-                                                    "删除",
-                                                    true
+                                                    "只会移除合集标签，不会删除实例与存档。"
                                                 ) {
                                                     InstanceStore.deleteCollection(name)
                                                     if (collectionFilter == name) collectionFilter = ""
@@ -1293,10 +1294,9 @@ fun InstanceDetailPage(
         )
     }
     fun launchGame() {
-        GameLauncher.launch(context, instance) { error, logPath ->
+        GameLauncher.launch(context, instance) { error, _ ->
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 if (error != null) showDialog(TclDialog.Info("无法启动游戏", error))
-                else onToast("游戏已启动", "日志已写入 latest.log")
             }
         }
     }
@@ -1435,7 +1435,10 @@ private fun OverviewContent(
             if (narrow) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TclButton("启动游戏", TclButtonType.Theme, Modifier.weight(1f).height(34.dp)) {
+                        TclButton(
+                            "启动游戏", TclButtonType.Theme, Modifier.weight(1f).height(34.dp),
+                            enabled = !top.tcraft.launcher.ui.LaunchUiState.busy.value
+                        ) {
                             onLaunch()
                         }
                         TclButton("打开文件夹", TclButtonType.Normal, Modifier.weight(1f).height(34.dp)) {
@@ -1453,7 +1456,10 @@ private fun OverviewContent(
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TclButton("启动游戏", TclButtonType.Theme, Modifier.height(34.dp)) {
+                    TclButton(
+                        "启动游戏", TclButtonType.Theme, Modifier.height(34.dp),
+                        enabled = !top.tcraft.launcher.ui.LaunchUiState.busy.value
+                    ) {
                         onLaunch()
                     }
                     TclButton("打开文件夹", TclButtonType.Normal, Modifier.height(34.dp)) {
@@ -1537,8 +1543,18 @@ private fun DetailSectionContent(
         when (section) {
             "settings" -> {
                 val context = androidx.compose.ui.platform.LocalContext.current
-                var memory by remember(instance.name) { mutableFloatStateOf(InstanceConfig.ram(instance.name).toFloat()) }
-                var minMemory by remember(instance.name) { mutableFloatStateOf(InstanceConfig.minRam(instance.name).toFloat()) }
+                val ramCeiling = remember(context) { AutoRam.maxSettingMb(context) }
+                val initialRamMb = remember(instance.name) {
+                    AutoRam.clampMb(context, InstanceConfig.ram(instance.name))
+                }
+                var memory by remember(instance.name) { mutableFloatStateOf(initialRamMb.toFloat()) }
+                var minMemory by remember(instance.name) {
+                    // Never start above the (clamped) maximum: SliderRow's value
+                    // must stay inside [0, memory] for the min slider.
+                    mutableFloatStateOf(
+                        InstanceConfig.minRam(instance.name).coerceAtMost(initialRamMb).toFloat()
+                    )
+                }
                 var lockMemoryMode by remember(instance.name) { mutableIntStateOf(InstanceConfig.lockMemoryMode(instance.name)) }
                 var fullscreen by remember(instance.name) { mutableStateOf(InstanceConfig.fullscreen(instance.name)) }
                 var isolation by remember(instance.name) { mutableStateOf(InstanceConfig.isolation(instance.name)) }
@@ -1671,17 +1687,22 @@ private fun DetailSectionContent(
                 }
                 Spacer(Modifier.height(8.dp))
                 GlassCard(title = "内存") {
-                    SliderRow("最大内存", memory, 512f, 16384f, " MB") {
-                        memory = it
-                        if (minMemory > it) {
-                            minMemory = it
-                            InstanceConfig.setMinRam(instance.name, it.toInt())
+                    SliderRow("最大内存", memory, AutoRam.MIN_MB.toFloat(), ramCeiling.toFloat(), " MB") {
+                        val value = ((it / 128f).roundToInt() * 128).coerceIn(AutoRam.MIN_MB, ramCeiling).toFloat()
+                        memory = value
+                        if (minMemory > value) {
+                            minMemory = value
+                            InstanceConfig.setMinRam(instance.name, value.toInt())
                         }
-                        InstanceConfig.setRam(instance.name, it.toInt())
+                        InstanceConfig.setRam(instance.name, value.toInt())
                     }
                     SliderRow("最小内存", minMemory, 0f, memory, " MB") {
-                        minMemory = it
-                        InstanceConfig.setMinRam(instance.name, it.toInt())
+                        // Quantize as Int, then coerce into the Float slider range; calling
+                        // Int.coerceIn with Float bounds does not compile.
+                        val stepMb = (it / 128f).roundToInt() * 128
+                        val value = stepMb.toFloat().coerceIn(0f, memory)
+                        minMemory = value
+                        InstanceConfig.setMinRam(instance.name, value.toInt())
                     }
                     SettingRow(
                         "锁定内存",
@@ -1825,7 +1846,7 @@ private fun DetailSectionContent(
                     }
                     Spacer(Modifier.height(4.dp))
                     TclButton("查看本实例启动参数", TclButtonType.Highlight, Modifier.height(30.dp)) {
-                        val effectiveGC = if (gcMode >= 0) gcMode else LauncherPrefs.settingInt("LaunchAdvanceGC", 4)
+                        val effectiveGC = if (gcMode >= 0) gcMode else LauncherPrefs.settingInt("LaunchAdvanceGC", 3)
                         val effectiveIp = if (ipStack >= 0) ipStack else LauncherPrefs.settingInt("LaunchIpStack", 1)
                         val effectiveLock = when (lockMemoryMode) {
                             1 -> true
@@ -1988,9 +2009,7 @@ private fun confirmDeleteInstance(
     showDialog(
         TclDialog.Confirm(
             "删除实例",
-            "确定要删除实例「${instance.name}」吗？$extra",
-            "删除",
-            true
+            "确定要删除实例「${instance.name}」吗？$extra"
         ) {
             scope.launch {
                 val removedData = withContext(Dispatchers.IO) {

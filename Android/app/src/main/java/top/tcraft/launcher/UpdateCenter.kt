@@ -43,25 +43,43 @@ object UpdateCenter {
     @Volatile
     private var cancelRequested = false
 
-    // Startup check stays silent: the dialog only appears when a newer build exists.
+    @Volatile
+    private var startupChecked = false
+
     fun startup(context: Context) {
-        if (!LauncherPrefs.settingBool("CheckUpdateOnStartup", true)) return
+        if (startupChecked) return
+        startupChecked = true
+        if (!LauncherPrefs.settingBool("CheckUpdateOnStartup", false)) return
+        if (GameRunState.marked(context)) return
         check(context, manual = false)
+    }
+
+    // Game launch must not race a silent update check for CPU, network and memory.
+    fun suspendForGame() {
+        startupChecked = true
+        ApkUpdater.suspendChecks()
+        if (phase == Phase.CHECKING && !visible) {
+            job?.cancel()
+            job = null
+            phase = Phase.IDLE
+            message = ""
+        }
     }
 
     fun check(context: Context, manual: Boolean) {
         val ctx = context.applicationContext
         appContext = ctx
+        if (!manual && GameRunState.marked(ctx)) return
         if (phase == Phase.CHECKING) {
             if (manual) visible = true
             return
         }
-        // A running download keeps the dialog on screen instead of restarting the check.
         if (phase == Phase.DOWNLOADING && !cancelRequested) {
             if (manual) visible = true
             return
         }
         if (manual) {
+            ApkUpdater.resumeChecks()
             visible = true
             phase = Phase.CHECKING
             message = Lang.translate("正在检查更新…")
@@ -170,7 +188,6 @@ object UpdateCenter {
         return ok
     }
 
-    // Ignore a tag and close the dialog; that build never prompts again.
     fun ignore(): String {
         val tag = info?.tag.orEmpty()
         if (tag.isNotBlank()) ApkUpdater.ignoreTag(tag)

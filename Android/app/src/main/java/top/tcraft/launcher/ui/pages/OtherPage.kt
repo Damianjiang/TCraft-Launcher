@@ -7,6 +7,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,16 +30,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -47,27 +45,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import android.os.Build
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.tcraft.launcher.BuildConfig
 import top.tcraft.launcher.Lang
+import top.tcraft.launcher.NetworkSettings
 import top.tcraft.launcher.UpdateCenter
 import top.tcraft.launcher.DownloadMonitor
+import top.tcraft.launcher.Downloader
 import top.tcraft.launcher.EngineManager
 import top.tcraft.launcher.InstallManager
 import top.tcraft.launcher.InstancePaths
@@ -75,7 +71,6 @@ import top.tcraft.launcher.InstanceStore
 import top.tcraft.launcher.InstanceTools
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.MiscService
-import top.tcraft.launcher.NetworkSettings
 import top.tcraft.launcher.NewsItem
 import top.tcraft.launcher.PortablePlugins
 import top.tcraft.launcher.ui.TclDialog
@@ -90,7 +85,6 @@ import top.tcraft.launcher.ui.components.TclInputField
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
 import java.net.URL
 import java.util.LinkedHashMap
 import top.tcraft.launcher.ui.components.GlassCard
@@ -107,10 +101,12 @@ import top.tcraft.launcher.ui.components.TclLoading
 import top.tcraft.launcher.ui.components.TclProgress
 import top.tcraft.launcher.ui.components.TclText
 import top.tcraft.launcher.ui.components.clickNoRipple
-import top.tcraft.launcher.ui.theme.BackOut2
-import top.tcraft.launcher.ui.theme.FluentOut2
 import top.tcraft.launcher.ui.theme.TclColors
 import top.tcraft.launcher.ui.theme.animDuration
+import top.tcraft.launcher.ui.components.LocalTclDialogAnim
+import top.tcraft.launcher.ui.components.LocalTclDialogDismiss
+import top.tcraft.launcher.ui.components.TclDialogWindow
+import top.tcraft.launcher.ui.components.tclDialogTransform
 
 @Composable
 fun OtherPage(
@@ -476,6 +472,7 @@ private fun ToolsContent(
         }.getOrDefault(emptyList())
     }.orEmpty()
     var customDownload by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     PageHeader("实用工具", "常用工具。")
     GlassCard(title = "实用工具") {
@@ -491,8 +488,12 @@ private fun ToolsContent(
                             "清理",
                             true
                         ) {
-                            val removed = roots.sumOf { clearGameJunk(it) }
-                            onToast("已清理垃圾", "删除了 $removed 个缓存文件。")
+                            scope.launch {
+                                val removed = withContext(Dispatchers.IO) {
+                                    roots.sumOf { clearGameJunk(it) }
+                                }
+                                onToast("已清理垃圾", "删除了 $removed 个缓存文件。")
+                            }
                         }
                     )
                 }
@@ -521,6 +522,7 @@ private fun CustomDownloadDialog(
     var dirPath by remember { mutableStateOf(defaultDir?.absolutePath.orEmpty()) }
     var picking by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var closeDialog by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     fun submit() {
         val link = url.trim()
@@ -533,83 +535,35 @@ private fun CustomDownloadDialog(
             error = "保存目录无效，请换一个位置"
             return
         }
-        onDismiss()
+        closeDialog?.invoke() ?: onDismiss()
         scope.launch {
-            val monitorId = DownloadMonitor.begin()
-            val result = runCatching {
-                runCustomDownload(
-                    link,
-                    dir,
-                    onProgress = { _, read, total ->
-                        DownloadMonitor.update(monitorId, read, if (total > 0L) total else 100L, 1)
-                    },
-                    isCancelled = { false }
-                )
-            }
-            DownloadMonitor.finish(monitorId)
+            val result = runCatching { runCustomDownload(link, dir) }
             result.onFailure { onToast("下载失败", it.message ?: "无法下载该文件") }
                 .onSuccess { onToast("下载完成", it.name) }
         }
     }
 
-    val view = LocalView.current
-    val dialogWindow = (view.parent as? DialogWindowProvider)?.window
-    SideEffect { dialogWindow?.setDimAmount(0f) }
-
-    val mask = remember { Animatable(0f) }
-    val cardAlpha = remember { Animatable(0f) }
-    val cardY = remember { Animatable(40f) }
-    val cardRotate = remember { Animatable(-4f) }
-    LaunchedEffect(Unit) {
-        launch {
-            mask.animateTo(
-                0.353f,
-                tween(animDuration(200, LauncherPrefs.animSpeed), easing = LinearEasing)
-            )
-        }
-        delay(animDuration(60, LauncherPrefs.animSpeed).toLong())
-        launch {
-            cardAlpha.animateTo(
-                1f,
-                tween(animDuration(120, LauncherPrefs.animSpeed), easing = LinearEasing)
-            )
-        }
-        launch {
-            cardY.animateTo(
-                0f,
-                tween(animDuration(300, LauncherPrefs.animSpeed), easing = BackOut2)
-            )
-        }
-        launch {
-            cardRotate.animateTo(
-                0f,
-                tween(animDuration(300, LauncherPrefs.animSpeed), easing = FluentOut2)
-            )
-        }
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    TclDialogWindow(onDismiss = onDismiss) {
+        val dismissDialog = LocalTclDialogDismiss.current
+        LaunchedEffect(Unit) { closeDialog = dismissDialog }
         Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = mask.value)),
+            Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
             Column(
                 Modifier
                     .fillMaxWidth(0.92f)
                     .widthIn(max = 520.dp)
-                    .graphicsLayer {
-                        alpha = cardAlpha.value
-                        translationY = cardY.value * density
-                        rotationZ = cardRotate.value
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-                    }
+                    .tclDialogTransform(LocalTclDialogAnim.current)
+                    .shadow(
+                        20.dp,
+                        RoundedCornerShape(12.dp),
+                        ambientColor = TclColors.Text.copy(alpha = 0.32f),
+                        spotColor = TclColors.Text.copy(alpha = 0.32f)
+                    )
                     .clip(RoundedCornerShape(12.dp))
                     .background(TclColors.DialogBg)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .padding(horizontal = 18.dp, vertical = 16.dp)
             ) {
                 TclText("自定义下载", 18f, TclColors.Text, FontWeight.Bold)
@@ -643,7 +597,7 @@ private fun CustomDownloadDialog(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TclButton("确定", TclButtonType.Highlight, Modifier.height(34.dp)) { submit() }
                     Spacer(Modifier.width(10.dp))
-                    TclButton("取消", TclButtonType.Normal, Modifier.height(34.dp)) { onDismiss() }
+                    TclButton("取消", TclButtonType.Normal, Modifier.height(34.dp)) { dismissDialog() }
                 }
             }
         }
@@ -661,48 +615,16 @@ private fun CustomDownloadDialog(
     }
 }
 
-private suspend fun runCustomDownload(
-    link: String,
-    dir: File,
-    onProgress: (Float, Long, Long) -> Unit,
-    isCancelled: () -> Boolean
-): File = withContext(Dispatchers.IO) {
-    val connection = NetworkSettings.connection(URL(link)).apply {
-        connectTimeout = NetworkSettings.timeoutMs()
-        readTimeout = NetworkSettings.timeoutMs()
-        instanceFollowRedirects = true
-        setRequestProperty("User-Agent", "TCraft-Launcher-Android/${BuildConfig.VERSION_NAME}")
-    }
-    var target: File? = null
+private suspend fun runCustomDownload(link: String, dir: File): File = withContext(Dispatchers.IO) {
+    // Same single-request flow as before the HTTP refactor: no extra probe request.
+    val target = InstanceTools.uniqueFile(dir, fileNameFromUrl(link, null))
     try {
-        val code = connection.responseCode
-        if (code !in 200..299) throw IllegalStateException("下载失败 HTTP $code")
-        val total = connection.contentLengthLong
-        val name = fileNameFromUrl(link, connection.getHeaderField("Content-Disposition"))
-        val targetFile = InstanceTools.uniqueFile(dir, name)
-        target = targetFile
-        var read = 0L
-        connection.inputStream.use { input ->
-            FileOutputStream(targetFile).use { output ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    if (isCancelled()) throw IllegalStateException("已取消")
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    output.write(buffer, 0, count)
-                    read += count
-                    if (total > 0L) onProgress((read.toFloat() / total).coerceIn(0f, 1f), read, total)
-                    else onProgress(0f, read, 0L)
-                }
-            }
-        }
-        targetFile
+        Downloader.fetchMonitored(link, target)
     } catch (t: Throwable) {
-        target?.takeIf { it.exists() }?.delete()
+        runCatching { target.delete() }
         throw t
-    } finally {
-        connection.disconnect()
     }
+    target
 }
 
 private fun fileNameFromUrl(link: String, disposition: String?): String {
@@ -897,9 +819,7 @@ private fun EngineContent(showDialog: (TclDialog) -> Unit, onToast: (String, Str
                     showDialog(
                         TclDialog.Confirm(
                             "删除本地引擎",
-                            "删除后中文搜索将不可用，可随时重新下载。",
-                            "删除",
-                            true
+                            "删除后中文搜索将不可用，可随时重新下载。"
                         ) {
                             val ok = EngineManager.uninstall(context)
                             EngineManager.resetPrompt()
@@ -1081,9 +1001,7 @@ private fun TasksContent(showDialog: (TclDialog) -> Unit, onToast: (String, Stri
                         showDialog(
                             TclDialog.Confirm(
                                 "删除历史任务",
-                                "确定删除所选的 ${picked.size} 个历史任务吗？此操作不可撤销。",
-                                "删除",
-                                true
+                                "确定删除所选的 ${picked.size} 个历史任务吗？此操作不可撤销。"
                             ) {
                                 InstallManager.removeTasks(picked)
                                 onToast("已删除所选任务", "共 ${picked.size} 个")

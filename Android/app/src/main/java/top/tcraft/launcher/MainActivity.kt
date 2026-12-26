@@ -25,7 +25,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Instance list and selection must be settled before the root composes.
+    // Settle instances before the root composes.
     private fun handleInstanceShortcut(intent: android.content.Intent) {
         val name = intent.getStringExtra(InstanceShortcut.EXTRA_INSTANCE) ?: return
         InstanceStore.init(applicationContext)

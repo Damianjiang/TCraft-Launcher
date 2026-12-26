@@ -191,10 +191,7 @@ object ControlSchemeStore {
                 output.write(root.toString().toByteArray(Charsets.UTF_8))
                 output.fd.sync()
             }
-            if (!tmp.renameTo(file)) {
-                tmp.copyTo(file, overwrite = true)
-                tmp.delete()
-            }
+            tmp.commitTo(file)
         }
     }
 
@@ -393,10 +390,7 @@ object ControlLayoutStore {
                 output.write(array.toString().toByteArray(Charsets.UTF_8))
                 output.fd.sync()
             }
-            if (!tmp.renameTo(file)) {
-                tmp.copyTo(file, overwrite = true)
-                tmp.delete()
-            }
+            tmp.commitTo(file)
         }
     }
 

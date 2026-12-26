@@ -64,7 +64,44 @@ class GameControlView(context: Context) : View(context) {
 
     fun editorGridEnabled(): Boolean = editorGrid
 
-    // Editor must show every control even when the in-game menu hides them.
+    // Editor-only overrides, not persisted in user settings.
+    fun setEditorSnap(enabled: Boolean) {
+        autoFit = enabled
+        invalidate()
+    }
+
+    fun editorSnapEnabled(): Boolean = autoFit
+
+    fun setEditorSnapAdjacentOnly(value: Boolean) {
+        snapAdjacentOnly = value
+        invalidate()
+    }
+
+    fun editorSnapAdjacentOnly(): Boolean = snapAdjacentOnly
+
+    fun setEditorCrossGroup(value: Boolean) {
+        crossGroupEdit = value
+        invalidate()
+    }
+
+    fun editorCrossGroup(): Boolean = crossGroupEdit
+
+    fun setEditorPreview(value: Boolean) {
+        editMode = !value
+        inputEnabled = !value
+        showBoundary = !value
+        invalidate()
+    }
+
+    fun editorPreviewEnabled(): Boolean = !editMode
+
+    fun refreshEdited() {
+        clearCache()
+        onEdited?.invoke()
+        invalidate()
+    }
+
+    // Editor shows controls even when hidden in game.
     fun prepareEditor() {
         hideAll = false
         controlsVisible = true

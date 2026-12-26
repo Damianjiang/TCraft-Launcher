@@ -38,12 +38,12 @@ object Lang {
         get() {
             tableCache?.let { return it }
             val loaded = loadTable(LauncherPrefs.appContext ?: return emptyMap())
-            // Do not cache an empty table: it usually means prefs were not ready yet.
+            // Empty tables usually mean prefs were not ready.
             if (loaded.isNotEmpty()) tableCache = loaded
             return loaded
         }
 
-    // Templates are bucketed by their first literal character so lookups skip most regexes.
+    // Bucket templates by first character to skip regexes.
     private fun buildRules(): Map<Char, List<Rule>> {
         val entries = table.entries.filter { it.key.contains('#') }
             .sortedByDescending { it.key.length }
@@ -156,7 +156,7 @@ object Lang {
         return hashPattern.replace(value) { numbers.getOrElse(index++) { "" } }
     }
 
-    // Parse the table on a background thread before the first frame.
+    // Parse the table off the first frame.
     fun warmUp(context: Context) {
         if (tableCache == null) {
             val loaded = loadTable(context)

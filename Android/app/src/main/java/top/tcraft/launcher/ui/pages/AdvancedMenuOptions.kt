@@ -114,7 +114,7 @@ internal fun AdvancedMenuOptions(onToast: (String, String) -> Unit) {
 internal fun ProfileCard(showDialog: (top.tcraft.launcher.ui.TclDialog) -> Unit, onToast: (String, String) -> Unit) {
     val context = LocalContext.current
     var revision by remember { mutableIntStateOf(0) }
-    val profiles = if (revision >= 0) top.tcraft.launcher.ProfileStore.list(context) else emptyList()
+    val profiles = remember(revision) { top.tcraft.launcher.ProfileStore.list(context) }
     val index = profiles.indexOfFirst { it.selected }.coerceAtLeast(0)
     GlassCard(title = Lang.translate("配置档")) {
         Column(Modifier.padding(horizontal = 4.dp)) {

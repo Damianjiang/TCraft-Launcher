@@ -45,6 +45,8 @@ TCraft Launcher 安卓版包含以下第三方代码与二进制，相关版权�
 - JNA：Apache-2.0 / LGPL-2.1 双许可，上游 https://github.com/java-native-access/jna ；位置 `libjnidispatch.so`
 - LLVM libc++：Apache-2.0 with LLVM Exception；位置 `libc++_shared.so`
 - libwebp / jwebp：BSD-3-Clause，图片解码随对应原生库打包（UI 文案若标注 Apache-2.0，许可证口径以后续核实为准）
+- SDL3：zlib，上游 https://github.com/libsdl-org/SDL ；位置 `app/src/main/jniLibs/arm64-v8a/libSDL3.so`
+- pack200（libunpack200）：GPLv2 with Classpath Exception（OpenJDK）；位置 `app/src/main/jniLibs/arm64-v8a/libunpack200.so`
 
 ### 界面与启动组件
 

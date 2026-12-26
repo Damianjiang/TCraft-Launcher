@@ -35,7 +35,7 @@ class TerracottaVpnService : VpnService() {
         running = true
         val action = intent?.action
         if (action == ACTION_STOP) {
-            // StartForegroundService callers must see a foreground promotion before stop.
+            // Promote to foreground before stopping.
             createChannel()
             runCatching { startForegroundCompat() }
             cleanup()

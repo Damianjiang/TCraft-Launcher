@@ -15,6 +15,8 @@ object RendererPolicy {
     const val KEY_VERSION_ADAPT = "LaunchRendererVersionAdapt"
     const val KEY_MG_MIN_MINOR = "LaunchRendererMgMinMinor"
     const val VGPU_MAX_MINOR = 16
+    // GL4ES tops out at 1.21.4.
+    const val GL4ES_MAX_MINOR = 4
     val MG_MIN_OPTIONS = listOf(14, 16, 17, 18, 20, 21)
 
     const val GL4ES_LIB = "libgl4es_114.so"
@@ -115,13 +117,16 @@ object RendererPolicy {
         }
     }
 
-    fun fallback(context: Context, current: ResolvedRenderer): ResolvedRenderer? {
+    // Never fall back to a renderer below the running game version.
+    fun fallback(context: Context, current: ResolvedRenderer, version: String): ResolvedRenderer? {
         if (current.renderer == GL4ES) return null
+        val parts = versionParts(version)
+        if (parts != null && parts.first == 1 && parts.second > GL4ES_MAX_MINOR) return null
         val nativeDir = context.applicationInfo.nativeLibraryDir
         if (!File(nativeDir, GL4ES_LIB).isFile) return null
         return ResolvedRenderer(
             GL4ES, "opengles2", SYSTEM_EGL, GL4ES_LIB, true,
-            "首选渲染器初始化失败，已自动切换到 GL4ES 重试"
+            "首选渲染器初始化失败，下次启动可改用 GL4ES"
         )
     }
 

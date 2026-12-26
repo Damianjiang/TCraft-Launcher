@@ -251,18 +251,11 @@ object ForgeInstaller {
             else -> ""
         }
         val mirrors = listOf(mirror).filter { it.isNotBlank() }
-        val monitorId = DownloadMonitor.begin()
-        try {
-            Downloader.fetch(
-                url = url,
-                target = target,
-                mirrors = mirrors,
-                isCancelled = { InstallManager.cancelRequested }
-            ) { progress ->
-                DownloadMonitor.update(monitorId, progress.bytes, progress.total, progress.connections)
-            }
-        } finally {
-            DownloadMonitor.finish(monitorId)
-        }
+        Downloader.fetchMonitored(
+            url = url,
+            target = target,
+            mirrors = mirrors,
+            isCancelled = { InstallManager.cancelRequested }
+        )
     }
 }

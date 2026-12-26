@@ -54,11 +54,7 @@ object LaunchPayload {
                 .put("fullscreen", fullscreen)
                 .put("visibility", visibility)
             temp.writeText(json.toString(), Charsets.UTF_8)
-            if (target.exists()) target.delete()
-            if (!temp.renameTo(target)) {
-                temp.copyTo(target, overwrite = true)
-                temp.delete()
-            }
+            temp.commitTo(target)
             target.takeIf { it.isFile }
         }.getOrNull()
     }

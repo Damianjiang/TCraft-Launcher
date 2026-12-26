@@ -3,7 +3,11 @@ package top.tcraft.launcher.ui.pages
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -41,7 +46,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -80,6 +84,8 @@ import top.tcraft.launcher.ui.components.EmptyHint
 import top.tcraft.launcher.ui.components.GlassCard
 import top.tcraft.launcher.ui.components.ImportUI
 import top.tcraft.launcher.ui.components.KVRow
+import top.tcraft.launcher.ui.components.LocalTclDialogAnim
+import top.tcraft.launcher.ui.components.LocalTclDialogDismiss
 import top.tcraft.launcher.ui.components.PageHeader
 import top.tcraft.launcher.ui.components.SearchField
 import top.tcraft.launcher.ui.components.SettingRow
@@ -89,7 +95,9 @@ import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclCheckbox
 import top.tcraft.launcher.ui.components.TclDropdown
 import top.tcraft.launcher.ui.components.TclIcon
+import top.tcraft.launcher.ui.components.TclDialogWindow
 import top.tcraft.launcher.ui.components.TclInputField
+import top.tcraft.launcher.ui.components.tclDialogTransform
 import top.tcraft.launcher.ui.components.TclIconButton
 import top.tcraft.launcher.ui.components.TclLoadCard
 import top.tcraft.launcher.ui.components.TclPic
@@ -101,8 +109,6 @@ import top.tcraft.launcher.ui.components.TclText
 import top.tcraft.launcher.ui.components.Tag
 import top.tcraft.launcher.ui.components.clickNoRipple
 import top.tcraft.launcher.ui.theme.TclColors
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -129,7 +135,7 @@ fun InstanceSectionContent(
         "jarinjar" -> JarInJarSection(instance, showDialog, onToast)
         "complist" -> PackListSection(instance, showDialog, onToast)
         "updates" -> UpdatesSection(instance, onToast)
-        "export" -> ExportSection(instance, onToast)
+        "export" -> ExportSection(instance, showDialog, onToast)
         "options" -> OptionsSection(instance, showDialog, onToast)
         "diagnostics" -> DiagnosticsSection(instance, showDialog, onToast)
         "history" -> HistorySection(instance, onToast)
@@ -240,6 +246,8 @@ private fun IconMenu(
     }
 }
 
+private val EXPORT_NAME_ESCAPE = Regex("[\\[\\]\\*\\?]")
+
 @Composable
 private fun ModsSection(
     instance: Instance,
@@ -285,15 +293,17 @@ private fun ModsSection(
             }
         }
     }
-    val visible = mods.filter { file ->
-        val enabled = !file.name.endsWith(".disabled")
-        val matchesFilter = when (filter) {
-            1 -> enabled
-            2 -> !enabled
-            else -> true
+    val visible = remember(mods, query, filter, metas) {
+        mods.filter { file ->
+            val enabled = !file.name.endsWith(".disabled")
+            val matchesFilter = when (filter) {
+                1 -> enabled
+                2 -> !enabled
+                else -> true
+            }
+            val title = metas[file]?.name.orEmpty().ifBlank { file.name }
+            matchesFilter && (query.isBlank() || file.name.contains(query, true) || title.contains(query, true))
         }
-        val title = metas[file]?.name.orEmpty().ifBlank { file.name }
-        matchesFilter && (query.isBlank() || file.name.contains(query, true) || title.contains(query, true))
     }
     SectionHeader(
         "Mod 管理",
@@ -372,18 +382,11 @@ private fun ModsSection(
                                 if (!InstanceTools.shareFile(context, mod)) onToast("无法分享", mod.name)
                             },
                             "删除" to {
-                                showDialog(
-                                    TclDialog.Confirm(
-                                        "删除 Mod",
-                                        "确定删除「${mod.name}」吗？此操作不可撤销。",
-                                        "删除",
-                                        true
-                                    ) {
-                                        if (InstanceTools.deleteInside(InstanceTools.dirOf(instance, "mods"), mod)) {
-                                            refresh++
-                                            onToast("已删除", mod.name)
-                                        } else onToast("删除失败", "文件可能被占用")
-                                    }
+                                confirmDeleteInside(
+                                    showDialog, onToast,
+                                    "删除 Mod", "确定删除「${mod.name}」吗？此操作不可撤销。",
+                                    InstanceTools.dirOf(instance, "mods"), mod,
+                                    onDeleted = { refresh++ }
                                 )
                             }
                         ),
@@ -410,11 +413,15 @@ private fun ModsSection(
                 }.onFailure { AppLog.log("NestedJar", "统计嵌套 Jar 失败: ${it.message}") }.getOrDefault(0)
             }
         }
-        Dialog(onDismissRequest = { detail = null }) {
+        TclDialogWindow(onDismiss = { detail = null }) {
+            val dismissDialog = LocalTclDialogDismiss.current
             Box(
                 Modifier
                     .widthIn(max = 430.dp)
                     .fillMaxWidth(0.92f)
+                    .tclDialogTransform(LocalTclDialogAnim.current)
+                    .shadow(20.dp, RoundedCornerShape(10.dp), ambientColor = TclColors.Text.copy(alpha = 0.32f), spotColor = TclColors.Text.copy(alpha = 0.32f))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .clip(RoundedCornerShape(10.dp))
                     .background(TclColors.DialogBg)
                     .padding(20.dp)
@@ -441,10 +448,10 @@ private fun ModsSection(
                             if (!InstanceTools.shareFile(context, selected)) onToast("无法分享", selected.name)
                         }
                         TinyButton("打开目录") {
-                            detail = null
+                            dismissDialog()
                             showDialog(TclDialog.FileBrowser("mods 目录", InstanceTools.dirOf(instance, "mods").absolutePath))
                         }
-                        TinyButton("关闭") { detail = null }
+                        TinyButton("关闭") { dismissDialog() }
                     }
                 }
             }
@@ -593,13 +600,11 @@ private fun PacksSection(
                                     if (!InstanceTools.shareFile(context, pack)) onToast("无法分享", pack.name)
                                 },
                                 "删除" to {
-                                    showDialog(
-                                        TclDialog.Confirm("删除$title", "确定删除「${pack.name}」吗？", "删除", true) {
-                                            if (InstanceTools.deleteInside(dir, pack)) {
-                                                refresh++
-                                                onToast("已删除", pack.name)
-                                            } else onToast("删除失败", "文件可能被占用")
-                                        }
+                                    confirmDeleteInside(
+                                        showDialog, onToast,
+                                        "删除$title", "确定删除「${pack.name}」吗？",
+                                        dir, pack,
+                                        onDeleted = { refresh++ }
                                     )
                                 }
                             ),
@@ -623,9 +628,7 @@ private fun PacksSection(
                             showDialog(
                                 TclDialog.Confirm(
                                     "批量删除$title",
-                                    "确定删除所选的 ${picked.size} 个文件吗？此操作不可撤销。",
-                                    "删除",
-                                    true
+                                    "确定删除所选的 ${picked.size} 个文件吗？此操作不可撤销。"
                                 ) {
                                     var failed = 0
                                     picked.forEach { name ->
@@ -651,9 +654,14 @@ private fun PacksSection(
         val enabled = if (shader) currentShader == selected.name else enabledNames.any {
             it.equals(selected.name.removeSuffix(".disabled"), true)
         }
-        Dialog(onDismissRequest = { info = null }) {
+        TclDialogWindow(onDismiss = { info = null }) {
+            val dismissDialog = LocalTclDialogDismiss.current
             Box(
-                Modifier.widthIn(max = 430.dp).fillMaxWidth(0.92f).clip(RoundedCornerShape(10.dp))
+                Modifier.widthIn(max = 430.dp).fillMaxWidth(0.92f)
+                .tclDialogTransform(LocalTclDialogAnim.current)
+                .shadow(20.dp, RoundedCornerShape(10.dp), ambientColor = TclColors.Text.copy(alpha = 0.32f), spotColor = TclColors.Text.copy(alpha = 0.32f))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                .clip(RoundedCornerShape(10.dp))
                     .background(TclColors.DialogBg).padding(20.dp)
             ) {
                 Column {
@@ -677,10 +685,10 @@ private fun PacksSection(
                             if (ok) {
                                 refresh++
                                 onToast(if (enabled) "已取消启用" else "已启用", selected.name)
-                                info = null
+                                dismissDialog()
                             } else onToast("写入失败", "无法修改 options.txt")
                         }
-                        TinyButton("关闭") { info = null }
+                        TinyButton("关闭") { dismissDialog() }
                     }
                 }
             }
@@ -878,18 +886,12 @@ private fun SavesSection(
                                 showDialog(TclDialog.FileBrowser("saves 目录", InstanceTools.dirOf(instance, "saves").absolutePath))
                             },
                             "删除" to {
-                                showDialog(
-                                    TclDialog.Confirm(
-                                        "删除存档",
-                                        "确定删除「${save.levelName}」吗？整个存档文件夹会被永久删除。",
-                                        "删除",
-                                        true
-                                    ) {
-                                        if (InstanceTools.deleteInside(InstanceTools.dirOf(instance, "saves"), save.dir)) {
-                                            refresh++
-                                            onToast("已删除存档", save.levelName)
-                                        } else onToast("删除失败", "文件可能被占用")
-                                    }
+                                confirmDeleteInside(
+                                    showDialog, onToast,
+                                    "删除存档", "确定删除「${save.levelName}」吗？整个存档文件夹会被永久删除。",
+                                    InstanceTools.dirOf(instance, "saves"), save.dir,
+                                    name = save.levelName, successTitle = "已删除存档",
+                                    onDeleted = { refresh++ }
                                 )
                             }
                         ),
@@ -902,9 +904,14 @@ private fun SavesSection(
     }
     val selected = detail
     if (selected != null) {
-        Dialog(onDismissRequest = { detail = null }) {
+        TclDialogWindow(onDismiss = { detail = null }) {
+            val dismissDialog = LocalTclDialogDismiss.current
             Box(
-                Modifier.widthIn(max = 430.dp).fillMaxWidth(0.92f).clip(RoundedCornerShape(10.dp))
+                Modifier.widthIn(max = 430.dp).fillMaxWidth(0.92f)
+                    .tclDialogTransform(LocalTclDialogAnim.current)
+                    .shadow(20.dp, RoundedCornerShape(10.dp), ambientColor = TclColors.Text.copy(alpha = 0.32f), spotColor = TclColors.Text.copy(alpha = 0.32f))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                    .clip(RoundedCornerShape(10.dp))
                     .background(TclColors.DialogBg).padding(20.dp)
             ) {
                 Column {
@@ -923,14 +930,14 @@ private fun SavesSection(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TinyButton("备份", TclButtonType.Theme) {
                             pendingBackup = selected
-                            detail = null
+                            dismissDialog()
                             backupLauncher.launch("${selected.levelName}.zip")
                         }
                         TinyButton("数据包") {
-                            detail = null
+                            dismissDialog()
                             onOpenSection("savesdatapack")
                         }
-                        TinyButton("关闭") { detail = null }
+                        TinyButton("关闭") { dismissDialog() }
                     }
                 }
             }
@@ -1038,6 +1045,26 @@ private fun DatapackRow(
     }
 }
 
+// Single delete-confirm flow: danger dialog -> deleteInside -> refresh + toast.
+private fun confirmDeleteInside(
+    showDialog: (TclDialog) -> Unit,
+    onToast: (String, String) -> Unit,
+    title: String,
+    message: String,
+    dir: java.io.File,
+    file: java.io.File,
+    name: String = file.name,
+    successTitle: String = "已删除",
+    onDeleted: () -> Unit
+) {
+    showDialog(TclDialog.Confirm(title, message) {
+        if (InstanceTools.deleteInside(dir, file)) {
+            onDeleted()
+            onToast(successTitle, name)
+        } else onToast("删除失败", "文件可能被占用")
+    })
+}
+
 private fun formatTime(time: Long): String =
     SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.CHINA).format(Date(time))
 
@@ -1119,13 +1146,11 @@ private fun SchematicsSection(
                                 })
                             },
                             "删除" to {
-                                showDialog(
-                                    TclDialog.Confirm("删除原理图", "确定删除「${file.name}」吗？", "删除", true) {
-                                        if (InstanceTools.deleteInside(file.parentFile ?: file, file)) {
-                                            refresh++
-                                            onToast("已删除", file.name)
-                                        } else onToast("删除失败", "文件可能被占用")
-                                    }
+                                confirmDeleteInside(
+                                    showDialog, onToast,
+                                    "删除原理图", "确定删除「${file.name}」吗？",
+                                    file.parentFile ?: file, file,
+                                    onDeleted = { refresh++ }
                                 )
                             }
                         ),
@@ -1234,13 +1259,11 @@ private fun ScreenshotsSection(
                                             }
                                         })
                                         TclText("删除", 8.5f, TclColors.Red, modifier = Modifier.clickNoRipple {
-                                            showDialog(
-                                                TclDialog.Confirm("删除截图", "确定删除「${shot.name}」吗？", "删除", true) {
-                                                    if (InstanceTools.deleteInside(InstanceTools.dirOf(instance, "screenshots"), shot)) {
-                                                        refresh++
-                                                        onToast("已删除", shot.name)
-                                                    } else onToast("删除失败", "文件可能被占用")
-                                                }
+                                            confirmDeleteInside(
+                                                showDialog, onToast,
+                                                "删除截图", "确定删除「${shot.name}」吗？",
+                                                InstanceTools.dirOf(instance, "screenshots"), shot,
+                                                onDeleted = { refresh++ }
                                             )
                                         })
                                     }
@@ -1261,9 +1284,14 @@ private fun ScreenshotsSection(
             }
         }
         val bitmap = bitmapState
-        Dialog(onDismissRequest = { preview = null }) {
+        TclDialogWindow(onDismiss = { preview = null }) {
+            val dismissDialog = LocalTclDialogDismiss.current
             Column(
-                Modifier.fillMaxWidth(0.96f).clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.94f)).padding(10.dp)
+                Modifier.fillMaxWidth(0.96f)
+                .tclDialogTransform(LocalTclDialogAnim.current)
+                .shadow(20.dp, RoundedCornerShape(8.dp), ambientColor = TclColors.Text.copy(alpha = 0.32f), spotColor = TclColors.Text.copy(alpha = 0.32f))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                .clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.94f)).padding(10.dp)
             ) {
                 if (bitmap != null) {
                     Image(
@@ -1277,7 +1305,7 @@ private fun ScreenshotsSection(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TclText(selected.name, 10f, Color.White, modifier = Modifier.weight(1f), maxLines = 1)
                     TinyButton("复制", TclButtonType.Dark) { copyShot(selected) }
-                    TinyButton("关闭", TclButtonType.Dark) { preview = null }
+                    TinyButton("关闭", TclButtonType.Dark) { dismissDialog() }
                 }
             }
         }
@@ -1383,7 +1411,7 @@ private fun ServersSection(
                             },
                             "删除" to {
                                 showDialog(
-                                    TclDialog.Confirm("删除服务器", "确定从 servers.dat 删除「${server.name}」吗？", "删除", true) {
+                                    TclDialog.Confirm("删除服务器", "确定从 servers.dat 删除「${server.name}」吗？") {
                                         val next = servers.filterNot { it.address == server.address && it.name == server.name }
                                         if (InstanceTools.writeServers(instance, next)) {
                                             refresh++
@@ -1442,9 +1470,14 @@ private fun ServerEditDialog(
 ) {
     var name by remember(initial) { mutableStateOf(initial?.name.orEmpty()) }
     var address by remember(initial) { mutableStateOf(initial?.address.orEmpty()) }
-    Dialog(onDismissRequest = onClose) {
+    TclDialogWindow(onDismiss = onClose) {
+        val dismissDialog = LocalTclDialogDismiss.current
         Box(
-            Modifier.widthIn(max = 410.dp).fillMaxWidth(0.92f).clip(RoundedCornerShape(10.dp))
+            Modifier.widthIn(max = 410.dp).fillMaxWidth(0.92f)
+            .tclDialogTransform(LocalTclDialogAnim.current)
+            .shadow(20.dp, RoundedCornerShape(10.dp), ambientColor = TclColors.Text.copy(alpha = 0.32f), spotColor = TclColors.Text.copy(alpha = 0.32f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+            .clip(RoundedCornerShape(10.dp))
                 .background(TclColors.DialogBg).padding(20.dp)
         ) {
             Column {
@@ -1457,7 +1490,7 @@ private fun ServerEditDialog(
                 TclText("支持 域名:端口，默认端口 25565。", 9.5f, TclColors.TextTertiary)
                 Spacer(Modifier.height(10.dp))
                 DialogButtons {
-                    TinyButton("取消") { onClose() }
+                    TinyButton("取消") { dismissDialog() }
                     TinyButton(if (initial == null) "添加" else "保存", TclButtonType.Theme) { onSave(name, address) }
                 }
             }
@@ -1780,34 +1813,45 @@ private fun UpdatesSection(
 @Composable
 private fun ExportSection(
     instance: Instance,
+    showDialog: (TclDialog) -> Unit,
     onToast: (String, String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val root = remember(instance.name) { InstancePaths.dataDir(instance) }
-    val visible = remember(instance.name) { InstanceTools.exportOptionList(root, instance) }
-    val subOptions = remember(instance.name) {
-        val blacklist = listOf("Quark Programmer Art.zip", "+ EuphoriaPatches_", "TCL Skin.zip")
-        val out = ArrayList<ExportOption>()
-        listOf("saves" to "存档", "resourcepacks" to "资源包", "shaderpacks" to "光影包").forEach { (folder, label) ->
-            val dir = File(root, folder)
-            dir.listFiles()?.take(10000)?.forEach { file ->
-                val n = file.name
-                if (blacklist.any { n.contains(it) }) return@forEach
-                val isPack = file.isFile && (n.endsWith(".zip", true) || n.endsWith(".rar", true))
-                if (!isPack && !(folder == "saves" && file.isDirectory)) return@forEach
-                val escaped = n.replace(Regex("[\\[\\]\\*\\?]")) { "[${it.value}]" }
-                val rule = "$folder/$escaped" + if (file.isDirectory) "/" else ""
-                out.add(ExportOption("$folder/$n", Lang.translate(label) + " · " + n, rule, null, true, false, false))
+    val visible by produceState(emptyList<ExportOption>(), instance.name) {
+        value = withContext(Dispatchers.IO) { InstanceTools.exportOptionList(root, instance) }
+    }
+    val subOptions by produceState(emptyList<ExportOption>(), instance.name) {
+        value = withContext(Dispatchers.IO) {
+            val blacklist = listOf("Quark Programmer Art.zip", "+ EuphoriaPatches_", "TCL Skin.zip")
+            val out = ArrayList<ExportOption>()
+            listOf("saves" to "存档", "resourcepacks" to "资源包", "shaderpacks" to "光影包").forEach { (folder, label) ->
+                val dir = File(root, folder)
+                dir.listFiles()?.take(10000)?.forEach { file ->
+                    val n = file.name
+                    if (blacklist.any { n.contains(it) }) return@forEach
+                    val isPack = file.isFile && (n.endsWith(".zip", true) || n.endsWith(".rar", true))
+                    if (!isPack && !(folder == "saves" && file.isDirectory)) return@forEach
+                    val escaped = n.replace(EXPORT_NAME_ESCAPE) { "[${it.value}]" }
+                    val rule = "$folder/$escaped" + if (file.isDirectory) "/" else ""
+                    out.add(ExportOption("$folder/$n", Lang.translate(label) + " · " + n, rule, null, true, false, false))
+                }
             }
+            out
         }
-        out
     }
     var checked by remember(instance.name) {
         mutableStateOf(
             visible.associate { it.key to it.defaultChecked } +
                 subOptions.associate { it.key to it.defaultChecked }
         )
+    }
+    LaunchedEffect(visible, subOptions) {
+        val missing = (visible + subOptions).filterNot { it.key in checked }
+        if (missing.isNotEmpty()) {
+            checked = LinkedHashMap(checked).apply { missing.forEach { put(it.key, it.defaultChecked) } }
+        }
     }
     var name by remember(instance.name) { mutableStateOf("") }
     var version by remember(instance.name) { mutableStateOf("") }
@@ -2002,7 +2046,7 @@ private fun ExportSection(
         TclButton(if (exporting) Lang.translate("正在打包…") else Lang.translate("开始导出"),
             TclButtonType.Highlight, Modifier.height(31.dp)) { startExport("zip") }
         TclButton("打开实例目录", TclButtonType.Normal, Modifier.height(31.dp)) {
-            onToast(Lang.translate("实例目录"), root.absolutePath)
+            showDialog(TclDialog.FileBrowser(Lang.translate("实例目录"), root.absolutePath))
         }
     }
 }
@@ -2029,7 +2073,7 @@ private fun OptionsSection(
     fun value(key: String, fallback: String = "") = options[key] ?: fallback
     fun set(key: String, value: String) {
         options = LinkedHashMap(options).apply { put(key, value) }
-        // Debounce disk writes while a slider is dragged; persist after a quiet window.
+        // Debounce slider writes; persist after a quiet window.
         pendingPersist?.cancel()
         pendingPersist = scope.launch {
             delay(400L)
@@ -2162,7 +2206,7 @@ private fun OptionsSection(
                     Spacer(Modifier.width(6.dp))
                     TinyButton("删除", TclButtonType.Red) {
                         showDialog(
-                            TclDialog.Confirm("删除预设", "确定删除「${preset.nameWithoutExtension}」吗？", "删除", true) {
+                            TclDialog.Confirm("删除预设", "确定删除「${preset.nameWithoutExtension}」吗？") {
                                 InstanceTools.deletePreset(preset)
                                 presetRefresh++
                             }
@@ -2299,20 +2343,23 @@ private fun DiagnosticsSection(
                 Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(4.dp))
                     .background(TclColors.fieldBg).padding(7.dp)
             ) {
-                Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                    val shown = if (filtered.size > 600) filtered.takeLast(600) else filtered
-                    if (shown.isEmpty()) {
-                        TclText("没有匹配的日志行", 10f, TclColors.TextTertiary)
-                    } else {
-                        shown.forEach { line ->
+                val shown = if (filtered.size > 600) filtered.takeLast(600) else filtered
+                val logStyle = remember(TclColors.TextSecondary) {
+                    androidx.compose.ui.text.TextStyle(
+                        fontSize = 8.5.sp,
+                        color = TclColors.TextSecondary,
+                        fontFamily = FontFamily.Monospace,
+                        lineHeight = 12.sp
+                    )
+                }
+                if (shown.isEmpty()) {
+                    TclText("没有匹配的日志行", 10f, TclColors.TextTertiary)
+                } else {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        items(shown) { line ->
                             Text(
                                 text = Lang.translate(line),
-                                style = androidx.compose.ui.text.TextStyle(
-                                    fontSize = 8.5.sp,
-                                    color = TclColors.TextSecondary,
-                                    fontFamily = FontFamily.Monospace,
-                                    lineHeight = 12.sp
-                                ),
+                                style = logStyle,
                                 modifier = Modifier.padding(vertical = 0.5.dp)
                             )
                         }
@@ -2350,11 +2397,19 @@ private fun DiagnosticsSection(
                 }
                 TinyButton("清空日志") {
                     showDialog(
-                        TclDialog.Confirm("清空日志", "会删除 logs 与 crash-reports 中的日志文件，不影响游戏存档。", "清空", true) {
-                            InstanceTools.dirOf(instance, "logs").listFiles()?.forEach { it.deleteRecursively() }
-                            InstanceTools.dirOf(instance, "crash-reports").listFiles()?.forEach { it.deleteRecursively() }
-                            refresh++
-                            onToast("日志已清空", "下次启动会重新生成")
+                        TclDialog.Confirm("清空日志", "会删除 logs 与 crash-reports 中的日志文件，不影响游戏存档。", "清空") {
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    InstanceTools.dirOf(instance, "logs").listFiles()?.forEach {
+                                        runCatching { it.deleteRecursively() }
+                                    }
+                                    InstanceTools.dirOf(instance, "crash-reports").listFiles()?.forEach {
+                                        runCatching { it.deleteRecursively() }
+                                    }
+                                }
+                                refresh++
+                                onToast("日志已清空", "下次启动会重新生成")
+                            }
                         }
                     )
                 }

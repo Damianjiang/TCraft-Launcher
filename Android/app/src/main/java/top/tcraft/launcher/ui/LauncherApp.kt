@@ -42,6 +42,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +55,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -104,8 +106,11 @@ import top.tcraft.launcher.ui.components.SearchField
 import top.tcraft.launcher.ui.components.TclButton
 import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.TclIcon
+import top.tcraft.launcher.ui.components.TclDialogOverlay
 import top.tcraft.launcher.ui.components.TclIconButton
 import top.tcraft.launcher.ui.components.TclPic
+import top.tcraft.launcher.ui.components.rememberTclDialogAnim
+import top.tcraft.launcher.ui.components.tclDialogTransform
 import top.tcraft.launcher.ui.components.TclRadio
 import top.tcraft.launcher.ui.components.TaskOrb
 import top.tcraft.launcher.ui.components.TclText
@@ -129,6 +134,7 @@ import top.tcraft.launcher.ui.pages.TaskCenter
 import top.tcraft.launcher.ui.pages.YggdrasilLoginDialog
 import androidx.compose.ui.layout.onGloballyPositioned
 import top.tcraft.launcher.ui.theme.TclColors
+import top.tcraft.launcher.ui.theme.FluentIn2
 import top.tcraft.launcher.ui.theme.animDuration
 
 private val mainTabs = listOf(
@@ -163,6 +169,10 @@ private fun navHighlight(route: String): String = when (route) {
 
 private val EaseOutCss = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 
+internal object LaunchUiState {
+    val busy = mutableStateOf(false)
+}
+
 @Stable
 private class LauncherAppState(val ui: UiController, val context: Context) {
     val route = mutableStateOf("launch")
@@ -189,52 +199,59 @@ private class LauncherAppState(val ui: UiController, val context: Context) {
     }
 
     fun launchSelectedGame() {
+        if (LaunchUiState.busy.value || GameLauncher.isLaunching ||
+            top.tcraft.launcher.GameRunState.isRunning(context)) return
+        LaunchUiState.busy.value = true
+        val done = { LaunchUiState.busy.value = false }
         val instance = InstanceStore.selected
         if (instance == null) {
+            done()
             openMain("download")
-        } else {
-            val major = GameLauncher.requiredJavaMajor(context, instance)
-            val manual = InstanceConfig.javaPath(instance.name).ifBlank {
-                LauncherPrefs.settingString("LaunchJavaPath")
-            }
-            val javaReady =
-                (manual.isNotBlank() && JreManager.isComplete(java.io.File(manual))) ||
-                    JreManager.installed(context, major)
-            if (!NativeGameLauncher.isSupported(context)) {
-                ui.show(
-                    TclDialog.Info(
-                        "无法启动游戏",
-                        "当前安装包缺少这台设备需要的运行库，请安装 arm64-v8a 版本。"
-                    )
+            return
+        }
+        val major = GameLauncher.requiredJavaMajor(context, instance)
+        val manual = InstanceConfig.javaPath(instance.name).ifBlank {
+            LauncherPrefs.settingString("LaunchJavaPath")
+        }
+        val javaReady =
+            (manual.isNotBlank() && JreManager.isComplete(java.io.File(manual))) ||
+                JreManager.runtimePresent(context, major)
+        if (!NativeGameLauncher.isSupported(context)) {
+            ui.show(
+                TclDialog.Info(
+                    "无法启动游戏",
+                    "当前安装包缺少这台设备需要的运行库，请安装 arm64-v8a 版本。"
                 )
-            } else if (!javaReady) {
-                val task = InstallManager.javaTask(major)
-                val message = if (task != null) {
-                    "Java $major 正在下载（${(task.progress * 100).toInt()}%），完成后才能启动游戏。请到「设置 → 运行环境」查看进度。"
-                } else {
-                    "Java $major 还没有配置。请先到「设置 → 运行环境」安装 Java 和运行库，再启动游戏。"
-                }
-                ui.show(
-                    TclDialog.Confirm(
-                        "运行环境未配置",
-                        message,
-                        confirmText = "前往配置",
-                        danger = false,
-                        onConfirm = {
-                            lastMain.value = "launch"
-                            settingsSection.value = "runtime"
-                            route.value = "settings"
-                        }
-                    )
-                )
+            )
+            done()
+        } else if (!javaReady) {
+            val task = InstallManager.javaTask(major)
+            val message = if (task != null) {
+                "Java $major 正在下载（${(task.progress * 100).toInt()}%），完成后才能启动游戏。请到「设置 → 运行环境」查看进度。"
             } else {
-                GameLauncher.launch(context, instance, onResult = { error, log ->
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        if (error != null) ui.show(TclDialog.Info("无法启动游戏", error))
-                        else ui.toast("游戏已启动", log.substringAfterLast('/'))
-                    }
-                }, onProgress = { text -> ui.toast("正在准备游戏", text) })
+                "Java $major 还没有配置。请先到「设置 → 运行环境」安装 Java 和运行库，再启动游戏。"
             }
+            ui.show(
+                TclDialog.Confirm(
+                    "运行环境未配置",
+                    message,
+                    confirmText = "前往配置",
+                    danger = false,
+                    onConfirm = {
+                        lastMain.value = "launch"
+                        settingsSection.value = "runtime"
+                        route.value = "settings"
+                    }
+                )
+            )
+            done()
+        } else {
+            GameLauncher.launch(context, instance, onResult = { error, _ ->
+                done()
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    if (error != null) ui.show(TclDialog.Info("无法启动游戏", error))
+                }
+            })
         }
     }
 }
@@ -390,15 +407,7 @@ private fun LauncherPages(target: String) {
             onOpenInstanceSettings = cb.onSettingsInstance,
             onOpenEngine = cb.onOpenEngine
         )
-        "tasks" -> {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 12.dp)
-            ) {
-                TaskCenter()
-            }
-        }
+        "tasks" -> TaskCenter()
         "account" -> AccountPage(
             showDialog = cb.showDialog,
             onToast = cb.onToast
@@ -416,37 +425,31 @@ private fun LauncherPages(target: String) {
 @Composable
 private fun PageSwitcher(
     route: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onShown: (String) -> Unit = {}
 ) {
-    // OpenPage(): createPage(key) builds the next pane before exitPage() runs.
-    val exitMs = if (LauncherPrefs.animSpeed > 0) 90 else 0
     var shown by remember { mutableStateOf(route) }
-    var pending by remember { mutableStateOf<String?>(null) }
     val exitProgress = remember { Animatable(0f) }
-    val switchToken = remember { java.util.concurrent.atomic.AtomicInteger(0) }
     LaunchedEffect(route) {
-        if (route == shown && pending == null) return@LaunchedEffect
-        val token = switchToken.incrementAndGet()
-        pending = route
-        exitProgress.snapTo(0f)
-        if (exitMs > 0) {
-            exitProgress.animateTo(
-                1f,
-                tween(exitMs, easing = top.tcraft.launcher.ui.theme.FluentIn2)
-            )
-        }
-        if (token != switchToken.get()) {
+        if (route == shown) return@LaunchedEffect
+        if (LauncherPrefs.animSpeed <= 0) {
             exitProgress.snapTo(0f)
-            pending = null
+            shown = route
             return@LaunchedEffect
         }
+        // The exit phase must finish before the new tree is composed.
+        if (exitProgress.value == 0f) {
+            exitProgress.animateTo(1f, tween(90, easing = FluentIn2))
+        }
         shown = route
-        pending = null
         exitProgress.snapTo(0f)
     }
     val coverState = remember { SidebarCoverState() }
+    LaunchedEffect(shown) { onShown(shown) }
     LaunchedEffect(shown) {
-        androidx.compose.runtime.snapshotFlow { coverState.target(shown) }
+        // Wait for the new page's sidebar to report before choosing a target width.
+        withFrameNanos { }
+        snapshotFlow { coverState.target(shown) ?: 0f }
             .collect { target ->
                 if (coverState.width.value == target) return@collect
                 if (LauncherPrefs.animSpeed <= 0) {
@@ -456,7 +459,7 @@ private fun PageSwitcher(
                 }
             }
     }
-    val active = listOfNotNull(shown, pending?.takeIf { it != shown }).distinct()
+    val active = listOf(shown)
     val sidebarColor = TclColors.Sidebar
     Box(
         modifier.drawBehind {
@@ -479,21 +482,9 @@ private fun PageSwitcher(
         CompositionLocalProvider(LocalPageExit provides exitProgress) {
             for (r in active) {
                 key(r) {
-                    val entering = pending == null && r == shown
-                    Box(
-                        Modifier
-                            .graphicsLayer {
-                                alpha = when {
-                                    entering -> 1f
-                                    r == shown -> 1f - exitProgress.value
-                                    else -> 0f
-                                }
-                            }
-                            // The pending pane is composed before commitPage() but must not add a second draw pass per frame.
-                            .then(if (r == pending) Modifier.drawWithContent { } else Modifier)
-                    ) {
+                    Box {
                         CompositionLocalProvider(
-                            LocalPageEnterEnabled provides (r != pending),
+                            LocalPageEnterEnabled provides true,
                             LocalSidebarCover provides coverState,
                             LocalSidebarCoverSlot provides r
                         ) {
@@ -533,6 +524,8 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
     var downloadDrill by state.downloadDrill
     var downloadDrillBack by state.downloadDrillBack
     var searchOpen by remember { mutableStateOf(false) }
+    var displayedRoute by remember { mutableStateOf(route) }
+    val onPageShown = remember { { r: String -> displayedRoute = r } }
     var languageMenuOpen by remember { mutableStateOf(false) }
     val initialLegal = remember { LauncherPrefs.legalNeedsAcceptance() }
     var legalVisible by remember { mutableStateOf(initialLegal) }
@@ -555,9 +548,20 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
         route == "settings" -> Lang.translate("设置")
         else -> ""
     }
+    val chromeInSub = displayedRoute == "instanceDetail" || displayedRoute == "account" ||
+        displayedRoute == "tasks" || displayedRoute == "settings" ||
+        (displayedRoute == "download" && downloadDrill.isNotEmpty())
+    val chromeSubTitle = when {
+        displayedRoute == "download" && downloadDrill.isNotEmpty() -> downloadDrill
+        displayedRoute == "instanceDetail" -> Lang.translate("版本设置") + " · " + (selected?.name ?: "")
+        displayedRoute == "account" -> Lang.translate("账户管理")
+        displayedRoute == "tasks" -> Lang.translate("任务管理")
+        displayedRoute == "settings" -> Lang.translate("设置")
+        else -> ""
+    }
     LaunchedEffect(route) {
-        downloadDrill = ""
-        downloadDrillBack = null
+        if (downloadDrill.isNotEmpty()) downloadDrill = ""
+        if (downloadDrillBack != null) downloadDrillBack = null
     }
     val introAlpha by animateFloatAsState(
         targetValue = if (introStarted) 1f else 0.4f,
@@ -621,53 +625,60 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
     }
 
     fun launchSelectedGame() {
+        if (LaunchUiState.busy.value || GameLauncher.isLaunching ||
+            top.tcraft.launcher.GameRunState.isRunning(context)) return
+        LaunchUiState.busy.value = true
+        val done = { LaunchUiState.busy.value = false }
         val instance = selected
         if (instance == null) {
+            done()
             openMain("download")
-        } else {
-            val major = GameLauncher.requiredJavaMajor(context, instance)
-            val manual = InstanceConfig.javaPath(instance.name).ifBlank {
-                LauncherPrefs.settingString("LaunchJavaPath")
-            }
-            val javaReady =
-                (manual.isNotBlank() && JreManager.isComplete(java.io.File(manual))) ||
-                    JreManager.installed(context, major)
-            if (!NativeGameLauncher.isSupported(context)) {
-                ui.show(
-                    TclDialog.Info(
-                        "无法启动游戏",
-                        "当前安装包缺少这台设备需要的运行库，请安装 arm64-v8a 版本。"
-                    )
+            return
+        }
+        val major = GameLauncher.requiredJavaMajor(context, instance)
+        val manual = InstanceConfig.javaPath(instance.name).ifBlank {
+            LauncherPrefs.settingString("LaunchJavaPath")
+        }
+        val javaReady =
+            (manual.isNotBlank() && JreManager.isComplete(java.io.File(manual))) ||
+                JreManager.runtimePresent(context, major)
+        if (!NativeGameLauncher.isSupported(context)) {
+            ui.show(
+                TclDialog.Info(
+                    "无法启动游戏",
+                    "当前安装包缺少这台设备需要的运行库，请安装 arm64-v8a 版本。"
                 )
-            } else if (!javaReady) {
-                val task = InstallManager.javaTask(major)
-                val message = if (task != null) {
-                    "Java $major 正在下载（${(task.progress * 100).toInt()}%），完成后才能启动游戏。请到「设置 → 运行环境」查看进度。"
-                } else {
-                    "Java $major 还没有配置。请先到「设置 → 运行环境」安装 Java 和运行库，再启动游戏。"
-                }
-                ui.show(
-                    TclDialog.Confirm(
-                        "运行环境未配置",
-                        message,
-                        confirmText = "前往配置",
-                        danger = false,
-                        onConfirm = {
-                            searchOpen = false
-                            lastMain = "launch"
-                            settingsSection = "runtime"
-                            route = "settings"
-                        }
-                    )
-                )
+            )
+            done()
+        } else if (!javaReady) {
+            val task = InstallManager.javaTask(major)
+            val message = if (task != null) {
+                "Java $major 正在下载（${(task.progress * 100).toInt()}%），完成后才能启动游戏。请到「设置 → 运行环境」查看进度。"
             } else {
-                GameLauncher.launch(context, instance, onResult = { error, log ->
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        if (error != null) ui.show(TclDialog.Info("无法启动游戏", error))
-                        else ui.toast("游戏已启动", log.substringAfterLast('/'))
-                    }
-                }, onProgress = { text -> ui.toast("正在准备游戏", text) })
+                "Java $major 还没有配置。请先到「设置 → 运行环境」安装 Java 和运行库，再启动游戏。"
             }
+            ui.show(
+                TclDialog.Confirm(
+                    "运行环境未配置",
+                    message,
+                    confirmText = "前往配置",
+                    danger = false,
+                    onConfirm = {
+                        searchOpen = false
+                        lastMain = "launch"
+                        settingsSection = "runtime"
+                        route = "settings"
+                    }
+                )
+            )
+            done()
+        } else {
+            GameLauncher.launch(context, instance, onResult = { error, _ ->
+                done()
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    if (error != null) ui.show(TclDialog.Info("无法启动游戏", error))
+                }
+            })
         }
     }
 
@@ -763,14 +774,18 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
 
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(2000L)
+        var lastRunning: Boolean? = null
         while (true) {
             val running = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 top.tcraft.launcher.GameRunState.isRunning(context)
             }
-            if (running) {
-                top.tcraft.launcher.MusicPlayer.onGameStarted()
-            } else {
-                top.tcraft.launcher.MusicPlayer.onGameEnded()
+            if (lastRunning != running) {
+                lastRunning = running
+                if (running) {
+                    top.tcraft.launcher.MusicPlayer.onGameStarted()
+                } else {
+                    top.tcraft.launcher.MusicPlayer.onGameEnded()
+                }
             }
             kotlinx.coroutines.delay(4000L)
         }
@@ -818,12 +833,30 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
     var videoFailed by remember(videoVersion) { mutableStateOf(false) }
     val heavyVisuals = remember { top.tcraft.launcher.LauncherPerformance.heavyVisualsAllowed(context) }
     val rotateMinutes = remember(wallpaperVersion) { top.tcraft.launcher.WallpaperStore.rotateMinutes() }
-    val wallpaperCount = remember(wallpaperVersion) { top.tcraft.launcher.WallpaperStore.list(context).size }
-    LaunchedEffect(rotateMinutes, wallpaperCount, setupVisible) {
-        if (setupVisible) return@LaunchedEffect
+    val wallpaperCount by produceState(0, wallpaperVersion) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            top.tcraft.launcher.WallpaperStore.list(context).size
+        }
+    }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var foreground by remember { mutableStateOf(true) }
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> foreground = true
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> foreground = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(rotateMinutes, wallpaperCount, setupVisible, foreground) {
+        if (setupVisible || !foreground) return@LaunchedEffect
         if (rotateMinutes > 0 && wallpaperCount > 1) {
             while (true) {
                 delay(rotateMinutes * 60_000L)
+                if (!foreground) return@LaunchedEffect
                 top.tcraft.launcher.WallpaperStore.next(context)
             }
         }
@@ -896,10 +929,15 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                         scaleY = introScale
                     }
             ) {
-            val builtinWallpaper = remember { runCatching { decodeBuiltinWallpaper(context) }.getOrNull() }
-            if (builtinWallpaper != null) {
+            val builtinWallpaper by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { decodeBuiltinWallpaper(context) }.getOrNull()
+                }
+            }
+            val builtin = builtinWallpaper
+            if (builtin != null) {
                 Image(
-                    bitmap = builtinWallpaper,
+                    bitmap = builtin,
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
@@ -971,9 +1009,9 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                     .fillMaxSize()
             ) {
                 TitleBar(
-                    inSub = inSub,
-                    subTitle = subTitle,
-                    route = route,
+                    inSub = chromeInSub,
+                    subTitle = chromeSubTitle,
+                    route = displayedRoute,
                     topInset = topInset,
                     safeStart = safeLeft,
                     safeEnd = safeRight,
@@ -1019,7 +1057,7 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                         .padding(start = safeLeft, end = safeRight, bottom = bottomInset)
                 ) {
                     Column(Modifier.fillMaxSize()) {
-                        PageSwitcher(route, Modifier.weight(1f).fillMaxWidth())
+                        PageSwitcher(route, Modifier.weight(1f).fillMaxWidth(), onPageShown)
                     }
                     TaskOrb(
                         onClick = { openTasks() },
@@ -1241,16 +1279,22 @@ private fun TitleBar(
                                         val customLogo = remember(logoVersion) {
                                             top.tcraft.launcher.WallpaperStore.logo(context)
                                         }
-                                        val customBitmap = remember(customLogo?.absolutePath) {
-                                            customLogo?.let { file ->
-                                                runCatching {
-                                                    BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
-                                                }.getOrNull()
+                                        val customBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+                                            null,
+                                            customLogo?.absolutePath
+                                        ) {
+                                            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                customLogo?.let { file ->
+                                                    runCatching {
+                                                        BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
+                                                    }.getOrNull()
+                                                }
                                             }
                                         }
-                                        if (customBitmap != null) {
+                                        val custom = customBitmap
+                                        if (custom != null) {
                                             Image(
-                                                bitmap = customBitmap,
+                                                bitmap = custom,
                                                 contentDescription = "启动器图标",
                                                 modifier = Modifier.size(26.dp)
                                             )
@@ -1478,7 +1522,7 @@ private fun SearchOverlay(
             launch {
                 cardY.animateTo(0f, tween(animDuration(180, LauncherPrefs.animSpeed), easing = EaseOutCss))
             }
-            androidx.compose.runtime.withFrameNanos { }
+            withFrameNanos { }
             runCatching { focusRequester.requestFocus() }
         } else if (rendered) {
             layerAlpha.animateTo(
@@ -1702,75 +1746,16 @@ private fun DialogHost() {
     val ui = LocalUi.current
     var rendered by remember { mutableStateOf<TclDialog?>(null) }
     var visible by remember { mutableStateOf(false) }
-    val mask = remember { Animatable(0f) }
-    val cardAlpha = remember { Animatable(0f) }
-    val cardY = remember { Animatable(40f) }
-    val cardRotate = remember { Animatable(-4f) }
+    val anim = rememberTclDialogAnim()
 
     LaunchedEffect(ui.dialog) {
         val next = ui.dialog
         if (next != null) {
             rendered = next
             visible = true
-            launch {
-                mask.animateTo(
-                    0.353f,
-                    tween(animDuration(200, LauncherPrefs.animSpeed), easing = androidx.compose.animation.core.LinearEasing)
-                )
-            }
-            cardAlpha.snapTo(0f)
-            cardY.snapTo(40f)
-            cardRotate.snapTo(-4f)
-            delay(animDuration(60, LauncherPrefs.animSpeed).toLong())
-            launch {
-                cardAlpha.animateTo(
-                    1f,
-                    tween(animDuration(120, LauncherPrefs.animSpeed), easing = androidx.compose.animation.core.LinearEasing)
-                )
-            }
-            launch {
-                cardY.animateTo(
-                    0f,
-                    tween(animDuration(300, LauncherPrefs.animSpeed), easing = top.tcraft.launcher.ui.theme.BackOut2)
-                )
-            }
-            launch {
-                cardRotate.animateTo(
-                    0f,
-                    tween(animDuration(300, LauncherPrefs.animSpeed), easing = top.tcraft.launcher.ui.theme.FluentOut2)
-                )
-            }
+            anim.enter()
         } else if (rendered != null) {
-            delay(animDuration(20, LauncherPrefs.animSpeed).toLong())
-            launch {
-                cardAlpha.animateTo(
-                    0f,
-                    tween(animDuration(80, LauncherPrefs.animSpeed), easing = androidx.compose.animation.core.LinearEasing)
-                )
-            }
-            launch {
-                cardY.animateTo(
-                    20f,
-                    tween(animDuration(150, LauncherPrefs.animSpeed), easing = top.tcraft.launcher.ui.theme.FluentOut3)
-                )
-            }
-            launch {
-                cardRotate.animateTo(
-                    6f,
-                    tween(animDuration(150, LauncherPrefs.animSpeed), easing = top.tcraft.launcher.ui.theme.FluentIn2)
-                )
-            }
-            launch {
-                mask.animateTo(
-                    0f,
-                    tween(
-                        animDuration(200, LauncherPrefs.animSpeed),
-                        delayMillis = animDuration(30, LauncherPrefs.animSpeed),
-                        easing = androidx.compose.animation.core.LinearEasing
-                    )
-                )
-            }
-            delay(animDuration(230, LauncherPrefs.animSpeed).toLong())
+            anim.exit()
             if (ui.dialog == null) {
                 visible = false
                 rendered = null
@@ -1780,13 +1765,10 @@ private fun DialogHost() {
 
     if (!visible && ui.dialog == null) return
     val dialog = rendered ?: return
-    BoxWithConstraints(
-        Modifier
-            .fillMaxSize()
-            .zIndex(20f)
-            .background(Color.Black.copy(alpha = mask.value))
-            .clickNoRipple { if (ui.dialog != null) ui.close() },
-        contentAlignment = Alignment.Center
+    TclDialogOverlay(
+        anim,
+        Modifier.zIndex(20f),
+        onDismiss = { if (ui.dialog != null) ui.close() }
     ) {
         val compact = maxWidth < 400.dp
         val cardMaxHeight = minOf(maxHeight - if (compact) 16.dp else 24.dp, 620.dp)
@@ -1795,12 +1777,7 @@ private fun DialogHost() {
                 .widthIn(max = 410.dp)
                 .fillMaxWidth(if (compact) 0.96f else 0.92f)
                 .heightIn(max = cardMaxHeight)
-                .graphicsLayer {
-                    alpha = cardAlpha.value
-                    translationY = cardY.value * density
-                    rotationZ = cardRotate.value
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-                }
+                .tclDialogTransform(anim)
                 .shadow(
                     20.dp,
                     RoundedCornerShape(7.dp),
@@ -1886,7 +1863,7 @@ private fun DialogHost() {
                             .verticalScroll(rememberScrollState())
                             .padding(10.dp)
                     ) {
-                        // Raw report text (stack / log lines) must not go through Lang.translate.
+                        // Raw report text must not go through Lang.translate.
                         androidx.compose.material3.Text(
                             text = dialog.detail,
                             style = top.tcraft.launcher.ui.theme.tclText(
@@ -1954,88 +1931,27 @@ private fun LegalDialog(onAccept: () -> Unit, onDecline: () -> Unit) {
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
-    val mask = remember { androidx.compose.animation.core.Animatable(0f) }
-    val cardAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
-    val cardY = remember { androidx.compose.animation.core.Animatable(40f) }
-    val cardRotate = remember { androidx.compose.animation.core.Animatable(-4f) }
+    val anim = rememberTclDialogAnim()
 
-    LaunchedEffect(Unit) {
-        launch {
-            mask.animateTo(
-                0.353f,
-                tween(animDuration(200, LauncherPrefs.animSpeed), easing = androidx.compose.animation.core.LinearEasing)
-            )
-        }
-        delay(animDuration(60, LauncherPrefs.animSpeed).toLong())
-        launch {
-            cardAlpha.animateTo(
-                1f,
-                tween(animDuration(120, LauncherPrefs.animSpeed), easing = androidx.compose.animation.core.LinearEasing)
-            )
-        }
-        launch {
-            cardY.animateTo(0f, tween(animDuration(300, LauncherPrefs.animSpeed), easing = top.tcraft.launcher.ui.theme.BackOut2))
-        }
-        launch {
-            cardRotate.animateTo(0f, tween(animDuration(300, LauncherPrefs.animSpeed), easing = top.tcraft.launcher.ui.theme.FluentOut2))
-        }
-    }
+    LaunchedEffect(Unit) { anim.enter() }
 
     fun closeThen(action: () -> Unit) {
         if (closing) return
         closing = true
         scope.launch {
-            delay(animDuration(20, LauncherPrefs.animSpeed).toLong())
-            launch {
-                cardAlpha.animateTo(
-                    0f,
-                    tween(animDuration(80, LauncherPrefs.animSpeed), easing = androidx.compose.animation.core.LinearEasing)
-                )
-            }
-            launch {
-                cardY.animateTo(20f, tween(animDuration(150, LauncherPrefs.animSpeed), easing = top.tcraft.launcher.ui.theme.FluentOut3))
-            }
-            launch {
-                cardRotate.animateTo(6f, tween(animDuration(150, LauncherPrefs.animSpeed), easing = top.tcraft.launcher.ui.theme.FluentIn2))
-            }
-            launch {
-                mask.animateTo(
-                    0f,
-                    tween(
-                        animDuration(200, LauncherPrefs.animSpeed),
-                        delayMillis = animDuration(30, LauncherPrefs.animSpeed),
-                        easing = androidx.compose.animation.core.LinearEasing
-                    )
-                )
-            }
-            delay(animDuration(230, LauncherPrefs.animSpeed).toLong())
+            anim.exit()
             action()
         }
     }
 
     BackHandler(enabled = true) { }
-    BoxWithConstraints(
-        Modifier
-            .fillMaxSize()
-            .zIndex(30f)
-            .background(Color.Black.copy(alpha = mask.value))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {},
-        contentAlignment = Alignment.Center
-    ) {
+    TclDialogOverlay(anim, Modifier.zIndex(30f)) {
         Column(
             Modifier
                 .widthIn(max = 520.dp)
                 .fillMaxWidth(0.92f)
                 .heightIn(max = maxHeight - 28.dp)
-                .graphicsLayer {
-                    alpha = cardAlpha.value
-                    translationY = cardY.value * density
-                    rotationZ = cardRotate.value
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-                }
+                .tclDialogTransform(anim)
                 .shadow(
                     24.dp,
                     RoundedCornerShape(8.dp),

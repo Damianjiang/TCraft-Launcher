@@ -64,6 +64,17 @@ object Skins {
         return File(dir(context), relative).absolutePath
     }
 
+    // Default model follows the player name via the offline UUID; a valid
+    // stored UUID wins so online accounts keep Mojang's model choice.
+    fun defaultGender(account: AccountItem): String {
+        val uuid = account.uuid.replace("-", "")
+        if (uuid.length == 32) return defaultGender(account.uuid)
+        val name = account.name.trim()
+        if (name.isEmpty()) return "Steve"
+        val offline = java.util.UUID.nameUUIDFromBytes("OfflinePlayer:$name".toByteArray()).toString()
+        return defaultGender(offline)
+    }
+
     fun defaultGender(uuid: String): String {
         val u = uuid.replace("-", "")
         if (u.length != 32) return "Steve"
@@ -77,7 +88,7 @@ object Skins {
     }
 
     fun fullSkin(context: Context, account: AccountItem): Bitmap? {
-        val raw = account.skin.ifBlank { defaultGender(account.uuid) }
+        val raw = account.skin.ifBlank { defaultGender(account) }
         val skin = builtinName(raw) ?: raw
         val resolved = if (skin == "Steve" || skin == "Alex") skin else resolve(context, skin)
         val key = "$resolved|${account.uuid}"

@@ -72,9 +72,9 @@ object JavaRuntime {
         extra.forEach { entries.add(it.absolutePath) }
         val sixtyFour = android.os.Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()
         val systemDirs = if (sixtyFour) {
-            listOf("/system/lib64", "/system_ext/lib64", "/vendor/lib64", "/vendor/lib64/hw", "/odm/lib64")
+            listOf("/system/lib64", "/vendor/lib64", "/vendor/lib64/hw", "/system_ext/lib64")
         } else {
-            listOf("/system/lib", "/system_ext/lib", "/vendor/lib", "/vendor/lib/hw", "/odm/lib")
+            listOf("/system/lib", "/vendor/lib", "/vendor/lib/hw", "/system_ext/lib")
         }
         systemDirs.forEach { entries.add(it) }
         entries.add(lwjglNatives.absolutePath)

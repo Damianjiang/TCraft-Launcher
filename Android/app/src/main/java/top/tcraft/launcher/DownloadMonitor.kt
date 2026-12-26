@@ -52,6 +52,16 @@ object DownloadMonitor {
         return id
     }
 
+    // Single begin/finally finish wrapper for any monitored operation.
+    suspend fun <T> tracked(block: suspend (Long) -> T): T {
+        val id = begin()
+        try {
+            return block(id)
+        } finally {
+            finish(id)
+        }
+    }
+
     @Synchronized
     fun setTotal(id: Long, total: Long) {
         entries[id]?.total = total

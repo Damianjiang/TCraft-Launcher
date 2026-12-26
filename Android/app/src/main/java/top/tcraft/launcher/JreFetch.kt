@@ -6,7 +6,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
 import java.util.concurrent.Callable
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutionException
@@ -16,7 +15,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.min
 
 object JreFetch {
-    private const val MIN_SEGMENT = 8L * 1024 * 1024
+    private const val MIN_SEGMENT = 4L * 1024 * 1024
     private const val MAX_SEGMENTS = 6
     private const val ATTEMPTS_PER_NODE = 4
     private const val CONNECT_TIMEOUT_MS = 12000
@@ -90,7 +89,7 @@ object JreFetch {
         val expected = expectedGitSha1?.trim().orEmpty()
         if (target.isFile && target.length() == total) {
             val trust = expected.isEmpty() ||
-                runCatching { gitBlobSha1(target).equals(expected, ignoreCase = true) }.getOrDefault(false)
+                runCatching { Digests.gitBlobSha1(target).equals(expected, ignoreCase = true) }.getOrDefault(false)
             if (trust) {
                 partsDir(target).deleteRecursively()
                 onProgress(total, total)
@@ -109,7 +108,7 @@ object JreFetch {
         dir.mkdirs()
         runCatching { marker.writeText(total.toString()) }
 
-        // Reuse the segment layout of an interrupted download so an update does not throw away bytes.
+        // Reuse interrupted segment layout so bytes survive.
         val existingParts = dir.listFiles()
             ?.mapNotNull { it.name.removePrefix("part").toIntOrNull() }
             ?.maxOrNull()?.plus(1) ?: 0
@@ -125,7 +124,7 @@ object JreFetch {
             start..min(total - 1, start + span - 1)
         }
         val files = ranges.indices.map { File(dir, "part$it") }
-        // Without range support a part file cannot be resumed.
+        // Range support is required to resume parts.
         if (!probe.supportsRange) files.forEach { it.delete() }
         val done = AtomicLong(0L)
         for (index in ranges.indices) {
@@ -160,7 +159,6 @@ object JreFetch {
             })
         }
         pool.shutdown()
-        // Wait for every segment before returning.
         var failure: Exception? = null
         for (task in tasks) {
             try {
@@ -184,18 +182,14 @@ object JreFetch {
             throw IllegalStateException("合并后长度不符")
         }
         if (expected.isNotEmpty()) {
-            val actual = gitBlobSha1(merged)
+            val actual = Digests.gitBlobSha1(merged)
             if (!actual.equals(expected, ignoreCase = true)) {
                 merged.delete()
                 dir.deleteRecursively()
                 throw IntegrityException("SHA-1 校验失败")
             }
         }
-        if (target.exists()) target.delete()
-        if (!merged.renameTo(target)) {
-            merged.copyTo(target, overwrite = true)
-            merged.delete()
-        }
+        merged.commitTo(target)
         dir.deleteRecursively()
         onProgress(total, total)
     }
@@ -243,14 +237,9 @@ object JreFetch {
                 var remain = length - have
                 BufferedOutputStream(FileOutputStream(file, true), BUFFER).use { output ->
                     connection.inputStream.use { input ->
-                        val buffer = ByteArray(BUFFER)
-                        while (remain > 0L) {
+                        remain -= NetThrottle.copy(input, output, remain, BUFFER) { count ->
                             if (isCancelled()) throw CancellationException("已取消")
-                            val read = input.read(buffer, 0, min(buffer.size.toLong(), remain).toInt())
-                            if (read < 0) break
-                            output.write(buffer, 0, read)
-                            remain -= read
-                            onBytes(read.toLong())
+                            onBytes(count)
                         }
                     }
                 }
@@ -267,28 +256,6 @@ object JreFetch {
             }
         }
     }
-
-    private fun gitBlobSha1(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-1")
-        digest.update("blob ${file.length()}\u0000".toByteArray(Charsets.UTF_8))
-        file.inputStream().use { input ->
-            val buffer = ByteArray(BUFFER)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        val bytes = digest.digest()
-        val out = StringBuilder(bytes.size * 2)
-        for (b in bytes) {
-            val value = b.toInt() and 0xff
-            out.append(HEX[value ushr 4]).append(HEX[value and 0x0f])
-        }
-        return out.toString()
-    }
-
-    private val HEX = "0123456789abcdef".toCharArray()
 
     private fun partsDir(target: File): File = File(target.parentFile, "${target.name}.parts")
 }

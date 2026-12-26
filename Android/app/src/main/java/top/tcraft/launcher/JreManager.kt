@@ -34,7 +34,40 @@ object JreManager {
     fun javaPath(context: Context, major: Int = 21): File =
         File(context.filesDir, "java/${versionFor(major)}/bin/java")
 
-    fun installed(context: Context, major: Int = 21): Boolean = isComplete(javaPath(context, major))
+    fun installed(context: Context, major: Int = 21): Boolean {
+        val java = javaPath(context, major)
+        if (!isComplete(java)) return false
+        val root = java.parentFile?.parentFile ?: return false
+        return installMarkerValid(root, versionFor(major), abiTag())
+    }
+
+    fun runtimePresent(context: Context, major: Int = 21): Boolean =
+        isComplete(javaPath(context, major))
+
+    private val postLock = Any()
+
+    fun ensurePostProcessing(context: Context, major: Int = 21) {
+        val version = versionFor(major)
+        val root = File(context.filesDir, "java/$version")
+        if (!isComplete(File(root, "bin/java"))) return
+        synchronized(postLock) {
+            if (installMarkerValid(root, version, abiTag())) return
+            runCatching { patch(context, root) }
+                .onFailure { AppLog.log("JreManager", "补齐 $version 安装后处理失败：${it.message}") }
+            val old = runCatching { File(installMarker(root)).readText().trim() }.getOrDefault("")
+            val entries = old.split("/").getOrNull(2).orEmpty().ifBlank { "0" }
+            runCatching { File(installMarker(root)).writeText("$version/${abiTag()}/$entries/unpack") }
+                .onFailure { AppLog.log("JreManager", "写入 $version 安装标记失败：${it.message}") }
+            AppLog.log("JreManager", "补齐 $version 安装后处理")
+        }
+    }
+
+    private fun installMarker(root: File): String = "$root/.installed"
+
+    private fun installMarkerValid(root: File, version: String, arch: String): Boolean {
+        val text = runCatching { File(installMarker(root)).readText().trim() }.getOrDefault("")
+        return text.startsWith("$version/$arch/") && text.endsWith("/unpack")
+    }
 
     fun installedBytes(context: Context, major: Int = 21): Long {
         val dir = File(context.filesDir, "java/${versionFor(major)}")
@@ -110,7 +143,10 @@ object JreManager {
         }
         val root = File(context.filesDir, "java/$version")
         val java = File(root, "bin/java")
-        if (installed(context, major)) {
+        // A complete runtime is the source of truth; never delete it because a
+        // marker is stale, otherwise every launch falls back to re-downloading.
+        if (isComplete(java)) {
+            ensurePostProcessing(context, major)
             adoptDefault(java)
             return true
         }
@@ -127,7 +163,7 @@ object JreManager {
                     )
                 )
             } catch (e: CancellationException) {
-                // Keep cancellation distinct from a node failure.
+                // Cancellation must stay distinct from failure.
                 platformFuture.completeExceptionally(e)
             } catch (e: Exception) {
                 AppLog.log("JreManager", "平台库下载失败：${e.message}")
@@ -144,6 +180,7 @@ object JreManager {
             onProgress("下载 Java $major（1/2）", 0.01f)
             var universalFile: File? = null
             var extracted = false
+            var universalReport: ExtractReport? = null
             var extractFailure: Exception? = null
             var skip = 0
             while (skip < 2 && !extracted) {
@@ -153,21 +190,27 @@ object JreManager {
                 universalFile = universal
                 try {
                     onProgress("解压 Java $major", 0.45f)
-                    extractFile(universal, root) { name, done, total ->
+                    universalReport = extractFile(universal, root) { name, done, total ->
                         val fraction = if (total > 0L) 0.45f + 0.33f * (done.toFloat() / total.toFloat()) else 0.45f
-                        onProgress("解压 $name", fraction.coerceAtMost(0.78f))
+                        onProgress("解压 Java $major", fraction.coerceAtMost(0.78f))
                         onDetail(name, done, total)
                     }
+                    val issues = universalReport?.issues().orEmpty()
+                    if (issues.isNotEmpty()) throw IllegalStateException("Java 运行时分卷不完整：${issues.joinToString()}")
                     extracted = true
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     extractFailure = e
                     AppLog.log("JreManager", "解压 $version/universal 失败：${e.message}")
-                    universal.delete()
-                    universalFile = null
                     root.deleteRecursively()
                     root.mkdirs()
                     skip++
+                    // Keep the verified archive so the retry extracts again
+                    // instead of measuring nodes and downloading once more.
+                    if (skip >= 2) {
+                        universal.delete()
+                        universalFile = null
+                    }
                 }
             }
             if (!extracted) {
@@ -188,13 +231,23 @@ object JreManager {
             }
 
             onProgress("解压 $arch 平台文件", 0.88f)
-            extractFile(platform, root) { name, done, total ->
+            val platformReport = extractFile(platform, root) { name, done, total ->
                 val fraction = if (total > 0L) 0.88f + 0.10f * (done.toFloat() / total.toFloat()) else 0.88f
-                onProgress("解压 $name", fraction.coerceAtMost(0.99f))
+                onProgress("解压 $arch 平台文件", fraction.coerceAtMost(0.99f))
                 onDetail(name, done, total)
             }
-            patch(root)
+            val issues = platformReport.issues()
+            if (issues.isNotEmpty()) {
+                runCatching { platform.delete() }
+                throw IllegalStateException("平台分卷不完整：$arch ${issues.joinToString()}")
+            }
+            patch(context, root)
             if (!java.isFile) throw IllegalStateException("Java $major 解压后缺少 bin/java")
+            val entries = (universalReport?.entries ?: 0) + platformReport.entries
+            File(installMarker(root)).writeText("$version/$arch/$entries/unpack")
+            if (!installMarkerValid(root, version, arch)) {
+                throw IllegalStateException("Java $major 安装标记写入失败")
+            }
             runCatching { universalFile?.delete() }
             runCatching { platform.delete() }
             onProgress("Java $major 已就绪", 1f)
@@ -215,7 +268,7 @@ object JreManager {
         return ok
     }
 
-    // Only takes over when the default Java is blank or broken, never overrides a user choice.
+    // Never override a user-chosen Java.
     private fun adoptDefault(java: File) {
         val current = LauncherPrefs.settingString("JavaDefaultPath")
         if (current.isBlank() || !isComplete(File(current))) {
@@ -240,10 +293,13 @@ object JreManager {
         val useManifest = JreMirrors.mode() != JreMirrors.MODE_CUSTOM
         var known = if (useManifest) JreManifest.entries(version)[name] else null
         if (useManifest && known == null) AppLog.log("JreManager", "$version/$name 未取到上游摘要，改用解压校验")
-        // A merged archive survives a failed install, so a retry does not pull the same 30 MB again.
+        // Merged archives survive failed installs so retries do not re-download.
         if (JreFetch.isReady(target)) {
-            if (known != null && known.size != target.length()) {
-                AppLog.log("JreManager", "$version/$name 上游已更新，丢弃旧缓存")
+            val cachedEntry = known
+            val cachedOk = cachedEntry != null && cachedEntry.size == target.length() &&
+                runCatching { Digests.gitBlobSha1(target).equals(cachedEntry.gitSha1, ignoreCase = true) }.getOrDefault(false)
+            if (known != null && !cachedOk) {
+                AppLog.log("JreManager", "丢弃不匹配的 $version/$name 缓存")
                 target.delete()
             } else {
                 AppLog.log("JreManager", "复用已下载的 $version/$name")
@@ -263,6 +319,32 @@ object JreManager {
         var integrityFailures = 0
         var refreshed = false
         var nodeFailure: String? = null
+        fun attempt(probe: JreFetch.Probe): Boolean {
+            // A captured var cannot be smart-cast; read it into a local val.
+            val current = known
+            val entry = if (current != null && current.size != probe.total && !refreshed) {
+                refreshed = true
+                val fresh = JreManifest.entries(version, force = true)[name]
+                known = fresh
+                fresh
+            } else current
+            val expected = entry?.takeIf { it.size == probe.total }?.gitSha1
+            DownloadMonitor.setTotal(monitorId, probe.total)
+            JreFetch.download(probe, target, expected, isCancelled) { bytes, total ->
+                DownloadMonitor.update(monitorId, bytes, total, JreFetch.activeConnections)
+                val fraction = if (total > 0L) {
+                    (from + (to - from) * (bytes.toFloat() / total.toFloat())).coerceIn(from, to)
+                } else {
+                    from
+                }
+                onProgress(label, fraction)
+            }
+            if (target.length() != probe.total) throw IllegalStateException("文件长度不符")
+            return true
+        }
+        // Nodes without Range support force a single 78 KB/s stream; keep one
+        // as a fallback but prefer any node that can be downloaded in segments.
+        var fallback: Pair<String, JreFetch.Probe>? = null
         try {
             for ((index, url) in candidates.withIndex()) {
                 if (isCancelled()) throw CancellationException("已取消")
@@ -271,23 +353,12 @@ object JreManager {
                 try {
                     val probe = JreFetch.probe(url, known?.size ?: -1L)
                         ?: throw IllegalStateException("节点无响应")
-                    if (known != null && known.size != probe.total && !refreshed) {
-                        refreshed = true
-                        known = JreManifest.entries(version, force = true)[name]
+                    if (!probe.supportsRange) {
+                        if (fallback == null) fallback = host to probe
+                        AppLog.log("JreManager", "$host 不支持分片下载，暂存为兜底")
+                        continue
                     }
-                    val expected = known?.takeIf { it.size == probe.total }?.gitSha1
-                    DownloadMonitor.setTotal(monitorId, probe.total)
-                    JreFetch.download(probe, target, expected, isCancelled) { bytes, total ->
-                        DownloadMonitor.update(monitorId, bytes, total, JreFetch.activeConnections)
-                        val fraction = if (total > 0L) {
-                            (from + (to - from) * (bytes.toFloat() / total.toFloat())).coerceIn(from, to)
-                        } else {
-                            from
-                        }
-                        onProgress(label, fraction)
-                    }
-                    if (target.length() != probe.total) throw IllegalStateException("文件长度不符")
-                    return target
+                    if (attempt(probe)) return target
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     nodeFailure = "$host：${e.message ?: e.javaClass.simpleName}"
@@ -319,6 +390,16 @@ object JreManager {
                     }
                 }
             }
+            fallback?.let { (host, probe) ->
+                try {
+                    onProgress("连接兜底节点 · $host", from)
+                    if (attempt(probe)) return target
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    nodeFailure = "$host：${e.message ?: e.javaClass.simpleName}"
+                    AppLog.log("JreManager", "下载 $version/$name 兜底失败：$nodeFailure")
+                }
+            }
             lastError = nodeFailure ?: "$version/$name 所有节点均不可用，请检查网络或切换下载节点"
             return null
         } finally {
@@ -326,9 +407,9 @@ object JreManager {
         }
     }
 
-    private fun patch(root: File) {
+    private fun patch(context: Context, root: File) {
         File(root, "bin").listFiles()?.forEach { it.setExecutable(true, false) }
-        val lib = File(root, "lib")
+        val lib = JavaRuntime.layout(File(root, "bin/java").absolutePath)?.libDir ?: File(root, "lib")
         lib.listFiles()?.forEach {
             if (it.isFile && (it.name.endsWith(".so") || !it.name.contains('.'))) it.setExecutable(true, false)
             if (it.isDirectory) it.listFiles()?.forEach { child -> child.setExecutable(true, false) }
@@ -338,16 +419,63 @@ object JreManager {
             val target = File(lib, "libfreetype.so")
             if (!target.exists()) runCatching { freetype.copyTo(target, overwrite = true) }
         }
+        unpackPacks(context, root)
+        val nativeDir = File(context.applicationInfo.nativeLibraryDir)
+        listOf("libawt_xawt.so", "libjsound.so").forEach { name ->
+            val source = File(nativeDir, name)
+            if (!source.isFile) return@forEach
+            val target = File(lib, name)
+            if (target.exists()) target.delete()
+            runCatching { source.copyTo(target, overwrite = true) }
+                .onFailure { AppLog.log("JreManager", "补装 $name 失败：${it.message}") }
+            target.setExecutable(true, false)
+            AppLog.log("JreManager", "补装 $name 完成")
+        }
         runCatching {
             File(root, "resolv.conf").writeText("nameserver 223.5.5.5\nnameserver 119.29.29.29\n")
         }
     }
 
-    private fun extractFile(file: File, dest: File, onDetail: (String, Long, Long) -> Unit) {
+    private fun unpackPacks(context: Context, root: File) {
+        val packs = runCatching {
+            root.walkTopDown().filter { it.isFile && it.name.endsWith(".pack") }.toList()
+        }.getOrDefault(emptyList())
+        if (packs.isEmpty()) return
+        val nativeDir = File(context.applicationInfo.nativeLibraryDir)
+        if (!File(nativeDir, "libunpack200.so").isFile) {
+            AppLog.log("JreManager", "跳过 ${packs.size} 个 .pack，缺少 libunpack200.so")
+            return
+        }
+        packs.forEach { pack ->
+            val jar = File(pack.absolutePath.removeSuffix(".pack"))
+            val code = runCatching {
+                ProcessBuilder("./libunpack200.so", "-r", pack.absolutePath, jar.absolutePath)
+                    .directory(nativeDir)
+                    .start()
+                    .waitFor()
+            }.getOrDefault(-1)
+            if (code != 0) AppLog.log("JreManager", "unpack200 失败 ${pack.name} code=$code")
+            else AppLog.log("JreManager", "unpack200 ${pack.name} -> ${jar.name}")
+        }
+    }
+
+    private data class ExtractReport(
+        val entries: Int,
+        val skipped: List<String>,
+        val linkFailures: List<String>
+    ) {
+        fun issues(): List<String> = skipped.map { "跳过 $it" } + linkFailures.map { "链接失败 $it" }
+    }
+
+    private fun extractFile(file: File, dest: File, onDetail: (String, Long, Long) -> Unit): ExtractReport {
         val compressedTotal = file.length()
         val buffer = ByteArray(256 * 1024)
-        val basePath = runCatching { dest.canonicalPath }.getOrNull()
-        var skipped = 0
+        // targetOk already proves the base resolved; keep it non-null to avoid a
+        // redundant null check and fall back only when canonicalization fails.
+        val basePath = runCatching { dest.canonicalPath }.getOrDefault(dest.absolutePath)
+        val skipped = ArrayList<String>()
+        val linkFailures = ArrayList<String>()
+        var entries = 0
         file.inputStream().use { input ->
             XZCompressorInputStream(input).use { xz ->
                 TarArchiveInputStream(xz).use { tar ->
@@ -355,49 +483,70 @@ object JreManager {
                     while (true) {
                         val entry = tar.nextEntry ?: break
                         val name = entry.name.removePrefix("./")
-                        if (name.isBlank()) { skipped++; continue }
+                        // "." and "./" denote dest itself, not skipped files;
+                        // counting them makes the whole platform volume fail as skipped.
+                        if (name.isBlank() || name == ".") {
+                            if (entry.isDirectory) dest.mkdirs()
+                            continue
+                        }
                         val target = File(dest, name)
-                        val targetOk = basePath != null && runCatching {
-                            val canonical = target.canonicalPath
-                            canonical == basePath || canonical.startsWith(basePath + File.separator)
-                        }.getOrDefault(false)
-                        if (!targetOk) { skipped++; continue }
-                        val linkOk = !entry.isSymbolicLink || runCatching {
-                            val linkTarget = File(target.parentFile ?: dest, entry.linkName)
-                            val canonical = linkTarget.canonicalPath
-                            canonical == basePath || canonical.startsWith(basePath + File.separator)
-                        }.getOrDefault(false)
-                        if (!linkOk) { skipped++; continue }
+                        // Compare canonical paths on both sides: /data/user/0 symlinks to
+                        // /data/data, so mixing absolutePath and canonicalPath rejects all entries.
+                        val normalized = runCatching { target.canonicalPath }.getOrNull()
+                        val targetOk = normalized != null &&
+                            normalized.startsWith(basePath + File.separator)
+                        if (!targetOk) { skipped.add(name); continue }
+                        entries++
                         val now = System.currentTimeMillis()
                         if (now - lastReport >= 80L || entry.isDirectory) {
                             lastReport = now
                             onDetail(name, xz.compressedCount, compressedTotal)
                         }
-                        if (entry.isDirectory) {
-                            target.mkdirs()
-                        } else if (entry.isSymbolicLink) {
-                            target.parentFile?.mkdirs()
-                            runCatching {
-                                android.system.Os.symlink(entry.linkName, target.absolutePath)
+                        when {
+                            entry.isDirectory -> target.mkdirs()
+                            entry.isSymbolicLink -> {
+                                target.parentFile?.mkdirs()
+                                runCatching { android.system.Os.remove(target.absolutePath) }
+                                // Keep the relative link name verbatim and only check that
+                                // the resolved target stays inside dest; rewriting ".." breaks links.
+                                val linkName = entry.linkName.orEmpty()
+                                val linkFile = File(linkName)
+                                val resolved = runCatching {
+                                    (if (linkFile.isAbsolute) linkFile else File(target.parentFile ?: dest, linkName)).canonicalPath
+                                }.getOrNull()
+                                val inside = resolved != null &&
+                                    (resolved == basePath || resolved.startsWith(basePath + File.separator))
+                                val done = if (!inside) false else runCatching {
+                                    android.system.Os.symlink(linkName, target.absolutePath)
+                                    true
+                                }.getOrDefault(false)
+                                if (!done) linkFailures.add(name)
                             }
-                        } else {
-                            target.parentFile?.mkdirs()
-                            BufferedOutputStream(FileOutputStream(target), 64 * 1024).use { output ->
-                                while (true) {
-                                    val count = tar.read(buffer)
-                                    if (count < 0) break
-                                    output.write(buffer, 0, count)
+                            else -> {
+                                target.parentFile?.mkdirs()
+                                BufferedOutputStream(FileOutputStream(target), 64 * 1024).use { output ->
+                                    while (true) {
+                                        val count = tar.read(buffer)
+                                        if (count < 0) break
+                                        output.write(buffer, 0, count)
+                                    }
                                 }
-                            }
-                            if (name.startsWith("bin/") || (entry.mode and 0b001001001) != 0) {
-                                target.setExecutable(true, false)
+                                if (name.startsWith("bin/") || (entry.mode and 0b001001001) != 0) {
+                                    target.setExecutable(true, false)
+                                }
                             }
                         }
                     }
-                    if (skipped > 0) AppLog.log("JreManager", "跳过 $skipped 个越界 tar 条目")
+                    if (skipped.isNotEmpty() || linkFailures.isNotEmpty()) {
+                        AppLog.log(
+                            "JreManager",
+                            "解压 $dest 跳过 ${skipped.size} 项 ${skipped.joinToString()} 链接失败 ${linkFailures.size} 项 ${linkFailures.joinToString()} 基准=$basePath"
+                        )
+                    }
                     onDetail("解压完成", compressedTotal, compressedTotal)
                 }
             }
         }
+        return ExtractReport(entries, skipped, linkFailures)
     }
 }

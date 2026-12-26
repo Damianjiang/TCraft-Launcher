@@ -53,7 +53,7 @@ object GameRunState {
         return runCatching {
             val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             val name = context.packageName + ":game"
-            manager.runningAppProcesses?.any { it.processName == name } ?: true
+            manager.runningAppProcesses?.any { it.processName == name } ?: false
         }.getOrDefault(true)
     }
 

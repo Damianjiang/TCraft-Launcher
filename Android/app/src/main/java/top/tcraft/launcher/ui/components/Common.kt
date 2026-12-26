@@ -1,15 +1,7 @@
 package top.tcraft.launcher.ui.components
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
@@ -20,10 +12,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,9 +50,11 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,25 +117,27 @@ fun PageEnterBlock(
     val animationsOn = LauncherPerformance.animationsEnabled(LocalContext.current)
     val bounce = LauncherPrefs.pageBounce
     val enterEnabled = LocalPageEnterEnabled.current
-    val on = animationsOn && enterEnabled
+    val on = animationsOn && enterEnabled && bounce
     val alpha = remember { Animatable(if (on) 0f else 1f) }
     val lift = remember { Animatable(if (on) 0f else 1f) }
-    LaunchedEffect(animationsOn, enterEnabled) {
+    LaunchedEffect(animationsOn, enterEnabled, bounce) {
         if (!on) {
             alpha.snapTo(1f)
             lift.snapTo(1f)
             return@LaunchedEffect
         }
-        val delayMs = (index.coerceAtMost(10) * 28).coerceAtMost(280)
+        // Reset the start state on every entrance or toggle.
+        alpha.snapTo(0f)
+        lift.snapTo(0f)
+        val delayMs = (index * 28).coerceAtMost(280)
         delay(delayMs.toLong())
         launch { alpha.animateTo(1f, tween(180, easing = FluentOut2)) }
         lift.animateTo(1f, tween(430, easing = BackOut15))
     }
     val density = LocalDensity.current.density
-    val effectiveRise = if (bounce) rise * 1.4f else rise
     Box(modifier.graphicsLayer {
         this.alpha = alpha.value
-        translationY = -effectiveRise * density * (1f - lift.value)
+        translationY = -rise * density * (1f - lift.value)
     }, content = content)
 }
 
@@ -158,7 +156,7 @@ class SidebarCoverState {
         reports.remove(slot)
     }
 
-    fun target(slot: String): Float = reports[slot] ?: 0f
+    fun target(slot: String): Float? = reports[slot]
 }
 
 val LocalSidebarCover = compositionLocalOf<SidebarCoverState?> { null }
@@ -185,35 +183,87 @@ fun AutoCascadeContent(resetKey: Any? = Unit, start: Int = 0, content: @Composab
     }
 }
 
-// RefreshRight(): one 210ms cross fade, old pane 1->0 / 0->-7 and new pane 0->1 / 8->0.
 @Composable
 fun AnimatedSectionHost(
     section: String,
     modifier: Modifier = Modifier,
     content: @Composable (String) -> Unit
 ) {
-    val speed = LauncherPrefs.animSpeed
+    val context = LocalContext.current
     val density = LocalDensity.current.density
-    AnimatedContent(
-        targetState = section,
-        modifier = modifier,
-        transitionSpec = {
-            if (speed <= 0) {
-                EnterTransition.None togetherWith ExitTransition.None
-            } else {
-                val ms = 210
-                val riseIn = (8f * density).roundToInt()
-                val riseOut = (-7f * density).roundToInt()
-                (fadeIn(tween(ms, easing = FluentOut3)) +
-                    slideInVertically(tween(ms, easing = FluentOut3)) { riseIn }) togetherWith
-                    (fadeOut(tween(ms, easing = FluentIn2)) +
-                        slideOutVertically(tween(ms, easing = FluentIn2)) { riseOut })
+    // Page transitions follow the animation setting, not the low-memory mode.
+    val animate = LauncherPerformance.animationsEnabled(context)
+    val riseIn = 8f * density
+    val riseOut = -7f * density
+    var shown by remember { mutableStateOf(section) }
+    var pending by remember { mutableStateOf<String?>(null) }
+    val progress = remember { Animatable(0f) }
+
+    // One 210ms cross fade; effect cancellation handles rapid clicks.
+    LaunchedEffect(section) {
+        if (section == shown && pending == null) return@LaunchedEffect
+        if (section == shown || !animate) {
+            shown = section
+            pending = null
+            progress.snapTo(0f)
+            return@LaunchedEffect
+        }
+        progress.snapTo(0f)
+        pending = section
+        // Compose the incoming pane first so layout cost cannot eat the timeline.
+        withFrameNanos { }
+        progress.animateTo(1f, tween(210, easing = LinearEasing))
+        shown = section
+        pending = null
+        progress.snapTo(0f)
+    }
+
+    // Two-slot cross fade; key(slot) keeps the winning pane alive.
+    val incoming = pending?.takeIf { it != shown }
+    val slots = listOfNotNull(shown, incoming)
+    Box(modifier) {
+        for (slot in slots) {
+            key(slot) {
+                val outgoing = incoming != null && slot == shown
+                Box(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        when {
+                            outgoing -> {
+                                val f = FluentIn2.transform(progress.value)
+                                alpha = 1f - f
+                                translationY = riseOut * f
+                            }
+                            incoming != null -> {
+                                val f = FluentOut3.transform(progress.value)
+                                alpha = f
+                                translationY = riseIn * (1f - f)
+                            }
+                            else -> {
+                                alpha = 1f
+                                translationY = 0f
+                            }
+                        }
+                    }
+                ) {
+                    CompositionLocalProvider(LocalPageEnterEnabled provides false) {
+                        content(slot)
+                    }
+                }
             }
-        },
-        label = "section"
-    ) { current ->
-        CompositionLocalProvider(LocalPageEnterEnabled provides false) {
-            content(current)
+        }
+        // Block input during the cross fade.
+        if (incoming != null) {
+            Box(
+                Modifier.fillMaxSize().pointerInput(Unit) {
+                    awaitEachGesture {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            event.changes.forEach { it.consume() }
+                            if (event.changes.none { it.pressed }) break
+                        }
+                    }
+                }
+            )
         }
     }
 }
@@ -275,10 +325,13 @@ fun TclText(
 ) {
     @Suppress("UNUSED_VARIABLE")
     val langRevision = top.tcraft.launcher.Lang.version
+    val style = remember(size, color, weight, lineHeight, decoration) {
+        tclText(size, color, weight, lineHeight).copy(textDecoration = decoration)
+    }
     Text(
         text = top.tcraft.launcher.Lang.translate(text),
         modifier = modifier,
-        style = tclText(size, color, weight, lineHeight).copy(textDecoration = decoration),
+        style = style,
         maxLines = maxLines,
         overflow = overflow
     )
@@ -826,6 +879,7 @@ fun SideNavItem(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
     val context = LocalContext.current
     val closeCompactSidebar = LocalCompactSidebarClose.current
     val listScale = remember { Animatable(1f) }
@@ -900,7 +954,12 @@ fun SideNavItem(
                     )
                 }
             }
-            if (trailing != null && (selected || LauncherPrefs.listButtonsAlways)) trailing()
+            if (trailing != null) {
+                val showActions = hovered || LauncherPrefs.listButtonsAlways
+                Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) {
+                    if (showActions) trailing()
+                }
+            }
         }
     }
     if (slot >= 0) {
@@ -1067,6 +1126,14 @@ fun TclDropdown(
     }
 }
 
+private fun popupBackground(pct: Int): Color {
+    val base = TclColors.DialogBg
+    val value = pct.coerceIn(0, 100)
+    var alpha = maxOf(base.alpha, 0.85f) * value / 100f
+    if (value > 0) alpha = maxOf(alpha, 0.30f)
+    return base.copy(alpha = alpha)
+}
+
 @Composable
 fun TclPopupMenu(
     expanded: Boolean,
@@ -1076,12 +1143,19 @@ fun TclPopupMenu(
     content: @Composable ColumnScope.() -> Unit
 ) {
     var rendered by remember { mutableStateOf(expanded) }
+    val menuAnim = LauncherPrefs.menuAnimation
     val alpha = remember { Animatable(if (expanded) 1f else 0f) }
     val menuScale = remember { Animatable(if (expanded) 1f else 0.94f) }
     val menuY = remember { Animatable(if (expanded) 0f else 10f) }
     LaunchedEffect(expanded) {
         if (expanded) {
             rendered = true
+            if (!menuAnim) {
+                alpha.snapTo(1f)
+                menuScale.snapTo(1f)
+                menuY.snapTo(0f)
+                return@LaunchedEffect
+            }
             alpha.snapTo(0f)
             menuScale.snapTo(0.94f)
             menuY.snapTo(10f)
@@ -1096,6 +1170,10 @@ fun TclPopupMenu(
                 menuY.animateTo(0f, tween(animDuration(220, LauncherPrefs.animSpeed), easing = FluentOut3))
             }
         } else if (rendered) {
+            if (!menuAnim) {
+                rendered = false
+                return@LaunchedEffect
+            }
             launch { alpha.animateTo(0f, tween(animDuration(80, LauncherPrefs.animSpeed))) }
             launch { menuScale.animateTo(0.96f, tween(animDuration(90, LauncherPrefs.animSpeed))) }
             kotlinx.coroutines.delay(animDuration(90, LauncherPrefs.animSpeed).toLong())
@@ -1133,7 +1211,7 @@ fun TclPopupMenu(
                     spotColor = TclColors.Text.copy(alpha = 0.32f)
                 )
                 .clip(RoundedCornerShape(10.dp))
-                .background(TclColors.DialogBg)
+                .background(popupBackground(LauncherPrefs.menuOpacity))
                 .border(1.dp, TclColors.Text.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
                 .padding(8.dp)
                 .verticalScroll(rememberScrollState()),
@@ -1297,27 +1375,34 @@ fun TclSlider(
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     min: Float = 0f,
-    max: Float = 100f
+    max: Float = 100f,
+    enabled: Boolean = true
 ) {
     var widthPx by remember { mutableFloatStateOf(1f) }
-    val fraction = ((value - min) / (max - min)).coerceIn(0f, 1f)
+    // A degenerate range (memory ceiling equal to floor) would divide by zero
+    // and pass NaN width into drawRoundRect; guard the span itself.
+    val span = max - min
+    val fraction = if (span > 0f) ((value - min) / span).coerceIn(0f, 1f) else 0f
+    val gestures = if (enabled) Modifier
+        .pointerInput(min, max) {
+            detectTapGestures { offset ->
+                val f = (offset.x / widthPx).coerceIn(0f, 1f)
+                onValueChange(min + f * span)
+            }
+        }
+        .pointerInput(min, max) {
+            detectHorizontalDragGestures { change, _ ->
+                val f = (change.position.x / widthPx).coerceIn(0f, 1f)
+                onValueChange(min + f * span)
+            }
+        } else Modifier
     Box(
         modifier
             .fillMaxWidth()
             .height(20.dp)
+            .alpha(if (enabled) 1f else 0.42f)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-            .pointerInput(min, max) {
-                detectTapGestures { offset ->
-                    val f = (offset.x / widthPx).coerceIn(0f, 1f)
-                    onValueChange(min + f * (max - min))
-                }
-            }
-            .pointerInput(min, max) {
-                detectHorizontalDragGestures { change, _ ->
-                    val f = (change.position.x / widthPx).coerceIn(0f, 1f)
-                    onValueChange(min + f * (max - min))
-                }
-            }
+            .then(gestures)
     ) {
         Canvas(Modifier.fillMaxSize()) {
             val cy = size.height / 2f
@@ -1349,14 +1434,19 @@ fun SliderRow(
     min: Float,
     max: Float,
     suffix: String = "%",
+    enabled: Boolean = true,
     onChange: (Float) -> Unit
 ) {
     Column(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TclText(label, 12.5f, TclColors.Text, modifier = Modifier.weight(1f))
-            TclText("${value.roundToInt()}$suffix", 11.5f, TclColors.TextSecondary)
+            TclText(label, 12.5f, if (enabled) TclColors.Text else TclColors.TextFaint, modifier = Modifier.weight(1f))
+            TclText(
+                "${value.roundToInt()}$suffix",
+                11.5f,
+                if (enabled) TclColors.TextSecondary else TclColors.TextFaint
+            )
         }
-        TclSlider(value, onChange, min = min, max = max)
+        TclSlider(value, onChange, min = min, max = max, enabled = enabled)
     }
 }
 

@@ -67,7 +67,7 @@ fun AccountAvatar(account: AccountItem, size: Dp, modifier: Modifier = Modifier)
         key1 = key,
         key2 = version
     ) {
-        // The slot keeps the previous key's bitmap, so always re-resolve.
+        // Always re-resolve the bitmap for a slot.
         value = avatarCache[key]
         if (value != null) return@produceState
         value = withContext(Dispatchers.IO) {

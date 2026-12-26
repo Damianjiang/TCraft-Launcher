@@ -26,9 +26,8 @@ object JreMirrors {
     class Node(val label: String, val url: (String, String) -> String)
 
     val nodes: List<Node> = listOf(
-        Node("gh-proxy.com") { v, n -> "https://gh-proxy.com/$RAW_ROOT/$v/$n" },
         Node("gh-proxy.org") { v, n -> "https://gh-proxy.org/$RAW_ROOT/$v/$n" },
-        Node("ghfast.top") { v, n -> "https://ghfast.top/$RAW_ROOT/$v/$n" },
+        Node("gh-proxy.com") { v, n -> "https://gh-proxy.com/$RAW_ROOT/$v/$n" },
         Node("ghproxy.net") { v, n -> "https://ghproxy.net/$RAW_ROOT/$v/$n" },
         Node("ghproxy.imciel.com") { v, n -> "https://ghproxy.imciel.com/$RAW_ROOT/$v/$n" },
         Node("gh.llkk.cc") { v, n -> "https://gh.llkk.cc/$RAW_ROOT/$v/$n" },
@@ -44,12 +43,14 @@ object JreMirrors {
         Node("Fastly jsDelivr") { v, n ->
             "https://fastly.jsdelivr.net/gh/FCL-Team/FoldCraftLauncher@main/FCL/src/main/jreAssets/app_runtime/java/$v/$n"
         },
-        Node("GitHub 直连") { v, n -> "$RAW_ROOT/$v/$n" }
+        Node("GitHub 直连") { v, n -> "$RAW_ROOT/$v/$n" },
+        Node("ghfast.top") { v, n -> "https://ghfast.top/$RAW_ROOT/$v/$n" }
     )
 
     data class NodeResult(
         val latencyMs: Long? = null,
         val speedBps: Long? = null,
+        val supportsRange: Boolean = false,
         val error: String? = null
     ) {
         val reachable: Boolean get() = latencyMs != null
@@ -88,7 +89,7 @@ object JreMirrors {
     fun fastest(results: Map<String, NodeResult> = lastResults): String? =
         results.filterValues { it.reachable }
             .entries
-            .minWithOrNull(compareBy({ it.value.latencyMs ?: Long.MAX_VALUE }, { -(it.value.speedBps ?: 0L) }))
+            .minWithOrNull(compareBy({ !it.value.supportsRange }, { it.value.latencyMs ?: Long.MAX_VALUE }, { -(it.value.speedBps ?: 0L) }))
             ?.key
 
     private fun customUrl(version: String, name: String): String? {
@@ -125,7 +126,7 @@ object JreMirrors {
                 nodes.firstOrNull { it.label == label }?.let { out.add(it.url(version, name)) }
             }
         }
-        // Always keep every node as a fallback.
+        // Keep every node as a fallback.
         nodes.forEach { out.add(it.url(version, name)) }
         if (custom != null) out.add(custom)
         return out.toList()
@@ -142,7 +143,7 @@ object JreMirrors {
         lastResults = results
         val ranked = results.filterValues { it.reachable }
             .entries
-            .sortedWith(compareBy({ it.value.latencyMs ?: Long.MAX_VALUE }, { -(it.value.speedBps ?: 0L) }))
+            .sortedWith(compareBy({ !it.value.supportsRange }, { it.value.latencyMs ?: Long.MAX_VALUE }, { -(it.value.speedBps ?: 0L) }))
             .map { it.key }
         cache = ranked.ifEmpty { nodes.map { it.label } }
         cacheAt = SystemClock.elapsedRealtime()
@@ -159,7 +160,7 @@ object JreMirrors {
         lastResults = results
         cache = results.filterValues { it.reachable }
             .entries
-            .sortedWith(compareBy({ it.value.latencyMs ?: Long.MAX_VALUE }, { -(it.value.speedBps ?: 0L) }))
+            .sortedWith(compareBy({ !it.value.supportsRange }, { it.value.latencyMs ?: Long.MAX_VALUE }, { -(it.value.speedBps ?: 0L) }))
             .map { it.key }
         cacheAt = SystemClock.elapsedRealtime()
         return results
@@ -239,7 +240,8 @@ object JreMirrors {
             val elapsed = (SystemClock.elapsedRealtime() - started).coerceAtLeast(1L)
             NodeResult(
                 latencyMs = firstByte,
-                speedBps = if (read > 0L) read * 1000L / elapsed else null
+                speedBps = if (read > 0L) read * 1000L / elapsed else null,
+                supportsRange = code == 206
             )
         } catch (e: Exception) {
             NodeResult(error = e.javaClass.simpleName)

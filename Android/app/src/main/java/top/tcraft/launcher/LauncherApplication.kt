@@ -6,7 +6,7 @@ import android.os.Process
 class LauncherApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        // Process start is the earliest safe point for crash reports.
+        // Crash reports install at process start.
         AppLog.init(this)
         CrashReporter.install(this)
         if (isMainProcess()) {

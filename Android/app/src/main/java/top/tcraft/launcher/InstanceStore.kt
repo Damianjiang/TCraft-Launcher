@@ -164,7 +164,7 @@ object InstanceStore {
         File(first).canonicalFile == File(second).canonicalFile
     }.getOrDefault(false)
 
-    // Keep the same version name in two game folders from overwriting each other.
+    // Same version names must not overwrite each other.
     private fun uniqueName(version: String, root: File): String {
         if (instances.none { it.name == version }) return version
         val folderName = root.name.ifBlank { "游戏目录" }

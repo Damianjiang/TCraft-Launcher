@@ -70,10 +70,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     private val overlayHandler = Handler(Looper.getMainLooper())
     private val screenshotThread = HandlerThread("tcraft-screenshot").apply { start() }
     private val screenshotHandler = Handler(screenshotThread.looper)
+    private val performanceThread = HandlerThread("tcraft-perf").apply { start() }
+    private val performanceHandler = Handler(performanceThread.looper)
     private val performanceTick = object : Runnable {
         override fun run() {
             if (!performanceVisible) return
-            Thread {
+            performanceHandler.post {
                 val fps = runCatching { FCLBridge.getFps() }.getOrDefault(0)
                 val memory = runCatching {
                     val manager = getSystemService(ActivityManager::class.java)
@@ -84,10 +86,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
                     "$used / $total MB"
                 }.getOrDefault("未知")
                 overlayHandler.post {
+                    if (!performanceVisible) return@post
                     performanceView?.text = "FPS $fps  |  $memory"
+                    overlayHandler.postDelayed(this, 1000L)
                 }
-                overlayHandler.postDelayed(this, 1000L)
-            }.apply { isDaemon = true; name = "tcraft-perf" }
+            }
         }
     }
     private val launchStageTick1 = Runnable {
@@ -283,7 +286,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         return view
     }
 
-    // Failure UI lives in :crash so it survives a :game process kill.
+    // Failure UI lives in :crash to survive :game kills.
     private fun showCrashActivity(code: Int, stage: String) {
         LaunchTrace.mark(this, "crash-page", stage)
         runCatching {
@@ -347,8 +350,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         LaunchTrace.begin(this)
         LaunchTrace.mark(this, "onCreate")
 
-        // First frame carries only the launch panel.
-        root = FrameLayout(this)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        root = FrameLayout(this).apply {
+            clipToPadding = false
+            clipChildren = false
+        }
         launchOverlay = GameLaunchOverlay(this)
         root.addView(launchOverlay, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
@@ -432,13 +438,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             return
         }
         GameRunState.mark(this, instance.name)
-        GameSessionService.start(this)
+        GameSessionService.start(this, instance.name)
         LaunchTrace.mark(this, "game-service")
 
         surfaceView = SurfaceView(this)
         surfaceView.holder.setFormat(android.graphics.PixelFormat.RGBA_8888)
         surfaceView.holder.addCallback(this)
-        // The surface must exist for surfaceCreated to fire.
+        // The surface must stay VISIBLE or surfaceCreated never fires.
         surfaceView.alpha = 0f
         controlView = GameControlView(this).apply {
             listener = this@GameActivity
@@ -1255,6 +1261,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         dismissDialogs()
         menuView?.releaseDialogs()
         overlayHandler.removeCallbacks(performanceTick)
+        performanceHandler.removeCallbacksAndMessages(null)
+        performanceThread.quitSafely()
         if (::surfaceView.isInitialized) {
             surfaceView.removeCallbacks(launchStageTick1)
             surfaceView.removeCallbacks(launchStageTick2)
@@ -1577,7 +1585,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             val visibility = LauncherPrefs.settingInt("LaunchVisibility", 5)
             val payload = LaunchPayload.write(context, instance, spec, fullscreen, visibility)
             return Intent(context, GameActivity::class.java).apply {
-                // Always carry the plain extras as a fallback.
+                // Plain extras are the fallback when typed extras fail.
                 putExtra(EXTRA_NAME, instance.name)
                 putExtra(EXTRA_VERSION, instance.version)
                 putExtra(EXTRA_LOADER, instance.loader)

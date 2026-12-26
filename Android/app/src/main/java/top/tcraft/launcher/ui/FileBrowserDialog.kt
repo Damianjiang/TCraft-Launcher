@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -59,8 +60,10 @@ fun FileBrowserDialog(ui: UiController, dialog: TclDialog.FileBrowser) {
         }.getOrDefault(false)
         if (inside) candidate else root
     }
-    val entries = remember(current.absolutePath, version) {
-        current.listFiles()?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() })).orEmpty()
+    val entries by produceState(initialValue = emptyList<File>(), current.absolutePath, version) {
+        value = withContext(Dispatchers.IO) {
+            current.listFiles()?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() })).orEmpty()
+        }
     }
     var selecting by remember(dialog.root) { mutableStateOf(false) }
     var selected by remember(dialog.root) { mutableStateOf<Set<String>>(emptySet()) }

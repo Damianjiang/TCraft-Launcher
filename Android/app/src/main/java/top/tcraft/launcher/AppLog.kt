@@ -90,14 +90,14 @@ object AppLog {
         val line = "$time [$tag] $message\n"
         queue.offer(line)
         pendingBytes.addAndGet(line.length.toLong())
-        if (pendingBytes.get() >= 64 * 1024) signalFlush()
+        if (pendingBytes.get() >= 4 * 1024) signalFlush()
     }
 
     private fun flushLoop() {
         while (true) {
             runCatching {
                 synchronized(flushSignal) {
-                    flushSignal.wait(200L)
+                    flushSignal.wait(2000L)
                 }
             }
             flush()

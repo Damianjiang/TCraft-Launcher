@@ -104,6 +104,9 @@ object GameControlCatalog {
         Group(Lang.translate("输入"), inputOptions())
     )
 
+    fun optionForLabel(label: String): ControlOption? =
+        groups().flatMap { it.options }.firstOrNull { it.label == label }
+
     fun displayLabel(keyCode: Int): String = when (keyCode) {
         KeyEvent.KEYCODE_SPACE -> "空格"
         KeyEvent.KEYCODE_ENTER -> "回车"

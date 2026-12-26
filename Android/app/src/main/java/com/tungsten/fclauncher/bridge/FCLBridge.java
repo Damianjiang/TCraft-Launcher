@@ -12,6 +12,7 @@ import android.view.Surface;
 import org.lwjgl.glfw.CallbackBridge;
 
 import java.io.File;
+import java.io.FileOutputStream;
 
 public class FCLBridge {
     public static final int DEFAULT_WIDTH = 1280;
@@ -105,6 +106,16 @@ public class FCLBridge {
         int errorCode = redirectStdio(getLogPath());
         if (errorCode != 0) {
             receiveLog("Can't exec redirectStdio! Error code: " + errorCode + "\n");
+        }
+        if (appContext != null) {
+            try {
+                File dir = new File(appContext.getFilesDir(), "logs");
+                dir.mkdirs();
+                FileOutputStream out = new FileOutputStream(new File(dir, "launch_selfcheck.log"), true);
+                out.write(("redirectStdio: code=" + errorCode + " path=" + getLogPath() + "\n").getBytes("UTF-8"));
+                out.close();
+            } catch (Exception ignored) {
+            }
         }
         if (surface != null) {
             receiveLog("invoke setupBridgeWindow\n");

@@ -47,8 +47,8 @@ import top.tcraft.launcher.ui.theme.TclColors
 private class Motion(val angle: Float, val debris: Float, val flash: Float)
 
 @Composable
-private fun rememberPickaxeMotion(animated: Boolean): Motion {
-    if (!animated) return Motion(PickaxeStage.REST_ANGLE, 0f, 0f)
+private fun rememberPickaxeMotion(animated: Boolean, active: Boolean): Motion {
+    if (!animated || !active) return Motion(PickaxeStage.REST_ANGLE, 0f, 0f)
     val transition = rememberInfiniteTransition(label = "tclPickaxe")
     val t by transition.animateFloat(
         initialValue = 0f,
@@ -67,11 +67,12 @@ fun TclLoading(
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
     text: String? = null,
-    color: Color = TclColors.Accent
+    color: Color = TclColors.Accent,
+    active: Boolean = true
 ) {
-    // Only a zero animation speed (explicit user opt-out) freezes the pickaxe.
+    // Only zero animation speed freezes the pickaxe.
     val animated = LauncherPrefs.animSpeed > 0
-    val motion = rememberPickaxeMotion(animated)
+    val motion = rememberPickaxeMotion(animated, active)
     val angle = motion.angle
     val debris = motion.debris
     val flash = motion.flash

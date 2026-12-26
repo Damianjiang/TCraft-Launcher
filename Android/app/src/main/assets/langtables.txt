@@ -234,7 +234,6 @@ Mod 管理	Mod Management	Mod 管理
 Java 默认	Java Default	Java 預設
 进程优先级	Process Priority	行程優先級
 优先使用官方源，在加载缓慢时换用镜像源	Prefer official; fall back to mirror when slow	優先使用官方來源，在加載緩慢時換用鏡像源
-LabyMod（点击下载安装器）	LabyMod (click to download the installer)	LabyMod（點按下載安裝器）
 仓储	Storage	倉儲
 中上 (保持长宽比)	Top-center (aspect)	中上（保寬高比）
 游戏启动后隐藏，游戏退出后自动关闭	Hide after launch, auto-close on exit	遊戲啟動後隱藏，遊戲退出後自動關閉
@@ -1890,7 +1889,6 @@ OpenJFX 17 没有 32 位 Linux 原生包。请安装 64 位 Java 后重新启动
 ，	, 	，
 Java 17（1.18+）	Java 17 (1.18+)	Java 17（1.18+）
 Java 21（1.20.5+）	Java 21 (1.20.5+)	Java 21（1.20.5+）
-请检查网络后重试，或删除 	Please check your network and retry, or delete 	請檢查網路後重試，或刪除
 共 %d 首	%d tracks	共 %d 首
 已清空背景音乐	Background music cleared	已清空背景音樂
 删除了 %d 个文件	Deleted %d files	刪除了 %d 個檔案
@@ -2416,7 +2414,6 @@ Mod 更新失败	Mod update failed	Mod 更新失敗
 微软账号登录失败	Microsoft sign-in failed	微軟帳號登入失敗
 正在获取 Minecraft 版本列表…	Fetching the Minecraft version list…	正在取得 Minecraft 版本清單…
 正在搜索…	Searching…	正在搜尋…
-游戏目录\n	Game directory\n	遊戲目錄\n
 背景已刷新	Background refreshed	背景已重新整理
 背景图片已重置	Background image reset	背景圖片已重設
 搜索完成	Search finished	搜尋完成
@@ -2438,7 +2435,6 @@ TCL 需要 Java 才能启动游戏。列表中的第一个可用 Java 将被默�
 联机基于 EasyTier 虚拟局域网，房间内只有 Minecraft 的流量会被转发。\n无需管理员权限；房主在单人游戏中「对局域网开放」后即可创建房间。	Multiplayer runs on an EasyTier virtual LAN; only Minecraft traffic is forwarded.\nNo administrator rights are needed; the host just opens the single-player world to LAN and creates a room.	聯機基於 EasyTier 虛擬區域網路，房間內只有 Minecraft 的流量會被轉發。\n無需管理員權限；房主在單人遊戲中「對區域網路開放」後即可建立房間。
 正在加载 %s 列表…	Loading %s list…	正在載入 %s 清單…
 把 .ttf / .otf 字体放进 游戏目录/TCL/Fonts 后点「重新加载字体」，即可在列表中选择；macOS / Linux 会自动使用系统自带的苹方 / Noto Sans CJK。	Put .ttf / .otf fonts into GameDir/TCL/Fonts, then click "Reload fonts" to pick them from the list; macOS / Linux automatically use the built-in PingFang / Noto Sans CJK.	把 .ttf / .otf 字型放進 遊戲目錄/TCL/Fonts 後點「重新載入字型」，即可在清單中選擇；macOS / Linux 會自動使用系統內建的蘋方 / Noto Sans CJK。
-\n\n请不要发送截图。点「导出日志」保存错误报告，再把文件发到 TCL 交流群（1131373915）。	\n\nPlease do not send screenshots. Click "Export log" to save the error report, then post the file in the TCL group (1131373915).	\n\n請不要傳送截圖。點「匯出日誌」儲存錯誤報告，再把檔案發到 TCL 交流群（1131373915）。
 联网获取部分文件信息失败（%s），是否继续导出？\n\n若继续，无法获取信息的文件将被直接打包。由于二次分发可能违反使用协议，请尽量不要公开发布导出的整合包！	Failed to fetch info for some files online (%s). Continue exporting?\n\nIf you continue, files whose info could not be fetched will be packed as-is. Redistribution may violate their terms of use — avoid publishing the exported modpack publicly!	連網取得部分檔案資訊失敗（%s），是否繼續導出？\n\n若繼續，無法取得資訊的檔案將被直接打包。由於二次分發可能違反使用協議，請盡量不要公開發布導出的整合包！
 支持 mp4 / m4v / mov（H.264）。mkv、avi、wmv、webm 等 JavaFX 无法解码，需要先转成 mp4；多个视频循环播放。建议使用 720p 以内的素材，分辨率越高 CPU 占用越大。	Supports mp4 / m4v / mov (H.264). mkv, avi, wmv, webm etc. cannot be decoded by JavaFX and must be converted to mp4 first; multiple videos play in a loop. Use 720p-or-lower clips — the higher the resolution, the higher the CPU usage.	支援 mp4 / m4v / mov（H.264）。mkv、avi、wmv、webm 等 JavaFX 無法解碼，需要先轉成 mp4；多個影片循環播放。建議使用 720p 以內的素材，解析度越高 CPU 佔用越大。
 正在加载第 %d 页…	Loading page %d…	正在載入第 %d 頁…
@@ -2864,7 +2860,6 @@ Java 运行时链接创建失败：	Failed to create the Java runtime link: 	Jav
 启动统计	Launch Statistics	啟動統計
 启动高级	Launch Advanced	啟動進階
 回滚失败	Rollback failed	回滾失敗
-图形后端	Graphics Backend	圖形後端
 图像品质	Graphics Quality	圖像品質
 处理中…	Processing…	處理中…
 复制代码	Copy code	複製程式碼
@@ -4049,7 +4044,6 @@ XSTS 验证失败（#）	XSTS validation failed (#)	XSTS 驗證失敗（#）
 隐藏主题 #/#	Hide theme #/#	隱藏主題 #/#
 今日人品：# 分。\n评价：#	Today's luck: # points.\nRating: #	今日人品：# 分。\n評價：#
 今日人品：# 分！\n评价：#	Today's luck: # points!\nRating: #	今日人品：# 分！\n評價：#
-当前 Android 版本：#\n	Current Android version: #\n	目前 Android 版本：#\n
 GitHub 最新 Android 版本：v#\n\n	Latest GitHub Android version: v#\n\n	GitHub 最新 Android 版本：v#\n\n
 \n\n可通过系统文件管理器访问 Android/data/#/files/game	\n\nAccess it through the system file manager at Android/data/#/files/game	\n\n可透過系統檔案管理員存取 Android/data/#/files/game
 共 # 个嵌套 Jar，分布在 # 个 Mod 中。	# nested JARs across # mods.	共 # 個巢狀 Jar，分布在 # 個 Mod 中。
@@ -4195,7 +4189,6 @@ Android 11 及以上需要此权限才能选择自定义目录	Android 11 and la
 就绪	Ready	就緒
 当前设备无法启动游戏，请安装 arm64-v8a 版本。	This device cannot launch the game. Install the arm64-v8a build.	當前裝置無法啟動遊戲，請安裝 arm64-v8a 版本。
 重装	Repair	重灌
-MobileGlues 适用于 1.17 及以上；低版本会自动回退 GL4ES。	MobileGlues supports 1.17 and later; older versions fall back to GL4ES.	MobileGlues 適用於 1.17 及以上；低版本會自動回退 GL4ES。
 默认存储位置	Default storage location	預設儲存位置
 新建实例会放在这里，已有实例保持原目录。	New instances will be created here; existing instances keep their current folders.	新建實例會放在這裡，已有實例保持原目錄。
 尚未选择	Not selected	尚未選擇
@@ -4311,9 +4304,7 @@ versions 目录	versions folder	versions 目錄
 已导入 	Imported 	已匯入
 \n已跳过 	\nSkipped 	\n已跳過
  个（后缀不支持）	 (unsupported extension)	 個（字尾不支援）
-\n导入失败 	\nImport failed: 	\n匯入失敗
 \n\n跳过：	\n\nSkipped: 	\n\n跳過：
-\n\n失败：	\n\nFailed: 	\n\n失敗：
 \n… 还有 	\n… and 	\n… 還有
 正在导入存档	Importing save	正在匯入存檔
 读取存档	Read save	讀取存檔
@@ -4429,7 +4420,6 @@ TCL 的功能规划与交互设计参考了社区启动器的通用做法，界�
 实例数据清理失败，可稍后手动删除	Failed to clean instance data; you can delete it manually later.	實例資料清理失敗，可稍後手動刪除
 请选择包含 versions、mods 或 saves 的文件夹。	Select a folder containing versions, mods, or saves.	請選擇包含 versions、mods 或 saves 的資料夾。
 确认 TCraft 能读写游戏目录	Confirm TCraft can read and write the game folder	確認 TCraft 能讀寫遊戲目錄
-检查设备架构、Java 与图形后端	Check device architecture, Java, and graphics backend	檢查裝置架構、Java 與圖形後端
 正在安装 Java 与原生运行库…	Installing Java and native runtime…	正在安裝 Java 與原生執行環境…
 更多 → 插件	More → Plugins	更多 → 外掛
 默认目录（FCL/.minecraft）	Default folder (FCL/.minecraft)	預設資料夾（FCL/.minecraft）
@@ -4540,7 +4530,6 @@ Java # 正在下载（#%），完成后才能启动游戏。请到「设置 → 
 布局预览	Layout preview	版面預覽
 保存布局	Save layout	儲存版面
 选中控件	Selected control	選取控制項
-默认跟随系统语言；如果界面显示不正常，可在这里手动选择。	Follows the system language by default. Pick one manually if the text looks wrong.	預設跟隨系統語言；如果介面顯示不正常，可在這裡手動選擇。
 正在安装 Java #	Installing Java #	正在安裝 Java #
 切换后立即生效；默认跟随系统语言，也可手动锁定简体中文、繁體中文或 English	Takes effect immediately. Follows the system language by default; you can also lock Simplified Chinese, Traditional Chinese, or English.	切換後立即生效；預設跟隨系統語言，也可手動鎖定簡體中文、繁體中文或 English
 1–64，默认 32	1–64, default 32	1–64，預設 32
@@ -4555,8 +4544,6 @@ Java # 正在下载（#%），完成后才能启动游戏。请到「设置 → 
 GL4ES（内置）	GL4ES (Built-in)	GL4ES（內建）
 VGPU（内置）	VGPU (Built-in)	VGPU（內建）
 MobileGlues（内置）	MobileGlues (Built-in)	MobileGlues（內建）
-内置可用	Built-in available	內建可用
-内置缺失	Built-in missing	內建缺失
 内置渲染器缺失，请重新安装启动器	Built-in renderer missing. Reinstall the launcher.	內建渲染器缺失，請重新安裝啟動器
 内置渲染库无法加载	Built-in renderer library failed to load	內建渲染函式庫無法載入
 已连接房主，可开始游戏	Connected to the host. Ready to play.	已連線房主，可開始遊戲
@@ -4586,7 +4573,7 @@ MobileGlues（内置）	MobileGlues (Built-in)	MobileGlues（內建）
 个	items	個
 未找到任何版本的游戏，请先下载任意版本的游戏。	No game versions found. Download one first.	找不到任何版本的遊戲，請先下載任意版本的遊戲。
 联机入口在游戏内	Multiplayer is available in-game	連線入口在遊戲內
-创建 / 加入房间在游戏的悬浮球「联机」页签里操作，本页不提供创建入口：	Create or join rooms from the in-game floating menu's Multiplayer tab; this page has no create entry:/t建立 / 加入房間在遊戲的懸浮球「連線」頁籤裡操作，本頁不提供建立入口：
+创建 / 加入房间在游戏的悬浮球「联机」页签里操作，本页不提供创建入口：	Create or join rooms from the in-game floating menu's Multiplayer tab; this page has no create entry:	建立 / 加入房間在遊戲的懸浮球「連線」頁籤裡操作，本頁不提供建立入口：
 房主：开单人游戏并在游戏里「对局域网开放」后，点悬浮球 → 联机 → 创建房间，把联机码发给朋友。	Host: open a single-player world to LAN, then tap the floating menu → Multiplayer → Create room and send the code to friends.	房主：開單人遊戲並在遊戲裡「對區域網路開放」後，點懸浮球 → 連線 → 建立房間，把連線碼傳給朋友。
 访客：在游戏里点悬浮球 → 联机 → 加入房间，粘贴联机码即可。	Guest: tap the floating menu → Multiplayer → Join room and paste the code.	訪客：在遊戲裡點懸浮球 → 連線 → 加入房間，貼上連線碼即可。
 节点可在 设置 → 联机 调整；首次使用需允许 VPN 权限，隧道运行期间请保持通知常驻。	Nodes can be changed in Settings → Multiplayer. Allow VPN permission on first use and keep the notification visible while the tunnel runs.	節點可在 設定 → 連線 調整；首次使用需允許 VPN 權限，通道執行期間請保持通知常駐。
@@ -4659,7 +4646,6 @@ VGPU 不支持该版本，已切换到 GL4ES	VGPU does not support this version;
 首选渲染器初始化失败，已自动切换到 GL4ES 重试	Preferred renderer failed to initialize; retrying with GL4ES	首選渲染器初始化失敗，已自動切換到 GL4ES 重試
 当前平台：#。这里列出已添加的第三方账户，点击即可切换启动账户。	Current platform: #. Third-party accounts added here can be selected as the launch account.	目前平台：#。這裡列出已新增的第三方帳戶，點擊即可切換啟動帳戶。
 已跳过 # 个（后缀不支持）	# skipped (unsupported extension)	已跳過 # 個（副檔名不支援）
-是否开始安装？	Start installation?	是否開始安裝？
 版本隔离：开启	Version isolation: On	版本隔離：開啟
 版本隔离：关闭	Version isolation: Off	版本隔離：關閉
 正在下载 Java #	Downloading Java #	正在下載 Java #
@@ -4689,9 +4675,9 @@ gh-proxy.com	gh-proxy.com	gh-proxy.com
 我确认不会将该联机工具用于非法用途	I confirm I will not use this multiplayer tool for illegal purposes	我確認不會將此連線工具用於非法用途
 联机功能尚未启用	Multiplayer not enabled	連線功能尚未啟用
 联机基于 EasyTier 虚拟局域网，仅用于在您已授权的设备之间连通 Minecraft。启用前请先确认以下事项：	Multiplayer uses an EasyTier virtual LAN only to connect Minecraft between your authorized devices. Please confirm the following before enabling:	連線功能基於 EasyTier 虛擬區域網路，僅用於在您已授權的裝置之間連通 Minecraft。啟用前請先確認以下事項：
-启用后，游戏内悬浮球「联机」页签才能创建或加入联机房间；此前该入口不可用。	Only after enabling can the in-game floating menu 联机 tab create or join multiplayer rooms; it is unavailable until then.	啟用後，遊戲內懸浮球「連線」頁籤才能建立或加入連線房間；此前該入口不可用。
-请先在启动器「联机」页完成合规确认并启用该功能，之后才能在此创建或加入联机房间。	Please complete the compliance acknowledgement and enable the feature on the launcher 联机 page first, then you can create or join multiplayer rooms here.	請先在啟動器「連線」頁完成合規確認並啟用此功能，之後才能在此建立或加入連線房間。
-请先在启动器「联机」页完成合规确认并启用联机功能	Please complete the compliance acknowledgement and enable multiplayer on the launcher 联机 page first	請先在啟動器「連線」頁完成合規確認並啟用連線功能
+启用后，游戏内悬浮球「联机」页签才能创建或加入联机房间；此前该入口不可用。	Only after enabling can the Multiplayer tab in the in-game floating menu create or join multiplayer rooms; previously this entry was unavailable.	啟用後，遊戲內懸浮球「連線」頁籤才能建立或加入連線房間；此前該入口不可用。
+请先在启动器「联机」页完成合规确认并启用该功能，之后才能在此创建或加入联机房间。	Complete the compliance acknowledgement and enable this feature on the launcher Multiplayer page first, then you can create or join multiplayer rooms here.	請先在啟動器「連線」頁完成合規確認並啟用此功能，之後才能在此建立或加入連線房間。
+请先在启动器「联机」页完成合规确认并启用联机功能	Complete the compliance acknowledgement and enable multiplayer on the launcher Multiplayer page first	請先在啟動器「連線」頁完成合規確認並啟用連線功能
 名称不能包含字符：#	Name cannot contain: #	名稱不能包含字元：#
 X 轴灵敏度	X-axis sensitivity	X 軸靈敏度
 Y 轴灵敏度	Y-axis sensitivity	Y 軸靈敏度
@@ -4747,25 +4733,25 @@ Java # 没能安装完成。可以复制问题信息发给开发者，或直接�
 下载任务常驻通知	Ongoing download notification	下載任務常駐通知
 有下载或安装任务时在通知栏保持一条通知，降低后台被系统回收的概率	Keep a notification while tasks run to reduce the chance of the background process being reclaimed	有下載或安裝任務時在通知列保持一則通知，降低背景被系統回收的機率
 A / 跳跃	A / Jump	A / 跳跃
-B / 潜行	B / Sneak	B / 潜行
+B / 潜行	B / Sneak	B / 潛行
 LB / 快捷栏	LB / Hotbar	LB / 快捷欄
 RB / 快捷栏	RB / Hotbar	RB / 快捷欄
 TCraft 崩溃信息	TCraft crash details	TCraft 崩潰信息
 X / 攻击	X / Attack	X / 攻擊
 Y / 使用	Y / Use	Y / 使用
-仅吸附相邻控件	Snap to adjacent controls only	僅吸附相邻控件
+仅吸附相邻控件	Snap to adjacent controls only	僅吸附相鄰控件
 关闭日志窗口	Close log window	關閉日誌窗口
 发送按键	Send key	發送按鍵
 可以复制下面的问题信息发给开发者，或返回启动器重试。	Copy the details below for the developer, or return to the launcher and retry.	可以複製下面的問題信息發給開發者，或返回啟動器重試。
-同时视图控制	Simultaneous view control	同时視圖控製
-启动参数丢失	Launch parameters missing	啟動参數丢失
+同时视图控制	Simultaneous view control	同時視圖控制
+启动参数丢失	Launch parameters missing	啟動參數丟失
 和平模式	Peaceful mode	和平模式
-多人游戏服务器列表	Multiplayer server list	多人游戲服務器列表
+多人游戏服务器列表	Multiplayer server list	多人遊戲伺服器列表
 导入布局	Imported layout	導入布局
 左 Shift	Left Shift	左 Shift
 已复制服务器地址	Server address copied	已複製服務器地址
 已重置手柄映射	Gamepad mapping reset	已重置手柄映射
-布局编辑	Layout editing	布局编輯
+布局编辑	Layout editing	佈局編輯
 建造	Build	建造
 强制分辨率	Force resolution	強製分辨率
 强制分辨率宽度	Force resolution width	強製分辨率寬度
@@ -4774,43 +4760,43 @@ Y / 使用	Y / Use	Y / 使用
 性能模式	Performance mode	性能模式
 恢复高级选项默认	Reset advanced options	恢複高級選項默認
 战斗	Fight	戰鬥
-手势模式	Gesture mode	手势模式
-手柄按键绑定	Gamepad button binding	手柄按鍵绑定
+手势模式	Gesture mode	手勢模式
+手柄按键绑定	Gamepad button binding	手把按鍵綁定
 手柄输入模式	Gamepad input mode	手柄輸入模式
-抓取指针修饰键	Capture pointer modifier	抓取指針修饰鍵
-抓取指针热键	Capture pointer key	抓取指針热鍵
+抓取指针修饰键	Capture pointer modifier	抓取指針修飾鍵
+抓取指针热键	Capture pointer key	抓取指針熱鍵
 指针偏移	Cursor offset	指針偏移
-撤销布局编辑	Undo layout edit	撤銷布局编輯
+撤销布局编辑	Undo layout edit	撤銷佈局編輯
 日志窗口	Log window	日誌窗口
-时间设置为白天	Set time to day	时間設置為白天
+时间设置为白天	Set time to day	時間設定為白天
 显示启动进度	Show launch progress	顯示啟動進度
 显示控件边界	Show control boundaries	顯示控件邊界
-显示游戏日志	Show game log	顯示游戲日誌
+显示游戏日志	Show game log	顯示遊戲日誌
 暂无日志	No log yet	暫無日誌
 添加快捷文本	Add quick text	添加快捷文本
-游戏内高级选项	In-game advanced options	游戲內高級選項
+游戏内高级选项	In-game advanced options	遊戲內進階選項
 滑动	Slide	滑動
 滑动加速	Slide acceleration	滑動加速
-点击	Click	点擊
+点击	Click	點擊
 物品栏宽度	Item bar width	物品欄寬度
 物品栏高度	Item bar height	物品欄高度
 物理鼠标模式	Physical mouse mode	物理鼠標模式
 禁用左手触摸	Disable left-hand touch	禁用左手觸摸
-禁用手势	Disable gestures	禁用手势
+禁用手势	Disable gestures	停用手勢
 窗口缩放	Window scale	窗口縮放
 给予 @s diamond 64	Give @s diamond 64	給予 @s diamond 64
-自动显示游戏日志	Auto show game log	自動顯示游戲日誌
+自动显示游戏日志	Auto show game log	自動顯示遊戲日誌
 自动贴合	Auto fit	自動貼合
 贴合距离	Snap distance	貼合距離
 距离加速	Distance acceleration	距離加速
-跨组编辑	Cross-group editing	跨組编輯
+跨组编辑	Cross-group editing	跨組編輯
 输入文本	Enter text	輸入文本
-输入法切换修饰键	IME toggle modifier	輸入法切换修饰鍵
-输入法切换热键	IME toggle key	輸入法切换热鍵
-输入法放大镜自动显示	Auto show input magnifier	輸入法放大镜自動顯示
+输入法切换修饰键	IME toggle modifier	輸入法切換修飾鍵
+输入法切换热键	IME toggle key	輸入法切換熱鍵
+输入法放大镜自动显示	Auto show input magnifier	輸入法放大鏡自動顯示
 还没有保存服务器，可在实例设置的服务器分区添加。	No saved servers yet. Add one in the instance server section.	還沒有保存服務器，可在實例設置的服務器分區添加。
-这些选项在游戏内悬浮球菜单中也可即时调整。	These options can also be changed instantly from the in-game menu.	這些選項在游戲內懸浮球菜單中也可即时調整。
-重做布局编辑	Redo layout edit	重做布局编輯
+这些选项在游戏内悬浮球菜单中也可即时调整。	These options can also be changed instantly from the in-game menu.	這些選項在遊戲內懸浮球菜單中也可即時調整。
+重做布局编辑	Redo layout edit	重做佈局編輯
 重置手柄映射	Reset gamepad mapping	重置手柄映射
 键盘	Keyboard	鍵盤
 隐藏全部控件	Hide all controls	隱藏全部控件
@@ -4823,8 +4809,8 @@ Y / 使用	Y / Use	Y / 使用
 鼠标移动模式	Mouse move mode	鼠標移動模式
 为不同游戏目录保存独立的配置档。	Keep separate profiles for different game directories.	為不同遊戲目錄保存獨立的配置檔。
 分享存档	Share world	分享存檔
-安装器执行失败	Installer failed	安装器執行失敗
-安装器执行完成	Installer finished	安装器執行完成
+安装器执行失败	Installer failed	安裝器執行失敗
+安装器执行完成	Installer finished	安裝器執行完成
 已切换配置档	Profile switched	已切換配置檔
 已创建配置档	Profile created	已創建配置檔
 已同步到游戏内列表	Synced to in-game list	已同步到遊戲內列表
@@ -4833,7 +4819,7 @@ Y / 使用	Y / Use	Y / 使用
 无法打开所选文件	Cannot open the selected file	無法打開所選文件
 清空收藏夹	Clear favorites	清空收藏夾
 输入配置档名称	Enter profile name	輸入配置檔名稱
-运行本地安装器	Run local installer	運行本地安装器
+运行本地安装器	Run local installer	執行本機安裝器
 配置档	Profile	配置檔
 视图组	View group	視圖組
 控件样式	Control style	控件樣式
@@ -4856,7 +4842,6 @@ Y / 使用	Y / Use	Y / 使用
 社区作者	Community author	社群作者
 解析整合包	Parsing modpack	解析整合包
 读取整合包时出错	Failed to read modpack	讀取整合包時出錯
-无法完成安装。	Cannot finish the installation.	無法完成安裝。
 插件无法加载	Plugin cannot be loaded	外掛無法載入
 其他格式（移动端保留）	Other formats (mobile only)	其他格式（行動端保留）
 安卓端会把当前启动器安装包 TCraftLauncher.apk 一起打包。	On Android the installed TCraftLauncher.apk is packed with the modpack.	安卓端會把目前啟動器安裝包 TCraftLauncher.apk 一起打包。
@@ -4960,3 +4945,66 @@ VGPU 仅支持 1.16 及更早版本；其余版本自动使用 GL4ES。实例可
 删除历史任务	Delete task history	刪除歷史任務
 清除历史任务	Clear task history	清除歷史任務
 共清除 # 个	# cleared	共清除 # 個
+主键盘	Main keyboard	主鍵盤
+编辑键盘	Editing keyboard	編輯鍵盤
+X 坐标	X Position	X 座標
+Y 坐标	Y Position	Y 座標
+保存并退出	Save and Exit	儲存並退出
+关闭预览	Close Preview	關閉預覽
+发送文本	Send Text	傳送文字
+可开关	Toggleable	可切換
+可见场景	Visibility	可見場景
+启动器事件	Launcher Events	啟動器事件
+基本信息	Basic Info	基本資訊
+外观	Appearance	外觀
+小范围吸附	Local Snapping	小範圍吸附
+开启预览	Open Preview	開啟預覽
+所有控件层范围吸附	Snap Across All Layers	所有控件層範圍吸附
+控件吸附	Widget Snapping	控件吸附
+控件外观列表	Control Appearance List	控件外觀清單
+摇杆大小	Joystick Size	搖桿大小
+摇杆样式列表	Joystick Style List	搖桿樣式清單
+摇杆配置	Joystick Config	搖桿設定
+整体不透明度	Overall Opacity	整體不透明度
+文本框	Text Box	文字方塊
+方向事件	Direction Events	方向事件
+正在使用实体鼠标	Using Physical Mouse	正在使用實體滑鼠
+正在使用手柄	Using Gamepad	正在使用手把
+添加按钮	Add Button	新增按鈕
+添加摇杆	Add Joystick	新增搖桿
+添加文本框	Add Text Box	新增文字方塊
+添加新的触发键值	Add Trigger Key	新增觸發鍵值
+清除触发键值	Clear Trigger Key	清除觸發鍵值
+游戏内可见	Visible In-Game	遊戲內可見
+点击事件	Click Event	點擊事件
+直接退出	Exit Without Saving	直接退出
+直接退出将丢失本次未保存的修改。	Exiting now discards unsaved changes.	直接退出將遺失本次未儲存的修改。
+编辑器菜单	Editor Menu	編輯器選單
+触发键值	Trigger Key	觸發鍵值
+预览	Preview	預覽
+预览控制布局	Preview Control Layout	預覽控制佈局
+鼠标中键	Middle Mouse Button	滑鼠中鍵
+默认（基础控件）	Default (basic widgets)	預設（基礎控件）
+战斗（攻击与瞄准）	Combat (attack and aim)	戰鬥（攻擊與瞄準）
+建造（放置与合成）	Building (place and craft)	建造（放置與合成）
+菜单（界面操作）	Menu (UI actions)	選單（介面操作）
+仅影响编辑时的吸附分组	Only affects snapping groups while editing	僅影響編輯時的吸附分組
+同步到游戏内	Sync to in-game list	同步到遊戲內清單
+配置一些必要选项，然后就可以开始使用。	Configure a few required options, then you're ready to go.	設定一些必要選項，然後就可以開始使用。
+继续表示你已阅读并同意以下文档	Continuing means you have read and agree to the following documents	繼續表示你已閱讀並同意以下文件
+从相册选择	Choose from gallery	從相簿選擇
+清除自定义图标	Clear custom icon	清除自訂圖示
+正在准备播放	Preparing playback	正在準備播放
+进入下载页时提示下载中文引擎	Prompt to download the Chinese engine when opening the download page	進入下載頁時提示下載中文引擎
+点击「以后再说」后不再提示；可随时重新开启，或到「更多 → 中文引擎」手动下载。	Choosing "Later" dismisses the prompt; you can re-enable it anytime or download manually under More → Chinese Engine.	點「以後再說」後不再提示；可隨時重新開啟，或到「更多 → 中文引擎」手動下載。
+GitHub 直连	GitHub direct	GitHub 直連
+1–64，默认 48	1–64, default 48	1–64，預設 48
+MobileGlues 不支持该游戏版本	MobileGlues does not support this game version	MobileGlues 不支援此遊戲版本
+游戏核心尚未启动就已退出（退出码 0），请查看 latest.log 或切换渲染器后重试	The game core exited before starting (exit code 0). Check latest.log or switch renderer and retry.	遊戲核心尚未啟動就已退出（結束碼 0），請查看 latest.log 或切換渲染器後重試
+清除实例内存覆盖	Clear instance memory overrides	清除實例記憶體覆蓋
+将清除所有实例单独设置的最大/最小内存，之后一律使用这里的全局分配；其它实例设置不受影响。	This clears the custom max/min memory of every instance so they all use the global allocation here; other instance settings are untouched.	將清除所有執行個體單獨設定的最大/最小記憶體，之後一律使用這裡的全域配置；其他實例設定不受影響。
+# 个实例改用全局内存设置	# instances now use the global memory setting	# 個實例改用全域記憶體設定
+已清除	Cleared	已清除
+首选渲染器初始化失败，下次启动可改用 GL4ES	Preferred renderer failed to initialize; try GL4ES on the next launch	首選渲染器初始化失敗，下次啟動可改用 GL4ES
+检查设备架构与 Java 运行时	Check device architecture and Java runtime	檢查裝置架構與 Java 執行環境
+点「继续」立刻回到首页，Java 会在任务悬浮球中后台下载，可随时取消。	Continue returns to the home page immediately; Java downloads in the background via the task orb and can be cancelled anytime.	點「繼續」立刻回到首頁，Java 會在任務懸浮球中背景下載，可隨時取消。

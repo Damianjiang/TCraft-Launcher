@@ -49,8 +49,8 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
     private var pendingHide: Runnable? = null
     private var pendingForceReveal: Runnable? = null
 
-    // The pickaxe must stay visible for at least this long even if the JVM exits early.
-    private val minShowMs = 1200L
+    // Keep the pickaxe visible even if the JVM exits early.
+    private val minShowMs = 400L
     private val forceRevealMs = 10000L
 
     private enum class State { HIDDEN, WAITING, FAILURE, FINISHED }
@@ -515,7 +515,7 @@ class GameLaunchOverlay(context: Context) : FrameLayout(context) {
             sparkPaint.alpha = 255
         }
 
-        // Path.getBounds() is API 34, computeBounds is the only option at minSdk 26.
+        // getBounds() is API 34; computeBounds works at minSdk 26.
         @Suppress("DEPRECATION")
         private fun boundsOf(p: Path): RectF = RectF().also { p.computeBounds(it, true) }
 
