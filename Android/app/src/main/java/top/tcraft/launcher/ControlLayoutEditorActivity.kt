@@ -397,7 +397,7 @@ class ControlLayoutEditorActivity : ComponentActivity() {
 
     private fun quickAdd(kind: String) {
         val item = when (kind) {
-            "左键" -> GameControlItem(label = "攻击", mouseButton = 0, repeat = true, x = 0.86f, y = 0.60f, size = 1.15f)
+            "左键" -> GameControlItem(label = "攻击", mouseButton = 0, x = 0.86f, y = 0.60f, size = 1.15f)
             "右键" -> GameControlItem(label = "使用", mouseButton = 1, x = 0.72f, y = 0.55f, size = 1.05f)
             "摇杆" -> GameControlItem(label = "移动", joystick = true, x = 0.15f, y = 0.80f, size = 1.45f)
             else -> GameControlItem(label = Lang.translate("新按钮"), x = 0.5f, y = 0.5f)

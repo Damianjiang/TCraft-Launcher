@@ -87,15 +87,15 @@ object ControlSchemeStore {
                         )
                     )
                 }
-                out.add(
-                    ControlScheme(
-                        id = id,
-                        name = root.optString("name").ifBlank { id },
-                        version = root.optString("version", "1.0"),
-                        description = root.optString("description", ""),
-                        items = items
-                    )
+                val scheme = ControlScheme(
+                    id = id,
+                    name = root.optString("name").ifBlank { id },
+                    version = root.optString("version", "1.0"),
+                    description = root.optString("description", ""),
+                    items = items
                 )
+                upgradeSchemeJump(context, scheme)
+                out.add(scheme)
             }
         }
         if (out.isEmpty()) {
@@ -104,6 +104,34 @@ object ControlSchemeStore {
             out.add(scheme)
         }
         return out.sortByName()
+    }
+
+    /** 给旧默认方案补上跳跃键；按方案各迁移一次，不依赖全局绑定是否已存在。 */
+    private fun upgradeSchemeJump(context: Context, scheme: ControlScheme) {
+        val prefs = context.getSharedPreferences("controls_migration", Context.MODE_PRIVATE)
+        val key = "jump_v2_" + safe(scheme.id)
+        if (prefs.getBoolean(key, false)) return
+        prefs.edit().putBoolean(key, true).apply()
+        val items = scheme.items
+        val alreadyHasJump = items.any {
+            it.keyCode == KeyEvent.KEYCODE_SPACE || it.label.contains("跳跃")
+        }
+        if (alreadyHasJump || items.size > 8) return
+        val hasMove = items.any { it.joystick }
+        val hasLeft = items.any { it.mouseButton == 0 }
+        val hasRight = items.any { it.mouseButton == 1 }
+        val hasEsc = items.any { it.keyCode == KeyEvent.KEYCODE_ESCAPE }
+        if (!(hasMove && hasLeft && hasRight && hasEsc)) return
+        items.add(
+            GameControlItem(
+                label = "跳跃",
+                keyCode = KeyEvent.KEYCODE_SPACE,
+                x = 0.88f,
+                y = 0.78f,
+                size = 1.12f
+            )
+        )
+        save(context, scheme)
     }
 
     private fun MutableList<ControlScheme>.sortByName(): MutableList<ControlScheme> {
@@ -142,13 +170,15 @@ object ControlSchemeStore {
                     )
                 )
             }
-            ControlScheme(
+            val scheme = ControlScheme(
                 id = root.optString("id").ifBlank { id },
                 name = root.optString("name").ifBlank { id },
                 version = root.optString("version", "1.0"),
                 description = root.optString("description", ""),
                 items = items
             )
+            upgradeSchemeJump(context, scheme)
+            scheme
         }.getOrNull()
     }
 
@@ -312,6 +342,7 @@ object ControlSchemeStore {
             name = instanceName + " 默认布局",
             items = ControlLayoutStore.load(context, instanceName)
         )
+        upgradeSchemeJump(context, scheme)
         save(context, scheme)
         InstanceConfig.setControlScheme(instanceName, scheme.id)
         runCatching { legacy.renameTo(File(legacy.parentFile, "${legacy.name}.bak")) }
@@ -426,14 +457,27 @@ object ControlLayoutStore {
             val a = items[i]; val b = legacy[i]
             a.label == b.label && a.x == b.x && a.y == b.y && a.size == b.size
         }
-        return if (untouched) defaults() else items.toMutableList()
+        if (untouched) return defaults()
+        // 旧版默认布局底部自带的 1~9 物品栏虚拟按键：只要检测到这一排就整体移除。
+        val hotbarKeys = items.filter {
+            it.keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 &&
+                kotlin.math.abs(it.y - 0.94f) < 0.03f
+        }
+        if (hotbarKeys.size >= 5) {
+            return items.filterNot {
+                it.keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 &&
+                    kotlin.math.abs(it.y - 0.94f) < 0.03f
+            }.toMutableList()
+        }
+        return items.toMutableList()
     }
 
     fun defaults(): MutableList<GameControlItem> {
         val list = mutableListOf<GameControlItem>()
         list.add(GameControlItem(label = "移动", joystick = true, x = 0.15f, y = 0.80f, size = 1.45f))
-        list.add(GameControlItem(label = "攻击", mouseButton = 0, repeat = true, x = 0.86f, y = 0.60f, size = 1.15f))
+        list.add(GameControlItem(label = "攻击", mouseButton = 0, x = 0.86f, y = 0.60f, size = 1.15f))
         list.add(GameControlItem(label = "使用", mouseButton = 1, x = 0.72f, y = 0.55f, size = 1.05f))
+        list.add(GameControlItem(label = "跳跃", keyCode = KeyEvent.KEYCODE_SPACE, x = 0.88f, y = 0.78f, size = 1.12f))
         list.add(GameControlItem(label = "Esc", keyCode = KeyEvent.KEYCODE_ESCAPE, x = 0.93f, y = 0.10f, size = 0.82f))
         return list
     }

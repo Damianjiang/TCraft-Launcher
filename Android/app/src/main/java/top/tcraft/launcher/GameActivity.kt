@@ -51,6 +51,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
 
     private lateinit var surfaceView: SurfaceView
     private lateinit var controlView: GameControlView
+    private lateinit var cursorView: GameCursorView
     private lateinit var keyboardInput: android.widget.EditText
     private var keyboardShown = false
     private lateinit var launchOverlay: GameLaunchOverlay
@@ -161,7 +162,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             CallbackBridge.nativeSetGrabbing(mouseGrabbed)
             menuView?.setMouseGrabbed(mouseGrabbed)
             if (::controlView.isInitialized) {
-                if (mouseGrabbed) controlView.setGameCursor(0f, 0f, false) else resetCursorToCenter()
+                if (mouseGrabbed) setCursorVisual(0f, 0f, false) else resetCursorToCenter()
             }
             return mouseGrabbed
         }
@@ -173,8 +174,16 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         }
 
         override fun onToggleTouchControls(): Boolean {
-            controlView.controlsVisible = !controlView.controlsVisible
-            return controlView.controlsVisible
+            val next = !controlView.controlsVisible
+            if (next) {
+                // Manually showing controls must override "隐藏全部控件" and auto-hide.
+                GameMenuOptions.set(this@GameActivity, GameMenuOptions.HIDE_ALL_VIEWS, false)
+                GameMenuOptions.set(this@GameActivity, GameMenuOptions.AUTO_HIDE_EXTERNAL, false)
+                controlView.showControlsNow()
+            } else {
+                controlView.controlsVisible = false
+            }
+            return next
         }
 
         override fun onRotate(mode: Int) {
@@ -322,7 +331,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         if (unregisterExternalInput != null) return
         var lastHidden = false
         unregisterExternalInput = ExternalInputDetector.register(this) { state ->
-            val wanted = state.present && GameMenuOptions.bool(this, GameMenuOptions.AUTO_HIDE_EXTERNAL, true)
+            val wanted = state.present && GameMenuOptions.bool(this, GameMenuOptions.AUTO_HIDE_EXTERNAL, false)
             if (::controlView.isInitialized) controlView.setExternalAutoHide(wanted)
             if (wanted != lastHidden) {
                 lastHidden = wanted
@@ -457,6 +466,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             bind(instance.name)
             alpha = (LauncherPrefs.settingInt("LaunchTouchOpacity", 100).coerceIn(30, 100)) / 100f
         }
+        cursorView = GameCursorView(this)
         gyro = GyroInput(
             this,
             isGrabbing = { CallbackBridge.isGrabbing() },
@@ -474,6 +484,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         }
         root.addView(surfaceView, 0, FrameLayout.LayoutParams(-1, -1))
         root.addView(controlView, 1, FrameLayout.LayoutParams(-1, -1))
+        root.addView(cursorView, 2, FrameLayout.LayoutParams(cursorView.viewSize, cursorView.viewSize))
         LaunchTrace.mark(this, "views-ready")
         root.viewTreeObserver.addOnGlobalLayoutListener {
             val w = root.width
@@ -589,8 +600,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         CallbackBridge.sendMouseButton(button, down)
         if (!down && ::controlView.isInitialized) {
             controlView.postDelayed({
-                if (CallbackBridge.isGrabbing()) controlView.setGameCursor(0f, 0f, false)
-                else controlView.invalidate()
+                if (::cursorView.isInitialized) cursorView.syncVisibility()
             }, 180)
         }
     }
@@ -650,7 +660,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     override fun onLook(dx: Float, dy: Float) {
         if (CallbackBridge.isGrabbing()) {
             FCLBridge.pushEventLookDelta(dx * lookSensitivity, dy * lookSensitivity)
-            if (::controlView.isInitialized) controlView.setGameCursor(0f, 0f, false)
+            if (::cursorView.isInitialized) cursorView.setCursor(0f, 0f, false)
         } else if (::controlView.isInitialized && controlView.width > 0 && controlView.height > 0) {
             val gw = CallbackBridge.windowWidth.takeIf { it > 0 } ?: controlView.width
             val gh = CallbackBridge.windowHeight.takeIf { it > 0 } ?: controlView.height
@@ -661,7 +671,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         }
     }
 
-    // 指针模式下让虚拟光标直接跟着手指/鼠标走，并同步给 Minecraft 的 GLFW 光标坐标。
+    // 外接鼠标悬停时使用绝对坐标；触屏指针模式在 onLook 中使用相对位移。
     override fun onCursorPosition(x: Float, y: Float) {
         if (!::controlView.isInitialized) return
         val vw = controlView.width.takeIf { it > 0 } ?: return
@@ -671,7 +681,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         val gx = (x / vw * gw).coerceIn(0f, (gw - 1).coerceAtLeast(0).toFloat())
         val gy = (y / vh * gh).coerceIn(0f, (gh - 1).coerceAtLeast(0).toFloat())
         CallbackBridge.sendCursorPos(gx, gy)
-        controlView.setGameCursor(x.coerceIn(0f, vw.toFloat()), y.coerceIn(0f, vh.toFloat()), true)
+        setCursorVisual(x.coerceIn(0f, vw.toFloat()), y.coerceIn(0f, vh.toFloat()), true)
+    }
+
+    private fun setCursorVisual(x: Float, y: Float, visible: Boolean) {
+        if (::cursorView.isInitialized) cursorView.setCursor(x, y, visible)
     }
 
     private fun showCursorAtGame(gx: Float, gy: Float) {
@@ -680,7 +694,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         val vh = controlView.height.takeIf { it > 0 } ?: return
         val gw = CallbackBridge.windowWidth.takeIf { it > 0 } ?: vw
         val gh = CallbackBridge.windowHeight.takeIf { it > 0 } ?: vh
-        controlView.setGameCursor(gx / gw * vw, gy / gh * vh, true)
+        setCursorVisual(gx / gw * vw, gy / gh * vh, true)
     }
 
     private fun resetCursorToCenter() {
@@ -690,7 +704,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         val gw = CallbackBridge.windowWidth.takeIf { it > 0 } ?: vw
         val gh = CallbackBridge.windowHeight.takeIf { it > 0 } ?: vh
         CallbackBridge.sendCursorPos(gw / 2f, gh / 2f)
-        controlView.setGameCursor(vw / 2f, vh / 2f, !CallbackBridge.isGrabbing())
+        setCursorVisual(vw / 2f, vh / 2f, !CallbackBridge.isGrabbing())
     }
 
     override fun onKeyboard() {
@@ -750,6 +764,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
 
     private fun enterControlEdit() {
         menuView?.visibility = View.GONE
+        setCursorVisual(0f, 0f, false)
         if (::gamepad.isInitialized) gamepad.enabled = false
         controlView.releaseAll()
         controlView.inputEnabled = true
@@ -766,6 +781,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         controlView.setBoundaryVisible(GameMenuOptions.bool(this, GameMenuOptions.SHOW_BOUNDARY))
         editBar?.visibility = View.GONE
         menuView?.visibility = View.VISIBLE
+        if (::cursorView.isInitialized) cursorView.syncVisibility()
         if (::gamepad.isInitialized) gamepad.enabled = true
     }
 
@@ -1129,7 +1145,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             }
             GameMenuOptions.AUTO_HIDE_EXTERNAL -> {
                 val state = ExternalInputDetector.sniff(this)
-                val wanted = state.present && GameMenuOptions.bool(this, key, true)
+                val wanted = state.present && GameMenuOptions.bool(this, key, false)
                 if (::controlView.isInitialized) controlView.setExternalAutoHide(wanted)
             }
         }

@@ -37,7 +37,7 @@ object LauncherPrefs {
         private set
     var animSpeed by mutableIntStateOf(100)
         private set
-    var pageBounce by mutableStateOf(false)
+    var pageBounce by mutableStateOf(true)
         private set
     var listButtonsAlways by mutableStateOf(false)
         private set
@@ -104,7 +104,7 @@ object LauncherPrefs {
         colorfulBackground = sp.getBoolean("UiBackgroundColorful", true)
         menuAnimation = sp.getBoolean("UiMenuAnimation", true)
         animSpeed = sp.getInt("UiAnimSpeed", 100)
-        pageBounce = sp.getBoolean("UiPageBounce", false)
+        pageBounce = sp.getBoolean("UiPageBounce2", true)
         listButtonsAlways = sp.getBoolean("UiListButtonsAlwaysShow", false)
         accountBadge = sp.getBoolean("UiTitleAccountBadge", true)
         titleBarHeight = sp.getInt("UiTitleBarHeight", 48)
@@ -372,7 +372,7 @@ object LauncherPrefs {
 
     fun updatePageBounce(value: Boolean) {
         pageBounce = value
-        save { putBoolean("UiPageBounce", value) }
+        save { putBoolean("UiPageBounce2", value) }
     }
 
     fun updateListButtonsAlways(value: Boolean) {
@@ -489,7 +489,7 @@ object LauncherPrefs {
         colorfulBackground = true
         menuAnimation = true
         animSpeed = 100
-        pageBounce = false
+        pageBounce = true
         listButtonsAlways = false
         accountBadge = true
         titleBarHeight = 48
@@ -513,7 +513,7 @@ object LauncherPrefs {
             putBoolean("UiBackgroundColorful", true)
             putBoolean("UiMenuAnimation", true)
             putInt("UiAnimSpeed", 100)
-            putBoolean("UiPageBounce", false)
+            putBoolean("UiPageBounce2", true)
             putBoolean("UiListButtonsAlwaysShow", false)
             putBoolean("UiTitleAccountBadge", true)
             putInt("UiTitleBarHeight", 48)

@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -119,19 +118,10 @@ class GameControlView(context: Context) : View(context) {
     private var slideAcceleration = false
     private var distanceAcceleration = false
     private var simultaneousControl = false
+    private var holdKeyLook = true
     private var gestureMode = 0
     private var windowScale = 1f
-    private var mouseSize = 15
-    private var mouseOffsetX = 0
-    private var mouseOffsetY = 0
-    private var cursorOffset = 0f
-    private var physicalMouse = false
     private var mouseMoveMode = 0
-    private var gameCursorVisible = false
-    private var gameCursorX = 0f
-    private var gameCursorY = 0f
-    private var itemBarWidth = 1f
-    private var itemBarHeight = 1f
     private var autoFit = true
     private var autoFitDist = 0f
     private var snapAdjacentOnly = false
@@ -139,6 +129,7 @@ class GameControlView(context: Context) : View(context) {
     private var crossGroupEdit = false
     private var clickStartX = 0f
     private var clickStartY = 0f
+    private var pointerMoved = false
     private var longPressFired = false
     private var editHistoryPushed = false
     private val gestureHoldTask = Runnable {
@@ -188,20 +179,6 @@ class GameControlView(context: Context) : View(context) {
         setShadowLayer(4f, 0f, 2f, Color.argb(180, 0, 0, 0))
     }
     private val scratchRect = RectF()
-    private val cursorFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        style = Paint.Style.FILL
-    }
-    private val cursorOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(235, 0, 0, 0)
-        style = Paint.Style.STROKE
-        strokeJoin = Paint.Join.ROUND
-    }
-    private val cursorShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(90, 0, 0, 0)
-        style = Paint.Style.FILL
-    }
-
     private val normalFill = Color.argb(118, 18, 20, 16)
     private val pressedFill = Color.argb(176, 96, 86, 48)
     private val normalStroke = Color.argb(220, 214, 190, 134)
@@ -209,7 +186,9 @@ class GameControlView(context: Context) : View(context) {
     private val labelCache = HashMap<String, CachedLabel>()
     private var cachedLangVersion = -1
 
+    private class HeldButtonMove(val downX: Float, val downY: Float, var lastX: Float, var lastY: Float, var looking: Boolean = false)
     private val pointerMap = HashMap<Int, String>()
+    private val heldButtonMoves = HashMap<Int, HeldButtonMove>()
     private val pressedIds = HashSet<String>()
     private var lookPointer = -1
     private var lastX = 0f
@@ -250,16 +229,11 @@ class GameControlView(context: Context) : View(context) {
         slideAcceleration = GameMenuOptions.bool(context, GameMenuOptions.SLIDE_ACCELERATION)
         distanceAcceleration = GameMenuOptions.bool(context, GameMenuOptions.DISTANCE_ACCELERATION)
         simultaneousControl = GameMenuOptions.bool(context, GameMenuOptions.SIMULTANEOUS_CONTROL)
+        holdKeyLook = GameMenuOptions.bool(context, GameMenuOptions.HOLD_KEY_LOOK, true)
         gestureMode = GameMenuOptions.int(context, GameMenuOptions.GESTURE_MODE)
-        windowScale = GameMenuOptions.int(context, GameMenuOptions.WINDOW_SCALE, 100) / 100f
-        mouseSize = GameMenuOptions.int(context, GameMenuOptions.MOUSE_SIZE, 15)
-        mouseOffsetX = GameMenuOptions.int(context, GameMenuOptions.MOUSE_OFFSET_X)
-        mouseOffsetY = GameMenuOptions.int(context, GameMenuOptions.MOUSE_OFFSET_Y)
-        cursorOffset = GameMenuOptions.int(context, GameMenuOptions.CURSOR_OFFSET) / 100f
-        physicalMouse = GameMenuOptions.bool(context, GameMenuOptions.PHYSICAL_MOUSE)
+        val rawScale = GameMenuOptions.int(context, GameMenuOptions.WINDOW_SCALE, 100)
+        windowScale = (if (rawScale in 25..400) rawScale else 100) / 100f
         mouseMoveMode = GameMenuOptions.int(context, GameMenuOptions.MOUSE_MOVE_MODE)
-        itemBarWidth = GameMenuOptions.int(context, GameMenuOptions.ITEM_BAR_WIDTH, 100) / 100f
-        itemBarHeight = GameMenuOptions.int(context, GameMenuOptions.ITEM_BAR_HEIGHT, 100) / 100f
         autoFit = GameMenuOptions.bool(context, GameMenuOptions.AUTO_FIT, true)
         autoFitDist = GameMenuOptions.int(context, GameMenuOptions.AUTO_FIT_DIST).toFloat()
         snapAdjacentOnly = GameMenuOptions.bool(context, GameMenuOptions.SNAP_ADJACENT_ONLY)
@@ -268,19 +242,18 @@ class GameControlView(context: Context) : View(context) {
         invalidate()
     }
 
-    fun setGameCursor(x: Float, y: Float, visible: Boolean) {
-        val changed = gameCursorVisible != visible ||
-            kotlin.math.abs(gameCursorX - x) > 0.5f || kotlin.math.abs(gameCursorY - y) > 0.5f
-        gameCursorVisible = visible
-        gameCursorX = x
-        gameCursorY = y
-        if (changed) invalidate()
-    }
-
     fun setExternalAutoHide(value: Boolean) {
         if (externalAutoHide == value) return
         externalAutoHide = value
         hideAll = GameMenuOptions.bool(context, GameMenuOptions.HIDE_ALL_VIEWS) || value
+        invalidate()
+    }
+
+    /** Explicitly turning touch controls on must clear every hide override. */
+    fun showControlsNow() {
+        hideAll = false
+        externalAutoHide = false
+        controlsVisible = true
         invalidate()
     }
 
@@ -317,7 +290,7 @@ class GameControlView(context: Context) : View(context) {
         if (instanceName == name && items.isNotEmpty()) return
         instanceName = name
         Thread {
-            val loaded = loadBoundScheme(name)
+            val loaded = nonEmptyLayout(loadBoundScheme(name))
             post {
                 releaseAll()
                 items = loaded
@@ -332,8 +305,10 @@ class GameControlView(context: Context) : View(context) {
         boundSchemeId = id
         instanceName = ""
         Thread {
-            val loaded = ControlLayoutStore.simplifyLegacy(
-                ControlSchemeStore.load(context, id)?.items ?: ControlLayoutStore.defaults()
+            val loaded = nonEmptyLayout(
+                ControlLayoutStore.simplifyLegacy(
+                    ControlSchemeStore.load(context, id)?.items ?: ControlLayoutStore.defaults()
+                )
             )
             post {
                 releaseAll()
@@ -352,6 +327,14 @@ class GameControlView(context: Context) : View(context) {
         ControlSchemeStore.load(context, schemeId)?.let { return ControlLayoutStore.simplifyLegacy(it.items) }
         ControlSchemeStore.migrateLegacy(context, name)?.let { return ControlLayoutStore.simplifyLegacy(it.items) }
         return ControlLayoutStore.simplifyLegacy(ControlLayoutStore.load(context, name))
+    }
+
+    private fun nonEmptyLayout(items: List<GameControlItem>): MutableList<GameControlItem> {
+        if (items.isEmpty()) return ControlLayoutStore.defaults()
+        val out = items.toMutableList()
+        // 防止旧布局里所有控件都被标记隐藏后画面完全空白。
+        if (out.none { it.visible }) out.forEach { it.visible = true }
+        return out
     }
 
     fun save() {
@@ -379,6 +362,7 @@ class GameControlView(context: Context) : View(context) {
         }
         pressedIds.clear()
         pointerMap.clear()
+        heldButtonMoves.clear()
         stopRepeat()
         handler.removeCallbacks(gestureHoldTask)
         if (holdButton >= 0) {
@@ -504,50 +488,6 @@ class GameControlView(context: Context) : View(context) {
     private fun radius(item: GameControlItem): Float =
         30f * resources.displayMetrics.density * item.size * windowScale
 
-    private fun itemBarRect(): RectF? {
-        if (!controlsVisible || hideAll || editMode) return null
-        val density = resources.displayMetrics.density
-        val cell = 22f * density * itemBarHeight
-        val total = cell * 9 * itemBarWidth
-        val left = (width - total) / 2f
-        val top = height - cell - 8f * density + mouseOffsetY
-        return RectF(left, top, left + total, top + cell)
-    }
-
-    private fun hitItemBar(x: Float, y: Float): Boolean =
-        itemBarRect()?.contains(x, y) ?: false
-
-    private fun itemBarSlot(x: Float): Int {
-        val rect = itemBarRect() ?: return -1
-        val cell = rect.width() / 9f
-        return ((x - rect.left) / cell).toInt() + 1
-    }
-
-    private fun drawItemBar(canvas: Canvas) {
-        val density = resources.displayMetrics.density
-        val cell = 22f * density * itemBarHeight
-        val total = cell * 9 * itemBarWidth
-        val left = (width - total) / 2f
-        val top = height - cell - 8f * density + mouseOffsetY
-        fillPaint.color = normalFill
-        fillPaint.alpha = 90
-        strokePaint.color = normalStroke
-        strokePaint.alpha = 150
-        for (i in 0 until 9) {
-            val x = left + i * cell * itemBarWidth
-            scratchRect.set(x, top, x + cell * itemBarWidth, top + cell)
-            canvas.drawRoundRect(scratchRect, 3f * density, 3f * density, fillPaint)
-            canvas.drawRoundRect(scratchRect, 3f * density, 3f * density, strokePaint)
-        }
-        if (physicalMouse) {
-            val mx = width / 2f + mouseOffsetX + cursorOffset * width
-            val my = height / 2f + mouseOffsetY
-            val r = mouseSize * density / 2f
-            strokePaint.alpha = 230
-            canvas.drawCircle(mx, my, r, strokePaint)
-        }
-    }
-
     private fun drawEditorGrid(canvas: Canvas) {
         if (!editMode || !editorGrid) return
         val step = 48f * resources.displayMetrics.density
@@ -571,13 +511,12 @@ class GameControlView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (!controlsVisible || hideAll) {
-            drawGameCursor(canvas)
-            return
+        if (!controlsVisible || hideAll) return
+        if (items.isEmpty()) {
+            items = ControlLayoutStore.defaults()
         }
         if (Lang.version != cachedLangVersion) clearCache()
         drawEditorGrid(canvas)
-        drawItemBar(canvas)
         items.forEach { item ->
             if (!item.visible) return@forEach
             val cx = item.x * width
@@ -594,33 +533,6 @@ class GameControlView(context: Context) : View(context) {
                 drawButton(canvas, item, cx, cy, r, cached, pressed)
             }
         }
-        drawGameCursor(canvas)
-    }
-
-    // 非抓取模式下 Minecraft 菜单没有系统指针，这里画一个虚拟鼠标箭头跟随手指/鼠标。
-    private fun drawGameCursor(canvas: Canvas) {
-        if (editMode || !gameCursorVisible) return
-        if (listener?.isGrabbing() == true) return
-        val d = resources.displayMetrics.density
-        val s = 17f * d
-        val x = gameCursorX
-        val y = gameCursorY
-        val path = Path().apply {
-            moveTo(x, y)
-            lineTo(x, y + s)
-            lineTo(x + s * 0.27f, y + s * 0.75f)
-            lineTo(x + s * 0.46f, y + s * 1.04f)
-            lineTo(x + s * 0.64f, y + s * 0.96f)
-            lineTo(x + s * 0.45f, y + s * 0.69f)
-            lineTo(x + s * 0.78f, y + s * 0.69f)
-            close()
-        }
-        cursorShadow.color = Color.argb(110, 0, 0, 0)
-        canvas.drawPath(path, cursorShadow)
-        cursorOutline.strokeWidth = 2.6f * d
-        canvas.drawPath(path, cursorOutline)
-        cursorFill.color = Color.WHITE
-        canvas.drawPath(path, cursorFill)
     }
 
     private fun drawButton(
@@ -745,33 +657,30 @@ class GameControlView(context: Context) : View(context) {
                     holdButton = -1
                 }
                 if (disableLeftTouch && x < width / 2f) return true
-                if (hitItemBar(x, y)) {
-                    val slot = itemBarSlot(x)
-                    if (slot in 1..9) {
-                        listener?.onKey(KeyEvent.KEYCODE_0 + slot, true)
-                        listener?.onKey(KeyEvent.KEYCODE_0 + slot, false)
-                    }
-                    return true
-                }
-                if (!simultaneousControl && event.pointerCount > 1 && lookPointer == -1 &&
-                    joystickPointer == -1 && padPointer == -1) return true
                 val item = if (controlsVisible) findItem(x, y) else null
+                val canStartLook = lookPointer == -1 &&
+                    (holdKeyLook || simultaneousControl || pointerMap.isEmpty())
                 when {
                     item?.joystick == true && item.directionStyle == 1 -> {
-                        padPointer = id
-                        padItemId = item.id
-                        updateDirectionPad(item, x, y)
+                        if (padPointer == -1) {
+                            padPointer = id
+                            padItemId = item.id
+                            updateDirectionPad(item, x, y)
+                        }
                     }
                     item?.joystick == true -> {
-                        joystickPointer = id
-                        joystickItemId = item.id
-                        updateJoystick(item, x, y)
+                        if (joystickPointer == -1) {
+                            joystickPointer = id
+                            joystickItemId = item.id
+                            updateJoystick(item, x, y)
+                        }
                     }
                     item != null -> {
                         pointerMap[id] = item.id
+                        heldButtonMoves[id] = HeldButtonMove(x, y, x, y)
                         press(item, true)
                     }
-                    lookPointer == -1 -> {
+                    canStartLook -> {
                         lookPointer = id
                         lastX = x
                         lastY = y
@@ -784,8 +693,10 @@ class GameControlView(context: Context) : View(context) {
                         }
                         clickStartX = x
                         clickStartY = y
+                        pointerMoved = false
                         if (!gestureGrabbing) {
-                            listener?.onCursorPosition(x, y)
+                            // 指针模式：触摸只作为相对滑动输入，不把光标瞬移到手指下方。
+                            listener?.onLook(0f, 0f)
                             if (mouseMoveMode == GameMenuOptions.MODE_SLIDE) listener?.onMouse(0, true)
                         }
                     }
@@ -803,25 +714,59 @@ class GameControlView(context: Context) : View(context) {
                     } else if (id == lookPointer) {
                         val x = event.getX(index)
                         val y = event.getY(index)
-                        if (!gestureGrabbing) {
-                            // 指针模式：手指/鼠标指到哪，游戏光标就到哪。
-                            listener?.onCursorPosition(x, y)
-                            lastX = x
-                            lastY = y
-                        } else {
-                            val dx = x - lastX
-                            val dy = y - lastY
-                            var scale = 1f
-                            if (slideAcceleration) scale *= 1f + kotlin.math.min(kotlin.math.abs(dx) + kotlin.math.abs(dy), 80f) / 160f
-                            if (distanceAcceleration) scale *= 1.15f
-                            if (gestureMode == GameMenuOptions.GESTURE_FIGHT) scale *= 1.2f
+                        val dx = x - lastX
+                        val dy = y - lastY
+                        var scale = 1f
+                        if (slideAcceleration) {
+                            scale *= 1f + kotlin.math.min(kotlin.math.abs(dx) + kotlin.math.abs(dy), 80f) / 160f
+                        }
+                        if (distanceAcceleration) scale *= 1.15f
+                        if (gestureGrabbing && gestureMode == GameMenuOptions.GESTURE_FIGHT) scale *= 1.2f
+                        if (dx != 0f || dy != 0f) {
                             listener?.onLook(dx * scale, dy * scale)
-                            if (System.currentTimeMillis() - gestureDownTime < GESTURE_HOLD_MS &&
-                                (kotlin.math.abs(dx) > 1f || kotlin.math.abs(dy) > 1f)) {
-                                handler.removeCallbacks(gestureHoldTask)
+                        }
+                        val tapSlop = 10f * resources.displayMetrics.density
+                        if (kotlin.math.abs(x - clickStartX) > tapSlop ||
+                            kotlin.math.abs(y - clickStartY) > tapSlop
+                        ) {
+                            pointerMoved = true
+                        }
+                        if (gestureGrabbing &&
+                            System.currentTimeMillis() - gestureDownTime < GESTURE_HOLD_MS &&
+                            (kotlin.math.abs(dx) > 1f || kotlin.math.abs(dy) > 1f)
+                        ) {
+                            handler.removeCallbacks(gestureHoldTask)
+                        }
+                        lastX = x
+                        lastY = y
+                    } else if (pointerMap.containsKey(id)) {
+                        val state = heldButtonMoves[id]
+                        if (state != null && (holdKeyLook || simultaneousControl)) {
+                            val x = event.getX(index)
+                            val y = event.getY(index)
+                            val dx = x - state.lastX
+                            val dy = y - state.lastY
+                            if (!state.looking) {
+                                val slop = 8f * resources.displayMetrics.density
+                                if (kotlin.math.abs(x - state.downX) > slop ||
+                                    kotlin.math.abs(y - state.downY) > slop
+                                ) {
+                                    state.looking = true
+                                }
                             }
-                            lastX = x
-                            lastY = y
+                            if (state.looking && (dx != 0f || dy != 0f)) {
+                                var scale = 1f
+                                if (slideAcceleration) {
+                                    scale *= 1f + kotlin.math.min(kotlin.math.abs(dx) + kotlin.math.abs(dy), 80f) / 160f
+                                }
+                                if (distanceAcceleration) scale *= 1.15f
+                                if (listener?.isGrabbing() == true && gestureMode == GameMenuOptions.GESTURE_FIGHT) {
+                                    scale *= 1.2f
+                                }
+                                listener?.onLook(dx * scale, dy * scale)
+                            }
+                            state.lastX = x
+                            state.lastY = y
                         }
                     }
                 }
@@ -840,6 +785,7 @@ class GameControlView(context: Context) : View(context) {
                     joystickItemId = null
                 }
                 pointerMap.remove(id)?.let { itemId ->
+                    heldButtonMoves.remove(id)
                     if (pointerMap.values.count { it == itemId } == 0) {
                         items.firstOrNull { it.id == itemId }?.let { press(it, false) }
                     }
@@ -861,13 +807,11 @@ class GameControlView(context: Context) : View(context) {
                             listener?.onMouse(tap, false)
                         }
                     } else {
-                        val upX = event.getX(index)
-                        val upY = event.getY(index)
-                        listener?.onCursorPosition(upX, upY)
                         if (mouseMoveMode == GameMenuOptions.MODE_SLIDE) {
                             if (!held) listener?.onMouse(0, false)
-                        } else if (kotlin.math.abs(upX - clickStartX) < 12f &&
-                            kotlin.math.abs(upY - clickStartY) < 12f
+                        } else if (!pointerMoved &&
+                            kotlin.math.abs(event.getX(index) - clickStartX) < 10f * resources.displayMetrics.density &&
+                            kotlin.math.abs(event.getY(index) - clickStartY) < 10f * resources.displayMetrics.density
                         ) {
                             listener?.onMouse(0, true)
                             listener?.onMouse(0, false)
@@ -959,7 +903,8 @@ class GameControlView(context: Context) : View(context) {
         }
         if (down) {
             if (pressedIds.add(item.id)) {
-                startRepeat(item)
+                // 鼠标键保持按下直到松手，Minecraft 才能连续挖掘/蓄力；只有键盘类按键使用连点。
+                if (!item.isMouse) startRepeat(item)
                 sendItem(item, true)
             }
         } else {
@@ -990,7 +935,7 @@ class GameControlView(context: Context) : View(context) {
 
     private fun startRepeat(item: GameControlItem) {
         stopRepeat()
-        if (!item.repeat) return
+        if (!item.repeat || item.isMouse) return
         repeatItem = item
         handler.postDelayed(repeatTask, REPEAT_INTERVAL)
     }

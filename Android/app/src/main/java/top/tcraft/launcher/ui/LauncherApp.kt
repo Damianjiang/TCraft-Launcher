@@ -460,7 +460,7 @@ private fun PageSwitcher(
         }
         // The exit phase must finish before the new tree is composed.
         if (exitProgress.value == 0f) {
-            exitProgress.animateTo(1f, tween(90, easing = FluentIn2))
+            exitProgress.animateTo(1f, tween(64, easing = FluentIn2))
         }
         shown = route
         exitProgress.snapTo(0f)

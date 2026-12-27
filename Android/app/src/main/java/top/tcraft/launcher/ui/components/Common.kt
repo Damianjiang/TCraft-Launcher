@@ -7,6 +7,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -129,16 +130,21 @@ fun PageEnterBlock(
         // Reset the start state on every entrance or toggle.
         alpha.snapTo(0f)
         lift.snapTo(0f)
-        val delayMs = (index * 28).coerceAtMost(280)
+        val delayMs = (index.coerceAtLeast(0) * 22).coerceAtMost(132)
         delay(delayMs.toLong())
-        launch { alpha.animateTo(1f, tween(180, easing = FluentOut2)) }
-        lift.animateTo(1f, tween(430, easing = BackOut15))
+        launch { alpha.animateTo(1f, tween(130, easing = FluentOut2)) }
+        lift.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 520f))
     }
     val density = LocalDensity.current.density
-    Box(modifier.graphicsLayer {
-        this.alpha = alpha.value
-        translationY = -rise * density * (1f - lift.value)
-    }, content = content)
+    val layer = if (on) {
+        Modifier.graphicsLayer {
+            this.alpha = alpha.value
+            translationY = -rise * density * (1f - lift.value)
+        }
+    } else {
+        Modifier
+    }
+    Box(modifier.then(layer), content = content)
 }
 
 val LocalPageEnterEnabled = compositionLocalOf { true }
@@ -162,11 +168,12 @@ class SidebarCoverState {
 val LocalSidebarCover = compositionLocalOf<SidebarCoverState?> { null }
 val LocalSidebarCoverSlot = compositionLocalOf<String?> { null }
 
-class CascadeCounter(private val start: Int = 0) {
+class CascadeCounter(private val start: Int = 0, private val maxAnimated: Int = 5) {
     private var index = start - 1
     fun next(): Int {
         index += 1
-        return index
+        // 只给前几个可见组件做弹跳层，避免长页面一次创建几十个动画层造成掉帧。
+        return if (index < start + maxAnimated) index else -1
     }
 }
 
@@ -245,6 +252,7 @@ fun AnimatedSectionHost(
                         }
                     }
                 ) {
+                    // 分区切换沿用轻量淡入位移，避免和弹跳动画叠加造成卡顿。
                     CompositionLocalProvider(LocalPageEnterEnabled provides false) {
                         content(slot)
                     }
