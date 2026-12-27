@@ -659,7 +659,11 @@ object NativeGameLauncher {
             "egl_bad_" in source || "eglinitialize" in source || "could not create egl" in source ||
                 "eglcontext" in source || "glfw error" in source || "opengl context" in source ||
                 "gl context" in source || "could not create gl" in source -> FailCategory.GL_EGL_INIT
-            "opengl es version" in source || "gl version" in source || "version is insufficient" in source ->
+            // 不能只匹配 "gl version"：崩溃报告的系统信息行里也会出现
+            // "Backend API: ... GL version 4.0.0"，会把所有游戏崩溃误判成 GL 版本不足。
+            "opengl es version" in source || "gl version is insufficient" in source ||
+                "gl version insufficient" in source || "version is insufficient" in source ||
+                "opengl es 3." in source && ("required" in source || "unsupported" in source) ->
                 FailCategory.GL_VERSION
             "modlauncher" in source || "fabricloader" in source || "forge" in source ||
                 "mixin" in source -> FailCategory.MOD_LOADER

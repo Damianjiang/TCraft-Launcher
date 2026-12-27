@@ -160,6 +160,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             mouseGrabbed = !CallbackBridge.isGrabbing()
             CallbackBridge.nativeSetGrabbing(mouseGrabbed)
             menuView?.setMouseGrabbed(mouseGrabbed)
+            if (::controlView.isInitialized) {
+                if (mouseGrabbed) controlView.setGameCursor(0f, 0f, false) else resetCursorToCenter()
+            }
             return mouseGrabbed
         }
 
@@ -276,7 +279,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             listener = menuListener
             visibility = View.INVISIBLE
         }
-        view.setFullscreen(fullscreen)
+        view.setFullscreen(LauncherPrefs.settingBool("LaunchFullscreen", true))
         view.setPerformanceVisible(performanceVisible)
         if (::root.isInitialized) root.addView(view, FrameLayout.LayoutParams(-1, -1))
         view.setGamepadConnected(gamepad.hasGamepad(this))
@@ -358,6 +361,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         launchOverlay = GameLaunchOverlay(this)
         root.addView(launchOverlay, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
+        root.post { applyFullscreen() }
         LaunchTrace.mark(this, "content-set")
         launchOverlay.showPanel()
         LaunchTrace.mark(this, "panel-shown")
@@ -484,7 +488,6 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         setPerformanceVisible(LauncherPrefs.settingBool("LaunchShowPerformance", false))
         applyFullscreen()
         launchOverlay.post { showGamepadModePromptIfNeeded() }
-        if (fullscreen) hideSystemBars()
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
@@ -521,9 +524,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
                 },
                 onReady = {
                     LaunchTrace.mark(this, "onReady")
+                    applyFullscreen()
                     revealGameSurface()
                     launchOverlay.finish()
                     revealMenu()
+                    controlView.post { resetCursorToCenter() }
                 }
             )
             started = true
@@ -582,6 +587,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
 
     override fun onMouse(button: Int, down: Boolean) {
         CallbackBridge.sendMouseButton(button, down)
+        if (!down && ::controlView.isInitialized) {
+            controlView.postDelayed({
+                if (CallbackBridge.isGrabbing()) controlView.setGameCursor(0f, 0f, false)
+                else controlView.invalidate()
+            }, 180)
+        }
     }
 
     override fun onChat() {
@@ -639,12 +650,47 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     override fun onLook(dx: Float, dy: Float) {
         if (CallbackBridge.isGrabbing()) {
             FCLBridge.pushEventLookDelta(dx * lookSensitivity, dy * lookSensitivity)
-        } else {
-            CallbackBridge.sendCursorPos(
-                CallbackBridge.mouseX + dx * cursorSensitivity,
-                CallbackBridge.mouseY + dy * cursorSensitivity
-            )
+            if (::controlView.isInitialized) controlView.setGameCursor(0f, 0f, false)
+        } else if (::controlView.isInitialized && controlView.width > 0 && controlView.height > 0) {
+            val gw = CallbackBridge.windowWidth.takeIf { it > 0 } ?: controlView.width
+            val gh = CallbackBridge.windowHeight.takeIf { it > 0 } ?: controlView.height
+            val gx = (CallbackBridge.mouseX + dx * cursorSensitivity).coerceIn(0f, (gw - 1).coerceAtLeast(0).toFloat())
+            val gy = (CallbackBridge.mouseY + dy * cursorSensitivity).coerceIn(0f, (gh - 1).coerceAtLeast(0).toFloat())
+            CallbackBridge.sendCursorPos(gx, gy)
+            showCursorAtGame(gx, gy)
         }
+    }
+
+    // 指针模式下让虚拟光标直接跟着手指/鼠标走，并同步给 Minecraft 的 GLFW 光标坐标。
+    override fun onCursorPosition(x: Float, y: Float) {
+        if (!::controlView.isInitialized) return
+        val vw = controlView.width.takeIf { it > 0 } ?: return
+        val vh = controlView.height.takeIf { it > 0 } ?: return
+        val gw = CallbackBridge.windowWidth.takeIf { it > 0 } ?: vw
+        val gh = CallbackBridge.windowHeight.takeIf { it > 0 } ?: vh
+        val gx = (x / vw * gw).coerceIn(0f, (gw - 1).coerceAtLeast(0).toFloat())
+        val gy = (y / vh * gh).coerceIn(0f, (gh - 1).coerceAtLeast(0).toFloat())
+        CallbackBridge.sendCursorPos(gx, gy)
+        controlView.setGameCursor(x.coerceIn(0f, vw.toFloat()), y.coerceIn(0f, vh.toFloat()), true)
+    }
+
+    private fun showCursorAtGame(gx: Float, gy: Float) {
+        if (!::controlView.isInitialized) return
+        val vw = controlView.width.takeIf { it > 0 } ?: return
+        val vh = controlView.height.takeIf { it > 0 } ?: return
+        val gw = CallbackBridge.windowWidth.takeIf { it > 0 } ?: vw
+        val gh = CallbackBridge.windowHeight.takeIf { it > 0 } ?: vh
+        controlView.setGameCursor(gx / gw * vw, gy / gh * vh, true)
+    }
+
+    private fun resetCursorToCenter() {
+        if (!::controlView.isInitialized) return
+        val vw = controlView.width.takeIf { it > 0 } ?: root.width.takeIf { it > 0 } ?: return
+        val vh = controlView.height.takeIf { it > 0 } ?: root.height.takeIf { it > 0 } ?: return
+        val gw = CallbackBridge.windowWidth.takeIf { it > 0 } ?: vw
+        val gh = CallbackBridge.windowHeight.takeIf { it > 0 } ?: vh
+        CallbackBridge.sendCursorPos(gw / 2f, gh / 2f)
+        controlView.setGameCursor(vw / 2f, vh / 2f, !CallbackBridge.isGrabbing())
     }
 
     override fun onKeyboard() {
@@ -1047,8 +1093,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             )
             "LaunchFullscreen" -> {
                 fullscreen = LauncherPrefs.settingBool(key, true)
+                menuView?.setFullscreen(fullscreen)
                 applyFullscreen()
-                if (fullscreen) hideSystemBars()
             }
         }
         if (key in GameMenuOptions.KEYS) applyMenuOption(key)
@@ -1246,6 +1292,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
 
     override fun onResume() {
         super.onResume()
+        applyFullscreen()
         if (::gyro.isInitialized) gyro.onResume()
         if (::gamepad.isInitialized) {
             gamepad.refreshSettings(this)
@@ -1292,7 +1339,6 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     }
 
     private fun handleExternalMouse(event: MotionEvent): Boolean {
-        if (!GameMenuOptions.bool(this, GameMenuOptions.PHYSICAL_MOUSE)) return false
         if (!event.isFromSource(InputDevice.SOURCE_MOUSE) &&
             !event.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE)
         ) return false
@@ -1303,13 +1349,17 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
                     val dy = event.getAxisValue(MotionEvent.AXIS_Y).takeIf { it != 0f } ?: event.y
                     FCLBridge.pushEventLookDelta(dx * lookSensitivity, dy * lookSensitivity)
                 } else {
-                    CallbackBridge.sendCursorPos(event.rawX, event.rawY)
+                    onCursorPosition(event.x, event.y)
                 }
             }
-            MotionEvent.ACTION_BUTTON_PRESS ->
+            MotionEvent.ACTION_BUTTON_PRESS -> {
+                if (event.actionButton == MotionEvent.BUTTON_PRIMARY) return false
                 CallbackBridge.sendMouseButton(mouseButton(event.actionButton), true)
-            MotionEvent.ACTION_BUTTON_RELEASE ->
+            }
+            MotionEvent.ACTION_BUTTON_RELEASE -> {
+                if (event.actionButton == MotionEvent.BUTTON_PRIMARY) return false
                 CallbackBridge.sendMouseButton(mouseButton(event.actionButton), false)
+            }
             MotionEvent.ACTION_SCROLL -> CallbackBridge.sendScroll(
                 event.getAxisValue(MotionEvent.AXIS_HSCROLL).toDouble(),
                 event.getAxisValue(MotionEvent.AXIS_VSCROLL).toDouble()
@@ -1516,19 +1566,26 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         }
     }
 
+    // Android 游戏窗口始终铺满整块屏幕（含刘海/挖孔与状态栏区域）；
+    // InstanceConfig 里的全屏开关只用于给 Minecraft 传 --fullscreen 参数。
     private fun applyFullscreen() {
-        if (!fullscreen) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                WindowCompat.setDecorFitsSystemWindows(window, true)
-                window.insetsController?.show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
-            } else {
-                @Suppress("DEPRECATION")
-                window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val attrs = window.attributes
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            else
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            if (attrs.layoutInDisplayCutoutMode != mode) {
+                attrs.layoutInDisplayCutoutMode = mode
+                window.attributes = attrs
             }
-            return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            WindowCompat.setDecorFitsSystemWindows(window, false)
+            window.insetsController?.let {
+                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                it.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+            }
         } else {
             @Suppress("DEPRECATION")
             window.decorView.systemUiVisibility = (
@@ -1542,22 +1599,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         }
     }
 
-    private fun hideSystemBars() {
-        if (!fullscreen) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.insetsController?.let {
-                it.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
-                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            }
-        }
-    }
+    private fun hideSystemBars() = applyFullscreen()
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
-            applyFullscreen()
-            if (fullscreen) hideSystemBars()
-        }
+        if (hasFocus) applyFullscreen()
     }
 
     companion object {

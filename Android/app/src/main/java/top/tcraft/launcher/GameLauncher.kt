@@ -120,19 +120,47 @@ object GameLauncher {
         onProgress: (String) -> Unit = {},
         onResult: (String?, String) -> Unit
     ) {
-        if (GameRunState.isRunning(context.applicationContext)) return
-        if (!launching.compareAndSet(false, true)) return
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        if (GameRunState.isRunning(context.applicationContext)) {
+            // 已经在运行：立即回调，避免调用方一直停在「正在启动游戏」。
+            mainHandler.post { onResult(null, "") }
+            return
+        }
+        if (!launching.compareAndSet(false, true)) {
+            mainHandler.post { onResult(null, "") }
+            return
+        }
         val finishResult: (String?, String) -> Unit = { error, log ->
             launching.set(false)
             onResult(error, log)
+        }
+        // 同一阶段的数字变化（如 12/340）做节流，跨阶段立即刷新，保证进度文字始终跟着流程走。
+        val progressTimes = java.util.concurrent.atomic.AtomicLong(0L)
+        val progressTexts = java.util.concurrent.atomic.AtomicReference("")
+        val emit: (String) -> Unit = { text ->
+            val clean = text.trim()
+            if (clean.isNotEmpty()) {
+                val now = android.os.SystemClock.uptimeMillis()
+                val lastAt = progressTimes.get()
+                val lastText = progressTexts.get()
+                val sameStage = lastText.isNotEmpty() &&
+                    lastText.replace(Regex("[0-9]+"), "#") == clean.replace(Regex("[0-9]+"), "#")
+                if (!sameStage || now - lastAt >= 150L) {
+                    progressTexts.set(clean)
+                    progressTimes.set(now)
+                    mainHandler.post { onProgress(clean) }
+                }
+            }
         }
         Thread {
             try {
                 val appContext = context.applicationContext
                 val root = File(instance.gameDir)
+                emit("正在准备…")
                 val major = requiredJavaMajor(appContext, instance)
                 val account = AccountStore.current
                 if (account != null && account.online) {
+                    emit("正在刷新账号登录…")
                     val index = AccountStore.selected
                     val refreshed = runCatching { runBlocking { AuthService.refreshAccount(account) } }
                     if (refreshed.isFailure) {
@@ -142,7 +170,7 @@ object GameLauncher {
                             "nide" -> "统一通行证登录已失效"
                             else -> "在线账户登录状态已失效"
                         }
-                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        mainHandler.post {
                             finishResult(
                                 "$reason：${refreshed.exceptionOrNull()?.message ?: "请重新登录"}",
                                 ""
@@ -152,45 +180,49 @@ object GameLauncher {
                     }
                     AccountStore.replace(index, refreshed.getOrThrow())
                 }
-                runPreCommand(instance)
+                runPreCommand(instance, emit)
                 val manualPath = InstanceConfig.javaPath(instance.name).ifBlank {
                     LauncherPrefs.settingString("LaunchJavaPath")
                 }.trim()
                 val manual = File(manualPath)
                 if (manualPath.isNotBlank() && !JreManager.isComplete(manual)) {
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    mainHandler.post {
                         finishResult("指定的 Java 路径不可用或文件不完整：$manualPath", "")
                     }
                 } else {
-                    val ready = (manualPath.isNotBlank() && manual.isFile) || ensureJavaForLaunch(appContext, major)
+                    if (manualPath.isBlank()) emit("正在准备 Java 运行时…")
+                    val ready = (manualPath.isNotBlank() && manual.isFile) || ensureJavaForLaunch(appContext, major, emit)
                     if (!ready) {
-                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        mainHandler.post {
                             finishResult("Java $major 还没下载好，请到设置 → Java 重新下载", "")
                         }
                     } else {
                         launchInternal(appContext, instance, major, extraArgs, { error, log ->
-                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            mainHandler.post {
                                 finishResult(error, log)
                             }
-                        }) { text ->
-                            android.os.Handler(android.os.Looper.getMainLooper()).post { onProgress(text) }
-                        }
+                        }, emit)
                     }
                 }
             } catch (t: Throwable) {
                 launching.set(false)
                 AppLog.log("GameLauncher", "启动线程异常：${t.javaClass.simpleName} ${t.message ?: ""}")
-                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                mainHandler.post {
                     finishResult("启动失败：${t.message ?: t.javaClass.simpleName}", "")
                 }
             }
         }.apply { isDaemon = true; name = "tcl-runtime" }.start()
     }
 
-    private fun ensureJavaForLaunch(context: Context, major: Int): Boolean {
+    private fun ensureJavaForLaunch(
+        context: Context,
+        major: Int,
+        onProgress: (String) -> Unit = {}
+    ): Boolean {
         JreManager.ensurePostProcessing(context, major)
         if (JreManager.installed(context, major)) return true
         InstallManager.startJava(context, major)
+        var lastText = ""
         val deadline = System.currentTimeMillis() + 30L * 60L * 1000L
         while (System.currentTimeMillis() < deadline) {
             if (JreManager.installed(context, major)) return true
@@ -198,6 +230,13 @@ object GameLauncher {
             if (task != null) {
                 lastStatus = task.status
                 if (task.state == InstallManager.STATE_FAILED || task.state == InstallManager.STATE_CANCELLED) return false
+                val percent = (task.progress * 100f).toInt()
+                val status = task.status.ifBlank { "正在准备 Java 运行时…" }
+                val text = if (percent in 1..99 && !status.contains('%')) "$status $percent%" else status
+                if (text != lastText) {
+                    lastText = text
+                    onProgress(text)
+                }
             }
             Thread.sleep(400L)
         }
@@ -229,20 +268,19 @@ object GameLauncher {
         if (repairJson != null &&
             VersionRepository.repairRequired(repairRoot, instance.version, repairJson)
         ) {
+            onProgress("正在检查游戏文件…")
             runCatching {
                 runBlocking {
-                    var notified = false
-                    VersionRepository.repairGameFiles(repairRoot, instance.version, repairJson) { text ->
-                        if (!notified) {
-                            notified = true
-                            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                onProgress(text)
-                            }
-                        }
-                    }
+                    VersionRepository.repairGameFiles(
+                        repairRoot,
+                        instance.version,
+                        repairJson,
+                        onProgress = { text -> onProgress(text) }
+                    )
                 }
             }
         }
+        onProgress("正在校验运行环境…")
         val problem = preflight(context, instance, repairJson, javaMajor)
         if (problem != null) {
             onResult(problem, "")
@@ -323,6 +361,7 @@ object GameLauncher {
         val clientJar = clientJarFile.absolutePath
         libraries.add(clientJar)
         val classpath = libraries.joinToString(File.pathSeparator)
+        onProgress("正在解压运行库…")
         val nativesError = runCatching { extractNatives(instance) }.exceptionOrNull()
         if (nativesError != null) {
             AppLog.log("Launcher", "extract natives failed: ${nativesError.stackTraceToString()}")
@@ -444,9 +483,25 @@ object GameLauncher {
             .ifBlank { LauncherPrefs.settingString("LaunchWindowTitle") }
         if (windowTitle.isNotBlank()) jvmArgs.add("-Dminecraft.window.title=$windowTitle")
         json.optJSONObject("arguments")?.optJSONArray("jvm")?.let { array ->
+            // 新版版本 JSON 的 arguments.jvm 里混有带 rules 的 JSON 对象（如仅 OSX/Windows/x86
+            // 生效的参数），必须先按规则过滤再展开取值，不能直接 optString 塞进参数，
+            // 否则 JSON 文本会被当成主类导致 “找不到或无法加载主类 {...}”。
+            val rawArgs = ArrayList<String>(array.length())
+            for (i in 0 until array.length()) {
+                val item = array.opt(i)
+                if (item is String) {
+                    rawArgs.add(item)
+                } else if (item is JSONObject) {
+                    if (!rulesAllow(item.optJSONArray("rules"))) continue
+                    when (val value = item.opt("value")) {
+                        is String -> rawArgs.add(value)
+                        is JSONArray -> for (j in 0 until value.length()) rawArgs.add(value.optString(j))
+                    }
+                }
+            }
             var i = 0
-            while (i < array.length()) {
-                val raw = array.optString(i)
+            while (i < rawArgs.size) {
+                val raw = rawArgs[i]
                 if (raw == "-cp") {
                     i += 2
                     continue
@@ -584,6 +639,7 @@ object GameLauncher {
                 intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             GameRunState.mark(context, instance.name)
+            onProgress("正在打开游戏窗口…")
             try {
                 context.startActivity(intent)
             } catch (t: Throwable) {
@@ -608,6 +664,7 @@ object GameLauncher {
         }
         runningInstance = instance.name
         lastStatus = "启动中"
+        onProgress("正在启动游戏进程…")
         runCatching {
             val command = ArrayList<String>().apply {
                 add(java)
@@ -621,8 +678,8 @@ object GameLauncher {
             runtimeHome?.let { home ->
                 processBuilder.environment()["JAVA_HOME"] = home.absolutePath
                 processBuilder.environment()["LD_LIBRARY_PATH"] = listOf(
-                    File(home, "lib").absolutePath,
                     File(home, "lib/server").absolutePath,
+                    File(home, "lib").absolutePath,
                     context.applicationInfo.nativeLibraryDir
                 ).joinToString(":")
             }
@@ -911,11 +968,15 @@ object GameLauncher {
         else -> "natives-linux"
     }
 
-    private fun runPreCommand(instance: top.tcraft.launcher.model.Instance) {
+    private fun runPreCommand(
+        instance: top.tcraft.launcher.model.Instance,
+        onProgress: (String) -> Unit = {}
+    ) {
         val instanceCommand = InstanceConfig.preCommand(instance.name)
         val command = instanceCommand.ifBlank { LauncherPrefs.settingString("LaunchPreCommand") }.trim()
         if (command.isBlank()) return
         val dataRoot = runCatching { InstancePaths.dataDir(instance) }.getOrNull() ?: return
+        onProgress("正在执行启动前命令…")
         runCatching {
             val logDir = File(dataRoot, "logs").apply { mkdirs() }
             val process = ProcessBuilder("/system/bin/sh", "-c", command)

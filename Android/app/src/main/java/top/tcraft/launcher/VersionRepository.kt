@@ -615,6 +615,8 @@ object VersionRepository {
 
     private fun repairFingerprint(gameRoot: File, versionId: String, merged: JSONObject): String =
         buildString {
+            // schema 版本：逻辑变更（如把资源对象纳入补全范围）后递增，让旧 .tcl-repair 戳失效并重新检查一次
+            append("s2/")
             append(versionId)
             var cursor = versionId
             val chain = HashSet<String>()
@@ -653,7 +655,8 @@ object VersionRepository {
         gameRoot: File,
         versionId: String,
         merged: JSONObject,
-        onProgress: (String) -> Unit = {}
+        onProgress: (String) -> Unit = {},
+        includeAssets: Boolean = true
     ): Int = withContext(Dispatchers.IO) {
         val jobs = ArrayList<DownloadJob>(collectMissingLibraries(gameRoot, merged))
 
@@ -689,7 +692,9 @@ object VersionRepository {
                 jobs.add(DownloadJob(indexUrl, indexFile, assetIndex.optString("sha1")))
             }
             val objects = runCatching { JSONObject(indexFile.readText()).optJSONObject("objects") }.getOrNull()
-            if (objects != null) {
+            // 1.21+ 的资源（贴图、全景图、语言、音效等）在启动/资源加载阶段就会读取，
+            // 缺任何一个对象都会导致 NoSuchFileException 崩溃，因此必须补齐全部资源对象。
+            if (includeAssets && objects != null) {
                 val present = HashSet<String>(objects.length() * 2)
                 File(gameRoot, "assets/objects").listFiles()?.forEach { sub ->
                     if (sub.isDirectory) sub.list()?.forEach { present.add(it) }
@@ -726,11 +731,11 @@ object VersionRepository {
             markRepaired(gameRoot, versionId, merged)
             return@withContext 0
         }
-        onProgress("补全 ${pending.size} 个文件")
+        onProgress("正在补全 ${pending.size} 个游戏文件…")
         downloadBatch(pending) { done, total ->
-            onProgress("补全文件 $done/$total")
+            onProgress("正在补全游戏文件 $done/$total")
         }
-        if (assetIndex != null) {
+        if (includeAssets && assetIndex != null) {
             val indexId = assetIndex.optString("id", versionId)
             val indexFile = File(gameRoot, "assets/indexes/$indexId.json")
             val indexJson = runCatching { JSONObject(indexFile.readText()) }.getOrNull()

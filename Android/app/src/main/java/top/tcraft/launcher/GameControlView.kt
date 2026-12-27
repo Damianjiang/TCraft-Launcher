@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -18,6 +19,7 @@ class GameControlView(context: Context) : View(context) {
         fun onKey(keyCode: Int, down: Boolean)
         fun onMouse(button: Int, down: Boolean)
         fun onLook(dx: Float, dy: Float)
+        fun onCursorPosition(x: Float, y: Float) {}
         fun onChat()
         fun onCommand()
         fun onKeyboard()
@@ -125,6 +127,9 @@ class GameControlView(context: Context) : View(context) {
     private var cursorOffset = 0f
     private var physicalMouse = false
     private var mouseMoveMode = 0
+    private var gameCursorVisible = false
+    private var gameCursorX = 0f
+    private var gameCursorY = 0f
     private var itemBarWidth = 1f
     private var itemBarHeight = 1f
     private var autoFit = true
@@ -183,6 +188,19 @@ class GameControlView(context: Context) : View(context) {
         setShadowLayer(4f, 0f, 2f, Color.argb(180, 0, 0, 0))
     }
     private val scratchRect = RectF()
+    private val cursorFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.FILL
+    }
+    private val cursorOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(235, 0, 0, 0)
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val cursorShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(90, 0, 0, 0)
+        style = Paint.Style.FILL
+    }
 
     private val normalFill = Color.argb(118, 18, 20, 16)
     private val pressedFill = Color.argb(176, 96, 86, 48)
@@ -248,6 +266,15 @@ class GameControlView(context: Context) : View(context) {
         showBoundary = GameMenuOptions.bool(context, GameMenuOptions.SHOW_BOUNDARY, true)
         crossGroupEdit = GameMenuOptions.bool(context, GameMenuOptions.CROSS_GROUP_EDIT)
         invalidate()
+    }
+
+    fun setGameCursor(x: Float, y: Float, visible: Boolean) {
+        val changed = gameCursorVisible != visible ||
+            kotlin.math.abs(gameCursorX - x) > 0.5f || kotlin.math.abs(gameCursorY - y) > 0.5f
+        gameCursorVisible = visible
+        gameCursorX = x
+        gameCursorY = y
+        if (changed) invalidate()
     }
 
     fun setExternalAutoHide(value: Boolean) {
@@ -360,6 +387,9 @@ class GameControlView(context: Context) : View(context) {
         }
         releaseJoystick()
         releaseDirectionPad()
+        if (lookPointer != -1 && !gestureGrabbing && mouseMoveMode == GameMenuOptions.MODE_SLIDE) {
+            listener?.onMouse(0, false)
+        }
         lookPointer = -1
     }
 
@@ -541,7 +571,10 @@ class GameControlView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (!controlsVisible || hideAll) return
+        if (!controlsVisible || hideAll) {
+            drawGameCursor(canvas)
+            return
+        }
         if (Lang.version != cachedLangVersion) clearCache()
         drawEditorGrid(canvas)
         drawItemBar(canvas)
@@ -561,6 +594,33 @@ class GameControlView(context: Context) : View(context) {
                 drawButton(canvas, item, cx, cy, r, cached, pressed)
             }
         }
+        drawGameCursor(canvas)
+    }
+
+    // 非抓取模式下 Minecraft 菜单没有系统指针，这里画一个虚拟鼠标箭头跟随手指/鼠标。
+    private fun drawGameCursor(canvas: Canvas) {
+        if (editMode || !gameCursorVisible) return
+        if (listener?.isGrabbing() == true) return
+        val d = resources.displayMetrics.density
+        val s = 17f * d
+        val x = gameCursorX
+        val y = gameCursorY
+        val path = Path().apply {
+            moveTo(x, y)
+            lineTo(x, y + s)
+            lineTo(x + s * 0.27f, y + s * 0.75f)
+            lineTo(x + s * 0.46f, y + s * 1.04f)
+            lineTo(x + s * 0.64f, y + s * 0.96f)
+            lineTo(x + s * 0.45f, y + s * 0.69f)
+            lineTo(x + s * 0.78f, y + s * 0.69f)
+            close()
+        }
+        cursorShadow.color = Color.argb(110, 0, 0, 0)
+        canvas.drawPath(path, cursorShadow)
+        cursorOutline.strokeWidth = 2.6f * d
+        canvas.drawPath(path, cursorOutline)
+        cursorFill.color = Color.WHITE
+        canvas.drawPath(path, cursorFill)
     }
 
     private fun drawButton(
@@ -722,7 +782,12 @@ class GameControlView(context: Context) : View(context) {
                         if (!disableGesture && gestureGrabbing) {
                             handler.postDelayed(gestureHoldTask, GESTURE_HOLD_MS)
                         }
-                        if (mouseMoveMode == GameMenuOptions.MODE_CLICK) clickStartX = x.also { clickStartY = y }
+                        clickStartX = x
+                        clickStartY = y
+                        if (!gestureGrabbing) {
+                            listener?.onCursorPosition(x, y)
+                            if (mouseMoveMode == GameMenuOptions.MODE_SLIDE) listener?.onMouse(0, true)
+                        }
                     }
                 }
             }
@@ -738,19 +803,26 @@ class GameControlView(context: Context) : View(context) {
                     } else if (id == lookPointer) {
                         val x = event.getX(index)
                         val y = event.getY(index)
-                        val dx = x - lastX
-                        val dy = y - lastY
-                        var scale = 1f
-                        if (slideAcceleration) scale *= 1f + kotlin.math.min(kotlin.math.abs(dx) + kotlin.math.abs(dy), 80f) / 160f
-                        if (distanceAcceleration) scale *= 1.15f
-                        if (gestureMode == GameMenuOptions.GESTURE_FIGHT) scale *= 1.2f
-                        listener?.onLook(dx * scale, dy * scale)
-                        if (System.currentTimeMillis() - gestureDownTime < GESTURE_HOLD_MS &&
-                            (kotlin.math.abs(dx) > 1f || kotlin.math.abs(dy) > 1f)) {
-                            handler.removeCallbacks(gestureHoldTask)
+                        if (!gestureGrabbing) {
+                            // 指针模式：手指/鼠标指到哪，游戏光标就到哪。
+                            listener?.onCursorPosition(x, y)
+                            lastX = x
+                            lastY = y
+                        } else {
+                            val dx = x - lastX
+                            val dy = y - lastY
+                            var scale = 1f
+                            if (slideAcceleration) scale *= 1f + kotlin.math.min(kotlin.math.abs(dx) + kotlin.math.abs(dy), 80f) / 160f
+                            if (distanceAcceleration) scale *= 1.15f
+                            if (gestureMode == GameMenuOptions.GESTURE_FIGHT) scale *= 1.2f
+                            listener?.onLook(dx * scale, dy * scale)
+                            if (System.currentTimeMillis() - gestureDownTime < GESTURE_HOLD_MS &&
+                                (kotlin.math.abs(dx) > 1f || kotlin.math.abs(dy) > 1f)) {
+                                handler.removeCallbacks(gestureHoldTask)
+                            }
+                            lastX = x
+                            lastY = y
                         }
-                        lastX = x
-                        lastY = y
                     }
                 }
             }
@@ -788,12 +860,20 @@ class GameControlView(context: Context) : View(context) {
                             listener?.onMouse(tap, true)
                             listener?.onMouse(tap, false)
                         }
-                    } else if (mouseMoveMode == GameMenuOptions.MODE_CLICK &&
-                        kotlin.math.abs(event.getX(index) - clickStartX) < 12f &&
-                        kotlin.math.abs(event.getY(index) - clickStartY) < 12f
-                    ) {
-                        listener?.onMouse(0, true)
-                        listener?.onMouse(0, false)
+                    } else {
+                        val upX = event.getX(index)
+                        val upY = event.getY(index)
+                        listener?.onCursorPosition(upX, upY)
+                        if (mouseMoveMode == GameMenuOptions.MODE_SLIDE) {
+                            if (!held) listener?.onMouse(0, false)
+                        } else if (kotlin.math.abs(upX - clickStartX) < 12f &&
+                            kotlin.math.abs(upY - clickStartY) < 12f
+                        ) {
+                            listener?.onMouse(0, true)
+                            listener?.onMouse(0, false)
+                        }
+                        // 点击后游戏可能马上切换抓取状态，稍后重绘一次以隐藏/显示指针。
+                        postDelayed({ invalidate() }, 160)
                     }
                     lookPointer = -1
                 }

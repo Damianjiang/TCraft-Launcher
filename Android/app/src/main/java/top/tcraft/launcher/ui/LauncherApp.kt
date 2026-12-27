@@ -171,6 +171,22 @@ private val EaseOutCss = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 
 internal object LaunchUiState {
     val busy = mutableStateOf(false)
+    val progress = mutableStateOf("")
+
+    fun begin() {
+        progress.value = "正在准备…"
+        busy.value = true
+    }
+
+    fun update(text: String) {
+        val clean = text.trim()
+        if (clean.isNotEmpty()) progress.value = clean
+    }
+
+    fun finish() {
+        busy.value = false
+        progress.value = ""
+    }
 }
 
 @Stable
@@ -201,8 +217,8 @@ private class LauncherAppState(val ui: UiController, val context: Context) {
     fun launchSelectedGame() {
         if (LaunchUiState.busy.value || GameLauncher.isLaunching ||
             top.tcraft.launcher.GameRunState.isRunning(context)) return
-        LaunchUiState.busy.value = true
-        val done = { LaunchUiState.busy.value = false }
+        LaunchUiState.begin()
+        val done = { LaunchUiState.finish() }
         val instance = InstanceStore.selected
         if (instance == null) {
             done()
@@ -246,12 +262,17 @@ private class LauncherAppState(val ui: UiController, val context: Context) {
             )
             done()
         } else {
-            GameLauncher.launch(context, instance, onResult = { error, _ ->
-                done()
-                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    if (error != null) ui.show(TclDialog.Info("无法启动游戏", error))
+            GameLauncher.launch(
+                context,
+                instance,
+                onProgress = { text -> LaunchUiState.update(text) },
+                onResult = { error, _ ->
+                    done()
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        if (error != null) ui.show(TclDialog.Info("无法启动游戏", error))
+                    }
                 }
-            })
+            )
         }
     }
 }
@@ -461,19 +482,37 @@ private fun PageSwitcher(
     }
     val active = listOf(shown)
     val sidebarColor = TclColors.Sidebar
+    val sidebarOnRight = LocalSidebarOnRight.current
     Box(
         modifier.drawBehind {
             val w = coverState.width.value.coerceAtMost(size.width)
-            drawRect(color = sidebarColor, size = androidx.compose.ui.geometry.Size(w, size.height))
-            if (w > 0f) {
-                val shadowWidth = 5f * density
+            if (w <= 0f) return@drawBehind
+            // The sidebar backdrop belongs to whichever edge the sidebar is docked on.
+            val rectX = if (sidebarOnRight) size.width - w else 0f
+            drawRect(
+                color = sidebarColor,
+                topLeft = androidx.compose.ui.geometry.Offset(rectX, 0f),
+                size = androidx.compose.ui.geometry.Size(w, size.height)
+            )
+            val shadowWidth = 5f * density
+            if (sidebarOnRight) {
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.045f)),
+                        startX = rectX - shadowWidth,
+                        endX = rectX
+                    ),
+                    topLeft = androidx.compose.ui.geometry.Offset(rectX - shadowWidth, 0f),
+                    size = androidx.compose.ui.geometry.Size(shadowWidth, size.height)
+                )
+            } else {
                 drawRect(
                     brush = Brush.horizontalGradient(
                         colors = listOf(Color.Black.copy(alpha = 0.045f), Color.Transparent),
-                        startX = w,
-                        endX = w + shadowWidth
+                        startX = rectX + w,
+                        endX = rectX + w + shadowWidth
                     ),
-                    topLeft = androidx.compose.ui.geometry.Offset(w, 0f),
+                    topLeft = androidx.compose.ui.geometry.Offset(rectX + w, 0f),
                     size = androidx.compose.ui.geometry.Size(shadowWidth, size.height)
                 )
             }
@@ -627,8 +666,8 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
     fun launchSelectedGame() {
         if (LaunchUiState.busy.value || GameLauncher.isLaunching ||
             top.tcraft.launcher.GameRunState.isRunning(context)) return
-        LaunchUiState.busy.value = true
-        val done = { LaunchUiState.busy.value = false }
+        LaunchUiState.begin()
+        val done = { LaunchUiState.finish() }
         val instance = selected
         if (instance == null) {
             done()
@@ -673,12 +712,17 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
             )
             done()
         } else {
-            GameLauncher.launch(context, instance, onResult = { error, _ ->
-                done()
-                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    if (error != null) ui.show(TclDialog.Info("无法启动游戏", error))
+            GameLauncher.launch(
+                context,
+                instance,
+                onProgress = { text -> LaunchUiState.update(text) },
+                onResult = { error, _ ->
+                    done()
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        if (error != null) ui.show(TclDialog.Info("无法启动游戏", error))
+                    }
                 }
-            })
+            )
         }
     }
 
