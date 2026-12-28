@@ -85,6 +85,10 @@ public final class CurseForge {
         SEARCH_CACHE.clear();
     }
 
+    public static void clearFilesCache(long id) {
+        FILES_CACHE.remove(id);
+    }
+
     private static final long SEARCH_TTL_MS = 90_000L;
 
     public static List<Project> search(String query, int classId, int limit, int categoryId, int offset,
@@ -135,14 +139,55 @@ public final class CurseForge {
         return p;
     }
 
+    private static final int FILES_PAGE_SIZE = 50;
+    private static final int FILES_MAX_ITEMS = 1000;
+    private static final int FILES_MAX_PAGES = FILES_MAX_ITEMS / FILES_PAGE_SIZE;
+
     public static List<Object> projectFiles(long id) throws IOException {
         List<Object> cached = FILES_CACHE.get(id);
         if (cached != null) return cached;
         String key = apiKey();
-        Map<String, Object> root = Json.obj(Json.parse(get(base() + "/mods/" + id + "/files?pageSize=10000", key)));
-        List<Object> data = Json.arr(root.get("data"));
-        FILES_CACHE.put(id, data);
-        return data;
+        List<Object> all = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        IOException last = null;
+        boolean truncated = false;
+        for (int page = 0; page < FILES_MAX_PAGES && all.size() < FILES_MAX_ITEMS; page++) {
+            int index = page * FILES_PAGE_SIZE;
+            Map<String, Object> root;
+            try {
+                root = Json.obj(Json.parse(get(base() + "/mods/" + id
+                        + "/files?index=" + index + "&pageSize=" + FILES_PAGE_SIZE, key)));
+            } catch (IOException e) {
+                last = e;
+                break;
+            }
+            List<Object> data = Json.arr(root.get("data"));
+            Map<String, Object> paging = Json.obj(root.get("pagination"));
+            int fresh = 0;
+            for (Object o : data) {
+                java.util.Map<String, Object> m = Json.obj(o);
+                long fid = (long) Json.num(m, "id", -1);
+                String k = fid > 0 ? "id:" + fid
+                        : "raw:" + Json.str(m, "fileName", "") + "|" + Json.str(m, "displayName", "") + "|" + o;
+                if (!seen.add(k)) continue;
+                all.add(o);
+                fresh++;
+            }
+            if (fresh == 0) break; // mirror repeated the same page
+            if ((int) Json.num(paging, "index", index) != index) break;
+            if (data.size() != FILES_PAGE_SIZE) break;
+            int total = (int) Json.num(paging, "totalCount", -1);
+            if (total >= 0 && all.size() >= total) break;
+        }
+        if (all.isEmpty() && last != null) throw last;
+        truncated |= all.size() >= FILES_MAX_ITEMS;
+        if (last != null) {
+            Data.get().log("CurseForge 文件列表只拉到部分（" + id + "）：" + Log.describe(last));
+        } else if (truncated) {
+            Data.get().log("CurseForge 文件列表已达 " + FILES_MAX_ITEMS + " 条上限（" + id + "），余下版本不再拉取");
+        }
+        FILES_CACHE.put(id, all);
+        return all;
     }
 
     public static Project projectInfo(long id) throws IOException {
@@ -230,7 +275,7 @@ public final class CurseForge {
                 try {
                     return Http.getOnce(candidate, headers(candidate, key),
                             candidate.equals(url) ? 4 : (keyed ? 10 : mirrorTimeout),
-                            1L * 1024 * 1024);
+                            Http.TEXT_MAX_BYTES);
                 } catch (IOException e) {
                     last = e;
                 }

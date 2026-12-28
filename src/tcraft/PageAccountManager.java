@@ -32,25 +32,14 @@ public class PageAccountManager implements Page {
     // 每次启动补拉一次
     private static final java.util.Set<String> autoChecked =
             java.util.concurrent.ConcurrentHashMap.newKeySet();
-    private static final java.util.concurrent.ThreadPoolExecutor skinPool =
-            new java.util.concurrent.ThreadPoolExecutor(2, 2, 30,
-                    java.util.concurrent.TimeUnit.SECONDS,
-                    new java.util.concurrent.LinkedBlockingQueue<>(), r -> {
-                Thread t = new Thread(r, "TCL-SkinRefresh");
-                t.setDaemon(true);
-                return t;
-            });
-
-    static {
-        skinPool.allowCoreThreadTimeOut(true);
-    }
+    private static final java.util.concurrent.ExecutorService skinPool =
+            Threads.idlePool(2, "TCL-SkinRefresh");
 
     static void shutdownPools() {
         skinPool.shutdown();
     }
 
     private static final class RowRef {
-        StackPane row;
         Ui.RadioBox radio;
         Label info;
     }
@@ -294,7 +283,6 @@ public class PageAccountManager implements Page {
             select(index);
         });
         if (ref != null) {
-            ref.row = row;
             ref.radio = radio;
             ref.info = info;
         }
@@ -386,7 +374,7 @@ public class PageAccountManager implements Page {
         preview.setBackground(Ui.fill(Theme.halfWhite, 6));
 
         VBox right = new VBox(12);
-        Label hint = Ui.wrap(Ui.label(Lang.tf("当前正版账户：%s。修改皮肤 / 披风后会同步刷新账户头像与标题栏徽章；皮肤文件也可另存为 PNG。", a.name), 12, Theme.text), 430);
+        Label hint = Ui.wrap(Ui.label(Lang.tf("当前正版账户：%s", a.name), 12, Theme.text), 430);
         hint.setOpacity(0.6);
         hint.setLineSpacing(4);
 

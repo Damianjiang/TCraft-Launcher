@@ -5,7 +5,6 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Label;
 import javafx.scene.control.ProgressBar;
-import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
@@ -304,7 +303,7 @@ public final class ZhEngineInstaller {
         bar.setMaxWidth(Double.MAX_VALUE);
         bar.setPrefHeight(6);
 
-        HBox actions = new HBox(12);
+        var actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         StackPane cancel = Ui.button(Lang.t("以后再说"), Ui.BTN_NORMAL, () -> {
             dismissPromptForever();
@@ -381,7 +380,7 @@ public final class ZhEngineInstaller {
         status.setMaxWidth(385);
         status.setPadding(new Insets(7, 10, 0, 7));
 
-        HBox actions = new HBox(12);
+        var actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         StackPane cancel = Ui.button(Lang.t("以后再说"), Ui.BTN_NORMAL, () -> {
             if (missing) dismissPromptForever();

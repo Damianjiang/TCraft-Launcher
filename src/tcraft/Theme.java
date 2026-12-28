@@ -378,7 +378,7 @@ public final class Theme {
     // 按字节预算的 LRU
     private static final java.util.Map<String, Image> IMAGE_CACHE =
             java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(64, 0.75f, true));
-    private static final long IMAGE_CACHE_BUDGET = 2L * 1024 * 1024;
+    private static final long IMAGE_CACHE_BUDGET = 1L * 1024 * 1024;
     private static long imageCacheBytes;
 
     private static long imageBytes(Image img) {
@@ -393,7 +393,7 @@ public final class Theme {
             imageCacheBytes += imageBytes(img);
             var it = IMAGE_CACHE.entrySet().iterator();
             // 失败图按条数兜底
-            while ((imageCacheBytes > IMAGE_CACHE_BUDGET || IMAGE_CACHE.size() > 64)
+            while ((imageCacheBytes > IMAGE_CACHE_BUDGET || IMAGE_CACHE.size() > 32)
                     && IMAGE_CACHE.size() > 1 && it.hasNext()) {
                 var e = it.next();
                 imageCacheBytes -= imageBytes(e.getValue());
@@ -464,6 +464,26 @@ public final class Theme {
         return cachedImage(p, 1024, 576);
     }
 
+    private static volatile double fontScale = 1.0;
+    private static volatile boolean fontScaleLoaded;
+
+    public static double fontScale() {
+        if (!fontScaleLoaded) reloadFontScale();
+        return fontScale;
+    }
+
+    public static void reloadFontScale() {
+        double s = 1.0;
+        try {
+            s = Data.get().getInt("UiFontScale", 100) / 100.0;
+        } catch (Throwable ignored) {
+        }
+        if (!Double.isFinite(s)) s = 1.0;
+        fontScale = Math.max(0.75, Math.min(1.5, s));
+        fontScaleLoaded = true;
+        FONT_CACHE.clear();
+    }
+
     public static Font font(double size) {
         return cachedFont(FontWeight.NORMAL, size);
     }
@@ -477,10 +497,11 @@ public final class Theme {
     }
 
     private static Font cachedFont(FontWeight weight, double size) {
-        String key = fontFamily() + '|' + weight.getWeight() + '|' + size;
+        double scaled = size * fontScale();
+        String key = fontFamily() + '|' + weight.getWeight() + '|' + scaled;
         Font f = FONT_CACHE.get(key);
         if (f != null) return f;
-        f = Font.font(fontFamily(), weight, size);
+        f = Font.font(fontFamily(), weight, scaled);
         if (FONT_CACHE.size() > 256) FONT_CACHE.clear();
         FONT_CACHE.put(key, f);
         return f;

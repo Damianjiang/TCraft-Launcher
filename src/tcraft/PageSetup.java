@@ -94,9 +94,16 @@ public class PageSetup implements Page {
             String q = b == null ? "" : b.toLowerCase(java.util.Locale.ROOT);
             for (Node n : items.getChildren()) {
                 if (n instanceof Ui.ListItem li) {
+                    String key = li.getUserData() == null ? "" : li.getUserData().toString();
                     boolean match = q.isEmpty() || li.title.getText().toLowerCase(java.util.Locale.ROOT).contains(q);
+                    String term = match ? "" : SetupSearchIndex.firstMatch(key, q);
+                    String hit = term == null ? "" : Lang.t(term);
+                    match = match || !hit.isEmpty();
                     li.setVisible(match);
                     li.setManaged(match);
+                    li.info.setText(hit.isEmpty() ? "" : Lang.tf("包含：%s", hit));
+                    li.info.setVisible(!hit.isEmpty());
+                    li.info.setManaged(!hit.isEmpty());
                 }
             }
         });
@@ -200,7 +207,6 @@ public class PageSetup implements Page {
                 data.set("SystemProxyPass", "");
                 data.set("SystemHttpProxyForGame", false);
                 data.applyProxy();
-                data.set("CheckUpdateOnStartup", true);
             }
             case "java" -> {
                 data.invalidateJavaScan();
@@ -290,6 +296,7 @@ public class PageSetup implements Page {
         buildLaunchArgCard(page);
         buildLaunchMemoryCard(page);
         buildLaunchAdvancedCard(page);
+        buildRendererCard(page);
         StackPane switchBtn = Ui.extraTextButton("arrow-right", "版本独立设置", win::openInstanceSetup);
         StackPane switchLayer = new StackPane(switchBtn);
         switchLayer.setAlignment(Pos.CENTER);
@@ -302,8 +309,7 @@ public class PageSetup implements Page {
         Ui.Card arg = addCard(page, "启动选项");
         comboRow(arg, "默认版本隔离", ISOLATION_ITEMS, data.getInt("LaunchIsolation", 4),
                 i -> data.set("LaunchIsolation", i));
-        arg.add(Ui.hint("开启后每个版本用 versions/版本号 当游戏目录，mods、saves、config 各自独立；"
-                + "libraries 与 assets 仍然共用，不会重复占空间。", 0));
+        arg.add(Ui.hint("各版本 mods / saves / config 分开 库和资源共用～", 0));
         textRow(arg, "游戏窗口标题", "默认", data.get("LaunchWindowTitle", ""), s -> data.set("LaunchWindowTitle", s));
         textRow(arg, "自定义信息", "TCL", data.get("LaunchCustomInfo", "TCL"), s -> data.set("LaunchCustomInfo", s));
         int visValue = data.getInt("LaunchVisibility", 5);
@@ -313,7 +319,12 @@ public class PageSetup implements Page {
         }
         comboRow(arg, "启动器可见性", VISIBILITY_ITEMS, visIndex,
                 i -> data.set("LaunchVisibility", VISIBILITY_VALUES[i]));
-        arg.add(Ui.hint("默认在游戏成功启动后保持启动器打开；需要释放内存时可改为关闭或隐藏。", 0));
+        arg.add(Ui.hint("游戏起来后启动器还在～ 想省内存就关掉或藏起来", 0));
+        Ui.Check performanceMode = Ui.checkBox("性能模式", false);
+        performanceMode.setSelected(data.getBool("SystemPerformanceMode", Resources.lowMemory()));
+        performanceMode.setOnAction(() -> data.set("SystemPerformanceMode", performanceMode.isSelected()));
+        arg.add(performanceMode);
+        arg.add(Ui.hint("勾上 启动游戏就自动退出 / 不勾 一直留着", 0));
         comboRow(arg, "进程优先级", PRIORITY_ITEMS, data.getInt("LaunchPriority", 1),
                 i -> data.set("LaunchPriority", i));
         if (Shell.windows()) {
@@ -321,7 +332,7 @@ public class PageSetup implements Page {
             gpu.setSelected(data.getBool("LaunchHighPerformanceGpu", false));
             gpu.setOnAction(() -> data.set("LaunchHighPerformanceGpu", gpu.isSelected()));
             arg.add(gpu);
-            arg.add(Ui.hint("仅 Windows 生效，写入系统显卡首选项；笔记本切换独显时可减少核显占用。", 0));
+            arg.add(Ui.hint("仅 Windows / 写进系统显卡首选项 切独显更省事", 0));
         }
 
         int winType = data.getInt("LaunchWindowType", 1);
@@ -516,27 +527,72 @@ public class PageSetup implements Page {
             data.set("LaunchAdvanceDisableCrashAnalysis", !crash.isSelected());
         });
         adv.add(crash);
-        if (Shell.windows()) {
-            comboRow(adv, "渲染器（下次启动生效）", new String[]{"默认（游戏自带渲染器）", "软件渲染（llvmpipe）",
-                    "DirectX 12（d3d12）", "Vulkan（zink）"}, data.getInt("LaunchAdvanceRenderer", 0),
-                    i -> {
-                        data.set("LaunchAdvanceRenderer", i);
-                        if (i > 0) {
-                            // 首次选择后台拉 mesa-loader
-                            Threads.start("TCL-Mesa", () -> {
-                                try {
-                                    Mesa.ensure();
-                                    javafx.application.Platform.runLater(
-                                            () -> win.toast("渲染器组件已就绪", "下次启动游戏时生效", 1));
-                                } catch (Exception ex) {
-                                    javafx.application.Platform.runLater(
-                                            () -> win.toast("渲染器组件下载失败", String.valueOf(ex.getMessage()), 2));
-                                }
-                            });
-                        }
-                    });
-        }
         adv.add(Ui.hint("版本独立设置中还有更多高级选项可供调整。", 0));
+    }
+
+    private void buildRendererCard(VBox page) {
+        Ui.Card card = addCard(page, "渲染器");
+        card.header.getChildren().add(0, Theme.icon("gpu", 15, Theme.accent));
+        int stored = data.getInt("LaunchAdvanceRenderer", 0);
+        final int[] cur = {RendererSettings.valid(stored)};
+        if (stored != cur[0]) data.set("LaunchAdvanceRenderer", cur[0]);
+        ComboBox<String> combo = Ui.combo(RendererSettings.globalItems(), cur[0]);
+        combo.setPrefWidth(300);
+        combo.setMinWidth(0);
+        combo.setMaxWidth(Double.MAX_VALUE);
+        card.add(Ui.settingRow("全局渲染器", combo));
+        Label desc = Ui.label(RendererSettings.description(cur[0]), 12, Theme.gray3);
+        desc.setWrapText(true);
+        desc.setMinWidth(0);
+        desc.setMaxWidth(Double.MAX_VALUE);
+        card.add(desc);
+        Label status = Ui.label(componentStatus(cur[0]), 12, Theme.gray3);
+        status.setWrapText(true);
+        status.setMinWidth(0);
+        status.setMaxWidth(Double.MAX_VALUE);
+        card.add(status);
+        String hint = RendererSettings.platformHint();
+        if (!hint.isEmpty()) card.add(Ui.hint(hint, 1));
+        if (!RendererSettings.platformAvailable()) combo.setDisable(true);
+        combo.setOnAction(e -> {
+            int i = combo.getSelectionModel().getSelectedIndex();
+            if (i < 0 || i == cur[0]) return;
+            if (!RendererSettings.supported(i)) {
+                combo.getSelectionModel().select(cur[0]);
+                win.toast("渲染器不可用", "当前系统不支持，已保持原设置。", 2);
+                return;
+            }
+            cur[0] = i;
+            data.set("LaunchAdvanceRenderer", i);
+            desc.setText(RendererSettings.description(i));
+            status.setText(componentStatus(i));
+            if (RendererSettings.applies(i)) prefetchRenderer(i, () -> status.setText(componentStatus(i)));
+            win.toast("渲染器已设置", RendererSettings.item(i), 1);
+        });
+        card.add(Ui.hint("全局对所有实例生效，实例可单独覆盖。", 0));
+    }
+
+    private String componentStatus(int v) {
+        if (v != RendererSettings.DEFAULT && !RendererSettings.supported(v)) {
+            return Lang.t("（当前系统不支持，将使用默认渲染器）");
+        }
+        if (!RendererSettings.applies(v)) return Lang.t("切换渲染器后，仅启动游戏时生效。");
+        return Lang.t(Mesa.ready(v) ? "渲染器组件已就绪" : "组件未就绪，启动时自动下载。");
+    }
+
+    private void prefetchRenderer(int renderer, Runnable onDone) {
+        Threads.start("TCL-Mesa", () -> {
+            try {
+                Mesa.ensure(renderer);
+                javafx.application.Platform.runLater(() -> {
+                    win.toast("渲染器组件已就绪", "下次启动游戏时生效", 1);
+                    if (onDone != null) onDone.run();
+                });
+            } catch (Exception ex) {
+                javafx.application.Platform.runLater(() ->
+                        win.toast("渲染器组件下载失败", String.valueOf(ex.getMessage()), 2));
+            }
+        });
     }
 
 
@@ -676,7 +732,7 @@ public class PageSetup implements Page {
             if (i >= 0) data.set("LinkDownloadNode", i);
         });
         dl.add(Ui.settingRow("下载方式", modeCombo), Ui.settingRow("指定节点", nodeCombo));
-        Label note = Ui.label("「自动选择最快节点」会在首次下载联机核心时并行测速各节点，记下最快的一条，"
+        Label note = Ui.label("「自动选择最快节点」首次下载时测速并记住最快节点，"
                 + "之后直接沿用。无论哪种方式，下载都是多线程进行，并且保留其余节点作为备用，"
                 + "因此单个节点失效也不会中断下载。",
                 12, Theme.gray3);
@@ -685,10 +741,11 @@ public class PageSetup implements Page {
     }
 
     private void buildUi(VBox page) {
-        header(page, "个性化", "主题、背景、声音与外观。改动自动保存，外观类设置即时生效。");
+        header(page, "个性化", "主题、背景、声音与外观，改动即时生效。");
         buildThemeCard(page);
         buildMenuCards(page);
         buildDetailCard(page);
+        buildAssistCard(page);
         buildFontCard(page);
         buildHiddenCard(page);
         buildCustomThemeCard(page);
@@ -783,15 +840,7 @@ public class PageSetup implements Page {
         pageBounce.setSelected(data.getBool("UiPageBounce", false));
         pageBounce.setOnAction(() -> data.set("UiPageBounce", pageBounce.isSelected()));
         detail.add(pageBounce);
-        detail.add(Ui.label("默认关闭；开启后切换页面时组件会自上而下弹跳入场。", 12, Theme.gray3));
-        sliderRow(detail, "滚轮 / 列表滚动速度", 25, 300, data.getInt("UiScrollWheelSpeed", 100), v -> {
-            data.set("UiScrollWheelSpeed", v.intValue());
-        }, "%");
-        Ui.Check smoothScroll = Ui.checkBox("启用平滑滚动", false);
-        smoothScroll.setSelected(data.getBool("UiScrollSmooth", true));
-        smoothScroll.setOnAction(() -> data.set("UiScrollSmooth", smoothScroll.isSelected()));
-        detail.add(smoothScroll);
-        detail.add(Ui.label("速度作用于页面、列表和弹窗；关闭平滑滚动后滚轮直接定位。", 12, Theme.gray3));
+        detail.add(Ui.label("默认关～ 开了切页面组件从上往下弹进来", 12, Theme.gray3));
         Ui.Check badge = Ui.checkBox("在标题栏显示账户头像与名字", false);
         badge.setSelected(data.getBool("UiTitleAccountBadge", true));
         badge.setOnAction(() -> {
@@ -799,11 +848,6 @@ public class PageSetup implements Page {
             win.rebuildUi();
         });
         detail.add(badge);
-        Ui.Check remember = Ui.checkBox("记住窗口位置", false);
-        remember.setSelected(data.getBool("UiRememberWindowPos", false));
-        remember.setOnAction(() -> data.set("UiRememberWindowPos", remember.isSelected()));
-        detail.add(remember);
-
         comboRow(detail, "标题栏高度", new String[]{"40", "44", "48（默认）", "54", "60"},
                 Math.max(0, Math.min(4, switch (data.getInt("UiTitleBarHeight", 48)) {
                     case 40 -> 0;
@@ -862,6 +906,33 @@ public class PageSetup implements Page {
                 });
     }
 
+    private void buildAssistCard(VBox page) {
+        Ui.Card assist = addCard(page, "辅助设置");
+        sliderRow(assist, "上下滑动速度", 25, 300, data.getInt("UiScrollWheelSpeed", 100), v -> {
+            data.set("UiScrollWheelSpeed", v.intValue());
+        }, "%");
+        Ui.Check smoothScroll = Ui.checkBox("启用平滑滚动", false);
+        smoothScroll.setSelected(data.getBool("UiScrollSmooth", true));
+        smoothScroll.setOnAction(() -> data.set("UiScrollSmooth", smoothScroll.isSelected()));
+        assist.add(smoothScroll);
+        assist.add(Ui.label("页面 / 列表 / 弹窗都管～ 关了滚轮直接跳", 12, Theme.gray3));
+        Ui.Check jankGuard = Ui.checkBox("卡顿守护（连续掉帧时自动降低动画）", false);
+        jankGuard.setSelected(data.getBool("SystemJankGuard", true));
+        jankGuard.setOnAction(() -> {
+            boolean on = jankGuard.isSelected();
+            data.set("SystemJankGuard", on);
+            Jank.setEnabled(on);
+        });
+        assist.add(jankGuard);
+        Label jankHint = Ui.label("掉帧时自动关闭动画与阴影。", 12, Theme.gray3);
+        jankHint.setWrapText(true);
+        assist.add(jankHint);
+        Ui.Check remember = Ui.checkBox("记住窗口位置", false);
+        remember.setSelected(data.getBool("UiRememberWindowPos", false));
+        remember.setOnAction(() -> data.set("UiRememberWindowPos", remember.isSelected()));
+        assist.add(remember);
+    }
+
     private void buildFontCard(VBox page) {
         Ui.Card fontCard = addCard(page, "字体");
         Theme.ensureUserFonts();
@@ -883,6 +954,12 @@ public class PageSetup implements Page {
             win.toast("字体已切换", i <= 0 ? Lang.t("跟随系统默认") : Theme.userFonts().get(i - 1), 1);
         });
         fontCard.add(Ui.settingRow("界面字体", fontCombo));
+        sliderRowDebounced(fontCard, "界面字体大小", 75, 150,
+                Math.max(75, Math.min(150, data.getInt("UiFontScale", 100))), v -> {
+                    data.set("UiFontScale", (int) Math.round(v));
+                    Theme.reloadFontScale();
+                    win.rebuildUi();
+                }, "%");
         Label fontPreview = new Label(Lang.t("字体预览 The quick brown fox 中文 123"));
         fontPreview.setFont(Theme.font(16));
         fontPreview.setWrapText(true);
@@ -902,6 +979,12 @@ public class PageSetup implements Page {
                     Theme.loadUserFonts();
                     win.openSetup("ui");
                     win.toast("字体已重新加载", Lang.tf("共 %d 个自定义字体", Theme.userFonts().size()), 1);
+                }),
+                Ui.button("恢复默认字号", Ui.BTN_NORMAL, () -> {
+                    data.set("UiFontScale", 100);
+                    Theme.reloadFontScale();
+                    win.rebuildUi();
+                    win.toast("已恢复默认字号", "100%", 1);
                 }),
                 Ui.button("恢复默认字体", Ui.BTN_RED, () -> {
                     data.set("UiCustomFont", "");
@@ -1104,7 +1187,7 @@ public class PageSetup implements Page {
                     win.toast("背景图片已刷新", "", 1);
                 }),
                 Ui.button("清空背景图片", Ui.BTN_RED, () -> Dialogs.confirm(win,
-                        "清空背景图片", Lang.t("即将删除背景图片文件夹中的所有文件。\n此操作不可撤销，是否确定？"), () -> {
+                        "清空背景图片", Lang.t("背景图片全删 / 撤不回来～\n确定？"), () -> {
                             clearBackgroundFolder();
                             win.refreshWallpaper(true);
                             win.refreshRight();
@@ -1142,7 +1225,7 @@ public class PageSetup implements Page {
                 Ui.button("打开文件夹", Ui.BTN_NORMAL, this::openVideoFolder),
                 Ui.button("刷新背景视频", Ui.BTN_NORMAL, () -> win.refreshVideoBackground(true)),
                 Ui.button("清空背景视频", Ui.BTN_RED, () -> Dialogs.confirm(win,
-                        "清空背景视频", "即将删除背景视频文件夹中的所有文件。\n此操作不可撤销，是否确定？", () -> {
+                        "清空背景视频", "背景视频全删 / 撤不回来～\n确定？", () -> {
                             clearVideoFolder();
                             win.refreshVideoBackground(false);
                             win.refreshRight();
@@ -1196,7 +1279,7 @@ public class PageSetup implements Page {
                             Lang.tf("共 %d 首", Music.trackCount()), 1);
                 }),
                 Ui.button("清空背景音乐", Ui.BTN_RED, () -> Dialogs.confirm(win,
-                        "清空背景音乐", Lang.t("即将删除背景音乐文件夹中的所有文件。\n此操作不可撤销，是否确定？"), () -> {
+                        "清空背景音乐", Lang.t("背景音乐全删 / 撤不回来～\n确定？"), () -> {
                             // Windows 播放中的文件删不掉
                             Music.clear();
                             clearMusicFolder();
@@ -1204,7 +1287,7 @@ public class PageSetup implements Page {
                             win.refreshRight();
                         }, true)));
         sound.add(musicButtons);
-        sound.add(Ui.hint("将 .mp3 / .wav 音乐放入 游戏目录/TCL/Music 后，右下角会出现音乐按钮。", 0));
+        sound.add(Ui.hint("音乐丢进 游戏目录/TCL/Music 按钮就出来～", 0));
     }
 
     private void pickLogoFile() {
@@ -1340,7 +1423,7 @@ public class PageSetup implements Page {
         int fileCur = Math.max(0, Math.min(2, data.getInt("SystemDownloadSource", 2)));
         comboRow(download, "文件下载源", sourceNames, fileCur,
                 i -> data.set("SystemDownloadSource", Math.max(0, Math.min(2, i))));
-        Label speedHint = Ui.label("自动模式会同时测试官方源与镜像源，按当前网络选择更快的源；"
+        Label speedHint = Ui.label("自动模式测速官方与镜像并选更快者；"
                 + "仅官方源不会经过镜像，仅镜像源会优先走 BMCLAPI 或自定义镜像，失败时再回退官方。", 12, Theme.gray3);
         speedHint.setWrapText(true);
         download.add(speedHint);
@@ -1349,7 +1432,7 @@ public class PageSetup implements Page {
                 "优先使用官方源，在加载缓慢时换用镜像源", "尽量使用官方源"},
                 data.getInt("SystemVersionSource", 0), i -> data.set("SystemVersionSource", i));
         textRow(download, "自定义镜像根", "留空用内置源", data.get("SystemBmclRoot", ""), s -> data.set("SystemBmclRoot", s == null ? "" : s.trim()));
-        Label bmclHint = Ui.label("填自建或内网的 BMCLAPI 兼容镜像根（如 http://192.168.1.10:8080），版本清单 / 文件 / 资源 / 安装器会全部走这个根；适合 Win7 老电脑或公司内网环境。留空则用官方 + 内置 BMCLAPI。", 12, Theme.gray3);
+        Label bmclHint = Ui.label("填自建 / 内网 BMCLAPI 镜像根（如 http://192.168.1.10:8080），版本清单 / 文件 / 资源 / 安装器会全部走这个根；适合 Win7 老电脑或公司内网环境。留空则用官方 + 内置 BMCLAPI。", 12, Theme.gray3);
         bmclHint.setWrapText(true);
         download.add(bmclHint);
 
@@ -1357,8 +1440,7 @@ public class PageSetup implements Page {
                         "自动（并发下载，速度优先）", "串行（一次一个文件，稳定优先）"},
                 Math.max(0, Math.min(1, data.getInt("SystemDownloadMode", 0))),
                 i -> data.set("SystemDownloadMode", Math.max(0, Math.min(1, i))));
-        Label modeHint = Ui.label("自动模式按最大线程数并发；串行模式只保留一个文件下载，"
-                + "适合网络不稳定、并发下载容易超时或磁盘占用过高的情况，速度会更慢但更容易完成。", 12, Theme.gray3);
+        Label modeHint = Ui.label("自动按最大线程并发 / 串行一次一个 慢点但稳～", 12, Theme.gray3);
         modeHint.setWrapText(true);
         download.add(modeHint);
         textRow(download, "最大线程数", "64", data.get("SystemMaxThreads", "64"), s -> data.set("SystemMaxThreads", s));
@@ -1370,9 +1452,8 @@ public class PageSetup implements Page {
         cacheField.focusedProperty().addListener((o, was, now) -> {
             if (!now) commitCachePath(cacheField);
         });
-        download.add(Ui.hint("下载缓存与社区图片都会放到这里；输入后按回车或点击其它位置生效，改到剩余空间更大的盘可以避免 C 盘被占满。", 0));
-        Label target = Ui.label("请在 实例页左侧「文件夹列表」中更改下载目标文件夹。"
-                + "在某个文件夹或游戏版本上右键，即可选择打开对应文件夹。", 12, Theme.gray3);
+        download.add(Ui.hint("缓存与社区图片存于此处，回车生效。", 0));
+        Label target = Ui.label("下载目标文件夹在实例页左侧「文件夹列表」更改。", 12, Theme.gray3);
         target.setWrapText(true);
         download.add(Ui.settingRow("目标文件夹", target));
 
@@ -1392,7 +1473,7 @@ public class PageSetup implements Page {
                     data.set("SystemCurseKey", s == null ? "" : s.trim());
                     CurseForge.clearCache();
                 });
-        communityRes.add(Ui.label("留空时自动使用公共镜像，无需填写；填入官方 Key 后优先走 CurseForge 官方接口。",
+        communityRes.add(Ui.label("留空走公共镜像 / 填 Key 走官方～",
                 12, Theme.gray3));
 
 
@@ -1456,11 +1537,7 @@ public class PageSetup implements Page {
                     if (file == null) return;
                     Dialogs.confirm(win, "导入全部数据",
                             // 四段拼接用完整键
-                            Lang.tf("将导入 %s 中的配置，同名设置会被文件内容覆盖。\n\n"
-                                    + "出于安全考虑，导入时不会应用启动前命令、Java 路径、代理、镜像、"
-                                    + "更新源、自动进服、代理密码与第三方 Key、账号令牌与认证服务器，"
-                                    + "以及 JVM / 游戏附加参数，"
-                                    + "这些只能在本机手动设置。\n\n确认导入吗？",
+                            Lang.tf("导入 %s 的配置 同名覆盖～\n\n启动前命令 / Java 路径 / 代理 / 令牌 / 参数 不收\n\n确认？",
                                     file.getName()),
                             () -> {
                                 boolean ok = data.importConfig(file.toPath());
@@ -1480,9 +1557,17 @@ public class PageSetup implements Page {
                 }));
         other.add(dataBtns);
         other.add(directCheck("进入下载页时自动检查启动器更新", "CheckUpdateOnStartup", true));
-        other.add(directCheck("接收正式版更新提示", "ToolUpdateRelease", true));
-        other.add(directCheck("接收测试版更新提示", "ToolUpdateSnapshot", false));
-        other.add(directCheck("游戏语言自动设为中文（仅当游戏内为英文时）", "ToolHelpChinese", true));
+        Ui.Check noAutoGameLang = Ui.checkBox("不自动切换游戏语言", false);
+        noAutoGameLang.setSelected(data.getBool("DisableAutoGameOptions", false)
+                || !data.getBool("ToolHelpChinese", true));
+        noAutoGameLang.setOnAction(() -> {
+            boolean off = noAutoGameLang.isSelected();
+            data.set("DisableAutoGameOptions", off);
+            data.set("ToolHelpChinese", true);
+        });
+        other.add(noAutoGameLang);
+        other.add(Ui.hint(Lang.t(
+                "首次启动跟启动器语言 / 实例也能单独选～"), 0));
         String lowMode = data.get("SystemLowMemoryMode", "auto");
         String[] lowItems = {"自动（8GB 及以下开启）", "开启", "关闭"};
         String[] lowValues = {"auto", "on", "off"};
@@ -1490,12 +1575,10 @@ public class PageSetup implements Page {
         comboRow(other, "低内存模式", lowItems, lowIndex,
                 i -> data.set("SystemLowMemoryMode", lowValues[i]));
         other.add(Ui.hint(Lang.t(
-                "低内存模式只限制堆占用和后台线程，不再关闭硬件加速；"
-                        + "需要兼容老显卡或远程桌面时，请勾选下面的禁用硬件加速。"
-                        + "启动游戏后默认保持启动器打开，重启生效。"), 0));
-        other.add(directCheck("禁用硬件加速（下次启动生效，远程桌面/老显卡可用）",
+                "低内存只压堆和后台线程～ 游戏起来后启动器还在"), 0));
+        other.add(directCheck("禁用硬件加速（重启生效）",
                 "SystemDisableHardwareAcceleration", false));
-        other.add(Ui.hint("进入下载页时从 GitHub Releases 读取最新版本与更新日志；发现新版本会弹窗提示，无法连接时不会影响下载页使用。", 0));
+        other.add(Ui.hint("进入下载页时读取版本与更新日志。", 0));
         HBox updateRow = new HBox(12);
         updateRow.setAlignment(Pos.CENTER_LEFT);
         updateRow.getChildren().addAll(
@@ -1529,8 +1612,7 @@ public class PageSetup implements Page {
     private void buildJava(VBox page) {
         header(page, "Java", "管理可用的 Java 运行时，并设置优先级。");
         Ui.Card manage = addCard(page, "Java 管理");
-        Label intro = Ui.label("TCL 需要 Java 才能启动游戏。列表中的第一个可用 Java 将被默认使用，"
-                + "点击列表项可切换当前使用的 Java。", 12.5, Theme.gray2);
+        Label intro = Ui.label("列表第一个可用 Java 为默认，点击可切换。", 12.5, Theme.gray2);
         intro.setWrapText(true);
         manage.add(intro);
         Label status = Ui.label(Lang.t("当前：") + (data.javaPath.isEmpty()
@@ -1600,7 +1682,7 @@ public class PageSetup implements Page {
             list.getChildren().add(item);
         }
         if (javas.isEmpty()) {
-            list.getChildren().add(Ui.label("没有检测到 Java，请手动选择或先安装 Java 17。", 12, Theme.gray3));
+            list.getChildren().add(Ui.label("没找到 Java～ 手动选一个 或先装 Java 17", 12, Theme.gray3));
         }
         found.add(list);
     }
@@ -1756,7 +1838,7 @@ public class PageSetup implements Page {
                             win.toast("日志已清理", "", 1);
                         }, true)));
         ops.add(buttons);
-        ops.add(directCheck("调试模式（重启生效，排查问题时开启，会把日志同步输出到控制台）", "SystemDebugMode", false));
+        ops.add(directCheck("调试模式（重启生效）", "SystemDebugMode", false));
 
         Ui.Card live = addCard(page, "实时日志");
         ComboBox<String> level = Ui.combo(new String[]{"全部级别", "警告及错误", "仅错误"}, 0);
@@ -1985,7 +2067,7 @@ public class PageSetup implements Page {
                         sizeBar("游戏目录", game, game + cache + logs),
                         sizeBar("启动器缓存", cache, game + cache + logs),
                         sizeBar("日志文件", logs, game + cache + logs));
-                note.setText(Lang.t("仅统计磁盘占用；清理操作只作用于下方勾选的可再生缓存。"));
+                note.setText(Lang.t("只统计占用 / 清理只动下面勾的可再生缓存～"));
                 totalLabel.setText(Lang.t("可清理合计") + " " + bytes(cache + temp + logs));
                 list.getChildren().setAll(
                         cacheRow("启动器下载缓存", cacheCheck, cache),
@@ -1996,8 +2078,7 @@ public class PageSetup implements Page {
         refresh[0].run();
 
         Ui.Card ops = addCard(page, "操作");
-        Label desc = Ui.label("只清理可重新生成或重新下载的内容；不会删除你的配置、背景与音乐、皮肤、"
-                + "翻译文件或游戏数据。", 12, Theme.gray2);
+        Label desc = Ui.label("只清理可重建内容，配置与游戏数据保留。", 12, Theme.gray2);
         desc.setWrapText(true);
         ops.add(desc);
         FlowPane actions = new FlowPane(10, 10);
@@ -2308,8 +2389,7 @@ public class PageSetup implements Page {
             applyEnabled.run();
         });
         applyEnabled.run();
-        Label socksHint = Ui.label("提示：SOCKS5 只对游戏进程生效，启动器自身的下载 / 搜索走的是 HTTP 代理通道"
-                + "（Clash、v2rayN 的混合端口都同时支持 HTTP，填那个端口即可）。", 12, Theme.gray3);
+        Label socksHint = Ui.label("SOCKS5 只管游戏 / 启动器走 HTTP 代理端口～", 12, Theme.gray3);
         socksHint.setWrapText(true);
         proxy.add(socksHint);
         FlowPane actions = new FlowPane(10, 10);
@@ -2328,8 +2408,25 @@ public class PageSetup implements Page {
     private void buildUpdateCard(VBox page) {
         Ui.Card update = addCard(page, "TCL 检查更新");
         update.add(directCheck("进入下载页时自动检查启动器更新", "CheckUpdateOnStartup", true));
+        ComboBox<String> channelCombo = Ui.combo(UpdateChannel.names(), UpdateChannel.current());
+        channelCombo.setPrefWidth(220);
+        channelCombo.setMaxWidth(Double.MAX_VALUE);
+        channelCombo.setOnAction(e -> {
+            int i = channelCombo.getSelectionModel().getSelectedIndex();
+            if (i < 0 || i == UpdateChannel.current()) return;
+            if (i == UpdateChannel.STABLE) {
+                UpdateChannel.set(UpdateChannel.STABLE);
+                return;
+            }
+            Dialogs.confirm(win, "切换到测试版？",
+                    "确定切换到测试版？测试版可能不稳定。",
+                    () -> UpdateChannel.set(UpdateChannel.BETA), true,
+                    () -> channelCombo.getSelectionModel().select(UpdateChannel.current()));
+        });
+        update.add(Ui.settingRow("更新频道", channelCombo));
+        update.add(Ui.hint("正式版稳 / 测试版快 但可能有 Bug～", 0));
         update.add(directCheck("进入下载页时静默检查中文引擎更新", "AutoCheckZhEngine", true));
-        update.add(Ui.hint("中文引擎在后台检查，不显示检查过程；发现新版本时才弹出更新窗口。", 0));
+        update.add(Ui.hint("中文引擎后台检查，发现新版本才弹窗。", 0));
         String[] updateNames = {"自动测速选最快（默认）", "官方源", "gh-proxy.com", "gh-proxy.org",
                 "ghfast.top", "ghproxy.net", "ghproxy.imciel.com", "自定义镜像"};
         int[] updateModes = {1, 0, 2, 3, 4, 5, 6, 7};
@@ -2356,7 +2453,7 @@ public class PageSetup implements Page {
             data.set("SystemUpdateMirrorMode", chosenMode);
             updateUrl.setDisable(chosenMode != 7);
         });
-        update.add(Ui.hint("默认自动测速选最快节点；只影响版本号与更新日志的读取；点「前往下载」统一跳官网，由用户自己选节点下载。", 0));
+        update.add(Ui.hint("默认测速选最快节点，仅影响版本与日志读取。", 0));
     }
 
     private void buildEngineCard(VBox page) {
@@ -2415,21 +2512,20 @@ public class PageSetup implements Page {
                     data.save();
                 });
         mirrorUrl.setDisable(data.getInt("SystemMirrorMode", 1) != 2);
-        Label mirrorHint = Ui.label("默认使用内置镜像，失败自动回退官方；选择自动测速时才在官方与内置镜像之间测速择优。影响 Modrinth / CurseForge 的接口、图标与文件下载。"
-                + "内置镜像为第三方公益服务，也可以填自己的反代地址。", 12, Theme.gray3);
+        Label mirrorHint = Ui.label("默认内置镜像 挂了回官方 / 也能填自己的反代～", 12, Theme.gray3);
         mirrorHint.setWrapText(true);
         mirror.add(mirrorHint);
     }
 
     private void buildSpeedCard(VBox page) {
         Ui.Card speed = addCard(page, "下载源测速");
-        Label speedNote = Ui.label("测速结果只代表当前网络到该源的连通质量，不影响已下载的内容。", 12, Theme.gray3);
+        Label speedNote = Ui.label("测速仅反映当前网络连通质量。", 12, Theme.gray3);
         speedNote.setWrapText(true);
         speed.add(speedNote);
         TextField customRoot = textRow(speed, "自定义源", "留空用内置源", data.get("SystemBmclRoot", ""),
                 s -> data.set("SystemBmclRoot", s == null ? "" : s.trim()));
-        Label customHint = Ui.label("填自建或内网的 BMCLAPI 兼容镜像根（如 http://192.168.1.10:8080），"
-                + "填了会一起测速；下载时「镜像优先」会自动走它。留空则只测官方源与内置 BMCLAPI。", 12, Theme.gray3);
+        Label customHint = Ui.label("填自建 / 内网 BMCLAPI 镜像根（如 http://192.168.1.10:8080），"
+                + "填了就测速优先用 / 留空只测官方和内置～", 12, Theme.gray3);
         customHint.setWrapText(true);
         speed.add(customHint);
         String[] sources = {"官方源 (piston-meta.mojang.com)", "BMCLAPI (bmclapi2.bangbang93.com)", "自定义源"};
@@ -2600,7 +2696,7 @@ public class PageSetup implements Page {
     private void buildMore(VBox page) {
         header(page, "更多", "社区与启动器维护。");
         Ui.Card backup = addCard(page, "数据备份");
-        Label backupText = Ui.label("导出启动器配置、实例记录、插件、皮肤和预设；换电脑或重装前先做一份备份。"
+        Label backupText = Ui.label("导出配置、实例记录、插件、皮肤和预设。"
                 + "导入备份会自动解压并重启，旧数据保留为 .tcl.pre-import-*。", 12.5, Theme.gray2);
         backupText.setWrapText(true);
         backup.add(backupText);

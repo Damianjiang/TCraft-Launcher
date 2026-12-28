@@ -4,6 +4,7 @@ import java.io.BufferedWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
@@ -15,6 +16,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Predicate;
 
 // 异步日志 调用线程入队 守护线程写盘
 public final class Log {
@@ -23,6 +25,15 @@ public final class Log {
     private static final long MAX_FILE_BYTES = 2L * 1024 * 1024;
     private static final int KEEP_ROTATIONS = 4;
     private static final long EXPORT_LIMIT = 32L * 1024 * 1024;
+    // mainWriter/errorWriter rotate at MAX_FILE_BYTES with KEEP_ROTATIONS archives:
+    // launcher.log group <= 10 MB, errors.log group <= 10 MB, launch/crash <= ~3 MB.
+    // Timestamped export copies have no rotation, so cap them by count AND total bytes.
+    private static final int KEEP_STARTUP_REPORTS = 5;
+    private static final long MAX_STARTUP_REPORT_BYTES = 4L * 1024 * 1024;
+    private static final int KEEP_FEEDBACK_REPORTS = 8;
+    private static final long MAX_FEEDBACK_REPORT_BYTES = 8L * 1024 * 1024;
+    private static final int KEEP_INSTALLER_LOGS = 8;
+    private static final long MAX_INSTALLER_LOG_BYTES = 16L * 1024 * 1024;
 
     private static final Object LOCK = new Object();
     private static final ArrayBlockingQueue<String[]> QUEUE = new ArrayBlockingQueue<>(QUEUE_CAPACITY);
@@ -69,7 +80,11 @@ public final class Log {
         try {
             // launch.log 超 1MB 归档
             rotateIfBig(Resources.logDir().resolve("launch.log"), 1024 * 1024, "launch");
-            compactLegacyLogs();
+            // One-off legacy cleanup: reading and rewriting the whole 2 MB log before the
+            // first frame made every start slower as the log grew. New sessions never add
+            // duplicate environment blocks, so a marker makes this a single event.
+            compactLegacyLogsOnce();
+            // Report pruning runs on the idle startup timeline, not on the FX thread here.
         } catch (Throwable ignored) {
         }
         String header = "===== 启动 " + LocalDateTime.now().withNano(0) + " =====";
@@ -82,6 +97,23 @@ public final class Log {
         } catch (Throwable ignored) {
         }
         info(header);
+    }
+
+    private static void compactLegacyLogsOnce() {
+        try {
+            Path marker = Resources.logDir().resolve(".log-compacted");
+            if (Files.isRegularFile(marker)) return;
+            long started = Boolean.getBoolean("tcl.time") ? System.nanoTime() : 0;
+            compactLegacyLogs();
+            try {
+                Files.writeString(marker, "1", StandardCharsets.UTF_8);
+            } catch (Throwable ignored) {
+            }
+            if (started != 0) {
+                info("startup phase: log compaction " + (System.nanoTime() - started) / 1_000_000 + " ms");
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     // 清理旧版本写进日志的重复环境块
@@ -202,7 +234,8 @@ public final class Log {
             String n = p.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
             return n.startsWith("launcher") || n.startsWith("errors")
                     || n.startsWith("launch") || n.startsWith("bootstrap")
-                    || n.equals("crash.txt") || n.startsWith("crash.");
+                    || n.equals("crash.txt") || n.startsWith("crash.")
+                    || n.startsWith("tcraft-");
         })) {
             for (Path p : ds) {
                 try {
@@ -215,7 +248,74 @@ public final class Log {
             }
         } catch (Throwable ignored) {
         }
+        // Reports live in a separate feedback/ folder; keep the most recent ones recoverable
+        count += pruneReports();
         return count;
+    }
+
+    public static int pruneOldFiles(Path dir, Predicate<String> match, int keep, long maxBytes) {
+        if (dir == null || keep < 0) return 0;
+        int removed = 0;
+        try {
+            if (!Files.isDirectory(dir)) return 0;
+            List<Path> files = new ArrayList<>();
+            try (DirectoryStream<Path> ds = Files.newDirectoryStream(dir)) {
+                for (Path p : ds) {
+                    String name = p.getFileName().toString();
+                    if (match != null && !match.test(name)) continue;
+                    if (Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) files.add(p);
+                }
+            }
+            // Newest first; name as a deterministic tie-break when timestamps are equal
+            files.sort(Comparator.comparingLong(Log::modifiedMillis).reversed()
+                    .thenComparing(p -> p.getFileName().toString()));
+            long bytes = 0;
+            for (int i = 0; i < files.size(); i++) {
+                Path p = files.get(i);
+                long size;
+                try {
+                    size = Files.size(p);
+                } catch (Throwable ignored) {
+                    size = 0;
+                }
+                if (i >= keep || bytes + size > maxBytes) {
+                    try {
+                        if (Files.deleteIfExists(p)) removed++;
+                    } catch (Throwable ignored) {
+                    }
+                } else {
+                    bytes += size;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return removed;
+    }
+
+    private static long modifiedMillis(Path p) {
+        try {
+            return Files.getLastModifiedTime(p, LinkOption.NOFOLLOW_LINKS).toMillis();
+        } catch (Throwable ignored) {
+            return 0L;
+        }
+    }
+
+    public static int pruneReports() {
+        int removed = pruneOldFiles(Resources.logDir(),
+                n -> n.startsWith("TCraft-启动失败-") && n.endsWith(".log"),
+                KEEP_STARTUP_REPORTS, MAX_STARTUP_REPORT_BYTES);
+        Path feedback = Resources.home().resolve("feedback");
+        removed += pruneOldFiles(feedback,
+                n -> n.startsWith("TCraft-错误报告-") && n.endsWith(".log"),
+                KEEP_FEEDBACK_REPORTS, MAX_FEEDBACK_REPORT_BYTES);
+        return removed;
+    }
+
+    public static int pruneInstallerLogs(Path dir) {
+        return pruneOldFiles(dir, name -> {
+            String n = name.toLowerCase(java.util.Locale.ROOT);
+            return n.endsWith(".log") && n.indexOf('-') > 0 && !n.startsWith("tcraft");
+        }, KEEP_INSTALLER_LOGS, MAX_INSTALLER_LOG_BYTES);
     }
 
     public static void flushNow() {
@@ -425,6 +525,8 @@ public final class Log {
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(Resources.logDir())) {
             for (Path p : ds) {
                 String n = p.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+                // Exported reports already embed the full log; reading them back would nest dumps
+                if (n.startsWith("tcraft-")) continue;
                 if (Files.isRegularFile(p) && (n.endsWith(".log") || n.endsWith(".txt"))) files.add(p);
             }
         } catch (Throwable ignored) {

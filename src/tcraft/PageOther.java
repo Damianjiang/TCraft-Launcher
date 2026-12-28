@@ -76,6 +76,7 @@ public class PageOther implements Page {
             panel.getChildren().add(item);
         }
         panel.getChildren().add(nav("Minecraft 新闻", "newspaper", "news"));
+        panel.getChildren().add(nav("任务管理", "layout-list", "tasks"));
         if (!data.getBool("UiHiddenPageSetup", false)) {
             Ui.ListItem setup = new Ui.ListItem(Theme.icon("settings", 17, Theme.text), "设置", null, 34);
             VBox.setMargin(setup, new Insets(8, 0, 0, 0));
@@ -164,6 +165,7 @@ public class PageOther implements Page {
                 if (ZhEngine.chineseUi()) buildEngine(page);
                 else buildTools(page);
             }
+            case "tasks" -> TaskSection.build(win, page);
             case "plugins" -> PluginsPage.build(win, page);
             default -> {
                 if (data.otherSection != null && data.otherSection.startsWith("plugin:")) {
@@ -214,7 +216,7 @@ public class PageOther implements Page {
         page.getChildren().add(legalLinks);
 
         Ui.Card about = Ui.card("关于");
-        about.add(paragraph("TCraft Launcher 是用 JavaFX 写的开源 Minecraft 启动器，支持微软正版登录、EasyTier 联机，以及游戏、Mod、整合包与资源包的下载管理。"));
+        about.add(paragraph("开源 Minecraft 启动器（JavaFX），支持正版登录与联机。"));
         about.add(actionRow("加入 QQ 群", Ui.BTN_HIGHLIGHT, "群号 1131373915 · 获取更新、反馈问题", COMMUNITY_URL));
         Label buildType = Ui.label("当前构建：完整版（已内置微软正版登录）", 12.5, Theme.gray2);
         buildType.setWrapText(true);
@@ -548,7 +550,7 @@ public class PageOther implements Page {
                         engineCount.setText(Lang.tf("%d 个词条 · %d 个项目", terms, projects)));
             });
         }
-        HBox actions = new HBox(12);
+        var actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_LEFT);
         actions.getChildren().add(Ui.button(installed ? "检查更新" : "下载引擎", Ui.BTN_HIGHLIGHT,
                 () -> ZhEngineInstaller.check(win, true, () -> win.refreshRight(false))));
@@ -571,18 +573,14 @@ public class PageOther implements Page {
         page.getChildren().add(status);
 
         Ui.Card how = Ui.card("工作方式");
-        how.add(paragraph("中文查询先在本地分词，再转换成英文检索词，随后请求 Modrinth 与 CurseForge。"
-                + "已收录的项目会直接定位并优先展示，结果中的中文名也来自本地词库。"));
-        how.add(paragraph("引擎只在简体和繁体中文界面启用；英文或其他语言界面不会加载，也不会弹窗。"
-                + "词库只保存在启动器目录，不写入游戏目录。"));
+        how.add(paragraph("中文查询先本地分词转英文，再搜索 Modrinth / CurseForge。"));
+        how.add(paragraph("引擎仅在简 / 繁中文界面启用，词库不写入游戏目录。"));
         VBox.setMargin(how, new Insets(0, 0, 16, 0));
         page.getChildren().add(how);
 
         Ui.Card update = Ui.card("独立更新");
-        update.add(paragraph("词库与启动器分开更新，不占安装包体积。新增词条后只需更新 engine 目录并提升版本号，"
-                + "启动器会在「检查更新」时拉取新版本。"));
-        update.add(paragraph("开启「进入下载页时静默检查中文引擎更新」后，进入下载页会在后台检查；"
-                + "检查过程不显示提示，发现新版本才会弹出更新窗口。该开关位于 设置 → 网络 → TCL 检查更新。"));
+        update.add(paragraph("词库独立更新，不占安装包体积。"));
+        update.add(paragraph("进入下载页时后台检查，发现新版本才弹窗。"));
         page.getChildren().add(update);
     }
 
@@ -613,21 +611,26 @@ public class PageOther implements Page {
         flow.getChildren().addAll(
                 freeMemory,
                 Ui.button("清理垃圾", Ui.BTN_NORMAL, () -> Dialogs.confirm(win,
-                        "清理垃圾", "将删除游戏目录与实例目录下的崩溃报告和日志文件。\n"
-                                + "此操作不可撤销，是否继续？", this::cleanJunk, true)),
+                        "清理垃圾", "将删除崩溃报告与日志，不可撤销。继续？", this::cleanJunk, true)),
                 Ui.button("自定义下载", Ui.BTN_NORMAL, this::customDownload),
-                Ui.button("今日人品", Ui.BTN_NORMAL, this::showLuck));
+                Ui.button("今日人品", Ui.BTN_NORMAL, this::showLuck),
+                dontClickButton());
         flow.getChildren().addAll(Plugins.get().toolButtons());
         utilCard.add(flow);
         page.getChildren().add(utilCard);
+    }
+
+    private StackPane dontClickButton() {
+        StackPane btn = Ui.button("千万别点", Ui.BTN_RED, () -> DontClick.show(win));
+        Ui.tooltip(btn, "请不要点这个按钮");
+        return btn;
     }
 
     // Deep memory clean: page out working sets, clear the file cache and standby list
     private void freeMemory() {
         if (Shell.windows() && !Memory.isAdmin()) {
             Dialogs.confirm(win, "清理内存",
-                    "深度清理会清空待机内存与系统文件缓存，需要管理员权限，继续会弹出系统授权窗口。\n"
-                            + "此操作对机械硬盘用户不友好，是否继续？",
+                    "深度清理要管理员权限 / 机械硬盘别用～\n继续？",
                     () -> runMemoryClean(true), false);
             return;
         }
@@ -712,7 +715,7 @@ public class PageOther implements Page {
             startCustomDownload(link, folder);
         };
 
-        HBox actions = new HBox(12);
+        var actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.getChildren().addAll(
                 Ui.button("确定", Ui.BTN_HIGHLIGHT, submit),

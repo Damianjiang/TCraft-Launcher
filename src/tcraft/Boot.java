@@ -15,8 +15,6 @@ public final class Boot {
     static final long STARTED_AT = System.nanoTime();
     private static FileChannel instanceLockChannel;
     private static FileLock instanceLock;
-    // True when the file lock could not be opened; single-instance protection is degraded in that case
-    private static volatile boolean lockDegraded;
 
     private Boot() {
     }
@@ -123,7 +121,7 @@ public final class Boot {
             }
             if (!hasFx()) {
                 fail(Lang.t("找不到 JavaFX 运行时。\n\n")
-                        + Lang.t("首次启动需要联网下载约 10MB 的 JavaFX 运行库。\n")
+                        + Lang.t("首次启动要联网下 ~10MB JavaFX～\n")
                         + Lang.t("请检查网络后重试，或删除 ")
                         + Resources.home().resolve("dependencies") + Lang.t(" 再运行。"), null);
                 return;
@@ -149,7 +147,7 @@ public final class Boot {
         }
         if (!hasFx()) {
             fail(Lang.t("找不到 JavaFX 运行时。\n\n")
-                    + Lang.t("首次启动需要联网下载约 10MB 的 JavaFX 运行库。\n")
+                    + Lang.t("首次启动要联网下 ~10MB JavaFX～\n")
                     + Lang.t("请检查网络后重试，或删除 ")
                     + Resources.home().resolve("dependencies") + Lang.t(" 再运行。"), null);
             return;
@@ -234,8 +232,7 @@ public final class Boot {
                 ch = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
                         java.nio.file.LinkOption.NOFOLLOW_LINKS);
             } catch (Exception e) {
-                // Directory is not writable: do not block startup, but record that the lock is inactive
-                lockDegraded = true;
+                // Directory is not writable: do not block startup (single-instance protection is inactive)
                 System.err.println("[TCL] 实例锁文件不可用，单实例保护未生效，存在并发写入风险：" + e);
                 try {
                     Log.error("实例锁文件不可用，单实例保护未生效：" + Log.describe(e));
@@ -448,9 +445,7 @@ public final class Boot {
     }
 
     private static void dataImportFail() {
-        String text = "启动器数据导入失败。\n\n"
-                + "旧数据没有被删除，已尽量快照到 .tcl.pre-import-*。\n"
-                + "请检查磁盘权限和剩余空间后重试。";
+        String text = "导入失败～ 旧数据已快照 查下磁盘权限和空间";
         System.err.println("[TCL] " + text);
         if (!showDialog("TCraft Launcher", text, Lang.t("确定"), null)) {
             try {
@@ -539,7 +534,7 @@ public final class Boot {
     private static void fail(String text, Throwable t) {
         Path crash = t == null ? null : writeCrash(t);
         String full = text + (crash == null ? "" : Lang.t("\n\n详细堆栈已写入：\n") + crash)
-                + Lang.t("\n\n请不要发送截图，点「导出错误报告」保存日志，再把文件发到 TCL 交流群（1131373915）。");
+                + Lang.t("\n\n勿发截图，导出错误报告后发到 TCL 群（1131373915）。");
         System.err.println(full);
         try {
             Log.error(full);
@@ -554,6 +549,7 @@ public final class Boot {
 
     private static void exportReport(String text, Throwable t) {
         try {
+            Log.pruneReports();
             Path dir = Resources.home().resolve("feedback");
             Files.createDirectories(dir);
             String stamp = java.time.LocalDateTime.now()

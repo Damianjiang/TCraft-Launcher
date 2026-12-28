@@ -1,10 +1,13 @@
 package tcraft;
 
+import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
@@ -31,7 +34,7 @@ public final class Dialogs {
     public static void confirm(MainWindow win, String title, String message, Runnable onOk,
                                boolean warn, Runnable onCancel) {
         VBox card = textCard(title, message, warn);
-        HBox actions = new HBox(12);
+        FlowPane actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         Runnable ok = onCancel == null
                 ? () -> {
@@ -61,17 +64,21 @@ public final class Dialogs {
         VBox card = new VBox(0);
         card.setPadding(new Insets(22, 22, 23, 22));
         card.setPrefWidth(400);
-        card.setMinWidth(400);
+        card.setMinWidth(0);
         card.setBackground(Ui.fill(Theme.dialogBg, 7));
         card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
         Label t = Ui.semi(title, 23, warn ? Theme.red : Theme.accentText());
         t.setPadding(new Insets(0, 70, 9, 7));
         t.setWrapText(true);
+        t.setMinWidth(0);
+        t.setMaxWidth(Double.MAX_VALUE);
+        t.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
         Region line = Ui.line(warn ? Theme.red : Theme.accentText(), 2);
         line.setMaxWidth(Double.MAX_VALUE);
         Label body = Ui.label(message, 15, Theme.text);
         body.setWrapText(true);
-        body.setMaxWidth(360);
+        body.setMaxWidth(Double.MAX_VALUE);
+        body.setMinWidth(0);
         body.setPadding(new Insets(0, 15, 0, 7));
         VBox.setMargin(body, new Insets(13, 0, 17, 0));
         card.getChildren().addAll(t, line, body);
@@ -93,7 +100,7 @@ public final class Dialogs {
     private static void message(MainWindow win, String title, String message,
                                 boolean warn, String okText, boolean dismissable) {
         VBox card = textCard(title, message, warn);
-        HBox actions = new HBox(12);
+        FlowPane actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.getChildren().add(Ui.button(okText == null || okText.isEmpty() ? "确定" : okText,
                 warn ? Ui.BTN_RED : Ui.BTN_HIGHLIGHT, win::closeModal));
@@ -113,10 +120,11 @@ public final class Dialogs {
         body.setPadding(new Insets(15, 7, 10, 7));
         Label text = Ui.label(message, 13.5, Theme.text);
         text.setWrapText(true);
-        text.setMaxWidth(360);
+        text.setMaxWidth(Double.MAX_VALUE);
+        text.setMinWidth(0);
         body.getChildren().add(text);
         card.getChildren().add(body);
-        HBox actions = new HBox(12);
+        FlowPane actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.setPadding(new Insets(6, 7, 0, 7));
         StackPane settings = Ui.button("前往设置", Ui.BTN_THEME, () -> {
@@ -138,11 +146,15 @@ public final class Dialogs {
         card.setPadding(new Insets(22, 22, 23, 22));
         boolean en = Lang.mode == 1;
         card.setPrefWidth(en ? 460 : 430);
-        card.setMinWidth(en ? 440 : 400);
+        card.setMinWidth(0);
         card.setBackground(Ui.fill(Theme.dialogBg, 7));
         card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
         Label t = Ui.semi(title, 23, Theme.accentText());
         t.setPadding(new Insets(0, 70, 9, 7));
+        t.setWrapText(true);
+        t.setMinWidth(0);
+        t.setMaxWidth(Double.MAX_VALUE);
+        t.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
         Region line = Ui.line(Theme.accentDark, 2);
         line.setMaxWidth(Double.MAX_VALUE);
         TextField field = new TextField(defaultValue == null ? "" : defaultValue);
@@ -159,7 +171,7 @@ public final class Dialogs {
             win.closeModal();
             onOk.accept(value == null || value.trim().isEmpty() ? null : value.trim());
         };
-        HBox actions = new HBox(12);
+        FlowPane actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.getChildren().addAll(
                 Ui.button("确定", Ui.BTN_HIGHLIGHT, submit),
@@ -178,11 +190,15 @@ public final class Dialogs {
         card.setPadding(new Insets(22, 22, 18, 22));
         boolean en = Lang.mode == 1;
         card.setPrefWidth(en ? 480 : 410);
-        card.setMinWidth(en ? 460 : 400);
+        card.setMinWidth(0);
         card.setBackground(Ui.fill(Theme.dialogBg, 7));
         card.setEffect(Theme.shadow(20, 4, 0.8, Theme.text));
         Label t = Ui.semi(title, 23, Theme.accentText());
         t.setPadding(new Insets(0, 70, 9, 7));
+        t.setWrapText(true);
+        t.setMinWidth(0);
+        t.setMaxWidth(Double.MAX_VALUE);
+        t.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
         Region line = Ui.line(Theme.accentDark, 2);
         line.setMaxWidth(Double.MAX_VALUE);
         card.getChildren().addAll(t, line);
@@ -213,7 +229,7 @@ public final class Dialogs {
             rows.getChildren().add(row);
         }
         card.getChildren().add(rows);
-        HBox actions = new HBox(12);
+        FlowPane actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.setPadding(new Insets(6, 7, 0, 7));
         actions.getChildren().add(Ui.button("取消", Ui.BTN_NORMAL, win::closeModal));
@@ -271,7 +287,7 @@ public final class Dialogs {
             loginBtn.setDisable(!ok);
             error.setText(ok ? "" : Lang.t("必填项"));
         });
-        HBox actions = new HBox(12);
+        FlowPane actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.getChildren().addAll(error, Ui.spacer(), loginBtn, Ui.button("取消", Ui.BTN_NORMAL, win::closeModal));
         form.getChildren().addAll(nameRow, purchase, actions);
@@ -301,7 +317,7 @@ public final class Dialogs {
             rows.getChildren().add(rb);
         }
         card.getChildren().add(rows);
-        HBox actions = new HBox(12);
+        FlowPane actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.setPadding(new Insets(6, 7, 0, 7));
         StackPane ok = Ui.button(btn1, isWarn ? Ui.BTN_RED : Ui.BTN_HIGHLIGHT, () -> {
@@ -331,9 +347,9 @@ public final class Dialogs {
             VBox card = msgCard("登录微软账号");
             VBox form = new VBox(10);
             form.setPadding(new Insets(15, 7, 0, 7));
-            form.getChildren().add(Ui.hint(Lang.t("这个版本没有内置微软登录凭据，开源版不含正版登录。")
-                    + Lang.t("要用正版登录，请自行构建完整版并注入自己的 client id，构建说明见 README。"), 0));
-            HBox actions = new HBox(12);
+            form.getChildren().add(Ui.hint(
+                    "此版本不含微软登录凭据，正版登录需自行构建并注入 client id（见 README）", 0));
+            FlowPane actions = Ui.buttonRow(12);
             actions.setAlignment(Pos.CENTER_RIGHT);
             actions.getChildren().add(Ui.button("知道了", Ui.BTN_NORMAL, win::closeModal));
             form.getChildren().add(actions);
@@ -386,7 +402,7 @@ public final class Dialogs {
         open.setDisable(true);
         StackPane retry = Ui.button("重新获取", Ui.BTN_NORMAL, null);
         retry.setDisable(true);
-        HBox actions = new HBox(12);
+        FlowPane actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.getChildren().addAll(
                 Ui.button("取消", Ui.BTN_NORMAL, win::closeModal), retry, open);
@@ -499,7 +515,7 @@ public final class Dialogs {
         final Data d = Data.get();
         VBox form = new VBox(8);
         form.setPadding(new Insets(15, 7, 0, 7));
-        form.getChildren().add(Ui.hint("皮肤站 API 地址，一般以 /api/yggdrasil 结尾（如 LittleSkin）。", 0));
+        form.getChildren().add(Ui.hint("皮肤站 API 地址，常以 /api/yggdrasil 结尾。", 0));
         TextField server = Ui.field("认证服务器，例如 https://littleskin.cn/api/yggdrasil");
         server.setText(presetServer == null || presetServer.isBlank()
                 ? "https://littleskin.cn/api/yggdrasil" : presetServer);
@@ -643,7 +659,7 @@ public final class Dialogs {
                 email.requestFocus();
             }
         }));
-        HBox actions = new HBox(8);
+        FlowPane actions = Ui.buttonRow(8);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.getChildren().addAll(Ui.button("取消", Ui.BTN_NORMAL, win::closeModal), login);
         form.getChildren().addAll(serverRow, email, password, actions);
@@ -678,7 +694,7 @@ public final class Dialogs {
                 win.closeModal();
                 latch.countDown();
             });
-            HBox actions = new HBox(cancel);
+            FlowPane actions = Ui.buttonRow(10, cancel);
             actions.setAlignment(Pos.CENTER_RIGHT);
             box.getChildren().add(actions);
             card.getChildren().add(box);
@@ -796,7 +812,7 @@ public final class Dialogs {
             worker.start();
         });
         lRef[0] = login;
-        HBox actions = new HBox(8);
+        FlowPane actions = Ui.buttonRow(8);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.getChildren().addAll(Ui.button("取消", Ui.BTN_NORMAL, win::closeModal), login);
         form.getChildren().addAll(code, email, password, linkRow, actions);
@@ -838,9 +854,10 @@ public final class Dialogs {
         boolean readonly = account.online;
         VBox card = msgCard(Lang.t(readonly ? "查看皮肤" : "编辑皮肤") + " - " + account.name);
         card.setPrefWidth(580);
-        card.setMinWidth(580);
+        card.setMinWidth(0);
         VBox body = new VBox(10);
         body.setPadding(new Insets(15, 7, 0, 7));
+        body.setMinWidth(0);
 
         final int[] type = {0};
         final String[] skinRes = {account.skin == null ? "" : account.skin};
@@ -860,22 +877,46 @@ public final class Dialogs {
         previewBack.setMaxSize(216, 240);
         previewBack.setBackground(Ui.fill(Theme.brush7, 5));
         previewBack.setPadding(new Insets(0, 0, 0, 0));
+        StackPane zoomLayer = new StackPane();
+        zoomLayer.setPickOnBounds(false);
+        zoomLayer.setPadding(new Insets(6));
+        HBox zoomBar = new HBox(6);
+        zoomBar.setAlignment(Pos.CENTER_LEFT);
+        zoomBar.setPickOnBounds(false);
+        zoomBar.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        StackPane.setAlignment(zoomBar, Pos.BOTTOM_LEFT);
+        zoomBar.getChildren().addAll(
+                Ui.iconButton("plus", 26, 14, "放大", () -> viewer.zoomBy(0.2)),
+                Ui.iconButton("minus", 26, 14, "缩小", () -> viewer.zoomBy(-0.2)));
+        final StackPane[] rotateBtns = new StackPane[2];
+        rotateBtns[0] = Ui.iconButton("pause", 26, 14, "暂停动画", () -> {
+            viewer.setAutoRunning(false);
+            rotateBtns[0].setVisible(false);
+            rotateBtns[0].setManaged(false);
+            rotateBtns[1].setVisible(true);
+            rotateBtns[1].setManaged(true);
+        });
+        rotateBtns[1] = Ui.iconButton("play", 26, 14, "播放动画", () -> {
+            viewer.setAutoRunning(true);
+            rotateBtns[1].setVisible(false);
+            rotateBtns[1].setManaged(false);
+            rotateBtns[0].setVisible(true);
+            rotateBtns[0].setManaged(true);
+        });
+        rotateBtns[1].setVisible(false);
+        rotateBtns[1].setManaged(false);
+        StackPane rotateHost = new StackPane(rotateBtns[0], rotateBtns[1]);
+        rotateHost.setPickOnBounds(false);
+        rotateHost.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        StackPane.setAlignment(rotateHost, Pos.BOTTOM_RIGHT);
+        zoomLayer.getChildren().addAll(zoomBar, rotateHost);
+        previewBack.getChildren().add(zoomLayer);
 
-        TextField nameField = Ui.field(readonly ? "玩家名" : "玩家名 / 角色名");
-        TextField apiField = Ui.field("皮肤站地址，例如 https://littleskin.cn/csl");
-        hide(apiField);
         Runnable dismiss = () -> {
             ticket[0]++;
             viewer.dispose();
             win.closeModal();
         };
-        StackPane fetchBtn = Ui.button("获取皮肤", Ui.BTN_THEME, () -> fetchSource(win, type, nameField, apiField,
-                skinRes, ticket, viewer, account));
-        VBox inputArea = new VBox(6);
-        inputArea.setPadding(new Insets(8, 10, 10, 10));
-        inputArea.setBackground(Ui.fill(Theme.fieldBg, 4));
-        inputArea.getChildren().addAll(nameField, apiField, fetchBtn);
-        hide(inputArea);
 
         Node[] srcIcon = {
                 headPreview(defaultGender(account.uuid)), headPreview("Steve"), headPreview("Alex"),
@@ -888,66 +929,103 @@ public final class Dialogs {
                 "输入 LittleSkin 上的角色名，直接拉取该角色皮肤", "填写 Blessing Skin 等站点的 CSL 地址与角色名"};
         Ui.ListItem[] items = new Ui.ListItem[srcTitle.length];
         VBox list = new VBox(0);
-        list.setMinWidth(300);
+        list.setMinWidth(0);
+        list.setMaxWidth(Double.MAX_VALUE);
         for (int i = 0; i < items.length; i++) {
             final int t = i;
             items[i] = new Ui.ListItem(srcIcon[t], srcTitle[t], srcInfo[t], 36);
             items[i].setOnMouseClicked(e ->
-                    selectSource(t, type, items, inputArea, nameField, apiField, skinRes, viewer, account, readonly, win.stage));
+                    selectSource(win, t, type, items, srcTitle, srcInfo, skinRes, ticket, viewer, account, readonly));
             list.getChildren().add(items[i]);
         }
+        ScrollPane srcScroll = Ui.scroll(list);
+        srcScroll.setPrefViewportHeight(252);
+        srcScroll.setMinHeight(0);
+        srcScroll.setMaxHeight(Double.MAX_VALUE);
+        VBox.setVgrow(srcScroll, Priority.ALWAYS);
         VBox right = new VBox(8);
-        right.setMinWidth(300);
-        right.getChildren().addAll(list, inputArea);
+        right.setMinWidth(0);
+        right.setMaxWidth(Double.MAX_VALUE);
+        right.getChildren().add(srcScroll);
 
-        HBox main = new HBox(12);
-        main.setAlignment(Pos.TOP_LEFT);
-        main.getChildren().addAll(previewBack, right);
+        HBox side = new HBox(12);
+        side.setAlignment(Pos.TOP_LEFT);
+        side.setMinWidth(0);
+        side.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(right, Priority.ALWAYS);
+        side.getChildren().addAll(previewBack, right);
+        VBox stacked = new VBox(12);
+        stacked.setMinWidth(0);
+        stacked.setMaxWidth(Double.MAX_VALUE);
+        VBox.setVgrow(right, Priority.ALWAYS);
+        StackPane mainHost = new StackPane();
+        mainHost.setMinWidth(0);
+        mainHost.setMaxWidth(Double.MAX_VALUE);
+        VBox.setVgrow(mainHost, Priority.ALWAYS);
 
         Label hint = Ui.label(readonly
-                ? "拖动模型可旋转查看；此窗口只做预览，不会修改皮肤。"
+                ? "拖着转～ 这里只预览 不改皮肤"
                 : "拖动模型可旋转查看，选好来源后点「确定」生效。", 13, Theme.gray2);
-        HBox actions = new HBox(10);
-        actions.setAlignment(Pos.CENTER_RIGHT);
+        hint.setWrapText(true);
+        hint.setMinWidth(0);
+        hint.setMaxWidth(Double.MAX_VALUE);
+        FlowPane bottom = new FlowPane(12, 8);
+        bottom.setAlignment(Pos.CENTER_RIGHT);
+        bottom.setMinWidth(0);
+        bottom.setMaxWidth(Double.MAX_VALUE);
+        hint.prefWidthProperty().bind(Bindings.createDoubleBinding(
+                () -> Math.max(140, Math.min(360, bottom.getWidth() * 0.55)), bottom.widthProperty()));
+        bottom.getChildren().add(hint);
         if (readonly) {
             if ("legacy".equals(account.userType)) {
-                actions.getChildren().add(Ui.button("打开平台", Ui.BTN_THEME,
+                bottom.getChildren().add(Ui.button("打开平台", Ui.BTN_THEME,
                         () -> openPlatform(win, account.server)));
             }
-            actions.getChildren().add(Ui.button("关闭", Ui.BTN_NORMAL, dismiss));
+            bottom.getChildren().add(Ui.button("关闭", Ui.BTN_NORMAL, dismiss));
         } else {
-            actions.getChildren().addAll(
-                    Ui.button("取消", Ui.BTN_NORMAL, dismiss),
-                    Ui.button("确定", Ui.BTN_HIGHLIGHT, () -> {
-                        if (skinRes[0].isEmpty()) {
-                            Errors.error("还没有可用的皮肤预览",
-                                    new IllegalStateException(Lang.t("先选择一个来源并获取成功后，再点「确定」。")),
-                                    Errors.Behavior.ALERT);
-                            return;
-                        }
-                        account.skin = skinRes[0];
-                        Data.get().save();
-                        win.refreshAccountBadge();
-                        ticket[0]++;
-                        viewer.dispose();
-                        win.closeModal();
-                        win.openPage(win.currentKey, false);
-                        win.toast("皮肤已更换", account.name + " · " + account.skin, 1);
-                    }));
+            bottom.getChildren().add(Ui.button("取消", Ui.BTN_NORMAL, dismiss));
+            bottom.getChildren().add(Ui.button("确定", Ui.BTN_HIGHLIGHT, () -> {
+                if (skinRes[0].isEmpty()) {
+                    Errors.error("还没有可用的皮肤预览",
+                            new IllegalStateException(Lang.t("先选择一个来源并获取成功后，再点「确定」。")),
+                            Errors.Behavior.ALERT);
+                    return;
+                }
+                account.skin = skinRes[0];
+                Data.get().save();
+                win.refreshAccountBadge();
+                ticket[0]++;
+                viewer.dispose();
+                win.closeModal();
+                win.openPage(win.currentKey, false);
+                win.toast("皮肤已更换", account.name + " · " + account.skin, 1);
+            }));
         }
-        HBox bottom = new HBox(12);
-        bottom.setAlignment(Pos.CENTER_LEFT);
-        HBox.setHgrow(hint, Priority.ALWAYS);
-        hint.setMaxWidth(Double.MAX_VALUE);
-        bottom.getChildren().addAll(hint, actions);
 
-        body.getChildren().addAll(main, bottom);
+        body.getChildren().addAll(mainHost, bottom);
         card.getChildren().add(body);
 
         type[0] = sourceOf(account);
         for (int i = 0; i < items.length; i++) items[i].setSelected(i == type[0]);
 
         win.showModal(card);
+        final int[] layout = {-1}; // -1 unset, 0 stacked, 1 side by side
+        win.keepModalFitted(card, () -> {
+            double[] vp = win.modalViewport();
+            int want = vp[0] >= 560 ? 1 : 0;
+            srcScroll.setPrefViewportHeight(Math.max(160, Math.min(want == 1 ? 320 : 200, vp[1] - 230)));
+            win.refitModalScroll();
+            if (want == layout[0]) return;
+            layout[0] = want;
+            boolean wide = want == 1;
+            if (wide) {
+                side.getChildren().setAll(previewBack, right);
+                mainHost.getChildren().setAll(side);
+            } else {
+                stacked.getChildren().setAll(previewBack, right);
+                mainHost.getChildren().setAll(stacked);
+            }
+        });
         // Stop the auto-rotation hook once the modal is dismissed; invalidate pending fetches
         win.setModalCloseHook(() -> {
             ticket[0]++;
@@ -955,22 +1033,118 @@ public final class Dialogs {
         });
     }
 
+    private static void skinFetchDialog(MainWindow win, int t, String[] srcTitle, String[] srcInfo,
+                                        int[] ticket, String[] skinRes, Skin3D viewer,
+                                        Data.Account account) {
+        VBox card = msgCard(srcTitle[t]);
+        card.setPrefWidth(420);
+        card.setMinWidth(0);
+        Label info = Ui.label(srcInfo[t], 12.5, Theme.gray2);
+        info.setWrapText(true);
+        info.setMinWidth(0);
+        info.setMaxWidth(Double.MAX_VALUE);
+        TextField nameField = Ui.field("玩家名 / 角色名");
+        nameField.setMaxWidth(Double.MAX_VALUE);
+        TextField apiField = Ui.field("皮肤站地址，例如 https://littleskin.cn/csl");
+        apiField.setMaxWidth(Double.MAX_VALUE);
+
+        final boolean[] busy = {false};
+        StackPane cancel = Ui.button("取消", Ui.BTN_NORMAL, () -> {
+            if (!busy[0]) win.closeSubModal();
+        });
+        StackPane fetch = Ui.button("获取皮肤", Ui.BTN_THEME, null);
+        Label fetchLabel = (Label) fetch.getChildren().get(0);
+        FlowPane actions = Ui.buttonRow(10);
+        actions.setAlignment(Pos.CENTER_RIGHT);
+        actions.getChildren().addAll(cancel, fetch);
+
+        VBox form = new VBox(10);
+        form.setPadding(new Insets(14, 7, 0, 7));
+        form.setMinWidth(0);
+        form.setMaxWidth(Double.MAX_VALUE);
+        form.getChildren().addAll(info, nameField);
+        if (t == 6) form.getChildren().add(apiField);
+        form.getChildren().add(actions);
+        ScrollPane area = Ui.scroll(form);
+        area.setPrefViewportHeight(180);
+        area.setMinHeight(0);
+        VBox.setVgrow(area, Priority.ALWAYS);
+        card.getChildren().add(area);
+
+        final Runnable[] settle = new Runnable[1];
+        settle[0] = () -> {
+            busy[0] = false;
+            fetch.setDisable(false);
+            cancel.setDisable(false);
+            fetchLabel.setText(Lang.t("获取皮肤"));
+            win.setSubModalDismissable(true);
+        };
+        fetch.setOnMouseClicked(e -> {
+            if (busy[0]) return;
+            String who = nameField.getText() == null ? "" : nameField.getText().trim();
+            if (who.isEmpty()) {
+                win.toast("缺少玩家名", "请先填写玩家名。", 2);
+                return;
+            }
+            String api = apiField.getText() == null ? "" : apiField.getText().trim();
+            if (t == 6 && api.isEmpty()) {
+                win.toast("缺少皮肤站地址", "填 Blessing Skin 那类站点的 CSL 地址～", 2);
+                return;
+            }
+            busy[0] = true;
+            fetch.setDisable(true);
+            cancel.setDisable(true);
+            fetchLabel.setText(Lang.t("获取中…"));
+            win.setSubModalDismissable(false);
+            int my = ++ticket[0];
+            Thread worker = new Thread(() -> {
+                String target;
+                try {
+                    target = t == 3 ? fetchMojangSkin(who, account.name)
+                            : fetchCslSkin(t == 5 ? "https://littleskin.cn" : api, who, account.name);
+                } catch (Exception e2) {
+                    Data.get().log("获取皮肤失败：" + Log.describe(e2));
+                    javafx.application.Platform.runLater(() -> {
+                        if (my != ticket[0]) return;
+                        settle[0].run();
+                        win.toast("获取皮肤失败",
+                                e2.getMessage() == null || e2.getMessage().isEmpty() ? "请检查玩家名或网络" : e2.getMessage(), 3);
+                    });
+                    return;
+                }
+                javafx.application.Platform.runLater(() -> {
+                    if (my != ticket[0]) return;
+                    skinRes[0] = target;
+                    viewer.setSkinFile(target);
+                    win.closeSubModal();
+                    win.toast("已获取皮肤", who, 1);
+                });
+            }, "TCL-SkinFetch");
+            worker.setDaemon(true);
+            worker.start();
+        });
+        win.showSubModal(card, true);
+        Platform.runLater(nameField::requestFocus);
+    }
+
     public static void platformAccounts(MainWindow win, Data.Account source) {
         if (source == null) return;
         VBox card = msgCard("账户平台");
         card.setPrefWidth(490);
-        card.setMinWidth(460);
+        card.setMinWidth(0);
 
         VBox body = new VBox(8);
         body.setPadding(new Insets(15, 7, 0, 7));
         String platform = platformLabel(source.server);
-        Label hint = Ui.label(Lang.tf("当前平台：%s。这里列出已添加的第三方账户，点击即可切换启动账户。",
+        Label hint = Ui.label(Lang.tf("当前平台：%s · 点一下就切账户",
                 platform), 13, Theme.gray2);
         hint.setWrapText(true);
-        hint.setMaxWidth(440);
+        hint.setMaxWidth(Double.MAX_VALUE);
+        hint.setMinWidth(0);
 
         VBox list = new VBox(2);
-        list.setMinWidth(430);
+        list.setMinWidth(0);
+        list.setMaxWidth(Double.MAX_VALUE);
         Data d = Data.get();
         java.util.Map<String, java.util.List<Data.Account>> groups = new java.util.LinkedHashMap<>();
         for (Data.Account a : d.accounts) {
@@ -1011,7 +1185,7 @@ public final class Dialogs {
             win.closeModal();
             yggdrasilCard(win, source.server);
         });
-        HBox actions = new HBox(10);
+        FlowPane actions = Ui.buttonRow(10);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.getChildren().addAll(open, add,
                 Ui.button("关闭", Ui.BTN_NORMAL, win::closeModal));
@@ -1092,44 +1266,22 @@ public final class Dialogs {
         return 0;
     }
 
-    private static void hide(Node n) {
-        n.setVisible(false);
-        n.setManaged(false);
-    }
-
-    private static void show(Node n) {
-        n.setVisible(true);
-        n.setManaged(true);
-    }
-
-    private static void selectSource(int t, int[] type, Ui.ListItem[] items, VBox inputArea,
-                                    javafx.scene.control.TextField nameField,
-                                    javafx.scene.control.TextField apiField,
-                                    String[] skinRes, Skin3D viewer, Data.Account account,
-                                    boolean readonly, javafx.stage.Stage stage) {
+    private static void selectSource(MainWindow win, int t, int[] type, Ui.ListItem[] items,
+                                     String[] srcTitle, String[] srcInfo, String[] skinRes, int[] ticket,
+                                     Skin3D viewer, Data.Account account, boolean readonly) {
         int prev = type[0]; // Restore when the file picker is cancelled
         type[0] = t;
         for (int i = 0; i < items.length; i++) items[i].setSelected(i == t);
         switch (t) {
-            case 0 -> {
-                hide(inputArea);
-                String g = defaultGender(account.uuid);
-                applyBuiltin(g, skinRes, viewer);
-            }
-            case 1 -> {
-                hide(inputArea);
-                applyBuiltin("Steve", skinRes, viewer);
-            }
-            case 2 -> {
-                hide(inputArea);
-                applyBuiltin("Alex", skinRes, viewer);
-            }
+            case 0 -> applyBuiltin(defaultGender(account.uuid), skinRes, viewer);
+            case 1 -> applyBuiltin("Steve", skinRes, viewer);
+            case 2 -> applyBuiltin("Alex", skinRes, viewer);
             case 4 -> {
-                hide(inputArea);
+                if (readonly) return;
                 javafx.stage.FileChooser chooser = new javafx.stage.FileChooser();
                 chooser.setTitle(Lang.t("选择皮肤图片"));
                 chooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter(Lang.t("皮肤图片文件"), "*.png"));
-                java.io.File file = chooser.showOpenDialog(stage);
+                java.io.File file = chooser.showOpenDialog(win.stage);
                 if (file == null) {
                     type[0] = prev;
                     for (int i = 0; i < items.length; i++) items[i].setSelected(i == type[0]);
@@ -1144,8 +1296,8 @@ public final class Dialogs {
                 }
             }
             case 3, 5, 6 -> {
-                if (t == 6) show(apiField); else hide(apiField);
-                show(inputArea);
+                if (readonly) return;
+                skinFetchDialog(win, t, srcTitle, srcInfo, ticket, skinRes, viewer, account);
             }
             default -> {
             }
@@ -1156,48 +1308,6 @@ public final class Dialogs {
         String res = which + ".png";
         skinRes[0] = res;
         viewer.setSkinFile(res);
-    }
-
-    private static void fetchSource(MainWindow win, int[] type,
-                                    javafx.scene.control.TextField nameField,
-                                    javafx.scene.control.TextField apiField,
-                                    String[] skinRes, int[] ticket, Skin3D viewer,
-                                    Data.Account account) {
-        String who = nameField.getText() == null ? "" : nameField.getText().trim();
-        if (who.isEmpty()) {
-            Errors.error("缺少玩家名",
-                    new IllegalArgumentException(Lang.t("请先填写玩家名 / 角色名再获取皮肤。")),
-                    Errors.Behavior.ALERT);
-            return;
-        }
-        String api = apiField.getText() == null ? "" : apiField.getText().trim();
-        int t = type[0];
-        int my = ++ticket[0];
-        Thread worker = new Thread(() -> {
-            String target;
-            try {
-                if (t == 3) {
-                    target = fetchMojangSkin(who, account.name);
-                } else {
-                    target = fetchCslSkin(t == 5 ? "https://littleskin.cn" : api, who, account.name);
-                }
-            } catch (Exception e) {
-                Data.get().log("获取皮肤失败：" + Log.describe(e));
-                javafx.application.Platform.runLater(() -> {
-                    if (my != ticket[0]) return;
-                    Errors.error("获取皮肤失败", e, Errors.Behavior.ALERT_FEEDBACK);
-                });
-                return;
-            }
-            javafx.application.Platform.runLater(() -> {
-                if (my != ticket[0]) return;
-                skinRes[0] = target;
-                viewer.setSkinFile(target);
-                win.toast("已获取皮肤", who, 1);
-            });
-        }, "TCL-SkinFetch");
-        worker.setDaemon(true);
-        worker.start();
     }
 
     private static String fetchMojangSkin(String nameOrUuid, String accountName) throws Exception {
@@ -1330,14 +1440,15 @@ public final class Dialogs {
     static VBox buildColorCard(MainWindow win, Data.Instance ins, Runnable onChanged) {
         VBox card = msgCard("颜色标签");
         card.setPrefWidth(430);
-        card.setMinWidth(400);
+        card.setMinWidth(0);
 
         VBox body = new VBox(12);
         body.setPadding(new Insets(14, 7, 0, 7));
 
         Label hint = Ui.label("给这个实例选一个颜色标记，列表里会显示一根竖条。", 13, Theme.gray2);
         hint.setWrapText(true);
-        hint.setMaxWidth(380);
+        hint.setMaxWidth(Double.MAX_VALUE);
+        hint.setMinWidth(0);
 
         FlowPane wrap = new FlowPane(10, 10);
         wrap.setPrefWrapLength(370);
@@ -1369,7 +1480,7 @@ public final class Dialogs {
         }
         body.getChildren().addAll(hint, wrap);
 
-        HBox actions = new HBox(12);
+        FlowPane actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.setPadding(new Insets(16, 7, 0, 7));
         actions.getChildren().addAll(

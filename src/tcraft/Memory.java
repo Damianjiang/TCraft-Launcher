@@ -23,19 +23,23 @@ public final class Memory {
 
     private static final java.util.concurrent.atomic.AtomicBoolean IDLE_TRIM =
             new java.util.concurrent.atomic.AtomicBoolean();
+    // A full GC on a small Serial-GC heap costs a few milliseconds; 30 s is enough to keep the
+    // committed heap near live data without pulsing in the background.
+    private static final long IDLE_TRIM_INTERVAL_MS = 30_000;
+    private static volatile long lastIdleTrim;
 
-    // Called when idle or minimized: collect the heap in low-memory mode or when usage is high.
+    // Called when idle or minimized: unconditionally do one full GC (rate limited), because with
+    // MaxHeapFreeRatio=10 the Serial GC shrinks the committed heap afterwards and returns the pages
+    // to the OS. The old "only above 70% of max" rule left the heap sitting at its high-water mark.
     // Pure Java on every OS so no hidden helper process is spawned.
     public static void trimIdle() {
+        long now = System.currentTimeMillis();
+        if (now - lastIdleTrim < IDLE_TRIM_INTERVAL_MS) return;
         if (!IDLE_TRIM.compareAndSet(false, true)) return;
+        lastIdleTrim = now;
         Thread t = new Thread(() -> {
             try {
-                Runtime runtime = Runtime.getRuntime();
-                long max = runtime.maxMemory();
-                long used = runtime.totalMemory() - runtime.freeMemory();
-                if (Resources.lowMemory() || (max > 0 && used >= max / 10 * 7)) {
-                    System.gc();
-                }
+                System.gc();
             } finally {
                 IDLE_TRIM.set(false);
             }

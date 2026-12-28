@@ -24,12 +24,10 @@ public final class Processes {
     // Windows 的 cmd 子进程按宿主代码页输出，不能固定按 UTF-8 解码
     private static final java.nio.charset.Charset OUTPUT_CHARSET = outputCharset();
 
-    private final PluginContext ctx;
     private final List<Process> running = new CopyOnWriteArrayList<>();
     private volatile boolean closed;
 
     Processes(PluginContext ctx) {
-        this.ctx = ctx;
     }
 
     /// Starts a shell command line and returns the live process.

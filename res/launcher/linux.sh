@@ -44,7 +44,7 @@ if [ -z "$J" ]; then
     exit 1
 fi
 W="$D/dependencies/libs/webp-0.2.0.jar"
-JVM="-Xms16m -Xmx96m -Xss512k -XX:MaxMetaspaceSize=40m -XX:ReservedCodeCacheSize=10m -XX:MaxDirectMemorySize=16m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:CICompilerCount=2 -XX:ActiveProcessorCount=2 -XX:MaxHeapFreeRatio=10 -XX:MinHeapFreeRatio=5 -XX:-UsePerfData -Dtcl.jvmTuned=true"
+JVM="-Xms8m -Xmx64m -Xss512k -XX:MaxMetaspaceSize=40m -XX:ReservedCodeCacheSize=10m -XX:MaxDirectMemorySize=16m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:CICompilerCount=2 -XX:ActiveProcessorCount=2 -XX:MaxHeapFreeRatio=10 -XX:MinHeapFreeRatio=5 -XX:-ShrinkHeapInSteps -XX:-UsePerfData -Dtcl.jvmTuned=true"
 if [ -f "$W" ]; then
     exec "$J" $JVM "-Dfile.encoding=UTF-8" "-Dtcraft.dir=$D" "-Dtcraft.exe=$0" -cp "$0:$W" tcraft.Boot "$@"
     echo "启动失败：无法执行 Java。" >&2

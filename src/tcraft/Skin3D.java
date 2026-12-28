@@ -71,11 +71,17 @@ public final class Skin3D extends Region {
     }
 
     private void applyRunState() {
-        if (getScene() != null) {
-            if (wantRun) autoTimer.play();
+        if (getScene() != null && wantRun && !disposed) {
+            autoTimer.play();
         } else {
             autoTimer.stop();
         }
+    }
+
+    public void setAutoRunning(boolean run) {
+        if (disposed) return;
+        wantRun = run;
+        applyRunState();
     }
 
     private void installInteraction() {
@@ -110,10 +116,35 @@ public final class Skin3D extends Region {
     }
 
     public void resetView() {
+        zoomAnim.stop();
         yaw = 22;
         pitch = 6;
         zoom = 1;
         render();
+    }
+
+    private final Timeline zoomAnim = new Timeline();
+    private double zoomFrom, zoomTo;
+
+    public void zoomBy(double delta) {
+        double target = clamp(zoom + delta, 0.6, 2.2);
+        if (Math.abs(target - zoom) < 1e-6) return;
+        zoomAnim.stop();
+        zoomFrom = zoom;
+        zoomTo = target;
+        zoomAnim.getKeyFrames().clear();
+        final int frames = 16;
+        for (int i = 1; i <= frames; i++) {
+            final double t = i / (double) frames;
+            zoomAnim.getKeyFrames().add(new KeyFrame(
+                    Duration.millis(260 * t),
+                    e -> {
+                        double k = 1 - Math.pow(1 - t, 3); // ease-out cubic
+                        zoom = clamp(zoomFrom + (zoomTo - zoomFrom) * k, 0.6, 2.2);
+                        render();
+                    }));
+        }
+        zoomAnim.playFromStart();
     }
 
     public void setSkin(Image image) {
@@ -237,6 +268,7 @@ public final class Skin3D extends Region {
         detachWait();
         wantRun = false;
         autoTimer.stop();
+        zoomAnim.stop();
     }
 
     private void readPixels() {

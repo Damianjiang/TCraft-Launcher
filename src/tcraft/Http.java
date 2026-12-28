@@ -18,7 +18,6 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
@@ -34,21 +33,10 @@ public final class Http {
     private static final int MAX_ATTEMPTS = 3;
     private static final long[] BACKOFF_MS = {300, 900};
 
-    private static ExecutorService idlePool(int size, String name) {
-        java.util.concurrent.ThreadPoolExecutor pool = new java.util.concurrent.ThreadPoolExecutor(
-                size, size, 30, TimeUnit.SECONDS, new java.util.concurrent.LinkedBlockingQueue<>(), r -> {
-                    Thread t = new Thread(r, name);
-                    t.setDaemon(true);
-                    return t;
-                });
-        pool.allowCoreThreadTimeOut(true);
-        return pool;
-    }
-
-    private static final ExecutorService POOL = idlePool(6, "TCL-Net");
+    private static final ExecutorService POOL = Threads.idlePool(6, "TCL-Net");
 
     // 异步回调只做轻量收尾，固定少量线程即可，避免默认 64 线程常驻。
-    private static final ExecutorService ASYNC = idlePool(6, "TCL-Http");
+    private static final ExecutorService ASYNC = Threads.idlePool(6, "TCL-Http");
 
     private static final HttpClient.Version PREFERRED_VERSION = HttpClient.Version.HTTP_2;
 
@@ -228,8 +216,7 @@ public final class Http {
         if (socksWarned) return;
         socksWarned = true;
         try {
-            Data.get().log("检测到 SOCKS 代理：启动器内部下载不支持 SOCKS，已改为直连。"
-                    + "如需让启动器也走代理，请在「设置 → 网络」改用 HTTP 代理模式。");
+            Data.get().log("发现 SOCKS 代理 启动器先直连了～ 要代理换 HTTP 模式");
         } catch (Exception ignored) {
         }
     }
@@ -515,8 +502,7 @@ public final class Http {
         throw last == null ? new IOException(Lang.t("请求失败：") + url) : last;
     }
 
-    // 限制解压后大小；启动器堆只有几十 MB，单次文本响应不能再按 20 MB 上限缓冲
-    private static final long TEXT_MAX_BYTES = 1L * 1024 * 1024;
+    static final long TEXT_MAX_BYTES = 4L * 1024 * 1024;
 
     private static final class TooLargeException extends IOException {
         private static final long serialVersionUID = 1L;
@@ -745,7 +731,7 @@ public final class Http {
             for (String url : urls) {
                 try {
                     HttpRequest req = HttpRequest.newBuilder(URI.create(url))
-                            .timeout(Duration.ofSeconds(6))
+                            .timeout(Duration.ofSeconds(2))
                             .header("User-Agent", UA)
                             .method("HEAD", HttpRequest.BodyPublishers.noBody())
                             .build();

@@ -49,7 +49,7 @@ public final class PluginsPage {
         List<Plugins.LoadedPlugin> all = new ArrayList<>(Plugins.get().list());
         int loaded = 0;
         for (Plugins.LoadedPlugin p : all) if ("loaded".equals(p.state)) loaded++;
-        header(page, "插件管理", Lang.tf("共 %d 个，已启用 %d 个。插件可以添加页面与命令，并调用网络、文件、进程和桌面能力。", all.size(), loaded));
+        header(page, "插件管理", Lang.tf("共 %d 个，已启用 %d 个。", all.size(), loaded));
 
         if (sidebarScan) {
             sidebarScan = false;
@@ -98,7 +98,7 @@ public final class PluginsPage {
         HBox sizeRow = new HBox(6, Ui.label("每页", 11.5, Theme.gray2), sizeBox);
         card.add(sizeRow);
 
-        VBox warn = new VBox(Ui.hint("代码插件可以读写文件、联网并执行任意代码；便携插件只使用声明过的权限。只安装你信任的插件。", 1));
+        VBox warn = new VBox(Ui.hint("代码插件有完整权限，只装你信任的插件。", 1));
         VBox.setMargin(warn, new Insets(2, 0, 4, 0));
         card.add(warn);
         card.add(rows);
@@ -128,7 +128,7 @@ public final class PluginsPage {
             if (filtered.isEmpty()) {
                 String text;
                 if (all.isEmpty()) {
-                    text = Lang.tf("还没有安装任何插件。\n点击「导入插件」选择 .zip 或 .jar；也可以把插件文件夹放进 %s 后点击刷新。",
+                    text = Lang.tf("还没插件～\n点「导入插件」选 .zip / .jar 或丢进 %s 再刷新",
                             Plugins.get().dir());
                 } else {
                     text = "没有匹配的插件。";
@@ -328,7 +328,7 @@ public final class PluginsPage {
             text.append("\n\n").append(Lang.t("便携插件可在电脑版和安卓版运行，只使用声明过的权限。"));
         } else {
             text.append(info.author.isEmpty() ? "" : "\n" + Lang.t("作者：") + info.author);
-            text.append("\n\n").append(Lang.t("插件拥有完整权限，可以读写文件、联网并执行任意代码。只安装你信任的插件。"));
+            text.append("\n\n").append(Lang.t("插件有完整权限，只装你信任的插件。"));
         }
         if (exists) text.append("\n\n").append(Lang.t("已存在同 id 插件，导入后将覆盖旧版本。"));
         Dialogs.confirm(win, exists ? Lang.t("覆盖安装插件") : Lang.t("导入插件"), text.toString(),
@@ -381,7 +381,7 @@ public final class PluginsPage {
             row.setPadding(new Insets(7, 0, 7, 0));
             card.getChildren().add(row);
         }
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.getChildren().add(Ui.button("关闭", Ui.BTN_NORMAL, win::closeModal));
         VBox.setMargin(actions, new Insets(12, 0, 0, 0));
@@ -466,7 +466,7 @@ public final class PluginsPage {
                 card.getChildren().add(row);
             }
         }
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         actions.setAlignment(Pos.CENTER_RIGHT);
         VBox.setMargin(actions, new Insets(16, 0, 0, 0));
         actions.getChildren().addAll(

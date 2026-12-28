@@ -920,6 +920,8 @@ public final class Downloader {
         }
         Path logFile = installer.getParent().resolve(loader.toLowerCase(java.util.Locale.ROOT) + "-" + mc + ".log");
         Files.createDirectories(logFile.getParent());
+        // Same-name reruns truncate via Redirect.to(File); keep the folder from piling up per version
+        Log.pruneInstallerLogs(logFile.getParent());
         ForgePrefetch prefetch = prefetchInstallerLibraries(task, installer, game, loader, mc);
         if (task.canceled) throw new IOException(Lang.t("已取消"));
 
@@ -1497,7 +1499,7 @@ public final class Downloader {
     private static String installOptiFine(Tasks.Task task, String gameVersion, Path game, Inst inst, MainWindow win) {
         String chosen = inst == null ? "" : inst.optiFine;
         if (chosen.isEmpty()) {
-            Data.get().log("OptiFine 需从官网手动下载安装器；原版文件已就绪。");
+            Data.get().log("OptiFine 安装器去官网下～ 原版文件已好");
             return gameVersion;
         }
         try {

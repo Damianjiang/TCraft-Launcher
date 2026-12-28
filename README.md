@@ -6,7 +6,7 @@
 
 <h1 align="center">TCraft Launcher</h1>
 
-<p align="center">Minecraft Java 版启动器，支持 Windows、macOS、Linux 和 Android。</p>
+<p align="center">一个挺简单的 Minecraft 启动器 · Windows / macOS / Linux / Android</p>
 
 <p align="center">
   <a href="https://github.com/Damianjiang/TCraft-Launcher/releases/latest"><img src="https://img.shields.io/github/v/release/Damianjiang/TCraft-Launcher?style=flat-square&label=release&labelColor=3d443a&color=1e6b6b" alt="最新版本"></a>
@@ -34,23 +34,28 @@
 
 ![TCraft Launcher 主界面](website/assets/screenshots/01-home.jpg)
 
-## 功能
-- 实例隔离：Mod、存档、资源包、光影按版本独立保存。
-- 账户与 Java：微软、离线、外置 Authlib 登录；Java 8、17、21、25。
-- 下载：原版、Forge、NeoForge、Fabric、OptiFine 及 Mod、整合包、资源包、光影、世界。
-- 联机与插件：EasyTier 用户态组网；api=2 便携插件与桌面共用。
-- 界面：壁纸、主题、字体、音乐、皮肤，支持简中、繁中、English。
-## 下载与要求
-- 电脑版：[Releases Latest](https://github.com/Damianjiang/TCraft-Launcher/releases/latest)，每个文件附 `.sha256`；桌面需 Java 17+、64 位，Linux 另需 GTK 运行库。
-- 安卓版：[预发布](https://github.com/Damianjiang/TCraft-Launcher/releases)，标签带 `-android` 后缀，Android 8.0 以上，仅 arm64-v8a。
+## 能干嘛
+- 实例隔离：Mod、存档、资源包、光影按版本分开放
+- 账户：微软 / 离线 / 外置 Authlib，Java 8、17、21、25 都能用
+- 下载：原版、Forge、NeoForge、Fabric、OptiFine，还有 Mod、整合包、资源包、光影、世界
+- 联机：EasyTier 组网，api=2 便携插件和桌面通用
+- 界面：壁纸、主题、字体、音乐、皮肤，简中 / 繁中 / English 三语
+
+## 下载
+- 电脑版：[Releases Latest](https://github.com/Damianjiang/TCraft-Launcher/releases/latest)，每个文件带 `.sha256`；Java 17+、64 位，Linux 还要 GTK
+- 安卓版：[预发布](https://github.com/Damianjiang/TCraft-Launcher/releases)，标签带 `-android`，Android 8.0+、仅 arm64-v8a
 - 插件文档：[简体中文](https://damianjiang.github.io/TCraft-Launcher/wiki/) · [English](https://damianjiang.github.io/TCraft-Launcher/wiki/en/) · [繁體中文](https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/)
-## 快速开始
-1. 按平台下载：Windows `win.exe`，macOS / Linux `jar` 或 `linux.sh`，安卓安装 APK。
-2. 首次启动把 JavaFX 与 WebP 解码库下载到 `.tcl`；配置、日志和数据也在 `.tcl`，不写注册表、不装服务。
-3. 添加账户，创建实例，安装版本与 Mod。
-## 目录结构
-- `src/` 启动器源码（JavaFX）；`res/` 图标、语言表、样式、壁纸；`plugin-docs/` 插件文档站源码（VitePress）；`website/` 官网源码；`Android/` 安卓客户端，随 `android` 分支维护，整体 GPLv3。
+
+## 上手
+1. Windows 拿 `win.exe`，macOS / Linux 拿 `jar` 或 `linux.sh`，安卓装 APK
+2. 首次启动往 `.tcl` 下载 JavaFX 和 WebP 解码库，配置、日志也都放那儿～ 不写注册表、不装服务
+3. 加账户 → 建实例 → 装版本和 Mod，完事
+
+## 目录
+- `src/` 启动器源码（JavaFX）· `res/` 图标、语言表、样式、壁纸 · `plugin-docs/` 插件文档站（VitePress）· `website/` 官网 · `Android/` 安卓端（在 `android` 分支，整体 GPLv3）
+
 ## 许可
-- 桌面版、文档站与官网为 [MIT License](LICENSE)；安卓版按 [GNU GPLv3](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/LICENSE) 发布，第三方组件见 [NOTICE](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/NOTICE.md)。Minecraft 是 Mojang / Microsoft 商标，本项目与其无关。
+- 桌面版、文档站、官网 [MIT](LICENSE)；安卓版 [GPLv3](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/LICENSE)；第三方组件见 [NOTICE](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/NOTICE.md)。Minecraft 是 Mojang / Microsoft 的商标，本项目跟它们没关系
+
 ## 联系
 - TCraftLauncher 开发组：orange38665@qq.com · QQ 群 1131373915 · [用户协议](https://damianjiang.github.io/TCraft-Launcher/wiki/legal/terms.html) · [隐私政策](https://damianjiang.github.io/TCraft-Launcher/wiki/legal/privacy.html)

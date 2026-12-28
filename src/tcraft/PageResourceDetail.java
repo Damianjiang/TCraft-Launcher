@@ -38,6 +38,8 @@ public class PageResourceDetail implements Page {
     private static final Map<String, String> CACHED_FOLDER = new ConcurrentHashMap<>();
     private final Map<String, String[]> depProjects = new ConcurrentHashMap<>();
     private final Map<String, CurseForge.Project> depProjectsCf = new ConcurrentHashMap<>();
+    private final Map<String, Boolean> depInstalled = new ConcurrentHashMap<>();
+    private volatile String instanceSummary = "";
 
     private VBox panResults;
     private FlowPane panFilter;
@@ -228,13 +230,12 @@ public class PageResourceDetail implements Page {
         panLoadHost.setVisible(true);
         panLoadHost.setManaged(true);
         panResults.getChildren().clear();
-        String pid = info.projectId.isEmpty() ? info.slug : info.projectId;
+        String pid = projectKey();
         Threads.start("TCL-ResourceDetail-Files", () -> {
             try {
                 List<ResourceVersion> list = new ArrayList<>();
                 if (info.isCurseForge()) {
-                    // 旧收藏可能只有 slug
-                    if (!pid.matches("\\d+")) {
+                    if (!pid.matches("\\d{1,18}")) {
                         throw new Exception(Lang.t("该收藏缺少 CurseForge 的数字 id，请取消收藏后重新收藏"));
                     }
                     for (Object o : CurseForge.projectFiles(Long.parseLong(pid))) {
@@ -248,6 +249,7 @@ public class PageResourceDetail implements Page {
                     }
                 }
                 resolveDependencies(list);
+                refreshDependencyStates();
                 Platform.runLater(() -> {
                     allVersions = list;
                     loadFinished();
@@ -279,19 +281,40 @@ public class PageResourceDetail implements Page {
         msg.setWrapText(true);
         msg.setTextAlignment(javafx.scene.text.TextAlignment.CENTER);
         String suffix = info.isCurseForge()
-                ? "该资源来自 CurseForge：请检查网络后重试；未配置官方 Key 时会自动使用镜像。"
-                : "请检查网络后重试；也可点上方「转到 Modrinth」手动查看。";
+                ? "CurseForge 资源：检查网络后重试或用镜像。"
+                : "检查网络再试 / 或点上方「转到 Modrinth」自己看";
         Label tip = Ui.label(suffix, 12, Theme.gray2);
         tip.setWrapText(true);
         tip.setTextAlignment(javafx.scene.text.TextAlignment.CENTER);
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         actions.setAlignment(Pos.CENTER);
-        actions.getChildren().add(Ui.button("重试", Ui.BTN_THEME, this::startLoad));
+        actions.getChildren().addAll(Ui.button("重试", Ui.BTN_THEME, this::startLoad),
+                Ui.button(Lang.t("重置"), Ui.BTN_NORMAL, this::resetAndReload));
         err.getChildren().addAll(msg, tip, actions);
         err.setBackground(Ui.fill(Theme.cardBg, 14));
         panLoadHost.getChildren().setAll(err);
         panLoadHost.setVisible(true);
         panLoadHost.setManaged(true);
+    }
+
+    private String projectKey() {
+        String pid = info.projectId == null || info.projectId.isEmpty() ? info.slug : info.projectId;
+        return pid == null ? "" : pid;
+    }
+
+    private void resetAndReload() {
+        String pid = projectKey();
+        if (info.isCurseForge()) {
+            if (pid.matches("\\d{1,18}")) {
+                try {
+                    CurseForge.clearFilesCache(Long.parseLong(pid));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        } else if (!pid.isEmpty()) {
+            Modrinth.clearVersionCache(pid);
+        }
+        startLoad();
     }
 
     private String expectedType() {
@@ -361,6 +384,58 @@ public class PageResourceDetail implements Page {
                 if (!depProjects.containsKey(id)) data.log("未找到 ID " + id + " 的前置信息");
             }
         }
+    }
+
+    private String currentInstanceModsFolder() {
+        Data.Instance ins = data.instance();
+        return ins == null ? null : Paths.get(folderOf(ins), "mods").toString();
+    }
+
+    private void refreshDependencyStates() {
+        depInstalled.clear();
+        Data.Instance ins = data.instance();
+        if (ins == null) {
+            instanceSummary = "";
+            return;
+        }
+        String ver = InstanceMeta.gameVersion(ins);
+        String loader = instanceLoaderKey(ins);
+        instanceSummary = ins.name + " · MC " + (ver == null || ver.isEmpty() ? "?" : ver)
+                + (loader.isEmpty() ? "" : " · " + loader);
+        String mods = currentInstanceModsFolder();
+        java.util.Set<String> names = normalizedModNames(mods);
+        if (info.isCurseForge()) {
+            for (Map.Entry<String, CurseForge.Project> e : depProjectsCf.entrySet()) {
+                CurseForge.Project p = e.getValue();
+                depInstalled.put(e.getKey(), matchesInstalled(dependencyKeys(p.slug, p.name), names));
+            }
+        } else {
+            for (Map.Entry<String, String[]> e : depProjects.entrySet()) {
+                String[] p = e.getValue();
+                depInstalled.put(e.getKey(), matchesInstalled(dependencyKeys(p[1], p[0]), names));
+            }
+        }
+        int installed = 0;
+        for (Boolean b : depInstalled.values()) if (Boolean.TRUE.equals(b)) installed++;
+        if (!depInstalled.isEmpty()) {
+            data.log("前置检测（" + instanceSummary + "）：共 " + depInstalled.size()
+                    + " 项，" + installed + " 项已安装，" + (depInstalled.size() - installed) + " 项缺失");
+        }
+    }
+
+    private boolean isDepInstalled(String depId) {
+        return Boolean.TRUE.equals(depInstalled.get(depId));
+    }
+
+    private String depStateText(String depId) {
+        return isDepInstalled(depId) ? Lang.t("已安装") : Lang.t("缺失 · 可自动下载");
+    }
+
+    private String dependencySummary(ResourceVersion v) {
+        if (v.dependencies.isEmpty()) return "";
+        int installed = 0;
+        for (String d : v.dependencies) if (isDepInstalled(d)) installed++;
+        return " · " + Lang.tf("其中 %d 项已安装", installed);
     }
 
     private void fillDependencies(List<ResourceVersion> list, String depId) {
@@ -541,7 +616,7 @@ public class PageResourceDetail implements Page {
             cards.add(card);
             if (pair.getKey().equals("其他")) {
                 ((VBox) card.content.getChildren().get(0)).getChildren().add(0,
-                        Ui.hint("由于版本信息更新缓慢，可能无法识别刚更新的 MC 版本。几天后即可正常识别。", 1));
+                        Ui.hint("新 MC 版本可能暂无法识别。", 1));
             }
         }
         if (cards.size() == 1) cards.get(0).setCollapsed(false);
@@ -587,6 +662,7 @@ public class PageResourceDetail implements Page {
         }
         if (!deps.isEmpty()) {
             stack.getChildren().add(sectionLabel("前置资源", new Insets(6, 2, 5, 6)));
+            stack.getChildren().add(dependencyOverview(deps));
             for (String d : deps) {
                 Node item = depRow(d);
                 if (item != null) stack.getChildren().add(item);
@@ -601,6 +677,17 @@ public class PageResourceDetail implements Page {
         stack.getChildren().add(tail);
     }
 
+    private Node dependencyOverview(List<String> deps) {
+        int total = deps.size(), installed = 0;
+        for (String d : deps) if (isDepInstalled(d)) installed++;
+        String text = (instanceSummary.isEmpty() ? Lang.t("未选择实例")
+                        : Lang.t("目标实例：") + instanceSummary)
+                + Lang.t(" · 依赖检测：") + installed + " / " + total + Lang.t(" 项前置已安装");
+        HBox row = Ui.hint(text, total > 0 && installed == total ? 0 : 1);
+        VBox.setMargin(row, new Insets(0, 2, 8, 2));
+        return row;
+    }
+
     private Label sectionLabel(String text, Insets margin) {
         Label lab = Ui.label(text, 14, Theme.text);
         VBox.setMargin(lab, margin);
@@ -609,7 +696,8 @@ public class PageResourceDetail implements Page {
 
     private Node versionRow(ResourceVersion v, boolean isBadDisplay) {
         Node icon = releaseIcon(v.releaseType);
-        Ui.ListItem row = new Ui.ListItem(icon, v.title(isBadDisplay), v.infoLine(), 42);
+        Ui.ListItem row = new Ui.ListItem(icon, v.title(isBadDisplay),
+                v.infoLine() + dependencySummary(v), 42);
         if (expectedType().equals("modpack")) {
             row.setOnMouseClicked(e -> installModpack(v));
             StackPane save = Ui.iconButton("save", 28, 15, "另存为", () -> save(v));
@@ -640,7 +728,11 @@ public class PageResourceDetail implements Page {
             type = d[4].isEmpty() ? "mod" : d[4];
         }
         String fSlug = slug, fName = name, fType = type, fIcon = icon, fDesc = desc;
-        Ui.ListItem row = new Ui.ListItem(iconNode(fIcon, 30), fName, fDesc, 44);
+        boolean installed = isDepInstalled(depId);
+        String state = depStateText(depId);
+        Ui.ListItem row = new Ui.ListItem(iconNode(fIcon, 30), fName,
+                state + (fDesc == null || fDesc.isEmpty() ? "" : " · " + fDesc), 44);
+        row.info.setTextFill(installed ? Color.web("#1f7a45") : Theme.red);
         row.setOnMouseClicked(e -> {
             ResourceInfo dep = info.isCurseForge()
                     ? ResourceInfo.curseforge(Long.parseLong(depId), fSlug, fName, fType)
@@ -677,8 +769,8 @@ public class PageResourceDetail implements Page {
         hintAlternative.setManaged(show);
         if (show) {
             hintAlternativeText.setText(target.equals("mod")
-                    ? "以下是该项目的 Mod 版本。点击这里查看其数据包版本。"
-                    : "以下是该项目的数据包版本。点击这里查看其 Mod 版本。");
+                    ? "这是 Mod 版本 / 点这里看数据包版～"
+                    : "这是数据包版本 / 点这里看 Mod 版～");
         }
     }
 
@@ -808,6 +900,17 @@ public class PageResourceDetail implements Page {
         Threads.start("TCL-ResourceDetail-Save", () -> {
             try {
                 String defaultFolder = findDefaultFolder(file);
+                if (type.equals("mod")) {
+                    String mods = currentInstanceModsFolder();
+                    if (mods != null) {
+                        List<String> allowed = !file.loaders.isEmpty() ? file.loaders : info.loaders();
+                        if (!instanceSuitable(data.instance(), file, allowed)) {
+                            Platform.runLater(() -> win.toast("当前实例不匹配",
+                                    "与实例版本或加载器不匹配。", 2));
+                        }
+                        defaultFolder = mods;
+                    }
+                }
                 List<DepDownload> depFiles = new ArrayList<>();
                 List<String> unresolvedNames = new ArrayList<>();
                 if (type.equals("mod") && !file.rawDependencies.isEmpty()) {
@@ -855,23 +958,25 @@ public class PageResourceDetail implements Page {
     }
 
     private void askDownloadDeps(List<DepDownload> deps, List<String> unresolved, ResourceVersion file, Path target) {
-        StringBuilder msg = new StringBuilder(Lang.t("该资源需要以下前置，但在目标文件夹中未发现它们：\n"));
-        for (int i = 0; i < deps.size(); i++) {
-            msg.append(deps.get(i).name);
-            if (i < deps.size() - 1) msg.append("、");
-        }
-        if (!unresolved.isEmpty()) {
-            msg.append(Lang.tf("；另有以下前置无法自动解析，需要手动下载：%s", String.join(Lang.t("、"), unresolved)));
-        }
-        msg.append(Lang.t("\n是否一并下载这些前置？"));
-        VBox card = new VBox(12);
+        VBox card = new VBox(10);
         card.setPadding(new Insets(18, 20, 16, 20));
-        card.setPrefWidth(430);
+        card.setPrefWidth(460);
         card.setBackground(Ui.fill(Theme.dialogBg, 12));
         card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
         Label title = Ui.bold("发现缺失的前置", 17, Theme.text);
-        Label body = Ui.label(msg.toString(), 12.5, Theme.gray1);
+        Label body = Ui.label(Lang.t("目标实例：")
+                + (instanceSummary.isEmpty() ? Lang.t("未选择实例") : instanceSummary)
+                + "\n" + Lang.t("缺少以下前置："), 12.5, Theme.gray1);
         body.setWrapText(true);
+        VBox depList = new VBox(3);
+        for (DepDownload d : deps) {
+            depList.getChildren().add(Ui.label("· " + d.name + " · " + Lang.t("缺失 · 可自动下载"),
+                    12.5, Theme.red));
+        }
+        for (String u : unresolved) {
+            depList.getChildren().add(Ui.label("· " + u + " · " + Lang.t("需手动下载"), 12.5, Theme.gray2));
+        }
+        Label ask = Ui.label(Lang.t("是否一并下载这些前置？"), 12.5, Theme.gray1);
         HBox buttons = new HBox(10);
         buttons.setAlignment(Pos.CENTER_RIGHT);
         StackPane cancel = Ui.button("取消", Ui.BTN_NORMAL, win::closeModal);
@@ -884,7 +989,7 @@ public class PageResourceDetail implements Page {
             startDownloadTask(ResourceInfo.typeLabel(file.resourceType), file, target, deps);
         });
         buttons.getChildren().addAll(cancel, skip, ok);
-        card.getChildren().addAll(title, body, buttons);
+        card.getChildren().addAll(title, body, depList, ask, buttons);
         win.showModal(card);
     }
 
@@ -1170,11 +1275,39 @@ public class PageResourceDetail implements Page {
         }
     }
 
+    private static List<String> dependencyKeys(String slug, String depName) {
+        List<String> keys = new ArrayList<>();
+        for (String raw : new String[]{slug, depName}) {
+            if (raw == null || raw.isEmpty()) continue;
+            String k = raw.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", "");
+            if (k.length() >= 4) keys.add(k);
+        }
+        return keys;
+    }
+
+    private static java.util.Set<String> normalizedModNames(String folder) {
+        java.util.Set<String> names = new java.util.HashSet<>();
+        if (folder == null || folder.isEmpty()) return names;
+        File[] files = new File(folder).listFiles();
+        if (files == null) return names;
+        for (File f : files) {
+            names.add(f.getName().toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", ""));
+        }
+        return names;
+    }
+
+    private static boolean matchesInstalled(List<String> keys, java.util.Set<String> names) {
+        if (keys.isEmpty()) return false;
+        for (String name : names) {
+            for (String k : keys) {
+                if (name.contains(k)) return true;
+            }
+        }
+        return false;
+    }
+
     private boolean isDependencyInstalled(String folder, String depId, String depName) {
         try {
-            if (folder == null || folder.isEmpty()) return false;
-            File dir = new File(folder);
-            if (!dir.isDirectory()) return false;
             String slug = "";
             if (info.isCurseForge()) {
                 CurseForge.Project p = depProjectsCf.get(depId);
@@ -1183,22 +1316,7 @@ public class PageResourceDetail implements Page {
                 String[] p = depProjects.get(depId);
                 if (p != null) slug = p[1];
             }
-            List<String> keys = new ArrayList<>();
-            for (String raw : new String[]{slug, depName}) {
-                if (raw == null || raw.isEmpty()) continue;
-                String k = raw.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", "");
-                if (k.length() >= 4) keys.add(k);
-            }
-            if (keys.isEmpty()) return false;
-            File[] files = dir.listFiles();
-            if (files == null) return false;
-            for (File f : files) {
-                String name = f.getName().toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", "");
-                for (String k : keys) {
-                    if (name.contains(k)) return true;
-                }
-            }
-            return false;
+            return matchesInstalled(dependencyKeys(slug, depName), normalizedModNames(folder));
         } catch (Exception e) {
             data.log("检查前置是否已安装失败：" + Log.describe(e));
             return false;
@@ -1220,9 +1338,9 @@ public class PageResourceDetail implements Page {
         String instanceVanilla = null;
         String instanceLoader = "";
         if (targetFolder != null && !targetFolder.isEmpty()) {
-            String absTarget = Paths.get(targetFolder).toAbsolutePath().toString();
+            Path absTarget = Paths.get(targetFolder).toAbsolutePath().normalize();
             for (Data.Instance ins : data.instances) {
-                String modsDir = Paths.get(folderOf(ins), "mods").toAbsolutePath().toString();
+                Path modsDir = Paths.get(folderOf(ins), "mods").toAbsolutePath().normalize();
                 if (modsDir.equals(absTarget)) {
                     instanceVanilla = InstanceMeta.gameVersion(ins);
                     instanceLoader = instanceLoaderKey(ins);

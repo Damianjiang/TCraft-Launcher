@@ -56,13 +56,13 @@ public final class Legal {
         links.setAlignment(Pos.CENTER_LEFT);
         links.setPadding(new Insets(0, 0, 12, 0));
 
-        Label note = Ui.label(Lang.t("点击链接会打开浏览器。不同意将立即退出启动器。"), 12.5, Theme.gray2);
+        Label note = Ui.label("点链接开浏览器～ 不同意就退出", 12.5, Theme.gray2);
         note.setWrapText(true);
 
         Label version = Ui.label(Lang.t("协议版本") + " " + VERSION, 11.5, Theme.gray3);
         version.setPadding(new Insets(10, 0, 0, 0));
 
-        HBox actions = new HBox(12);
+        var actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.setPadding(new Insets(18, 0, 0, 0));
         actions.getChildren().addAll(

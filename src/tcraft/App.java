@@ -1,6 +1,8 @@
 package tcraft;
 
+import javafx.animation.KeyFrame;
 import javafx.animation.PauseTransition;
+import javafx.animation.Timeline;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.geometry.Pos;
@@ -70,32 +72,23 @@ public class App extends Application {
             // 首帧优先 重活留到空闲
             window.prepareIntro();
             stage.show();
+            window.recoverRunningGame();
             if (Boolean.getBoolean("tcl.time")) {
                 Data.get().log("阶段：显示 " + (System.nanoTime() - tPhase) / 1_000_000 + " ms");
             }
             stage.setAlwaysOnTop(false);
             window.playIntroWhenReady();
             // sample frames after the intro and degrade only on sustained drops
-            if (Data.get().getBool("SystemJankGuard", true)) {
-                Jank.install();
-            }
-            PauseTransition legalPrompt = new PauseTransition(Duration.millis(500));
+            Jank.setEnabled(Data.get().getBool("SystemJankGuard", true));
+            PauseTransition legalPrompt = new PauseTransition(Duration.millis(900));
             legalPrompt.setOnFinished(e -> Legal.ensureAccepted(window));
             legalPrompt.play();
             Plugins.get().attach(window);
-            PauseTransition pluginLoad = new PauseTransition(Duration.millis(1200));
-            pluginLoad.setOnFinished(e -> {
-                Plugins.get().loadAll();
-                window.onPluginsChanged();
-                Plugins.get().fire("app.start", java.util.Map.of("version", Build.VERSION));
-            });
-            pluginLoad.play();
             // 通知旧进程收掉启动窗
             try {
                 Files.writeString(Resources.logDir().resolve(".window-ready"), "1");
             } catch (Exception ignored) {
             }
-            Resources.cleanupNoiseLogs();
             if (!Data.get().getBool("SystemDebugMode", false)) {
                 // 关重定向流才能删 java-error.log
                 try {
@@ -103,8 +96,8 @@ public class App extends Application {
                     System.err.close();
                 } catch (Exception ignored) {
                 }
-                Resources.cleanupNoiseLogs();
             }
+            Resources.cleanupNoiseLogs();
             long ms = (System.nanoTime() - Boot.STARTED_AT) / 1_000_000L;
             Data.get().log("启动完成，用时 " + ms + " ms");
         } catch (Throwable t) {
@@ -120,46 +113,64 @@ public class App extends Application {
         top.setOnFinished(e -> stage.setAlwaysOnTop(false));
         top.play();
 
-        // 空闲后再做 首帧优先
-        PauseTransition idle = new PauseTransition(Duration.millis(2000));
-        idle.setOnFinished(e -> {
-            ZhEngine.warmUp();
-            Thread javaScan = new Thread(() -> {
-                try {
-                    Data.get().scanJavaRuntimes();
-                } catch (Exception ex) {
-                    Data.get().log("Java 扫描失败：" + Log.describe(ex));
-                }
-            }, "TCL-Java-Scan");
-            javaScan.setDaemon(true);
-            javaScan.start();
-            if (Shell.windows() && Data.get().getInt("LaunchAdvanceRenderer", 0) > 0) {
-                Thread mesa = new Thread(() -> {
-                    try {
-                        Mesa.ensure();
-                    } catch (Exception ignored) {
+        // One serial timeline: a single heavy task per second, starting after the intro
+        // and the first-screen layout settle. Five overlapping PauseTransitions used to
+        // fire inside the first 3 s, stacking disk scans, network requests and a full
+        // page rebuild on the FX thread -- that was the startup stutter.
+        Timeline idleTasks = new Timeline(
+                new KeyFrame(Duration.millis(4200), e -> {
+                    Plugins.get().loadAll();
+                    window.onPluginsChanged();
+                    Plugins.get().fire("app.start", java.util.Map.of("version", Build.VERSION));
+                }),
+                new KeyFrame(Duration.millis(5200), e -> Data.get().refreshVersions(false, () -> {
+                    if (window != null && "launch".equals(window.currentKey) && !window.hasOpenModal()) {
+                        window.refreshRight();
                     }
-                }, "TCL-Mesa-Prefetch");
-                mesa.setDaemon(true);
-                mesa.start();
-            }
-        });
-        idle.play();
-
-        Http.warmup(
-                "https://api.modrinth.com/v2/tag/game_version",
-                "https://cdn.modrinth.com/",
-                "https://api.curseforge.com/v1/mods/search",
-                "https://launchercontent.mojang.com/v2/news.json",
-                "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json");
-
-        PauseTransition netWarm = new PauseTransition(Duration.millis(1500));
-        netWarm.setOnFinished(e -> {
-            Data.get().refreshVersions(false, () -> {
-                if (window != null && "launch".equals(window.currentKey)) window.refreshRight();
-            });
-        });
-        netWarm.play();
+                })),
+                new KeyFrame(Duration.millis(6200), e -> Http.warmup(
+                        "https://api.modrinth.com/v2/tag/game_version",
+                        "https://cdn.modrinth.com/",
+                        "https://api.curseforge.com/v1/mods/search",
+                        "https://launchercontent.mojang.com/v2/news.json",
+                        "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")),
+                new KeyFrame(Duration.millis(7200), e -> {
+                    // No startup index warm-up: ZhEngine.loadIfNeeded() builds the Chinese
+                    // search index on first use, so idle memory stays tiny.
+                    Thread javaScan = new Thread(() -> {
+                        try {
+                            Data.get().scanJavaRuntimes();
+                        } catch (Exception ex) {
+                            Data.get().log("Java 扫描失败：" + Log.describe(ex));
+                        }
+                    }, "TCL-Java-Scan");
+                    javaScan.setDaemon(true);
+                    javaScan.start();
+                    int globalRenderer = Data.get().getInt("LaunchAdvanceRenderer", 0);
+                    int instanceRenderer = Data.get().getInstanceInt("Renderer", RendererSettings.FOLLOW);
+                    int renderer = RendererSettings.effective(globalRenderer, instanceRenderer);
+                    if (RendererSettings.applies(renderer)) {
+                        final int prefetch = renderer;
+                        Thread mesa = new Thread(() -> {
+                            try {
+                                Mesa.ensure(prefetch);
+                            } catch (Exception ignored) {
+                            }
+                        }, "TCL-Mesa-Prefetch");
+                        mesa.setDaemon(true);
+                        mesa.start();
+                    }
+                }),
+                new KeyFrame(Duration.millis(8200), e -> Threads.start("TCL-Report-Prune", () -> {
+                    try {
+                        Log.pruneReports();
+                    } catch (Throwable ignored) {
+                    }
+                })));
+        idleTasks.play();
+        if (Boolean.getBoolean("tcl.time")) {
+            Data.get().log("startup phase: idle timeline armed");
+        }
 
         Updates.checkOnStartup(window);
         startStartupInstance();
@@ -271,7 +282,7 @@ public class App extends Application {
         where.setWrapText(true);
         where.setStyle("-fx-font-size: 11px; -fx-text-fill: #5b6472;");
 
-        Label warn = new Label(Lang.t("请不要发送截图。点「导出错误报告」保存日志，再把文件发到 TCL 交流群（1131373915）。"));
+        Label warn = Ui.label("勿发截图，导出错误报告后发到 TCL 群（1131373915）。", 12, Theme.text);
         warn.setWrapText(true);
         warn.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #ce2111;");
 
@@ -288,6 +299,10 @@ public class App extends Application {
                         ? crash.getParent()
                         : java.nio.file.Paths.get(System.getProperty("java.io.tmpdir"));
                 java.nio.file.Files.createDirectories(dir);
+                Log.pruneReports();
+                Log.pruneOldFiles(dir,
+                        n -> n.startsWith("TCraft-启动失败-") && n.endsWith(".log"),
+                        5, 4L * 1024 * 1024);
                 java.nio.file.Path file = dir.resolve("TCraft-启动失败-" + stamp + ".log");
                 java.nio.file.Files.writeString(file, "\uFEFF" + Redact.apply(report),
                         java.nio.charset.StandardCharsets.UTF_8);

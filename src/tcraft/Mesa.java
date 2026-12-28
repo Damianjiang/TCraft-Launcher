@@ -6,52 +6,85 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.function.DoubleConsumer;
 
 public final class Mesa {
 
-    private static final String URL =
-            "https://mirrors.cloud.tencent.com/nexus/repository/maven-public/org/glavo/"
-                    + "mesa-loader-windows/26.2.6/mesa-loader-windows-26.2.6-x64.jar";
-    private static final String FALLBACK_URL =
-            "https://repo1.maven.org/maven2/org/glavo/mesa-loader-windows/26.2.6/"
-                    + "mesa-loader-windows-26.2.6-x64.jar";
-    private static final String SHA1 = "f3400d97cb312a9bf1b7c8430a8d0c2849383245";
-    private static final String FILE = "mesa-loader-windows-26.2.6-x64.jar";
+    private static final String MIRROR = "https://mirrors.cloud.tencent.com/nexus/repository/maven-public/";
+    private static final String CENTRAL = "https://repo1.maven.org/maven2/";
+
+    private static final String MESA_PATH = "org/glavo/mesa-loader-windows/26.2.6/mesa-loader-windows-26.2.6-x64.jar";
+    private static final String MESA_FILE = "mesa-loader-windows-26.2.6-x64.jar";
+    private static final String MESA_SHA1 = "f3400d97cb312a9bf1b7c8430a8d0c2849383245";
+    private static final long MESA_SIZE = 51984314L;
+
+    private static final String LLVMPIPE_PATH = "org/glavo/llvmpipe-loader/1.0/llvmpipe-loader-1.0.jar";
+    private static final String LLVMPIPE_FILE = "llvmpipe-loader-1.0.jar";
+    private static final String LLVMPIPE_SHA1 = "ff255415e5c4b2a18970da0a8e552b557ca013ae";
+    private static final long LLVMPIPE_SIZE = 12964773L;
+
+    private record Component(String path, String file, String sha1, long size) {
+    }
 
     private Mesa() {
     }
 
-    public static String driverName(int renderer) {
-        return switch (renderer) {
-            case 1 -> "llvmpipe";
-            case 2 -> "d3d12";
-            case 3 -> "zink";
-            default -> "";
-        };
+    private static Component component() {
+        return RendererSettings.legacyWindows()
+                ? new Component(LLVMPIPE_PATH, LLVMPIPE_FILE, LLVMPIPE_SHA1, LLVMPIPE_SIZE)
+                : new Component(MESA_PATH, MESA_FILE, MESA_SHA1, MESA_SIZE);
     }
 
-    public static synchronized Path ensure() throws Exception {
-        Path dir = Resources.home().resolve("dependencies").resolve("mesa");
-        Path jar = dir.resolve(FILE);
-        if (Files.isRegularFile(jar)) {
-            // 半截文件不能当 javaagent
-            try {
-                if (Files.size(jar) > 0 && SHA1.equalsIgnoreCase(sha1(jar))) return jar;
-            } catch (Exception ignored) {
+    public static Path path() {
+        return Resources.home().resolve("dependencies").resolve("mesa").resolve(component().file());
+    }
+
+    public static boolean ready(int renderer) {
+        if (RendererSettings.valid(renderer) == RendererSettings.DEFAULT) return false;
+        return validJar(path(), component().size());
+    }
+
+    private static boolean validJar(Path jar, long size) {
+        if (!Files.isRegularFile(jar)) return false;
+        try {
+            if (Files.size(jar) != size) return false;
+            try (InputStream in = Files.newInputStream(jar)) {
+                byte[] magic = new byte[4];
+                if (in.read(magic) != 4) return false;
+                return magic[0] == 'P' && magic[1] == 'K'
+                        && ((magic[2] == 3 && magic[3] == 4)
+                            || (magic[2] == 5 && magic[3] == 6)
+                            || (magic[2] == 7 && magic[3] == 8));
             }
-            Files.deleteIfExists(jar);
+        } catch (Exception ignored) {
+            return false;
         }
+    }
+
+    public static synchronized Path ensure(int renderer) throws Exception {
+        return ensure(renderer, null);
+    }
+
+    public static synchronized Path ensure(int renderer, DoubleConsumer progress) throws Exception {
+        if (!RendererSettings.applies(renderer)) {
+            throw new IOException(Lang.t("渲染器组件下载校验失败，请重试"));
+        }
+        Component c = component();
+        Path jar = path();
+        if (validJar(jar, c.size())) return jar;
+        Files.deleteIfExists(jar);
+        Path dir = jar.getParent();
         Files.createDirectories(dir);
-        Path tmp = dir.resolve(FILE + ".tmp");
+        Path tmp = dir.resolve(c.file() + ".tmp");
         Files.deleteIfExists(tmp);
         try {
-            Downloader.downloadFileTo(null, URL, tmp, "mesa-loader");
+            Downloader.downloadFileTo(progress, MIRROR + c.path(), tmp, "mesa-loader");
         } catch (Exception mirrorError) {
             Files.deleteIfExists(tmp);
             Files.deleteIfExists(tmp.resolveSibling(tmp.getFileName() + ".part"));
-            Downloader.downloadFileTo(null, FALLBACK_URL, tmp, "mesa-loader");
+            Downloader.downloadFileTo(progress, CENTRAL + c.path(), tmp, "mesa-loader");
         }
-        if (!SHA1.equalsIgnoreCase(sha1(tmp))) {
+        if (!c.sha1().equalsIgnoreCase(sha1(tmp))) {
             Files.deleteIfExists(tmp);
             throw new IOException(Lang.t("渲染器组件下载校验失败，请重试"));
         }

@@ -193,6 +193,7 @@ public final class Portable {
         return parseManifest(new String(raw, StandardCharsets.UTF_8));
     }
 
+    @SuppressWarnings("unused")
     static Plugins.Manifest parseManifest(String text) throws IOException {
         Map<String, Object> root = Json.obj(Json.parse(text));
         Plugins.Manifest m = new Plugins.Manifest();
@@ -925,6 +926,7 @@ public final class Portable {
         th.start();
     }
 
+    @SuppressWarnings("unused")
     private static String httpRequest(String url, String method, String body)
             throws IOException, InterruptedException {
         checkHttpUrl(url);

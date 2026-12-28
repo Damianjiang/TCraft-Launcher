@@ -437,18 +437,22 @@ public final class Resources {
             // return collected heap pages to the OS instead of keeping them committed
             "-XX:MaxHeapFreeRatio=10",
             "-XX:MinHeapFreeRatio=5",
+            // Oracle's java man page: "Customers trying to keep the heap small should also add
+            // -XX:-ShrinkHeapInSteps". Shrink to the target in one full GC instead of 5% steps.
+            "-XX:-ShrinkHeapInSteps",
             "-XX:-UsePerfData",
+            // the launcher UI is not throughput bound; C1 halves the JIT code footprint
+            // (same setting as res/launcher/linux.sh, so bootstrap and UI agree)
+            "-XX:TieredStopAtLevel=1",
             "-Djava.net.preferIPv4Stack=true",
             "-Dtcl.jvmTuned=true"
     };
 
-    // low-memory mode caps the pools that C2, metaspace and direct buffers would otherwise grow
+    // low-memory mode caps the pools that metaspace and direct buffers would otherwise grow
     private static final String[] LOW_MEMORY_JVM_OPTIONS = {
             "-XX:MaxMetaspaceSize=40m",
-            "-XX:ReservedCodeCacheSize=20m",
-            "-XX:MaxDirectMemorySize=16m",
-            // the launcher UI is not throughput bound; C1 halves the code cache footprint
-            "-XX:TieredStopAtLevel=1"
+            "-XX:ReservedCodeCacheSize=16m",
+            "-XX:MaxDirectMemorySize=16m"
     };
 
     private static final String[] SOFTWARE_RENDER_JVM_OPTIONS = {
@@ -465,17 +469,18 @@ public final class Resources {
         boolean low = lowMemory();
         boolean softwareRender = Boolean.getBoolean("tcl.disableHardwareAcceleration");
         cmd.addAll(java.util.Arrays.asList(LAUNCHER_JVM_OPTIONS));
-        // the old 96m cap left the render thread cycling through young-gen collections
-        cmd.add(low ? "-Xms8m" : "-Xms32m");
+        // Start tiny: Serial GC grows the heap on demand, and MaxHeapFreeRatio shrinks it after an idle full GC.
+        // -Xms used to be 32m, which alone committed tens of MB before the first window appeared.
+        cmd.add(low ? "-Xms4m" : "-Xms8m");
         cmd.add("-Xmx" + launcherHeapMb() + "m");
         if (low) {
             cmd.addAll(java.util.Arrays.asList(LOW_MEMORY_JVM_OPTIONS));
         } else {
-            cmd.add("-XX:MaxMetaspaceSize=64m");
-            // C2 needs code cache; 10m fills up and stops compiling, the UI slows down over time
-            cmd.add("-XX:ReservedCodeCacheSize=48m");
-            // JavaFX textures and video use direct memory
-            cmd.add("-XX:MaxDirectMemorySize=48m");
+            // These are ceilings, not pre-allocated pools: metaspace/code cache commit on demand.
+            // JavaFX textures and background video still get headroom via direct memory.
+            cmd.add("-XX:MaxMetaspaceSize=48m");
+            cmd.add("-XX:ReservedCodeCacheSize=20m");
+            cmd.add("-XX:MaxDirectMemorySize=32m");
         }
         String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
         // C2 inlines more code per frame; keep enough stack for deep layouts
@@ -485,13 +490,30 @@ public final class Resources {
         }
     }
 
-    // heap cap: enough for the scene graph and page caches, without a fixed 384m for everyone
+    // Heap cap, not a reservation: with -Xms8m and MaxHeapFreeRatio=10 the committed heap
+    // tracks actual live data and is returned to the OS after an idle full GC.
+    // The old 160/192/256m caps made the launcher sit on hundreds of MB while doing nothing.
+    // Peak consumers (modpack JSON, version manifests, decoded thumbnails) are all bounded
+    // by their own caches, so a small cap does not remove any feature — it only bounds burst room.
+    // -Dtcl.launcherHeapMb=N lets users raise it again for very large packs.
     private static int launcherHeapMb() {
-        if (lowMemory()) return 160;
+        String override = System.getProperty("tcl.launcherHeapMb", "").trim();
+        if (!override.isEmpty()) {
+            try {
+                int value = Integer.parseInt(override);
+                if (value >= 16 && value <= 512) return value;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        // Peak headroom for version manifests, modpack JSON and thumbnail bursts stays generous
+        // (96m is the size the codebase's own bounded caches were designed for), while -Xms8m
+        // plus -XX:-ShrinkHeapInSteps makes the *idle* committed heap fall back to a few MB.
+        // Cutting the cap to 16/32m would OOM on a single 24MB burst, so cap != idle footprint.
+        if (lowMemory()) return 64;
         long ram = totalRamMb();
-        if (ram >= 8L * 1024) return 256;
-        if (ram >= 4L * 1024) return 192;
-        return 160;
+        if (ram >= 8L * 1024) return 128;
+        if (ram >= 4L * 1024) return 112;
+        return 96;
     }
 
     private static long totalRamMb() {
@@ -604,12 +626,12 @@ public final class Resources {
             case "mac-aarch64" -> "mac-aarch64";
             case "linux" -> "linux";
             case "win-arm64" -> throw new IOException(
-                    Lang.t("OpenJFX 17 没有 Windows ARM64 原生包。请使用 x64 版 Java 运行启动器（Windows 会自动模拟），")
+                    Lang.t("OpenJFX 17 无 Windows ARM64 包，请用 x64 Java ")
                             + Lang.t("或把 JavaFX 17 放到 ") + home().resolve("dependencies").resolve("win-arm64").resolve("openjfx"));
             case "win-x86" -> throw new IOException(
-                    Lang.t("OpenJFX 17 没有 32 位 Windows 原生包。请安装 64 位 Java 后重新启动启动器。"));
+                    Lang.t("OpenJFX 17 无 32 位 Windows 包，请装 64 位 Java。"));
             case "linux-x86" -> throw new IOException(
-                    Lang.t("OpenJFX 17 没有 32 位 Linux 原生包。请安装 64 位 Java 后重新启动启动器。"));
+                    Lang.t("OpenJFX 17 无 32 位 Linux 包，请装 64 位 Java。"));
             case "linux-aarch64" -> "linux-aarch64";
             default -> throw new IOException(Lang.t("暂不支持当前系统：") + System.getProperty("os.name")
                     + " / " + System.getProperty("os.arch"));
@@ -1039,12 +1061,11 @@ public final class Resources {
         // 诊断输出追加
         pb.redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
         pb.start();
-        // 启动窗留到主界面出现
         long until = System.currentTimeMillis() + 8000;
         while (System.currentTimeMillis() < until) {
             if (Files.isRegularFile(ready)) break;
             try {
-                Thread.sleep(100);
+                Thread.sleep(50);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 break;

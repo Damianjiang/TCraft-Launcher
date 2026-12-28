@@ -119,7 +119,7 @@ public final class GameLauncher {
     }
 
     // Guess the Java major version when javaVersion is absent
-    private static int guessJava(String version) {
+    static int guessJava(String version) {
         String v = version == null ? "" : version.toLowerCase(java.util.Locale.ROOT).trim();
         try {
             if (v.startsWith("1.")) {
@@ -152,7 +152,7 @@ public final class GameLauncher {
     }
 
     // Runtime component names: 8=legacy 17=gamma 21=delta 25=epsilon
-    private static String componentFor(int required) {
+    static String componentFor(int required) {
         if (required <= 8) return "jre-legacy";
         if (required <= 17) return "java-runtime-gamma";
         if (required <= 21) return "java-runtime-delta";
@@ -703,36 +703,6 @@ public final class GameLauncher {
         }
     }
 
-    private static void applyGameLanguage(Path run) {
-        if (!Data.get().getBool("ToolHelpChinese", true)) return;
-        Path options = run.resolve("options.txt");
-        if (!Files.isRegularFile(options)) return;
-        try {
-            if (Files.size(options) > 4L * 1024 * 1024) return;
-            java.nio.charset.Charset cs = optionsCharset(options);
-            List<String> lines = Files.readAllLines(options, cs);
-            boolean changed = false;
-            boolean hasLang = false;
-            for (int i = 0; i < lines.size(); i++) {
-                String line = lines.get(i);
-                if (line.startsWith("lang:")) {
-                    hasLang = true;
-                    String value = line.substring(5).trim();
-                    if (value.isEmpty() || "en_us".equals(value) || "en_US".equals(value)) {
-                        lines.set(i, "lang:zh_cn");
-                        changed = true;
-                    }
-                }
-            }
-            if (!hasLang) {
-                lines.add("lang:zh_cn");
-                changed = true;
-            }
-            if (changed) Files.write(options, lines, cs);
-        } catch (Exception ignored) {
-        }
-    }
-
     public static Process launch(Data.Instance instance, String serverIp, String resolvedJava) throws Exception {
         return launch(instance, serverIp, resolvedJava, null, null);
     }
@@ -777,7 +747,6 @@ public final class GameLauncher {
         if (versionDir.equals(versions) || !versionDir.startsWith(versions)) {
             throw new Exception(Lang.t("版本目录不合法"));
         }
-        applyGameLanguage(run);
         Path jsonPath = versionDir.resolve(launchVersion + ".json");
         if (!Files.isRegularFile(jsonPath)) {
             throw new Exception(Lang.t("未找到版本文件：") + jsonPath);
@@ -788,6 +757,7 @@ public final class GameLauncher {
         }
         List<Map<String, Object>> chain = readChain(game, launchVersion);
         if (chain.isEmpty()) throw new Exception(Lang.t("版本 JSON 无效"));
+        GameLanguage.applyOnFirstLaunch(run, launchVersion);
 
         Map<String, Object> merged = new LinkedHashMap<>();
         for (Map<String, Object> j : chain) merged.putAll(j);
@@ -800,8 +770,8 @@ public final class GameLauncher {
         if (requiredJava > 0) {
             int currentJava = Data.javaMajor(javaExe);
             if (currentJava > 0 && currentJava < requiredJava) {
-                throw new Exception("Minecraft " + launchVersion + Lang.t(" 需要 Java ") + requiredJava
-                        + Lang.t("，自动选择的 Java 为 ") + currentJava);
+                throw new Exception(Lang.tf("需要 Java %d，当前 Java %d",
+                        requiredJava, currentJava));
             }
         }
 
@@ -1031,11 +1001,21 @@ public final class GameLauncher {
         cmd.add(javaExe);
         // LWJGL3 needs the macOS main thread; LWJGL2's AWT path conflicts
         if ("osx".equals(osName()) && needsFirstThread(libs)) cmd.add("-XstartOnFirstThread");
-        int renderer = data.getInstanceInt("Renderer", -1);
-        if (renderer < 0) renderer = data.getInt("LaunchAdvanceRenderer", 0);
-        if (Shell.windows() && renderer > 0) {
-            Path agent = Mesa.ensure();
-            cmd.add("-javaagent:" + agent.toAbsolutePath() + "=" + Mesa.driverName(renderer));
+        int globalRenderer = data.getInt("LaunchAdvanceRenderer", 0);
+        int instanceRenderer = data.getInstanceInt("Renderer", RendererSettings.FOLLOW);
+        int renderer = RendererSettings.effective(globalRenderer, instanceRenderer);
+        if (RendererSettings.applies(renderer)) {
+            Path agent = Mesa.path();
+            String agentPath = agent.toAbsolutePath().toString();
+            if (agentPath.indexOf('=') >= 0) {
+                data.log("渲染器组件路径含 '='，已跳过加载器：" + agentPath);
+            } else if (!Mesa.ready(renderer)) {
+                data.log("渲染器组件尚未就绪，已回退默认渲染器：" + agentPath);
+            } else if (!java.nio.file.Files.isRegularFile(agent)) {
+                data.log("渲染器组件在启动前已不可用，已回退默认渲染器：" + agentPath);
+            } else {
+                cmd.add("-javaagent:" + agentPath + "=" + RendererSettings.driver(renderer));
+            }
         }
         cmd.add("-Xmx" + ram + "M");
         cmd.add("-Xms" + xms + "M");
@@ -1088,6 +1068,7 @@ public final class GameLauncher {
         if (brand == null || brand.isBlank()) brand = "TCraftLauncher";
         cmd.add("-Dminecraft.launcher.brand=" + subst(brand, vars));
         cmd.add("-Dminecraft.launcher.version=" + Build.VERSION);
+        cmd.add(GameProcessTracker.newTag());
 
         if (account != null && "nide".equals(account.userType) && account.server != null && !account.server.isEmpty()) {
             Path nideJar = game.resolve("TCL").resolve("nide8auth.jar");
@@ -1262,14 +1243,17 @@ public final class GameLauncher {
         builder.directory(run.toFile());
         builder.redirectErrorStream(true);
         Process process = builder.start();
+        GameProcessTracker.remember(run, process.pid());
         try {
             if (onProcess != null) onProcess.accept(process);
         } catch (RuntimeException callbackError) {
             killTree(process);
+            GameProcessTracker.forget(run);
             throw callbackError;
         }
         if (stop.getAsBoolean()) {
             killTree(process);
+            GameProcessTracker.forget(run);
             throw cancelException();
         }
         data.launchLog("游戏目录：" + run);

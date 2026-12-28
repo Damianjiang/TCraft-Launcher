@@ -183,6 +183,14 @@ public final class Ui {
         return h;
     }
 
+    public static VBox vbox(double spacing, Node... nodes) {
+        return new VBox(spacing, nodes);
+    }
+
+    public static StackPane stack(Node... nodes) {
+        return new StackPane(nodes);
+    }
+
     public static Region line(Color color, double height) {
         Region r = new Region();
         r.setMinHeight(height);
@@ -204,7 +212,6 @@ public final class Ui {
         private Timeline glowOff;
         private boolean collapsed;
         private boolean collapsible;
-        private double expandedHeight = -1;
         private Timeline toggleAnim;
         private Runnable lazyContent;
         private boolean lazyBuilt;
@@ -303,7 +310,6 @@ public final class Ui {
 
         public void add(Node... nodes) {
             content.getChildren().addAll(nodes);
-            expandedHeight = -1;
         }
 
         public void setLazyContent(Runnable builder) {
@@ -340,7 +346,6 @@ public final class Ui {
             content.setOpacity(1);
             content.setTranslateY(0);
             if (value) {
-                expandedHeight = content.getHeight() > 0 ? content.getHeight() : -1;
                 content.setVisible(false);
                 content.setManaged(false);
                 content.setMaxHeight(Region.USE_COMPUTED_SIZE);
@@ -375,7 +380,6 @@ public final class Ui {
             double available = getWidth() > 1 ? getWidth() : Math.max(120, content.getWidth());
             double full = Math.max(20, content.prefHeight(available));
             if (collapse && content.getHeight() > full) full = content.getHeight();
-            expandedHeight = full;
             // a shrinking box does not clip its rows, so bind a clip to its live height
             javafx.scene.shape.Rectangle clip = new javafx.scene.shape.Rectangle();
             clip.widthProperty().bind(content.widthProperty());
@@ -483,6 +487,15 @@ public final class Ui {
         VBox head = pageHead(title, subtitle);
         VBox.setMargin(head, new Insets(0, 0, bottom, 0));
         page.getChildren().add(head);
+    }
+
+    public static FlowPane buttonRow(double gap, Node... children) {
+        FlowPane row = new FlowPane(gap, gap);
+        row.setAlignment(Pos.CENTER_RIGHT);
+        row.setMinWidth(0);
+        row.setMaxWidth(Double.MAX_VALUE);
+        if (children != null && children.length > 0) row.getChildren().addAll(children);
+        return row;
     }
 
     public static StackPane button(String text, int type) {
@@ -1227,11 +1240,9 @@ public final class Ui {
         public final Label title;
         public final Label info;
         private final Region check;
-        private final Node icon;
         private final List<Node> actions = new java.util.ArrayList<>();
         private boolean selected;
         private boolean hover;
-        private boolean pressed;
         private Color currentBack = Color.TRANSPARENT;
 
         public ListItem(Node icon, String text, String infoText, double height) {
@@ -1252,7 +1263,6 @@ public final class Ui {
             check.setVisible(false);
             HBox.setMargin(check, new Insets(6, 0, 6, -1));
             getChildren().add(check);
-            this.icon = icon;
             if (icon != null) {
                 HBox iconBox = new HBox(icon);
                 iconBox.setAlignment(Pos.CENTER);
@@ -1288,18 +1298,15 @@ public final class Ui {
             });
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_EXITED, e -> {
                 hover = false;
-                pressed = false;
                 animateBack(Color.TRANSPARENT, 180);
                 scaleTo(1, 180);
                 refreshColor();
             });
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> {
-                pressed = true;
                 animateBack(pressFill(), 120);
                 scaleTo(0.98, 108);
             });
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_RELEASED, e -> {
-                pressed = false;
                 animateBack(hoverFill(), 120);
                 scaleTo(1, 144);
             });
@@ -2013,9 +2020,8 @@ public final class Ui {
             field.setStyle("-fx-background-color: transparent;"
                     + "-fx-text-fill: " + web(Theme.text) + ";"
                     + "-fx-prompt-text-fill: " + web(Theme.gray4) + ";"
-                    + "-fx-padding: 0 32 0 12;"
-                    + "-fx-highlight-fill: " + web(Color.web("#7ebeea", 0.45)) + ";"
-                    + "-fx-font-size: 13.5;");
+                    + "-fx-padding: 4 4 4 4;"
+                    + "-fx-highlight-fill: " + web(Color.web("#7ebeea", 0.45)) + ";");
             field.setBackground(Background.EMPTY);
             field.setMinWidth(0);
             HBox.setHgrow(field, Priority.ALWAYS);
@@ -2438,6 +2444,10 @@ public final class Ui {
 
     public static Background fill(Color color, double radius) {
         return new Background(new BackgroundFill(color, new CornerRadii(radius), Insets.EMPTY));
+    }
+
+    public static Background fill(javafx.scene.paint.Paint paint, double radius) {
+        return new Background(new BackgroundFill(paint, new CornerRadii(radius), Insets.EMPTY));
     }
 
     public static Background glassFill(double radius) {

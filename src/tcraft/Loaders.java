@@ -72,6 +72,12 @@ public final class Loaders {
         return list;
     }
 
+    public static void clearCache(String loader, String mc) {
+        synchronized (CACHE) {
+            CACHE.remove(loader + "@" + mc);
+        }
+    }
+
     public static boolean available(String loader, String mc) {
         try {
             return !versions(loader, mc).isEmpty();
@@ -151,7 +157,8 @@ public final class Loaders {
     }
 
     private static List<String> fabricApi(String mc) throws Exception {
-        List<Object> versions = Modrinth.projectVersions("fabric-api");
+        if (mc == null || mc.isEmpty()) return List.of();
+        List<Object> versions = Modrinth.projectVersions("fabric-api", List.of(mc));
         List<String> out = new ArrayList<>();
         for (Object o : versions) {
             Map<String, Object> obj = Json.obj(o);
@@ -170,7 +177,8 @@ public final class Loaders {
 
     public static String[] modFile(String loader, String mc, String version) throws Exception {
         if (FABRICAPI.equals(loader)) {
-            for (Object o : Modrinth.projectVersions("fabric-api")) {
+            if (mc == null || mc.isEmpty()) return null;
+            for (Object o : Modrinth.projectVersions("fabric-api", List.of(mc))) {
                 Map<String, Object> obj = Json.obj(o);
                 if (!version.equals(Json.str(obj, "version_number", ""))) continue;
                 boolean gameOk = false;

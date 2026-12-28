@@ -28,19 +28,19 @@ final class SmoothScroll {
     private static final Object WHEEL_KEY = new Object();
 
     // Base cap per wheel event; the user scroll-speed setting scales this cap too
-    static final double DEFAULT_WHEEL_SPEED = 1.0;
+    static final double DEFAULT_WHEEL_SPEED = 1.8;
 
-    private static final double MAX_WHEEL_STEP = 32.0;
+    private static final double MAX_WHEEL_STEP = 64.0;
 
-    private static final double MAX_GESTURE_STEP = 64.0;
+    private static final double MAX_GESTURE_STEP = 96.0;
 
     private static final double MAX_TARGET_LEAD_RATIO = 0.40;
 
-    private static final double MIN_TARGET_LEAD = 56.0;
+    private static final double MIN_TARGET_LEAD = 120.0;
 
     private static final double MAX_VELOCITY = 1500.0;
 
-    private static final double OMEGA = 20.0;
+    private static final double OMEGA = 24.0;
 
     private static final double SNAP = 0.25;
 

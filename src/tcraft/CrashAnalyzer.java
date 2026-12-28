@@ -20,7 +20,7 @@ public final class CrashAnalyzer {
     private static final String[][] RULES = {
             {"OutOfMemoryError", "内存不足", "把最大内存调高（设置 › 启动 › 内存），并检查是否安装了过多大型 Mod。"},
             {"Java heap space", "内存不足", "把最大内存调高，或减少同时加载的 Mod / 光影。"},
-            {"UnsupportedClassVersionError", "Java 版本不匹配", "这个版本需要更高版本的 Java；到 设置 › Java 重新选择运行时。"},
+            {"UnsupportedClassVersionError", "Java 版本不匹配", "这版本要更高的 Java～ 去 设置 › Java 换一个"},
             {"requires Java", "Java 版本不匹配", "按崩溃提示的版本要求更换 Java。"},
             {"Missing or unsupported mandatory dependencies", "缺少前置 Mod", "按日志列出的 modid 补齐前置 Mod，或换用兼容版本。"},
             {"Mod resolution failed", "Mod 依赖解析失败", "检查缺失依赖、重复 Mod 与版本冲突。"},
@@ -29,11 +29,11 @@ public final class CrashAnalyzer {
             {"MixinApplyError", "Mixin 注入失败", "常见于 Mod 与游戏版本不匹配，逐一停用最近添加的 Mod。"},
             {"java.lang.ClassNotFoundException", "缺少类 / 依赖", "确认 Forge / Fabric 等加载器安装完整，必要时修复游戏文件。"},
             {"NoSuchMethodError", "Mod 与游戏版本不匹配", "把 Mod 换成对应游戏版本的版本。"},
-            {"GLFW error", "图形环境异常", "更新显卡驱动；笔记本切换到独显运行。"},
+            {"GLFW error", "图形环境异常", "更新显卡驱动 / 笔记本切独显～"},
             {"Pixel format not accelerated", "显卡驱动不支持 OpenGL", "安装厂商驱动，不要用系统自带的基础驱动。"},
             {"Failed to create window", "无法创建游戏窗口", "检查显卡驱动与远程桌面 / 虚拟机环境。"},
             {"AccessDeniedException", "文件被占用或无权限", "关闭占用文件的程序，或以管理员身份运行启动器。"},
-            {"The game crashed whilst", "游戏崩溃", "结合下方错误行定位；也可以在「日志」里换崩溃报告查看完整堆栈。"},
+            {"The game crashed whilst", "游戏崩溃", "查看下方错误行，或在「日志」看完整堆栈。"},
             {"Exception in thread \"main\"", "主线程异常", "查看紧随其后的 Caused by 行。"},
             {"Could not find or load main class", "主类缺失", "版本文件不完整，重新下载该版本。"},
             {"java.lang.NoClassDefFoundError", "缺少类 / 依赖", "确认加载器安装完整，必要时重新下载版本。"},
@@ -104,6 +104,35 @@ public final class CrashAnalyzer {
             }
         }
         return analyze(lines);
+    }
+
+    public static String nativeReport(Path runDir) {
+        if (runDir == null) return "";
+        StringBuilder sb = new StringBuilder();
+        Path crashDir = runDir.resolve("crash-reports");
+        if (Files.isDirectory(crashDir)) {
+            try (var s = Files.list(crashDir)) {
+                Path newest = s.filter(Files::isRegularFile)
+                        .max(java.util.Comparator.comparingLong(p -> p.toFile().lastModified()))
+                        .orElse(null);
+                if (newest != null) {
+                    String text = String.join(System.lineSeparator(), tail(newest, 400));
+                    if (!text.isEmpty()) {
+                        sb.append("===== crash-reports/").append(newest.getFileName())
+                                .append(" =====\n").append(text).append('\n');
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        Path latest = runDir.resolve("logs").resolve("latest.log");
+        if (Files.isRegularFile(latest)) {
+            String text = String.join(System.lineSeparator(), tail(latest, 400));
+            if (!text.isEmpty()) {
+                sb.append("===== logs/latest.log（尾部原文）=====\n").append(text).append('\n');
+            }
+        }
+        return sb.toString();
     }
 
     private static List<String> tail(Path file, int maxLines) {

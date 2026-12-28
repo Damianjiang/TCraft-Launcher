@@ -80,9 +80,7 @@ public final class DataBackup {
         ZipInfo info = inspect(win, file);
         if (info == null) return;
         Dialogs.confirm(win, Lang.t("导入启动器数据"),
-                Lang.tf("将用备份覆盖当前的配置、实例、插件、皮肤和预设，导入完成后会自动重启启动器。\n\n"
-                        + "备份包含 %d 个文件（%s）；当前数据会保留为 .tcl.pre-import-*，确认导出内容无误后再清理。\n"
-                        + "备份可能包含账户令牌与代理密码，请只在可信设备上导入。\n\n确定要导入吗？",
+                Lang.tf("将覆盖配置 / 实例 / 插件 / 皮肤 / 预设 并重启～\n\n备份含 %d 个文件（%s）· 当前数据留作 .tcl.pre-import-*\n可能含令牌与密码 只在可信设备导\n\n确定？",
                         info.files, sizeText(info.bytes)),
                 () -> importTo(win, file, info), true, () -> {
                 });
@@ -109,7 +107,7 @@ public final class DataBackup {
         Path part = target.resolveSibling(target.getFileName() + "."
                 + java.util.UUID.randomUUID().toString().substring(0, 8) + ".part");
         int generation = win.importPanel.begin(Lang.t("正在导出数据"), target.getFileName().toString(), 0);
-        win.importPanel.note(Lang.t("导出期间请勿关闭启动器；备份包含配置、实例、插件、皮肤和预设。"));
+        win.importPanel.note(Lang.t("导出期间请勿关闭启动器。"));
         Threads.start("TCL-DataExport", () -> {
             try {
                 ZipInfo info = exportArchive(base, target, part,
@@ -291,7 +289,7 @@ public final class DataBackup {
                 // 标记清不掉时下一次启动会重试导入
             }
             Dialogs.message(win, Lang.t("重启失败"),
-                    Lang.tf("数据已解压到临时目录，但新进程启动失败：\n%s\n请手动重启。", message(t)),
+                    Lang.tf("新进程启动失败：\n%s\n请手动重启。", message(t)),
                     true, Lang.t("确定"));
             return;
         }

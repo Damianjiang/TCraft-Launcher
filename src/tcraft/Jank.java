@@ -19,6 +19,7 @@ final class Jank {
     private static final long WATCH_MS = 6000;
 
     private static volatile boolean degraded;
+    private static volatile boolean enabled = true;
     private static AnimationTimer timer;
     private static boolean installed;
     private static long warmUntil;
@@ -42,16 +43,27 @@ final class Jank {
     }
 
     static synchronized void install() {
-        if (installed) return;
+        if (!enabled || installed) return;
         installed = true;
         warmUntil = System.currentTimeMillis() + WARMUP_MS;
         watch(WATCH_MS);
     }
 
+    static synchronized void setEnabled(boolean on) {
+        enabled = on;
+        if (!on) {
+            stopTimer();
+            installed = false;
+        } else if (!degraded) {
+            installed = false;
+            install();
+        }
+    }
+
     // restart or extend a sampling window; page swaps drop frames most often
     static synchronized void watch(long millis) {
         // no sampling before install, the first layout would always look bad
-        if (!installed || degraded) return;
+        if (!enabled || !installed || degraded) return;
         watchUntil = Math.max(watchUntil, System.currentTimeMillis() + Math.max(800, millis));
         if (timer != null) return;
         prevFrame = 0;
@@ -109,8 +121,7 @@ final class Jank {
         stopTimer();
         try {
             Data.get().log("卡顿优化：连续掉帧（" + report
-                    + "），已关闭页面过渡动画与滚动期阴影。可在 config.properties 里"
-                    + "设置 SystemJankGuard=false 关闭该优化。");
+                    + "），已关闭页面过渡动画与滚动期阴影；可在 设置 → 界面细节 关闭「卡顿守护」。");
         } catch (Throwable ignored) {
         }
     }

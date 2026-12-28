@@ -177,10 +177,10 @@ public class PageDownload implements Page {
         Node statusIcon;
         Label statusLabel;
         StackPane clearBtn;
+        StackPane resetBtn;
         VBox list;
         String error; // Error text; null means OK
         boolean failed;
-        boolean available = true;
         java.util.List<String> versions;
         boolean fetched;
         int requestSeq;
@@ -227,7 +227,7 @@ public class PageDownload implements Page {
         }
         if (data.isFallbackVersions()) {
             vanillaBox.getChildren().add(Ui.hint(
-                    Lang.t("当前是离线兜底数据：官方版本清单拉取失败，版本与时间可能不完整。")
+                    Lang.t("官方清单拉取失败，显示离线数据。")
                             + Lang.t("联网后点「刷新」即可获取真实清单。"), 2));
         }
         Ui.Card latest = Ui.card("最新版本");
@@ -407,9 +407,13 @@ public class PageDownload implements Page {
         javafx.scene.control.Tooltip.install(lc.statusLabel, statusTip);
         lc.clearBtn = Ui.iconButton("x", 22, 11, "清除选择", () -> clearCard(lc));
         lc.clearBtn.setVisible(false);
+        lc.resetBtn = Ui.iconButton("rotate-ccw", 22, 12, "重置", () -> resetCard(lc));
+        lc.resetBtn.setVisible(false);
         card.header.getChildren().add(1, lc.statusIcon);
         card.header.getChildren().add(2, lc.statusLabel);
         card.header.getChildren().add(4, lc.clearBtn);
+        card.header.getChildren().add(5, lc.resetBtn);
+        lc.resetBtn.addEventHandler(MouseEvent.MOUSE_CLICKED, e -> e.consume());
 
         lc.list = new VBox(2);
         card.setContentPadding(new Insets(0, 12, 10, 12));
@@ -464,7 +468,7 @@ public class PageDownload implements Page {
                     lc.failed = true;
                     lc.error = e.getMessage() == null ? Lang.t("获取失败") : Lang.t(e.getMessage());
                     lc.fetched = false;
-                    lc.list.getChildren().setAll(Ui.hint(Lang.t(lc.title) + Lang.t(" 版本列表获取失败：") + Lang.t(lc.error), 2));
+                    lc.list.getChildren().setAll(loaderError(lc));
                     refreshAll();
                 });
             }
@@ -488,7 +492,7 @@ public class PageDownload implements Page {
         }
         if (lc.versions.isEmpty()) {
             if (lc.error != null) {
-                lc.list.getChildren().add(Ui.hint(Lang.t(lc.title) + Lang.t(" 版本列表获取失败：") + Lang.t(lc.error), 2));
+                lc.list.getChildren().add(loaderError(lc));
             } else {
                 lc.list.getChildren().add(Ui.hint(Lang.t("该 Minecraft 版本没有可用的 ") + Lang.t(lc.title), 1));
             }
@@ -562,6 +566,45 @@ public class PageDownload implements Page {
                 || Loaders.LEGACYFABRIC.equals(key) || Loaders.LITELOADER.equals(key);
     }
 
+    private Node resourceError(String detail, Runnable retry) {
+        HBox row = new HBox(10);
+        row.setAlignment(Pos.CENTER_LEFT);
+        Label lab = Ui.label(detail, 12.5, Theme.gray2);
+        lab.setWrapText(true);
+        lab.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(lab, Priority.ALWAYS);
+        row.getChildren().addAll(lab, Ui.button("重置", Ui.BTN_NORMAL, retry));
+        return row;
+    }
+
+    private void resetCard(LoaderCard lc) {
+        String mc = selectVersion == null ? "" : selectVersion.id;
+        lc.requestSeq++;
+        Loaders.clearCache(lc.loaderKey, mc);
+        if (Loaders.FABRICAPI.equals(lc.loaderKey)) Modrinth.clearVersionCache("fabric-api");
+        if (Loaders.OPTIFABRIC.equals(lc.loaderKey)) CurseForge.clearFilesCache(322385);
+        lc.versions = null;
+        lc.error = null;
+        lc.failed = false;
+        lc.fetched = false;
+        lc.pageNo = 0;
+        if (lc.list != null) lc.list.getChildren().setAll(loaderLoading(lc));
+        refreshAll();
+        prefetchOne(lc);
+    }
+
+    private Node loaderError(LoaderCard lc) {
+        HBox hint = Ui.hint(Lang.t(lc.title) + Lang.t(" 版本列表获取失败：") + Lang.t(lc.error), 2);
+        for (Node n : hint.getChildren()) {
+            if (n instanceof Label l) l.setMaxWidth(Double.MAX_VALUE);
+        }
+        StackPane reset = Ui.button("重置", Ui.BTN_NORMAL, () -> resetCard(lc));
+        reset.setMinHeight(24);
+        reset.setMaxHeight(24);
+        hint.getChildren().add(reset);
+        return hint;
+    }
+
     private void clearCard(LoaderCard lc) {
         sel.remove(lc.key);
         if (Loaders.FABRIC.equals(lc.key)) {
@@ -601,6 +644,7 @@ public class PageDownload implements Page {
                 collapse(lc.statusIcon, false);
                 collapse(lc.statusLabel, false);
                 collapse(lc.clearBtn, false);
+                collapse(lc.resetBtn, false);
                 continue;
             }
             if (!chosen.isEmpty()) {
@@ -615,6 +659,7 @@ public class PageDownload implements Page {
                 lc.statusLabel.setTextFill(lc.failed ? Theme.red : Theme.gray4);
                 collapse(lc.clearBtn, false);
             }
+            collapse(lc.resetBtn, lc.failed);
         }
         refreshHints();
         autoName();
@@ -717,15 +762,11 @@ public class PageDownload implements Page {
         hintBox.getChildren().clear();
         String fabric = sel.getOrDefault(Loaders.FABRIC, "");
         String optiFine = sel.getOrDefault(Loaders.OPTIFINE, "");
-        String fabricApi = sel.getOrDefault(Loaders.FABRICAPI, "");
         String optiFabric = sel.getOrDefault(Loaders.OPTIFABRIC, "");
         int drop = dropOf(selectVersion == null ? "" : selectVersion.id);
-        if (!fabric.isEmpty() && fabricApi.isEmpty()) {
-            hintBox.getChildren().add(Ui.hint("如果不安装 Fabric API，大多数 Mod 都会无法使用！", 2));
-        }
         if (!fabric.isEmpty() && !optiFine.isEmpty() && optiFabric.isEmpty()) {
             if (drop >= 140 && drop <= 150) {
-                hintBox.getChildren().add(Ui.hint("安装结束后，请在 Mod 下载中搜索 OptiFabric Origins 并下载，否则 OptiFine 会无法使用！", 1));
+                hintBox.getChildren().add(Ui.hint("装完需另装 OptiFabric Origins。", 1));
             } else {
                 hintBox.getChildren().add(Ui.hint("必须安装 OptiFabric 才能正常使用 OptiFine！", 2));
             }
@@ -903,9 +944,7 @@ public class PageDownload implements Page {
         int isolation = data.getInt("LaunchIsolation", 4);
         if (inst.hasLoader() && isolation == 0) {
             Dialogs.confirm(win, "版本隔离提示",
-                    "你尚未开启版本隔离，多个 MC 版本会共用同一个 Mod 文件夹。\n"
-                            + "因此，游戏可能会因为读取到与当前版本不符的 Mod 而崩溃。\n"
-                            + "推荐先在 设置 → 启动选项 → 默认版本隔离 中开启版本隔离！",
+                    "没开隔离 多版本共用 mods 会崩～\n去 设置 → 启动 开一下",
                     begin);
             return;
         }
@@ -1044,9 +1083,8 @@ public class PageDownload implements Page {
         sourceCombo.setMaxWidth(Double.MAX_VALUE);
 
         Label verLabel = Ui.label("版本", 13, Theme.text);
-        ComboBox<String> versionCombo = new ComboBox<>();
-        versionCombo.setEditable(true);
-        versionCombo.getItems().add(Lang.t("全部 (也可自行输入)"));
+        java.util.List<String> versionItems = new java.util.ArrayList<>();
+        versionItems.add("全部 (也可自行输入)");
         Data.Instance cur = data.instance();
         if (cur != null) {
             String vanilla = cur.version;
@@ -1054,10 +1092,11 @@ public class PageDownload implements Page {
                 int i = vanilla.toLowerCase(java.util.Locale.ROOT).indexOf(sfx);
                 if (i > 0) vanilla = vanilla.substring(0, i);
             }
-            if (!vanilla.isEmpty()) versionCombo.getItems().add(vanilla);
+            if (!vanilla.isEmpty()) versionItems.add(vanilla);
         }
-        for (String v : RECOMMENDED_VERSIONS) versionCombo.getItems().add(v);
-        versionCombo.getSelectionModel().select(0);
+        for (String v : RECOMMENDED_VERSIONS) versionItems.add(v);
+        ComboBox<String> versionCombo = Ui.combo(versionItems.toArray(new String[0]), 0);
+        versionCombo.setEditable(true);
         versionCombo.setMaxWidth(Double.MAX_VALUE);
         versionCombo.setMinWidth(0);
         ComboBox<String> loaderCombo = Ui.combo(new String[]{"任意 Mod 加载器", "Forge", "NeoForge", "Fabric", "LiteLoader"}, 0);
@@ -1171,7 +1210,7 @@ public class PageDownload implements Page {
 
         fetchRef[0] = () -> fetchResources(search.getText(), category, projectType, classId,
                 sourceCombo, versionCombo, loaderCombo, tagCombo, status, rows, pageLab, prev, next);
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         StackPane searchBtn = Ui.button("搜索", Ui.BTN_HIGHLIGHT, searchAction);
         StackPane resetBtn = Ui.button("重置条件", Ui.BTN_NORMAL, () -> {
             search.setText("");
@@ -1236,11 +1275,7 @@ public class PageDownload implements Page {
             });
     // Run resource searches serially so stale requests exit and cannot exhaust the HTTP pool
     private static final java.util.concurrent.ExecutorService RESOURCE_EXECUTOR =
-            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
-                Thread t = new Thread(r, "TCL-Resource-Search");
-                t.setDaemon(true);
-                return t;
-            });
+            Threads.idlePool(1, "TCL-Resource-Search");
     private static final java.util.concurrent.atomic.AtomicInteger RESOURCE_SEQ =
             new java.util.concurrent.atomic.AtomicInteger();
     private static final java.util.concurrent.Semaphore RESOURCE_NET =
@@ -1261,7 +1296,7 @@ public class PageDownload implements Page {
         StringBuilder message = new StringBuilder();
         if (fallback) {
             title = Lang.t("版本清单获取失败");
-            message.append(Lang.t("版本清单获取失败，当前显示离线兜底数据，版本与时间可能不完整。"));
+            message.append(Lang.t("版本清单获取失败，显示离线数据。"));
         } else if (mirror) {
             title = Lang.t("镜像源异常");
             message.append(Lang.t("镜像源获取版本清单失败，已自动改用官方源。"));
@@ -1361,6 +1396,13 @@ public class PageDownload implements Page {
         if (!"download".equals(win.currentKey) || !category.equals(data.downloadCategory)) {
             return;
         }
+        Runnable retryFetch = () -> {
+            clearResourceCache(category);
+            CURSEFORGE_RETRY_AT = 0L;
+            resourcePage = 0;
+            fetchResources(q, category, projectType, classId, sourceCombo, versionCombo,
+                    loaderCombo, tagCombo, status, rows, pageLab, prev, next);
+        };
         if (resourceLoadingHost != null && resourceLoadingHost.getParent() instanceof javafx.scene.layout.Pane host) {
             host.getChildren().remove(resourceLoadingHost);
         }
@@ -1378,7 +1420,7 @@ public class PageDownload implements Page {
                 status.setVisible(true);
                 status.setManaged(true);
                 status.setText(Lang.t("请求超时，请检查网络后重试。"));
-                rows.getChildren().setAll(Ui.label(Lang.t("暂时没有拿到资源列表"), 12.5, Theme.gray2));
+                rows.getChildren().setAll(resourceError(Lang.t("暂时没有拿到资源列表"), retryFetch));
                 prev.setDisable(resourcePage <= 0);
                 next.setDisable(true);
             }
@@ -1570,8 +1612,6 @@ public class PageDownload implements Page {
                         if (!zh.isEmpty()) r.zhName = zh;
                     }
                 }
-                String fMrError = mrError;
-                String fCfError = cfError;
                 String fError = mrError != null ? mrError : cfError;
                 boolean hasMore = rawSize >= RESOURCE_PAGE_SIZE;
                 final List<Resource> fUnique = unique;
@@ -1594,7 +1634,9 @@ public class PageDownload implements Page {
                                 : fError != null ? Lang.t(fError)
                                 : plan != null ? Lang.t("中文引擎未找到匹配，试试英文名或换个说法。")
                                 : Lang.t("换个关键词或放宽筛选试试。");
-                        rows.getChildren().setAll(Ui.label(empty, 12.5, Theme.gray2));
+                        rows.getChildren().setAll(fError != null
+                                ? resourceError(empty, retryFetch)
+                                : Ui.label(empty, 12.5, Theme.gray2));
                         prev.setDisable(resourcePage <= 0);
                         next.setDisable(true);
                         pageLab.setText(String.valueOf(resourcePage + 1));

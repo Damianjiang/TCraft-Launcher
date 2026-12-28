@@ -29,11 +29,7 @@ public final class RemoteImages {
     // Thumbnail IO runs on its own pool instead of competing with download traffic
     private static final boolean LOW_MEMORY = Resources.lowMemory();
     private static final java.util.concurrent.ExecutorService IMAGE_POOL =
-            java.util.concurrent.Executors.newFixedThreadPool(LOW_MEMORY ? 2 : 4, r -> {
-                Thread t = new Thread(r, "TCL-Image");
-                t.setDaemon(true);
-                return t;
-            });
+            Threads.idlePool(LOW_MEMORY ? 2 : 4, "TCL-Image");
 
     private static volatile Path diskDir;
     private static volatile boolean diskChecked;
@@ -45,11 +41,13 @@ public final class RemoteImages {
     }
 
     private static final long RETRY_AFTER_MS = 8_000;
-    private static final int MEMORY_LIMIT = LOW_MEMORY ? 96 : 160;
-    private static final long CACHE_BUDGET_BYTES = (LOW_MEMORY ? 7L : 14L) * 1024 * 1024;
-    private static final long CACHE_TARGET_BYTES = (LOW_MEMORY ? 5L : 10L) * 1024 * 1024;
-    private static final int IDLE_LIMIT = LOW_MEMORY ? 32 : 64;
-    private static final long IDLE_BUDGET_BYTES = (LOW_MEMORY ? 3L : 6L) * 1024 * 1024;
+    // Thumbnails are re-decoded from the on-disk cache when evicted; shrinking the
+    // in-memory budget costs no feature, but keeps the idle heap in the low tens of MB.
+    private static final int MEMORY_LIMIT = LOW_MEMORY ? 40 : 80;
+    private static final long CACHE_BUDGET_BYTES = (LOW_MEMORY ? 3L : 6L) * 1024 * 1024;
+    private static final long CACHE_TARGET_BYTES = (LOW_MEMORY ? 2L : 4L) * 1024 * 1024;
+    private static final int IDLE_LIMIT = LOW_MEMORY ? 16 : 32;
+    private static final long IDLE_BUDGET_BYTES = (LOW_MEMORY ? 1L : 2L) * 1024 * 1024;
     // Icons decode at 2x; large content images need their real pixels or they upscale into blur
     private static final int MAX_DECODE_PX = LOW_MEMORY ? 1280 : 1600;
     private static final java.util.concurrent.atomic.AtomicLong cacheBytes =

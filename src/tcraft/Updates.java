@@ -8,7 +8,6 @@ import javafx.geometry.Pos;
 import javafx.scene.control.Label;
 import javafx.scene.control.ProgressBar;
 import javafx.scene.control.ScrollPane;
-import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 import org.w3c.dom.Document;
@@ -41,8 +40,6 @@ public final class Updates {
             "https://damianjiang.github.io/TCraft-Launcher/?download=mirror#download";
 
     private static final String ATOM_URL = RELEASES_URL + ".atom";
-    private static final String API_URL =
-            "https://api.github.com/repos/Damianjiang/TCraft-Launcher/releases/latest";
 
     private static final String[] MIRRORS = {
             "https://gh-proxy.com/",
@@ -79,9 +76,9 @@ public final class Updates {
         if (!custom.isEmpty()) out.add(custom);
         return out;
     }
-    // Render at most two release bodies; the third indicates older logs exist
+    // One list read detects the desktop branch and stable/beta tags; cached for 5 min
     private static final String LIST_URL =
-            "https://api.github.com/repos/Damianjiang/TCraft-Launcher/releases?per_page=3";
+            "https://api.github.com/repos/Damianjiang/TCraft-Launcher/releases?per_page=20";
 
     private static volatile boolean checking;
 
@@ -120,8 +117,6 @@ public final class Updates {
         long now = System.currentTimeMillis();
         if (now - lastDownloadCheck < DOWNLOAD_CHECK_INTERVAL) return;
         if (!Data.get().getBool("CheckUpdateOnStartup", true)) return;
-        if (!Data.get().getBool("ToolUpdateRelease", true)
-                && !Data.get().getBool("ToolUpdateSnapshot", false)) return;
         lastDownloadCheck = now;
         PauseTransition delay = new PauseTransition(Duration.seconds(2));
         delay.setOnFinished(e -> {
@@ -224,8 +219,8 @@ public final class Updates {
                 }
                 return;
             }
-            if (hint != null) hint.setText(Lang.tf("GitHub 最新版本 v%s", clean(release.tag)));
-            if (manual) win.toast("检查更新", Lang.tf("GitHub 最新版本 v%s", clean(release.tag)), 1);
+            if (hint != null) hint.setText(Lang.tf("GitHub 最新版本 v%s", UpdateChannel.clean(release.tag)));
+            if (manual) win.toast("检查更新", Lang.tf("GitHub 最新版本 v%s", UpdateChannel.clean(release.tag)), 1);
             handle(win, release, manual);
         } catch (Throwable t) {
             Data.get().log("更新提示失败：" + Log.describe(t));
@@ -254,7 +249,7 @@ public final class Updates {
         text.setMaxWidth(390);
         body.getChildren().add(text);
 
-        HBox actions = new HBox(12);
+        var actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.setPadding(new Insets(15, 7, 0, 7));
         actions.getChildren().addAll(
@@ -271,7 +266,7 @@ public final class Updates {
         String msg = e == null || e.getMessage() == null ? "" : e.getMessage();
         String low = msg.toLowerCase(java.util.Locale.ROOT);
         if (msg.contains("PKIX") || low.contains("certificate")) {
-            return Lang.t("证书校验失败，可能是代理或网络工具拦截了 GitHub，关掉代理再试。");
+            return Lang.t("证书校验失败，关掉代理再试。");
         }
         if (msg.contains("超时") || low.contains("timed out") || low.contains("timeout")) {
             return Lang.t("连接 GitHub 超时，请检查网络后再试。");
@@ -279,40 +274,42 @@ public final class Updates {
         if (Data.get().getInt("SystemUpdateMirrorMode", 1) >= 2) {
             return Lang.t("选中的更新源连不上，可在 设置 → 网络 里换一个源再试。");
         }
-        return Lang.t("GitHub 可能连接不稳定，你可以使用瓦特工具箱等工具开个加速或来个 VPN。");
+        return Lang.t("GitHub 时好时坏～ 瓦特工具箱 / VPN 加速一下");
     }
 
     private static boolean windowAlive(MainWindow win) {
         return win != null && win.stage != null && win.stage.isShowing();
     }
 
-    private static volatile java.util.List<Release> releaseCache;
-    private static volatile long releaseCacheAt;
-    private static volatile String releaseCacheBase;
+    // One volatile reference keeps the list, timestamp and source prefix consistent
+    private static volatile ReleaseCache releaseCache;
+
+    private record ReleaseCache(java.util.List<Release> list, long at, String base) {
+    }
 
     private static Release mergeChangelog(Release latest) {
         String current = Build.VERSION == null ? "" : Build.VERSION.trim();
-        if (!isComparable(current) || !isComparable(latest.tag)
-                || compare(latest.tag, current) <= 0) {
+        if (!UpdateChannel.isComparable(current) || !UpdateChannel.isComparable(latest.tag)
+                || UpdateChannel.compare(latest.tag, current) <= 0) {
             return latest;
         }
         try {
             java.util.List<Release> all = releaseList(latest.source);
             java.util.List<Release> between = new java.util.ArrayList<>();
             for (Release r : all) {
-                if (!isComparable(r.tag) || !tagAllowed(r.tag)) continue;
-                if (compare(r.tag, current) > 0 && compare(r.tag, latest.tag) <= 0) {
+                if (!UpdateChannel.isComparable(r.tag) || !UpdateChannel.allows(r.tag, r.prerelease)) continue;
+                if (UpdateChannel.compare(r.tag, current) > 0 && UpdateChannel.compare(r.tag, latest.tag) <= 0) {
                     between.add(r);
                 }
             }
-            between.sort((a, b) -> compare(b.tag, a.tag));
+            between.sort((a, b) -> UpdateChannel.compare(b.tag, a.tag));
             if (between.size() <= 1) return latest;
             int limit = Math.min(between.size(), 2);
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < limit; i++) {
                 Release r = between.get(i);
                 if (i > 0) sb.append("\n\n");
-                sb.append("### v").append(clean(r.tag)).append("\n\n");
+                sb.append("### v").append(UpdateChannel.clean(r.tag)).append("\n\n");
                 String body = r.changelog == null ? "" : r.changelog.trim();
                 sb.append(body.isEmpty() ? "该版本未填写更新日志。" : body);
             }
@@ -329,26 +326,35 @@ public final class Updates {
         }
     }
 
-    private static synchronized java.util.List<Release> releaseList(String base) throws Exception {
+    private static java.util.List<Release> releaseList(String base) throws Exception {
         long now = System.currentTimeMillis();
-        java.util.List<Release> cached = releaseCache;
-        String usedBase = releaseCacheBase == null ? "" : releaseCacheBase;
         String wantBase = base == null ? "" : base;
-        if (cached != null && now - releaseCacheAt < 300_000L && usedBase.equals(wantBase)) return cached;
+        ReleaseCache cached = releaseCache;
+        if (cached != null && now - cached.at() < 300_000L && cached.base().equals(wantBase)) {
+            return cached.list();
+        }
+        // No method-level lock: mirror racing must stay concurrent
         String json = fetch(wantBase + LIST_URL, "application/vnd.github+json");
         java.util.List<Release> out = new java.util.ArrayList<>();
         for (Object o : Json.arr(Json.parse(json))) {
             Map<String, Object> m = Json.obj(o);
             if (Json.bool(m, "draft", false)) continue;
             String tag = Json.str(m, "tag_name", "").trim();
-            if (tag.isEmpty()) continue;
-            out.add(new Release(tag, Json.str(m, "body", "")));
+            if (!UpdateChannel.desktop(tag)) continue;
+            boolean prerelease = Json.bool(m, "prerelease", false);
+            String want = "TCraftLauncher-" + UpdateChannel.clean(tag) + ".jar";
+            String sha = "";
+            for (Object a0 : Json.arr(m, "assets")) {
+                Map<String, Object> a = Json.obj(a0);
+                if (!want.equals(Json.str(a, "name", ""))) continue;
+                String digest = Json.str(a, "digest", "");
+                if (digest.startsWith("sha256:")) sha = digest.substring(7).toLowerCase(java.util.Locale.ROOT);
+                break;
+            }
+            String body = Json.str(m, "body", "");
+            out.add(new Release(tag, body == null ? "" : body.trim(), 1, sha, "", prerelease));
         }
-        if (!out.isEmpty()) {
-            releaseCache = out;
-            releaseCacheAt = now;
-            releaseCacheBase = wantBase;
-        }
+        if (!out.isEmpty()) releaseCache = new ReleaseCache(out, now, wantBase);
         return out;
     }
 
@@ -359,7 +365,7 @@ public final class Updates {
             if (manual) showFailure(win, "GitHub 没有返回可用的版本号。");
             return;
         }
-        if (!isComparable(current)) {
+        if (!UpdateChannel.isComparable(current)) {
             if (manual) {
                 showUpdate(win, release);
             } else {
@@ -367,18 +373,18 @@ public final class Updates {
             }
             return;
         }
-        int compared = compare(latest, current);
+        int compared = UpdateChannel.compare(latest, current);
         if (compared <= 0) {
             if (manual) {
                 String message = compared == 0
-                        ? Lang.tf("当前版本 v%s，GitHub 最新版本 v%s。", clean(current), clean(latest))
-                        : Lang.tf("当前版本 v%s 比 GitHub 上的 v%s 更新。", clean(current), clean(latest));
+                        ? Lang.tf("当前版本 v%s，GitHub 最新版本 v%s。", UpdateChannel.clean(current), UpdateChannel.clean(latest))
+                        : Lang.tf("当前版本 v%s 比 GitHub 上的 v%s 更新。", UpdateChannel.clean(current), UpdateChannel.clean(latest));
                 Dialogs.messageForced(win, "已是最新版本", message);
             }
             return;
         }
-        if (!manual && clean(latest).equals(Data.get().get("UpdateIgnored", ""))) {
-            Data.get().log("v" + clean(latest) + " 已被忽略，跳过提示");
+        if (!manual && UpdateChannel.clean(latest).equals(Data.get().get("UpdateIgnored", ""))) {
+            Data.get().log("v" + UpdateChannel.clean(latest) + " 已被忽略，跳过提示");
             return;
         }
         showUpdate(win, release);
@@ -392,11 +398,11 @@ public final class Updates {
 
         VBox body = new VBox(8);
         body.setPadding(new Insets(14, 7, 0, 7));
-        Label title = Ui.bold(Lang.tf("已从 v%s 升级到 v%s", clean(notice.from), clean(notice.to)),
+        Label title = Ui.bold(Lang.tf("已从 v%s 升级到 v%s", UpdateChannel.clean(notice.from), UpdateChannel.clean(notice.to)),
                 15, Theme.accentDark);
         title.setWrapText(true);
         Label sub = Ui.label(notice.versions > 2
-                ? Lang.tf("本次跨越 %d 个版本，下面只显示最近 2 个，更多请到 GitHub Releases 查看。", notice.versions)
+                ? Lang.tf("跨越 %d 个版本，仅显示最近 2 个。", notice.versions)
                 : notice.versions > 1
                 ? Lang.tf("本次跨越 %d 个版本，以下是这段时间的更新内容。", notice.versions)
                 : Lang.t("本次更新内容如下。"), 12.5, Theme.gray2);
@@ -419,7 +425,7 @@ public final class Updates {
         logScroll.setMaxHeight(300);
         VBox.setMargin(logScroll, new Insets(3, 0, 0, 0));
 
-        HBox actions = new HBox(12);
+        var actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.setPadding(new Insets(15, 7, 0, 7));
         actions.getChildren().add(Ui.button("知道了", Ui.BTN_HIGHLIGHT, win::closeModal));
@@ -443,8 +449,8 @@ public final class Updates {
 
         VBox body = new VBox(8);
         body.setPadding(new Insets(14, 7, 0, 7));
-        Label latest = Ui.bold(Lang.tf("最新版本：v%s", clean(release.tag)), 14, Theme.accentText());
-        Label now = Ui.label(Lang.tf("当前版本：v%s", clean(Build.VERSION)), 13, Theme.text);
+        Label latest = Ui.bold(Lang.tf("最新版本：v%s", UpdateChannel.clean(release.tag)), 14, Theme.accentText());
+        Label now = Ui.label(Lang.tf("当前版本：v%s", UpdateChannel.clean(Build.VERSION)), 13, Theme.text);
         Label logTitle = Ui.semi(release.versions > 2
                 ? Lang.t("更新日志（仅显示最近 2 个版本）")
                 : release.versions > 1
@@ -461,7 +467,7 @@ public final class Updates {
         logScroll.setMaxHeight(220);
         VBox.setMargin(logScroll, new Insets(3, 0, 0, 0));
 
-        HBox actions = new HBox(12);
+        var actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.setPadding(new Insets(15, 7, 0, 7));
         Path self = SelfUpdate.target();
@@ -469,9 +475,9 @@ public final class Updates {
             actions.getChildren().addAll(
                     Ui.button("立即更新", Ui.BTN_HIGHLIGHT, () -> startSelfUpdate(win, release)),
                     Ui.button("忽略此版本", Ui.BTN_NORMAL, () -> {
-                        Data.get().set("UpdateIgnored", clean(release.tag));
+                        Data.get().set("UpdateIgnored", UpdateChannel.clean(release.tag));
                         win.closeModal();
-                        win.toast("已忽略", Lang.tf("v%s 之后不再自动提示", clean(release.tag)), 1);
+                        win.toast("已忽略", Lang.tf("v%s 之后不再自动提示", UpdateChannel.clean(release.tag)), 1);
                     }),
                     Ui.button("前往下载", Ui.BTN_NORMAL, () -> {
                         win.closeModal();
@@ -482,12 +488,12 @@ public final class Updates {
         } else {
             // 旧外壳定位不到本体 只能手动下载
             body.getChildren().add(Ui.label(
-                    Lang.t("此安装方式暂不支持一键更新，请前往下载手动替换，升级一次后即可一键更新。"), 12, Theme.gray2));
+                    Lang.t("此安装方式需手动替换一次，之后可一键更新。"), 12, Theme.gray2));
             actions.getChildren().addAll(
                     Ui.button("忽略此版本", Ui.BTN_NORMAL, () -> {
-                        Data.get().set("UpdateIgnored", clean(release.tag));
+                        Data.get().set("UpdateIgnored", UpdateChannel.clean(release.tag));
                         win.closeModal();
-                        win.toast("已忽略", Lang.tf("v%s 之后不再自动提示", clean(release.tag)), 1);
+                        win.toast("已忽略", Lang.tf("v%s 之后不再自动提示", UpdateChannel.clean(release.tag)), 1);
                     }),
                     Ui.button("前往下载", Ui.BTN_HIGHLIGHT, () -> {
                         win.closeModal();
@@ -514,7 +520,7 @@ public final class Updates {
         if (updating) return;
         updating = true;
         String tag = safeTag(release.tag);
-        String verRaw = safeTag(clean(release.tag));
+        String verRaw = safeTag(UpdateChannel.clean(release.tag));
         final String ver = verRaw.isEmpty() ? Build.VERSION : verRaw;
         Path file = Resources.home().resolve("update").resolve("TCraftLauncher-" + ver + ".jar");
 
@@ -528,7 +534,7 @@ public final class Updates {
         bar.setPrefWidth(430);
         Label pct = Ui.label("", 12, Theme.gray2);
         body.getChildren().addAll(sourceLabel, bar, pct);
-        HBox actions = new HBox(12);
+        var actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.setPadding(new Insets(15, 7, 0, 7));
         card.getChildren().addAll(body, actions);
@@ -708,7 +714,7 @@ public final class Updates {
 
     private static void verify(Path file, Release release, String source,
                                java.util.function.BooleanSupplier canceled) throws IOException {
-        String ver = safeTag(clean(release.tag));
+        String ver = safeTag(UpdateChannel.clean(release.tag));
         if (ver.isEmpty()) ver = Build.VERSION;
         String tag = safeTag(release.tag);
         String expect = release.sha256 == null ? "" : release.sha256.trim().toLowerCase(java.util.Locale.ROOT);
@@ -844,7 +850,7 @@ public final class Updates {
             }
         }
         if (entry == null) {
-            throw new IOException("GitHub Releases 中没有符合测试版开关设置的版本");
+            throw new IOException(Lang.t("当前频道无可用更新"));
         }
 
         String tag = tagOf(entry);
@@ -854,19 +860,9 @@ public final class Updates {
         return new Release(tag, htmlToText(html));
     }
 
+    // Atom/page fallbacks carry no prerelease flag, so classify by tag alone
     private static boolean tagAllowed(String tag) {
-        boolean snapshot = isSnapshotTag(tag);
-        return snapshot ? Data.get().getBool("ToolUpdateSnapshot", false)
-                : Data.get().getBool("ToolUpdateRelease", true);
-    }
-
-    private static final java.util.regex.Pattern PRE_RELEASE =
-            java.util.regex.Pattern.compile("(^|[._-])(rc|dev|beta|alpha)([._-]|\\d|$)");
-
-    static boolean isSnapshotTag(String tag) {
-        String t = tag.toLowerCase(java.util.Locale.ROOT);
-        // [._-] 的 - 放类尾 避免被当成范围
-        return t.contains("snapshot") || PRE_RELEASE.matcher(t).find();
+        return UpdateChannel.allows(tag, false);
     }
 
     private static String tagOf(Element entry) {
@@ -884,25 +880,24 @@ public final class Updates {
     }
 
     private static Release fetchApi(String base) throws Exception {
-        String json = fetch(base + API_URL, "application/vnd.github+json");
-        Map<String, Object> obj = Json.obj(Json.parse(json));
-        String tag = Json.str(obj, "tag_name", "").trim();
-        if (tag.isEmpty()) throw new IOException("API 中没有 tag");
-        if (!tagAllowed(tag)) {
-            throw new IOException("API 返回的 " + tag + " 不在当前测试版开关允许范围内");
+        // Detect the desktop branch and stable/beta from the release list itself
+        java.util.List<Release> all = releaseList(base);
+        java.util.List<String> tags = new java.util.ArrayList<>(all.size());
+        java.util.List<Boolean> prereleases = new java.util.ArrayList<>(all.size());
+        for (Release r : all) {
+            tags.add(r.tag);
+            prereleases.add(r.prerelease);
         }
-        String body = Json.str(obj, "body", "");
-        // digest 优先 回退 .sha256
-        String want = "TCraftLauncher-" + clean(tag) + ".jar";
-        String sha = "";
-        for (Object o : Json.arr(obj, "assets")) {
-            Map<String, Object> a = Json.obj(o);
-            if (!want.equals(Json.str(a, "name", ""))) continue;
-            String digest = Json.str(a, "digest", "");
-            if (digest.startsWith("sha256:")) sha = digest.substring(7).toLowerCase(java.util.Locale.ROOT);
-            break;
+        String tag = UpdateChannel.pick(tags, prereleases);
+        if (tag == null) {
+            throw new IOException(Lang.t("当前频道无可用更新"));
         }
-        return new Release(tag, body == null ? "" : body.trim(), 1, sha, base);
+        for (Release r : all) {
+            if (r.tag.equals(tag)) {
+                return new Release(r.tag, r.changelog, 1, r.sha256, base, r.prerelease);
+            }
+        }
+        throw new IOException(Lang.t("当前频道无可用更新"));
     }
 
     private static Release fetchPage() throws Exception {
@@ -916,7 +911,7 @@ public final class Updates {
             if (tagAllowed(tag)) return new Release(tag, "");
         }
         if (!any) throw new IOException("releases 页面中没有 tag");
-        throw new IOException("releases 页面只有测试版，且设置未允许提示测试版");
+        throw new IOException(Lang.t("releases 页面无可用更新"));
     }
 
     private static String fetch(String url, String accept) throws IOException {
@@ -998,46 +993,6 @@ public final class Updates {
         return s;
     }
 
-    private static String clean(String version) {
-        String value = normalize(version);
-        return value.isEmpty() ? String.valueOf(version) : value;
-    }
-
-    private static String normalize(String version) {
-        if (version == null) return "";
-        String value = version.trim();
-        if (value.startsWith("v") || value.startsWith("V")) value = value.substring(1);
-        return value.trim();
-    }
-
-    private static boolean isComparable(String version) {
-        String value = normalize(version);
-        return value.matches("\\d+(\\.\\d+)*([._+-].*)?");
-    }
-
-    private static int compare(String latest, String current) {
-        String[] left = normalize(latest).split("[._+\\-\\s]+");
-        String[] right = normalize(current).split("[._+\\-\\s]+");
-        int count = Math.max(left.length, right.length);
-        for (int i = 0; i < count; i++) {
-            int a = numberAt(left, i);
-            int b = numberAt(right, i);
-            if (a != b) return Integer.compare(a, b);
-        }
-        return 0;
-    }
-
-    private static int numberAt(String[] parts, int index) {
-        if (index >= parts.length) return 0;
-        Matcher matcher = Pattern.compile("^\\d+").matcher(parts[index]);
-        if (!matcher.find()) return 0;
-        try {
-            return Integer.parseInt(matcher.group());
-        } catch (NumberFormatException ignored) {
-            return 0;
-        }
-    }
-
     static final class Release {
         final String tag;
         final String changelog;
@@ -1045,21 +1000,28 @@ public final class Updates {
         final String sha256;
         // 源前缀跟随更新源
         final String source;
+        final boolean prerelease;
 
         Release(String tag, String changelog) {
-            this(tag, changelog, 1);
+            this(tag, changelog, 1, "", "", false);
         }
 
         Release(String tag, String changelog, int versions) {
-            this(tag, changelog, versions, "", "");
+            this(tag, changelog, versions, "", "", false);
         }
 
         Release(String tag, String changelog, int versions, String sha256, String source) {
+            this(tag, changelog, versions, sha256, source, false);
+        }
+
+        Release(String tag, String changelog, int versions, String sha256, String source,
+                boolean prerelease) {
             this.tag = tag;
             this.changelog = changelog;
             this.versions = versions;
             this.sha256 = sha256 == null ? "" : sha256;
             this.source = source == null ? "" : source;
+            this.prerelease = prerelease;
         }
     }
 }

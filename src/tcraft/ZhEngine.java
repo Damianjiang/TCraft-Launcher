@@ -83,7 +83,6 @@ public final class ZhEngine {
     private static final Object LOCK = new Object();
 
     private static volatile boolean loaded;
-    private static volatile boolean warming;
     private static volatile int maxKey = 1;
     private static volatile int version;
     // -1 unknown, 0 not installed, 1 installed
@@ -158,7 +157,6 @@ public final class ZhEngine {
     private static void clearState() {
         synchronized (LOCK) {
             loaded = false;
-            warming = false;
             version = 0;
             installedState = -1;
             TERMS.clear();
@@ -180,21 +178,6 @@ public final class ZhEngine {
                 javafx.application.Platform.runLater(done);
             }
         }, "TCL-ZhEngine-Reload");
-        t.setDaemon(true);
-        t.setPriority(Thread.MIN_PRIORITY);
-        t.start();
-    }
-
-    public static void warmUp() {
-        if (!chineseUi() || !installed() || loaded || warming) return;
-        warming = true;
-        Thread t = new Thread(() -> {
-            try {
-                loadIfNeeded();
-            } finally {
-                warming = false;
-            }
-        }, "TCL-ZhEngine-Warmup");
         t.setDaemon(true);
         t.setPriority(Thread.MIN_PRIORITY);
         t.start();

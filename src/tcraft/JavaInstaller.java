@@ -333,7 +333,7 @@ public final class JavaInstaller {
 
     public static void startInstallAsync(MainWindow win, String component) {
         if (platformKey().isEmpty()) {
-            win.toast("当前平台不支持自动下载", "请手动安装 Java，然后用「导入 Java…」添加。", 3);
+            win.toast("当前平台不支持自动下载", "先装好 Java 再用「导入 Java…」加进来～", 3);
             return;
         }
         Tasks.Task task = new Tasks.Task("下载 " + component);

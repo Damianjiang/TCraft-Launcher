@@ -6,7 +6,7 @@
 
 <h1 align="center">TCraft Launcher</h1>
 
-<p align="center">A Minecraft Java Edition launcher for Windows, macOS, Linux and Android.</p>
+<p align="center">A pretty simple Minecraft launcher · Windows / macOS / Linux / Android</p>
 
 <p align="center">
   <a href="https://github.com/Damianjiang/TCraft-Launcher/releases/latest"><img src="https://img.shields.io/github/v/release/Damianjiang/TCraft-Launcher?style=flat-square&label=release&labelColor=3d443a&color=1e6b6b" alt="Latest release"></a>
@@ -34,23 +34,28 @@
 
 ![TCraft Launcher home screen](website/assets/screenshots/01-home.jpg)
 
-## Features
-- Instance isolation: mods, saves, resource packs and shaders are kept separately per version.
-- Accounts and Java: Microsoft, offline and external Authlib login; Java 8, 17, 21, 25.
-- Downloads: vanilla, Forge, NeoForge, Fabric, OptiFine, plus mods, modpacks, resource packs, shaders and worlds.
-- Online play and plugins: EasyTier peer-to-peer networking; API level 2 portable plugins are shared with the desktop.
-- UI: wallpapers, themes, fonts, music and skins; Simplified Chinese, Traditional Chinese and English.
-## Downloads and Requirements
-- Desktop: [Releases Latest](https://github.com/Damianjiang/TCraft-Launcher/releases/latest); each file ships with a `.sha256`. Requires Java 17+, 64-bit; Linux additionally needs the GTK runtime.
-- Android: [prereleases](https://github.com/Damianjiang/TCraft-Launcher/releases), tags carry the `-android` suffix; Android 8.0 and above, arm64-v8a only.
+## What it does
+- Instance isolation: mods, saves, resource packs and shaders kept per version
+- Accounts: Microsoft / offline / external Authlib, Java 8, 17, 21, 25
+- Downloads: vanilla, Forge, NeoForge, Fabric, OptiFine, plus mods, modpacks, resource packs, shaders, worlds
+- Online play: EasyTier networking; api=2 portable plugins shared with desktop
+- UI: wallpapers, themes, fonts, music, skins; Simplified Chinese / Traditional Chinese / English
+
+## Get it
+- Desktop: [Releases Latest](https://github.com/Damianjiang/TCraft-Launcher/releases/latest), each file ships a `.sha256`; Java 17+, 64-bit, GTK runtime on Linux
+- Android: [prereleases](https://github.com/Damianjiang/TCraft-Launcher/releases), tags end with `-android`; Android 8.0+, arm64-v8a only
 - Plugin docs: [Simplified Chinese](https://damianjiang.github.io/TCraft-Launcher/wiki/) · [English](https://damianjiang.github.io/TCraft-Launcher/wiki/en/) · [Traditional Chinese](https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/)
-## Quick Start
-1. Download the matching file: `win.exe` on Windows, `jar` or `linux.sh` on macOS and Linux; install the APK on Android.
-2. First launch downloads JavaFX and the WebP decoder into `.tcl`; config, logs and data also live there. No registry entries or services are installed.
-3. Add an account, create an instance, install the version and mods.
-## Repository Layout
-- `src/` launcher source (JavaFX); `res/` icons, language tables, styles, wallpapers; `plugin-docs/` plugin documentation site source (VitePress); `website/` official website source; `Android/` Android client, maintained on the `android` branch, GPLv3 as a whole.
+
+## Quick start
+1. Grab `win.exe` on Windows, `jar` or `linux.sh` on macOS / Linux, APK on Android
+2. First launch pulls JavaFX and the WebP decoder into `.tcl` — config, logs and data live there too~ No registry, no services
+3. Add an account → create an instance → install a version and mods, done
+
+## Repo layout
+- `src/` launcher source (JavaFX) · `res/` icons, language tables, styles, wallpapers · `plugin-docs/` plugin docs site (VitePress) · `website/` official site · `Android/` Android client (on `android` branch, GPLv3)
+
 ## License
-- Desktop, documentation site and website use the [MIT License](LICENSE). Android is released under [GNU GPLv3](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/LICENSE); third-party components are listed in [NOTICE](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/NOTICE.md). Minecraft is a trademark of Mojang / Microsoft; this project is not affiliated with them.
+- Desktop, docs site and website: [MIT](LICENSE); Android: [GPLv3](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/LICENSE); third-party bits in [NOTICE](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/NOTICE.md). Minecraft is a Mojang / Microsoft trademark; this project is not affiliated
+
 ## Contact
 - TCraftLauncher Development Group: orange38665@qq.com · QQ group 1131373915 · [Terms](https://damianjiang.github.io/TCraft-Launcher/wiki/legal/terms.html) · [Privacy Policy](https://damianjiang.github.io/TCraft-Launcher/wiki/legal/privacy.html)

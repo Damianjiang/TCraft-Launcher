@@ -105,7 +105,7 @@ public class PageInstance implements Page {
         toolbar.setMaxWidth(Double.MAX_VALUE);
         toolbar.setPadding(new Insets(14, 25, 4, 25));
         HBox.setHgrow(search, Priority.ALWAYS);
-        search.setMinWidth(120);
+        search.setMinWidth(160);
         search.setPrefWidth(260);
         boolean narrow = win.stage.getWidth() < 760;
         javafx.scene.layout.Region toolbarRoot = toolbar;
@@ -258,7 +258,7 @@ public class PageInstance implements Page {
                     .noneMatch(i -> belongsTo(i.folder, data.gameDir));
             Label title = Ui.bold(folderEmpty ? "无可用版本" : "没有匹配的实例", 19, Theme.accent);
             Label sub = Ui.label(folderEmpty
-                    ? "未找到任何版本的游戏，请先下载任意版本的游戏。\n若有已存在的游戏，请在左边的列表中选择「添加文件夹」。"
+                    ? "未找到游戏版本，先下载或「添加文件夹」。"
                     : "换个关键词试试吧。", 12.5, Theme.gray2);
             sub.setWrapText(true);
             sub.setMaxWidth(420);
@@ -811,7 +811,7 @@ public class PageInstance implements Page {
                 // Bare jar fallback uses the current Java on Windows, Linux and macOS
                 java.nio.file.Path jar = script == null ? Resources.jar() : null;
                 if (script == null && jar == null) {
-                    throw new Exception(Lang.t("找不到启动器程序（TCraftLauncher.exe / TCraftLauncher.sh），请确认使用的是完整版程序。"));
+                    throw new Exception(Lang.t("找不到启动器程序，请使用完整版。"));
                 }
                 java.nio.file.Path appDir = script != null && script.getParent() != null ? script.getParent()
                         : jar != null && jar.getParent() != null ? jar.getParent() : Theme.root();
@@ -951,56 +951,40 @@ public class PageInstance implements Page {
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("压缩包"), "*.zip"));
         File out = chooser.showSaveDialog(win.stage);
         if (out == null) return;
-        java.nio.file.Path src = ins.folder == null || ins.folder.isEmpty()
-                ? java.nio.file.Paths.get(data.gameDir)
-                : java.nio.file.Paths.get(ins.folder);
+        java.nio.file.Path src = Isolation.run(ins);
         if (!java.nio.file.Files.isDirectory(src)) {
-            win.toast("备份失败", Lang.t("实例目录不存在：") + ins.folder, 2);
+            win.toast("备份失败", Lang.t("实例目录不存在：") + src, 2);
             return;
         }
-        java.nio.file.Path outPath = out.toPath().toAbsolutePath().normalize();
-        final java.nio.file.Path partZip = outPath.resolveSibling(outPath.getFileName() + ".part");
-        final java.nio.file.Path launcherHome = Resources.home().toAbsolutePath().normalize();
+        final java.nio.file.Path outPath = out.toPath().toAbsolutePath().normalize();
         win.toast("开始备份", ins.name + " → " + out.getName(), 1);
         Thread worker = new Thread(() -> {
-            java.util.concurrent.atomic.AtomicInteger skipped = new java.util.concurrent.atomic.AtomicInteger();
-            try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(
-                    new java.io.BufferedOutputStream(java.nio.file.Files.newOutputStream(partZip)));
-                 var walk = java.nio.file.Files.walk(src)) {
-                zos.setLevel(1);
-                walk.filter(p -> !java.nio.file.Files.isSymbolicLink(p)
-                                && java.nio.file.Files.isRegularFile(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)
-                                && !p.toAbsolutePath().normalize().equals(partZip)
-                                && !p.toAbsolutePath().normalize().equals(outPath))
-                        .forEach(f -> {
-                    try {
-                        // The output archive must not include itself
-                        java.nio.file.Path current = f.toAbsolutePath().normalize();
-                        if (current.equals(outPath) || current.equals(partZip)) return;
-                        // .tcl/config.properties holds tokens; logs stay out of shareable backups
-                        if (current.startsWith(launcherHome)) {
-                            skipped.incrementAndGet();
-                            return;
-                        }
-                        String rel = src.relativize(f).toString().replace('\\', '/');
-                        zos.putNextEntry(new java.util.zip.ZipEntry(rel));
-                        java.nio.file.Files.copy(f, zos);
-                        zos.closeEntry();
-                    } catch (Exception e) {
-                        skipped.incrementAndGet();
-                        data.log("备份跳过文件：" + f + " " + e);
-                    }
-                });
-                java.nio.file.Files.move(partZip, outPath,
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                javafx.application.Platform.runLater(() -> win.toast(
-                        skipped.get() == 0 ? Lang.t("备份完成") : Lang.tf("备份完成（跳过 %d 个文件）", skipped.get()),
-                        out.getName(), skipped.get() == 0 ? 1 : 2));
-            } catch (Exception e) {
-                try { java.nio.file.Files.deleteIfExists(partZip); } catch (Exception ignored) {
-                    // A temp delete failure must not abort the main flow
+            java.nio.file.Path partZip = null;
+            try {
+                partZip = java.nio.file.Files.createTempFile(outPath.getParent(),
+                        outPath.getFileName() + ".", ".part");
+                try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(
+                        new java.io.BufferedOutputStream(java.nio.file.Files.newOutputStream(partZip)))) {
+                    zos.setLevel(1);
+                    java.util.List<java.nio.file.Path> files = InstanceBackup.collect(src, outPath, partZip);
+                    InstanceBackup.WriteResult res = InstanceBackup.writeEntries(zos, src, files,
+                            ins.name, ins.version == null ? "" : ins.version, null, null);
+                    Io.moveAtomic(partZip, outPath);
+                    partZip = null;
+                    javafx.application.Platform.runLater(() -> win.toast("备份完成",
+                            res.servers ? Lang.tf("共 %d 个文件，含服务器列表。", res.files)
+                                    : Lang.tf("共 %d 个文件。", res.files), 1));
                 }
+            } catch (Exception e) {
                 javafx.application.Platform.runLater(() -> Errors.error("备份实例失败", e));
+            } finally {
+                if (partZip != null) {
+                    try {
+                        java.nio.file.Files.deleteIfExists(partZip);
+                    } catch (Exception ignored) {
+                        // A temp delete failure must not abort the main flow
+                    }
+                }
             }
         }, "TCL-Backup");
         worker.setDaemon(true);
@@ -1133,15 +1117,16 @@ public class PageInstance implements Page {
                             && !info.readError.equals(Modpacks.unrecognizedError());
                     Dialogs.confirm(win, broken ? "整合包读取失败" : "无法识别整合包",
                             broken ? info.readError
-                                    : "无法从该压缩包中识别出整合包清单。\n当前支持 Modrinth (.mrpack)、CurseForge (.zip)、通用整合包与 MCBBS 格式。",
+                                    : "压缩包里没整合包～\n支持 Modrinth / CurseForge / MCBBS / 手工包",
                             () -> {
                             });
                     return;
                 }
                 StringBuilder sb = new StringBuilder();
-                sb.append(Lang.t("类型：")).append(info.typeName).append("\n");
+                sb.append(Lang.t("类型：")).append(Lang.t(info.typeName)).append("\n");
                 sb.append(Lang.t("名称：")).append(info.name).append("\n");
-                sb.append(Lang.t("游戏版本：")).append(info.mcVersion).append("\n");
+                sb.append(Lang.t("游戏版本："))
+                .append(info.mcVersion.isEmpty() ? Lang.t("未知版本") : info.mcVersion).append("\n");
                 sb.append(Lang.t("加载器：")).append(info.loader.isEmpty() ? Lang.t("无") : info.loader + " " + info.loaderVersion);
                 if (!info.unsupportedLoaders.isEmpty()) {
                     Dialogs.confirm(win, "暂不支持的加载器",
@@ -1166,7 +1151,7 @@ public class PageInstance implements Page {
         Data data = Data.get();
         java.nio.file.Path target = resolveGameDir(dragged);
         if (target == null) {
-            win.toast("无法识别游戏目录", "请选择包含 .minecraft、versions 或 mods/saves 的文件夹。", 2);
+            win.toast("无法识别游戏目录", "选带 .minecraft / versions / mods+saves 的文件夹～", 2);
             return;
         }
         String path = target.toAbsolutePath().normalize().toString();

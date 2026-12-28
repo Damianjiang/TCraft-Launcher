@@ -309,6 +309,7 @@ public final class SelfUpdate {
         throw new IOException("无法定位启动器本体");
     }
 
+    @SuppressWarnings("unused")
     static java.util.List<String> buildCommand(Path file, String... appArgs) throws IOException {
         java.util.List<String> cmd = new java.util.ArrayList<>();
         String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);

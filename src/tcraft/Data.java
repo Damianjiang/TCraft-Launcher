@@ -9,7 +9,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Map;
 import java.util.List;
 import java.util.Properties;
 import java.util.UUID;
@@ -1345,11 +1344,7 @@ public final class Data {
             new java.util.concurrent.atomic.AtomicBoolean();
     // FX thread writes go through this queue; a toggle must not wait for disk and ACL work
     private final java.util.concurrent.ExecutorService saveExecutor =
-            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
-                Thread t = new Thread(r, "TCL-ConfigWrite");
-                t.setDaemon(true);
-                return t;
-            });
+            Threads.idlePool(1, "TCL-ConfigWrite");
 
     private static String clampValue(Object value) {
         String text = String.valueOf(value);

@@ -105,7 +105,7 @@ public class PageInstanceSetup implements Page {
         leftList.getChildren().addAll(
                 clickable("安装新版本", "download", () -> win.openPage("download", true)),
                 clickable("复制实例", "copy", this::copyInstance),
-                clickable("备份与恢复", "archive", this::backupInstance)
+                clickable("备份与恢复", "archive", this::backupRestoreMenu)
         );
         ScrollPane scroll = Ui.scroll(leftList);
         VBox.setVgrow(scroll, Priority.ALWAYS);
@@ -589,7 +589,6 @@ public class PageInstanceSetup implements Page {
 
     private String diagDesensitize(String line) {
         try {
-            Data.Instance ins = data.instance();
             String root = instanceRoot().toString();
             line = line.replace(root, "<GAME>").replace(root + "\\", "<GAME>\\");
             line = line.replace(System.getProperty("user.home"), "<HOME>");
@@ -617,7 +616,7 @@ public class PageInstanceSetup implements Page {
         body.setWrapText(true);
         VBox.setMargin(body, new Insets(13, 0, 17, 0));
         card.getChildren().add(body);
-        HBox actions = new HBox(12);
+        var actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.getChildren().add(Ui.button("关闭", Ui.BTN_NORMAL, win::closeModal));
         card.getChildren().add(actions);
@@ -661,13 +660,13 @@ public class PageInstanceSetup implements Page {
     private boolean optionDirty = false;
 
     private void buildOptions(VBox page) {
-        header(page, "游戏选项", "直接编辑 options.txt；保存后下次启动生效。");
+        header(page, "游戏选项", "直接改 options.txt / 保存后下次启动生效～");
         optionValues.clear();
         optionDirty = false;
         Path options = instanceRoot().resolve("options.txt");
         if (!Files.isRegularFile(options)) {
             Ui.Card notice = addCard(page, "提示");
-            notice.add(Ui.label("这个实例还没有 options.txt。先启动一次游戏，让游戏生成默认选项后再回来修改。", 13, Theme.gray2));
+            notice.add(Ui.label("还没 options.txt～ 先启动一次游戏 让它生成再回来改", 13, Theme.gray2));
             return;
         }
         try {
@@ -699,10 +698,10 @@ public class PageInstanceSetup implements Page {
         }
         if (page.getChildren().isEmpty() || page.getChildren().size() <= 1) {
             Ui.Card notice = addCard(page, "提示");
-            notice.add(Ui.label("options.txt 存在，但没有包含可编辑的常用选项。可以在游戏内修改，或直接用文本编辑器打开它。", 13, Theme.gray2));
+            notice.add(Ui.label("options.txt 无可编辑项，可在游戏内修改。", 13, Theme.gray2));
         }
 
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         actions.getChildren().addAll(
                 Ui.button("保存修改", Ui.BTN_HIGHLIGHT, () -> saveOptions(options)),
                 Ui.button("重新载入", Ui.BTN_NORMAL, () -> {
@@ -760,10 +759,8 @@ public class PageInstanceSetup implements Page {
                 row.getChildren().addAll(slider, valText);
             }
             default -> {
-                ComboBox<String> combo = new ComboBox<>();
-                for (String choice : choices) combo.getItems().add(choice);
                 int idx = java.util.Arrays.asList(choices).indexOf(optionValues.get(key));
-                if (idx >= 0) combo.getSelectionModel().select(idx);
+                ComboBox<String> combo = Ui.combo(choices, idx);
                 combo.setPrefWidth(200);
                 combo.setPrefHeight(32);
                 combo.setOnAction(e -> {
@@ -832,7 +829,7 @@ public class PageInstanceSetup implements Page {
     }
 
     private void saveOptionPreset() {
-        Dialogs.input(win, "存为选项预设", "保存当前这张表里的全部选项，之后可以套用到其他实例。", "", name -> {
+        Dialogs.input(win, "存为选项预设", "存下这张表的选项 之后能套别的实例～", "", name -> {
             if (name == null || name.trim().isEmpty()) return;
             String n = name.trim();
             if (n.matches(".*[\\\\/:*?\"<>|].*") || n.startsWith(".")) {
@@ -916,7 +913,7 @@ public class PageInstanceSetup implements Page {
             rows.getChildren().add(deleteRow);
         }
         card.getChildren().add(rows);
-        HBox actions = new HBox(12);
+        var actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.setPadding(new Insets(6, 7, 0, 7));
         actions.getChildren().add(Ui.button("关闭", Ui.BTN_NORMAL, win::closeModal));
@@ -939,7 +936,7 @@ public class PageInstanceSetup implements Page {
                 card.add(new Ui.ListItem(Theme.icon("history", 15, Theme.gray2), lines.get(i), null, 34));
             }
         }
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         actions.getChildren().addAll(
                 Ui.button("打开日志页", Ui.BTN_NORMAL, () -> win.openSetup("log")),
                 Ui.button("清空记录", Ui.BTN_RED, () -> {
@@ -954,11 +951,74 @@ public class PageInstanceSetup implements Page {
         header(page, "版本设置", "仅作用于当前实例的启动选项，每个实例各自保存。");
         buildBasicSettings(page);
         buildJavaSettings(page);
-        HBox actions = new HBox(10);
+        buildRendererCard(page);
+        var actions = Ui.buttonRow(10);
         actions.getChildren().addAll(
                 Ui.button("重置本页设置", Ui.BTN_NORMAL, this::resetSettings),
                 Ui.button("打开版本文件", Ui.BTN_NORMAL, () -> openFolder(baseRoot().resolve("versions").toString())));
         page.getChildren().add(actions);
+    }
+
+    private void buildRendererCard(VBox page) {
+        Ui.Card card = addCard(page, "渲染器");
+        card.header.getChildren().add(0, Theme.icon("gpu", 15, Theme.accent));
+        int global = RendererSettings.valid(data.getInt("LaunchAdvanceRenderer", 0));
+        int stored = data.getInstanceInt("Renderer", RendererSettings.FOLLOW);
+        final int[] inst = {RendererSettings.validInstance(stored)};
+        if (stored != inst[0]) data.setInstance("Renderer", inst[0]);
+        ComboBox<String> combo = Ui.combo(RendererSettings.instanceItems(global),
+                RendererSettings.instanceIndex(inst[0]));
+        combo.setPrefWidth(320);
+        combo.setMinWidth(0);
+        combo.setMaxWidth(Double.MAX_VALUE);
+        card.add(Ui.settingRow("实例渲染器", combo));
+        Label effective = Ui.label(RendererSettings.effectiveLabel(global, inst[0]), 12, Theme.gray2);
+        effective.setWrapText(true);
+        effective.setMinWidth(0);
+        effective.setMaxWidth(Double.MAX_VALUE);
+        card.add(effective);
+        Label desc = Ui.label(RendererSettings.description(
+                RendererSettings.effective(global, inst[0])), 12, Theme.gray3);
+        desc.setWrapText(true);
+        desc.setMinWidth(0);
+        desc.setMaxWidth(Double.MAX_VALUE);
+        card.add(desc);
+        String hint = RendererSettings.platformHint();
+        if (!hint.isEmpty()) card.add(Ui.hint(hint, 1));
+        if (!RendererSettings.platformAvailable()) combo.setDisable(true);
+        combo.setOnAction(e -> {
+            int index = combo.getSelectionModel().getSelectedIndex();
+            if (index < 0) return;
+            int value = RendererSettings.instanceValue(index);
+            if (value == inst[0]) return;
+            int chosen = RendererSettings.effective(global, value);
+            if (value != RendererSettings.FOLLOW && !RendererSettings.supported(chosen)) {
+                combo.getSelectionModel().select(RendererSettings.instanceIndex(inst[0]));
+                win.toast("渲染器不可用", "当前系统不支持，已保持原设置。", 2);
+                return;
+            }
+            inst[0] = value;
+            data.setInstance("Renderer", value);
+            effective.setText(RendererSettings.effectiveLabel(global, value));
+            desc.setText(RendererSettings.description(chosen));
+            if (RendererSettings.applies(chosen)) {
+                Threads.start("TCL-Mesa", () -> {
+                    try {
+                        Mesa.ensure(chosen);
+                        javafx.application.Platform.runLater(() ->
+                                win.toast("渲染器组件已就绪", "下次启动游戏时生效", 1));
+                    } catch (Exception ex) {
+                        javafx.application.Platform.runLater(() ->
+                                win.toast("渲染器组件下载失败", String.valueOf(ex.getMessage()), 2));
+                    }
+                });
+            }
+            String detail = RendererSettings.item(chosen)
+                    + (RendererSettings.supported(chosen) ? ""
+                            : Lang.t("（当前系统不支持，将使用默认渲染器）"));
+            win.toast("渲染器已设置", detail, 1);
+        });
+        card.add(Ui.hint("能单独选 / 「跟随全局」用默认值～", 0));
     }
 
     private void buildBasicSettings(VBox page) {
@@ -1088,6 +1148,38 @@ public class PageInstanceSetup implements Page {
 
     private void buildJavaSettings(VBox page) {
         Ui.Card java = addCard(page, "Java 与高级");
+        final JavaCompat.Check compat = JavaCompat.check(data.instance());
+        javafx.scene.layout.StackPane dot = new javafx.scene.layout.StackPane();
+        dot.setMinSize(7, 7);
+        dot.setPrefSize(7, 7);
+        dot.setMaxSize(7, 7);
+        dot.setBackground(Ui.fill(compat.state() == JavaCompat.State.OK ? Theme.green : Theme.redDark, 3.5));
+        Label compatText = Ui.label(compat.detail(), 12,
+                compat.state() == JavaCompat.State.OK ? Theme.green : Theme.redDark);
+        compatText.setWrapText(true);
+        compatText.setMinWidth(0);
+        compatText.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(compatText, Priority.ALWAYS);
+        final double installProgress = JavaCompat.installProgress(compat.component());
+        Node compatAction;
+        if (installProgress >= 0) {
+            String stage = JavaCompat.installStage(compat.component());
+            Label progress = Ui.label(Lang.tf("正在安装 Java %d（%d%%）", compat.required(),
+                    (int) Math.round(installProgress * 100))
+                    + (stage.isEmpty() ? "" : " · " + stage), 11.5, Theme.accent);
+            progress.setWrapText(true);
+            progress.setMinWidth(0);
+            compatAction = progress;
+        } else {
+            compatAction = Ui.button(Lang.tf("安装 Java %d", compat.required()), Ui.BTN_HIGHLIGHT,
+                    () -> JavaInstaller.startInstallAsync(win, compat.component()));
+        }
+        HBox compatRow = new HBox(8, dot, compatText, compatAction);
+        compatRow.setAlignment(Pos.CENTER_LEFT);
+        compatRow.setMinWidth(0);
+        compatRow.setMaxWidth(Double.MAX_VALUE);
+        java.add(compatRow);
+        java.add(Ui.hint("启动前检查 Java 是否匹配。", 0));
         java.util.List<Data.JavaRuntime> runtimes;
         if (data.hasJavaScanCache()) {
             runtimes = data.scanJavaRuntimes();
@@ -1118,6 +1210,11 @@ public class PageInstanceSetup implements Page {
             javaPaths.add(rt.path());
             if (rt.path().equals(insJava)) javaSel = javaOpts.size() - 1;
         }
+        if (!insJava.isEmpty() && !"@auto".equals(insJava) && !javaPaths.contains(insJava)) {
+            javaOpts.add(Lang.t("自定义 Java") + " · " + insJava);
+            javaPaths.add(insJava);
+            javaSel = javaOpts.size() - 1;
+        }
         ComboBox<String> javaCombo = Ui.combo(javaOpts.toArray(new String[0]), javaSel);
         javaCombo.setPrefWidth(340);
         javaCombo.setOnAction(e -> {
@@ -1129,16 +1226,6 @@ public class PageInstanceSetup implements Page {
             win.toast(toastTitle, detail, 1);
         });
         java.add(Ui.settingRow("Java 运行时", javaCombo));
-
-        if (Shell.windows()) {
-            ComboBox<String> renderer = Ui.combo(new String[]{"跟随全局设置", "默认（游戏自带渲染器）",
-                    "软件渲染（llvmpipe）", "DirectX 12（d3d12）", "Vulkan（zink）"},
-                    Math.max(0, Math.min(4, data.getInstanceInt("Renderer", -1) + 1)));
-            renderer.setPrefWidth(260);
-            renderer.setOnAction(e -> data.setInstance("Renderer",
-                    renderer.getSelectionModel().getSelectedIndex() - 1));
-            java.add(Ui.settingRow("渲染器", renderer));
-        }
 
         TextField jvm = Ui.field("留空则使用全局设置");
         jvm.setText(data.getInstance("JvmArgs", ""));
@@ -1182,9 +1269,84 @@ public class PageInstanceSetup implements Page {
         disableModUpdate.setSelected(data.getInstanceBool("DisableModUpdate", false));
         disableModUpdate.setOnAction(() -> data.setInstance("DisableModUpdate", disableModUpdate.isSelected()));
         java.add(disableModUpdate);
+
+        buildGameLanguageCard(page);
+        buildDetectedJavaCard(page, compat);
     }
 
 
+
+    private void buildGameLanguageCard(VBox page) {
+        Ui.Card card = addCard(page, Lang.t("游戏语言"));
+        java.util.List<String> items = new ArrayList<>();
+        java.util.List<String> values = new ArrayList<>();
+        items.add(Lang.tf("跟随启动器语言（%s）", GameLanguage.launcherCode()));
+        values.add(GameLanguage.FOLLOW);
+        items.add(Lang.t("不自动切换"));
+        values.add(GameLanguage.OFF);
+        for (String[] choice : GameLanguage.CHOICES) {
+            items.add(choice[1] + " (" + choice[0] + ")");
+            values.add(choice[0]);
+        }
+        String current = data.getInstance("GameLanguage", GameLanguage.FOLLOW);
+        if (!values.contains(current) && GameLanguage.known(current)) {
+            items.add(current);
+            values.add(current);
+        }
+        int selected = values.indexOf(current);
+        if (selected < 0) {
+            current = GameLanguage.FOLLOW;
+            data.setInstance("GameLanguage", current);
+            selected = 0;
+        }
+        ComboBox<String> combo = Ui.combo(items.toArray(new String[0]), selected);
+        combo.setPrefWidth(300);
+        combo.setOnAction(e -> {
+            int i = combo.getSelectionModel().getSelectedIndex();
+            if (i < 0 || i >= values.size()) return;
+            data.setInstance("GameLanguage", values.get(i));
+            win.toast("游戏语言已设置", items.get(i), 1);
+        });
+        card.add(Ui.settingRow(Lang.t("首次启动语言"), combo));
+        card.add(Ui.hint("只写首次启动那次 / 之后不动～", 0));
+    }
+
+    private void buildDetectedJavaCard(VBox page, JavaCompat.Check compat) {
+        Ui.Card card = addCard(page, Lang.t("已检测 Java"));
+        java.util.List<Data.JavaRuntime> runtimes = JavaCompat.runtimes();
+        if (runtimes.isEmpty()) {
+            card.add(Ui.hint("正在扫描本机 Java…", 0));
+            return;
+        }
+        int shown = Math.min(20, runtimes.size());
+        for (int i = 0; i < shown; i++) {
+            Data.JavaRuntime rt = runtimes.get(i);
+            boolean ok = rt.major() >= compat.required();
+            Label name = Ui.label("Java " + rt.major() + " · " + rt.path(), 12, Theme.text);
+            name.setWrapText(true);
+            name.setMinWidth(0);
+            name.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(name, Priority.ALWAYS);
+            Label state = Ui.label(ok ? Lang.t("满足要求") : Lang.t("低于要求"), 11.5,
+                    ok ? Theme.green : Theme.redDark);
+            state.setMinWidth(0);
+            String path = rt.path();
+            FlowPane buttons = Ui.buttonRow(8,
+                    Ui.button(Lang.t("设为实例 Java"), Ui.BTN_NORMAL, () -> {
+                        data.setInstance("Java", path);
+                        win.toast("已指定实例 Java", path, 1);
+                        win.refreshRight();
+                    }));
+            HBox line = new HBox(8, name, state, buttons);
+            line.setAlignment(Pos.CENTER_LEFT);
+            line.setMinWidth(0);
+            line.setMaxWidth(Double.MAX_VALUE);
+            card.add(line);
+        }
+        if (runtimes.size() > shown) {
+            card.add(Ui.hint(Lang.tf("另有 %d 个 Java 未显示。", runtimes.size() - shown), 0));
+        }
+    }
 
     private static long physicalRamMb() {
         try {
@@ -1219,11 +1381,11 @@ public class PageInstanceSetup implements Page {
 
     private void buildUpdates(VBox page) {
         header(page, "更新", "检查 Mod、资源包与光影的可用新版本");
-        javafx.scene.Node note = Ui.hint("更新检查来自 Modrinth，CurseForge 资源请手动替换。", 0);
+        javafx.scene.Node note = Ui.hint("更新检查走 Modrinth / CurseForge 资源自己换～", 0);
         VBox.setMargin(note, new Insets(0, 0, 10, 0));
         page.getChildren().add(note);
         Label status = Ui.label("尚未检查。更新前请备份实例。", 11.5, Theme.gray2);
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         actions.setAlignment(Pos.CENTER_LEFT);
         VBox rows = new VBox(1);
         List<UpdateItem> found = new ArrayList<>();
@@ -1509,7 +1671,7 @@ public class PageInstanceSetup implements Page {
         VBox head = new VBox(5, Ui.bold("Mod 管理", 30, Theme.text), subtitle);
         VBox.setMargin(head, new Insets(0, 0, 18, 0));
         page.getChildren().add(head);
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         actions.getChildren().addAll(
                 Ui.button("打开 Mod 文件夹", Ui.BTN_NORMAL, () -> {
                     try {
@@ -1537,7 +1699,7 @@ public class PageInstanceSetup implements Page {
                 if (gen != rightBuildGen) return;
                 subtitle.setText(Lang.tf("共 %d 个，已启用 %d 个。", scan.all.size(), scan.enabled.size()));
                 if (scan.all.isEmpty()) {
-                    Label empty = Ui.label("这个实例的 mods 文件夹是空的。\n点击「安装 Mod」选择文件，或把 .jar 直接拖进来。", 12.5, Theme.gray2);
+                    Label empty = Ui.label("mods 空的～\n点「安装 Mod」或拖 .jar 进来", 12.5, Theme.gray2);
                     empty.setWrapText(true);
                     body.getChildren().setAll(empty);
                     return;
@@ -1735,11 +1897,7 @@ public class PageInstanceSetup implements Page {
     private static final int MOD_NAME_CACHE_LIMIT = 2000;
 
     private static final java.util.concurrent.ExecutorService MOD_NAME_POOL =
-            java.util.concurrent.Executors.newFixedThreadPool(2, r -> {
-                Thread t = new Thread(r, "TCL-Mod-Name");
-                t.setDaemon(true);
-                return t;
-            });
+            Threads.idlePool(2, "TCL-Mod-Name");
 
     private static void cacheModName(String key, String name) {
         if (MOD_NAME_CACHE.size() >= MOD_NAME_CACHE_LIMIT) MOD_NAME_CACHE.clear();
@@ -1782,8 +1940,7 @@ public class PageInstanceSetup implements Page {
         }
         try {
             if (Files.exists(target)) {
-                Dialogs.confirm(win, "存在文件冲突", Lang.tf("目前同时存在启用和禁用的两个 Mod 文件：\n - %s\n - %s"
-                        + "\n\n注意，这两个文件的内容并不相同。请手动删除或重命名其中一个后再试。",
+                Dialogs.confirm(win, "存在文件冲突", Lang.tf("存在启用与禁用两份：\n - %s\n - %s\n\n内容不同，请删除或重命名其一。",
                         target.getFileName(), name), () -> {
                 });
                 return;
@@ -1896,9 +2053,7 @@ public class PageInstanceSetup implements Page {
                 }
                 // Four-part concatenation needs the full key
                 javafx.application.Platform.runLater(() -> Dialogs.confirm(win, "发现更新",
-                        Lang.tf("%s 有新版本：%s\n新文件：%s\n\n新版本 Mod 可能不兼容旧存档或者其他 Mod，这可能导致游戏崩溃，甚至永久损坏存档。"
-                                + "\n如果你在游玩整合包，请千万不要自行更新 Mod。更新前请先备份存档。"
-                                + "\n\n是否更新？旧文件将移入回收站。",
+                        Lang.tf("%s 有新版本：%s\n新文件：%s\n\n新版可能跟旧存档 / Mod 打架～\n整合包别自己更 先备份存档\n\n更吗？旧文件进回收站",
                         display, latest.title(false), latest.fileName),
                         () -> applyModUpdate(mod, latest), true));
             } catch (Throwable e) {
@@ -1923,7 +2078,7 @@ public class PageInstanceSetup implements Page {
         page.getChildren().add(head);
         VBox hints = new VBox(0);
         page.getChildren().add(hints);
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         actions.getChildren().addAll(
                 Ui.button("打开文件夹", Ui.BTN_NORMAL, () -> {
                     try {
@@ -1957,13 +2112,13 @@ public class PageInstanceSetup implements Page {
                         VBox.setMargin(hint, new Insets(0, 0, 10, 0));
                     }
                     if (!shaderLoader) {
-                        Node hint = Ui.hint("mods 文件夹中没有检测到 Iris / Oculus / OptiFine，光影包不会生效。", 1);
+                        Node hint = Ui.hint("缺少 Iris / Oculus / OptiFine，光影包不生效。", 1);
                         hints.getChildren().add(hint);
                         VBox.setMargin(hint, new Insets(0, 0, 10, 0));
                     }
                 }
                 if (packs.isEmpty()) {
-                    Label empty = Ui.label(Lang.tf("这个文件夹是空的。把 %s 的 .zip 直接拖进来，或点「导入 %s」。",
+                    Label empty = Ui.label(Lang.tf("空文件夹～ %s 的 .zip 拖进来 或点「导入 %s」",
                             Lang.t(label), Lang.t(label)), 12.5, Theme.gray2);
                     empty.setWrapText(true);
                     body.getChildren().setAll(empty);
@@ -2414,7 +2569,7 @@ public class PageInstanceSetup implements Page {
         VBox head = new VBox(5, Ui.bold("存档", 30, Theme.text), subtitle);
         VBox.setMargin(head, new Insets(0, 0, 18, 0));
         page.getChildren().add(head);
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         actions.getChildren().addAll(
                 Ui.button("打开存档文件夹", Ui.BTN_NORMAL, () -> {
                     try {
@@ -2437,7 +2592,7 @@ public class PageInstanceSetup implements Page {
                 if (gen != rightBuildGen) return;
                 subtitle.setText(Lang.tf("共 %d 个世界。", saves.size()));
                 if (saves.isEmpty()) {
-                    Label empty = Ui.label("还没有存档。在游戏中创建世界后，这里会显示你的存档。", 12.5, Theme.gray2);
+                    Label empty = Ui.label("还没存档～ 游戏里建个世界 这儿就有了", 12.5, Theme.gray2);
                     empty.setWrapText(true);
                     body.getChildren().setAll(empty);
                     buildSaveBackups(page, gen);
@@ -2551,7 +2706,7 @@ public class PageInstanceSetup implements Page {
     }
 
     private void renderSaveBackups(VBox body, Path dir, List<Path> backups) {
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         actions.setAlignment(Pos.CENTER_LEFT);
         actions.getChildren().addAll(
                 Ui.button("打开备份文件夹", Ui.BTN_NORMAL, () -> {
@@ -2565,7 +2720,7 @@ public class PageInstanceSetup implements Page {
                 Ui.label(Lang.tf("共 %d 份备份。", backups.size()), 11.5, Theme.gray2));
         body.getChildren().add(actions);
         if (backups.isEmpty()) {
-            body.getChildren().add(Ui.label("还没有备份。点存档右侧的备份按钮即可生成。", 12.5, Theme.gray2));
+            body.getChildren().add(Ui.label("还没备份～ 点存档右边那个按钮就行", 12.5, Theme.gray2));
             return;
         }
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm");
@@ -2643,7 +2798,7 @@ public class PageInstanceSetup implements Page {
         } catch (Exception e) {
             rows.getChildren().add(Ui.label(Lang.t("读取 level.dat 失败：") + e.getMessage(), 12.5, Theme.red));
         }
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.getChildren().addAll(
                 Ui.button("打开文件夹", Ui.BTN_NORMAL, () -> openFolder(save.toString())),
@@ -2715,7 +2870,7 @@ public class PageInstanceSetup implements Page {
 
     private void restoreBackup(Path zip) {
         Dialogs.confirm(win, "还原存档",
-                Lang.tf("将把 %s 解压成一份新存档，不会覆盖现有世界。继续？", zip.getFileName()), () -> {
+                Lang.tf("把 %s 解成新存档 / 不覆盖现有世界～ 继续？", zip.getFileName()), () -> {
                     Path savesDir = instanceRoot().resolve("saves");
                     String base = zip.getFileName().toString();
                     if (base.toLowerCase(java.util.Locale.ROOT).endsWith(".zip")) {
@@ -2839,7 +2994,7 @@ public class PageInstanceSetup implements Page {
             data.set("UiShotRange", i);
             win.refreshRightWithLoading();
         });
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         actions.setAlignment(Pos.CENTER_LEFT);
         java.util.Set<Path> selected = new java.util.HashSet<>();
         StackPane[] deleteRef = new StackPane[1];
@@ -2903,7 +3058,7 @@ public class PageInstanceSetup implements Page {
         if (shots.isEmpty()) {
             Ui.Card card = addCard(page, "截图列表");
             card.add(Ui.label(allShots.isEmpty()
-                    ? "还没有截图。在游戏中按 F2 截图后会显示在这里。"
+                    ? "还没截图～ 游戏里按 F2 就出现在这儿"
                     : "该时间段没有截图。", 12.5, Theme.gray2));
             return;
         }
@@ -3108,7 +3263,7 @@ public class PageInstanceSetup implements Page {
 
     private static final java.util.LinkedHashMap<String, javafx.scene.image.Image> SCREENSHOT_CACHE =
             new java.util.LinkedHashMap<>(32, 0.75f, true);
-    private static final int SCREENSHOT_CACHE_LIMIT = Resources.lowMemory() ? 24 : 60;
+    private static final int SCREENSHOT_CACHE_LIMIT = Resources.lowMemory() ? 16 : 32;
 
     private static javafx.scene.image.Image cachedScreenshot(Path p) throws java.io.IOException {
         String key = p.toAbsolutePath() + "|" + Files.getLastModifiedTime(p).toMillis();
@@ -3127,6 +3282,7 @@ public class PageInstanceSetup implements Page {
     }
 
     private final java.util.List<Servers.Entry> serverList = new ArrayList<>();
+    private boolean serverListSafe = true;
     private final java.util.List<Label> serverStatusLabels = new ArrayList<>();
     private boolean pingLock = false;
 
@@ -3134,7 +3290,7 @@ public class PageInstanceSetup implements Page {
         Path dir = instanceRoot().resolve("schematics");
         List<Path> files = listFiles(dir, ".schematic", ".schem", ".nbt");
         header(page, "原理图", Lang.tf("共 %d 个文件。", files.size()));
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         actions.setAlignment(Pos.CENTER_LEFT);
         actions.getChildren().addAll(
                 Ui.button("导入原理图", Ui.BTN_THEME, () -> importSchematics(dir)),
@@ -3151,7 +3307,7 @@ public class PageInstanceSetup implements Page {
         VBox.setMargin(page.getChildren().get(page.getChildren().size() - 1), new Insets(0, 0, 12, 0));
         if (files.isEmpty()) {
             Ui.Card card = addCard(page, "原理图列表");
-            card.add(Ui.label("还没有原理图。支持 .schematic .schem .nbt，导入后可在游戏里用投影模组读取。", 12.5, Theme.gray2));
+            card.add(Ui.label("暂无原理图，支持 .schematic / .schem / .nbt。", 12.5, Theme.gray2));
             return;
         }
         Ui.Card card = addCard(page, "原理图列表");
@@ -3244,12 +3400,15 @@ public class PageInstanceSetup implements Page {
     private void buildServer(VBox page) {
         header(page, "服务器", "在游戏中添加的多人服务器会显示在这里。");
         try {
+            java.util.List<Servers.Entry> read = Servers.listRead(instanceRoot());
             serverList.clear();
-            serverList.addAll(Servers.listRead(instanceRoot()));
+            serverList.addAll(read);
+            serverListSafe = true;
         } catch (Exception e) {
+            serverListSafe = false;
             win.toast("读取服务器列表失败", e.getMessage(), 3);
         }
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         actions.getChildren().addAll(
                 Ui.button("添加服务器", Ui.BTN_HIGHLIGHT, this::addServerDialog),
                 Ui.button("刷新状态", Ui.BTN_NORMAL, this::pingAll),
@@ -3259,7 +3418,7 @@ public class PageInstanceSetup implements Page {
 
         if (serverList.isEmpty()) {
             Ui.Card card = addCard(page, "服务器列表");
-            card.add(Ui.label("暂无服务器。点击「添加服务器」，或启动游戏后在「多人游戏 → 添加服务器」中保存。", 12.5, Theme.gray2));
+            card.add(Ui.label("还没服务器～ 点「添加服务器」或游戏里「多人游戏」存一个", 12.5, Theme.gray2));
             return;
         }
         serverStatusLabels.clear();
@@ -3357,6 +3516,10 @@ public class PageInstanceSetup implements Page {
     }
 
     private void saveServers() {
+        if (!serverListSafe) {
+            win.toast("保存服务器列表失败", "读取服务器列表失败，已阻止写入", 3);
+            return;
+        }
         try {
             Servers.listWrite(instanceRoot(), serverList);
         } catch (Exception e) {
@@ -3421,14 +3584,11 @@ public class PageInstanceSetup implements Page {
     }
 
     private static final java.util.concurrent.ExecutorService PING_POOL =
-            java.util.concurrent.Executors.newFixedThreadPool(8, r -> {
-                Thread t = new Thread(r, "TCL-Ping");
-                t.setDaemon(true);
-                return t;
-            });
+            Threads.idlePool(8, "TCL-Ping");
 
     static void shutdownPools() {
         PING_POOL.shutdown();
+        MOD_NAME_POOL.shutdown();
     }
 
     private void pingAll() {
@@ -3511,7 +3671,7 @@ public class PageInstanceSetup implements Page {
         VBox head = new VBox(5, Ui.bold("存档数据包", 30, Theme.text), subtitle);
         VBox.setMargin(head, new Insets(0, 0, 18, 0));
         page.getChildren().add(head);
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         actions.getChildren().addAll(
                 Ui.button("打开存档文件夹", Ui.BTN_NORMAL, () -> openFolder(dir.toString())),
                 Ui.button("刷新", Ui.BTN_NORMAL, () -> win.refreshRightWithLoading()));
@@ -3527,7 +3687,7 @@ public class PageInstanceSetup implements Page {
                 if (gen != rightBuildGen) return;
                 subtitle.setText(Lang.tf("共 %d 个数据包。", packs.size()));
                 if (packs.isEmpty()) {
-                    body.getChildren().setAll(Ui.label("还没有数据包。把数据包放到存档的 datapacks 文件夹中即可。", 12.5, Theme.gray2));
+                    body.getChildren().setAll(Ui.label("还没数据包～ 丢进存档的 datapacks 就行", 12.5, Theme.gray2));
                     return;
                 }
                 int[] pageSize = {pageSize("UiPageSizeDatapacks", 20)};
@@ -3609,7 +3769,7 @@ public class PageInstanceSetup implements Page {
         }
         if (packPath == null || !Files.isRegularFile(packPath)) {
             Ui.Card card = addCard(page, "清单");
-            card.add(Ui.label("实例目录中没有整合包文件（.mrpack）。如果该实例来自整合包导入，把原始整合包文件放进实例目录即可在这里查看清单。", 12.5, Theme.gray2));
+            card.add(Ui.label("实例目录无 .mrpack，放入原包可查看清单。", 12.5, Theme.gray2));
             card.add(Ui.button("打开实例文件夹", Ui.BTN_NORMAL, () -> openFolder(instanceRoot().toString())));
             return;
         }
@@ -3739,8 +3899,8 @@ public class PageInstanceSetup implements Page {
                 Dialogs.confirm(win, "不安全的下载地址",
                         // Keys are whole sentences; concatenated fragments miss the table
                         Lang.t(lower.startsWith("http://")
-                                ? "这个文件的下载地址是 http 明文链接，下载内容可能被中途篡改。\n\n仍要继续下载吗？"
-                                : "这个文件的下载地址不是 https，下载内容可能被中途篡改。\n\n仍要继续下载吗？"),
+                                ? "下载地址为 http，内容可能被篡改。\n\n仍要下载？"
+                                : "下载地址非 https，内容可能被篡改。\n\n仍要下载？"),
                         () -> compManifestDownload(url, target, true));
                 return;
             }
@@ -3789,21 +3949,20 @@ public class PageInstanceSetup implements Page {
             } catch (Exception ignored) {
             }
         }
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         actions.getChildren().add(Ui.button("刷新", Ui.BTN_NORMAL, () -> win.openSetup("jarinjar")));
         page.getChildren().add(actions);
         VBox.setMargin(actions, new Insets(0, 0, 10, 0));
         if (modJars.isEmpty()) {
             Ui.Card card = addCard(page, "提示");
-            card.add(Ui.label("mods 目录中没有 Mod。Jar-in-Jar 是 Fabric 系 Mod 把依赖 jar 打进自身的形式（META-INF/jars/）。", 12.5, Theme.gray2));
+            card.add(Ui.label("mods 空的～ Jar-in-Jar 在 META-INF/jars/", 12.5, Theme.gray2));
             return;
         }
         Ui.Card picker = addCard(page, "选择 Mod");
-        jijCombo = new ComboBox<>();
-        for (Path p : modJars) jijCombo.getItems().add(p.getFileName().toString());
+        String[] modNames = new String[modJars.size()];
+        for (int i = 0; i < modJars.size(); i++) modNames[i] = modJars.get(i).getFileName().toString();
+        jijCombo = Ui.combo(modNames, 0);
         jijCombo.setPrefWidth(340);
-        // Select first, then attach the listener
-        jijCombo.getSelectionModel().select(0);
         jijCombo.setOnAction(e -> {
             int idx = jijCombo.getSelectionModel().getSelectedIndex();
             jijCurrentMod = idx >= 0 && idx < modJars.size() ? modJars.get(idx) : null;
@@ -4231,7 +4390,7 @@ public class PageInstanceSetup implements Page {
         Ui.Check includeCustom = Ui.checkBox("携带启动器个性化（背景图片/视频/音乐等）", exportIncludeLauncherCustom);
         includeCustom.setOnAction(() -> exportIncludeLauncherCustom = includeCustom.isSelected());
         adv.add(includeCustom);
-        Ui.Check dontCheck = Ui.checkBox("直接打包资源文件（不联网查询托管；二次分发可能违反使用协议）", exportDontCheckHosted);
+        Ui.Check dontCheck = Ui.checkBox("直接打包资源文件（不联网查托管 / 二次分发可能违规）", exportDontCheckHosted);
         dontCheck.setOnAction(() -> exportDontCheckHosted = dontCheck.isSelected());
         adv.add(dontCheck);
         HBox configActions = new HBox(10);
@@ -4242,7 +4401,7 @@ public class PageInstanceSetup implements Page {
         ((StackPane) configActions.getChildren().get(2)).setDisable(exportRulesOverride == null);
         adv.add(configActions);
 
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         actions.getChildren().addAll(
                 Ui.button("开始导出", Ui.BTN_HIGHLIGHT, () -> startExport(name, version)),
                 Ui.button("打开实例目录", Ui.BTN_NORMAL, () -> openFolder(game.toString())));
@@ -4741,12 +4900,152 @@ public class PageInstanceSetup implements Page {
         exportTo(file, "备份实例 · " + ins.name);
     }
 
+    private void backupRestoreMenu() {
+        if (data.instance() == null) return;
+        VBox card = Dialogs.msgCard("备份与恢复");
+        Label info = Ui.label("整个实例都备份～ 缓存 / 日志 / 令牌不收",
+                13, Theme.text);
+        info.setWrapText(true);
+        info.setMinWidth(0);
+        info.setMaxWidth(Double.MAX_VALUE);
+        VBox body = new VBox(12);
+        body.setPadding(new Insets(15, 7, 0, 7));
+        body.setMinWidth(0);
+        body.getChildren().add(info);
+        var actions = Ui.buttonRow(10,
+                Ui.button("备份实例", Ui.BTN_THEME, () -> {
+                    win.closeModal();
+                    backupInstance();
+                }),
+                Ui.button("从备份还原", Ui.BTN_HIGHLIGHT, () -> {
+                    win.closeModal();
+                    chooseRestore();
+                }),
+                Ui.button("取消", Ui.BTN_NORMAL, win::closeModal));
+        body.getChildren().add(actions);
+        card.getChildren().add(body);
+        win.showModal(card);
+    }
+
+    private void chooseRestore() {
+        Path backups = baseRoot().resolve("TCL").resolve("Backups");
+        try {
+            Files.createDirectories(backups);
+        } catch (Exception ignored) {
+        }
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle(Lang.t("选择实例备份"));
+        chooser.setInitialDirectory(backups.toFile());
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("Zip 压缩包"), "*.zip"));
+        File file = chooser.showOpenDialog(win.stage);
+        if (file == null) return;
+        final Path zip = file.toPath().toAbsolutePath().normalize();
+        Threads.start("TCL-Restore-Inspect", () -> {
+            try {
+                InstanceBackup.Inspect info = InstanceBackup.inspect(zip);
+                javafx.application.Platform.runLater(() -> confirmRestore(zip, info));
+            } catch (Throwable e) {
+                String msg = e.getMessage() == null ? "" : e.getMessage();
+                javafx.application.Platform.runLater(() -> win.toast("还原失败", msg, 3));
+            }
+        });
+    }
+
+    private void confirmRestore(Path zip, InstanceBackup.Inspect info) {
+        if (!info.valid) {
+            win.toast("选择的不是实例备份", "请选由「备份实例」生成的 zip 压缩包。", 3);
+            return;
+        }
+        String source = info.instance.isEmpty() ? "" : Lang.tf("备份来源实例：%s", info.instance) + "\n";
+        String msg = source
+                + Lang.tf("将覆盖 %d 个文件，其余文件保留。", info.files)
+                + "\n\n"
+                + (info.servers ? Lang.t("包含服务器列表，会一并还原。")
+                        : Lang.t("不含服务器列表，当前列表保留。"))
+                + "\n" + Lang.t("还原前会另存 servers.dat。")
+                + "\n\n" + Lang.t("确定要还原吗？");
+        Dialogs.confirm(win, "还原实例", msg, () -> doRestore(zip), true);
+    }
+
+    private void doRestore(Path zip) {
+        final Path game = instanceRoot();
+        final Path backups = baseRoot().resolve("TCL").resolve("Backups");
+        final String name = data.instance() == null ? "" : data.instance().name;
+        Tasks.Task task = new Tasks.Task("还原实例 · " + name);
+        task.subs.add(new Tasks.SubTask("解压备份"));
+        Tasks.INSTANCE.add(task);
+        win.toast("开始还原", zip.getFileName().toString(), 0);
+        Threads.start("TCL-Restore", () -> {
+            try {
+                Files.createDirectories(backups);
+                Path currentServers = game.resolve("servers.dat");
+                Path rollback = null;
+                if (Files.isRegularFile(currentServers)) {
+                    rollback = backups.resolve("servers-回滚-" + InstanceBackup.stamp() + ".dat");
+                    Files.copy(currentServers, rollback,
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+                final Path rb = rollback;
+                InstanceBackup.RestoreResult res = InstanceBackup.restore(zip, game,
+                        (done, total, label) -> {
+                            task.progress = done / (double) Math.max(1, total);
+                            task.stage = "正在还原 " + done + " / " + total;
+                        }, () -> task.canceled);
+                int serverCount = 0;
+                boolean serverOk = true;
+                if (res.servers) {
+                    try {
+                        serverCount = Servers.listRead(game).size();
+                    } catch (Exception e) {
+                        serverOk = false;
+                        if (rb != null) {
+                            Files.copy(rb, currentServers,
+                                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                        } else {
+                            Files.deleteIfExists(currentServers);
+                        }
+                    }
+                }
+                final int count = serverCount;
+                final boolean ok = serverOk;
+                task.state = Tasks.State.DONE;
+                task.subs.get(0).state = Tasks.State.DONE;
+                task.stage = "还原完成";
+                javafx.application.Platform.runLater(() -> {
+                    if (!ok) {
+                        win.toast("服务器列表还原失败",
+                                rb != null ? "已回滚 servers.dat，其余已还原。"
+                                        : "已移除无法读取的 servers.dat，实例其它文件已还原。", 3);
+                    } else if (res.servers) {
+                        win.toast("还原完成",
+                                Lang.tf("共 %d 个文件 · 服务器列表已还原 %d 项", res.files, count), 1);
+                    } else {
+                        win.toast("还原完成",
+                                Lang.tf("共 %d 个文件 · 服务器列表留着", res.files), 1);
+                    }
+                    win.refreshRight(true);
+                });
+            } catch (Throwable e) {
+                task.subs.forEach(sub -> {
+                    if (sub.state == Tasks.State.RUNNING) sub.state = Tasks.State.FAILED;
+                });
+                task.state = task.canceled ? Tasks.State.CANCELED : Tasks.State.FAILED;
+                String msg = e.getMessage() == null ? "还原失败" : e.getMessage();
+                task.stage = msg;
+                javafx.application.Platform.runLater(() -> win.toast("还原失败", msg, 3));
+            }
+        });
+    }
+
     private void exportTo(File file, String title) {
         Tasks.Task task = new Tasks.Task(title);
         task.subs.add(new Tasks.SubTask("写入压缩包"));
         Tasks.INSTANCE.add(task);
         // Resolve on the FX thread so a later instance switch cannot back up another instance
-        Path game = instanceRoot();
+        final Path game = instanceRoot();
+        Data.Instance ins = data.instance();
+        final String insName = ins == null ? "" : ins.name;
+        final String insVersion = ins == null || ins.version == null ? "" : ins.version;
         Threads.start("TCL-Backup", () -> {
             boolean complete = false;
             Path target = file.toPath();
@@ -4757,41 +5056,27 @@ public class PageInstanceSetup implements Page {
                         target.getFileName() + ".", ".part");
                 final Path absPart = part.toAbsolutePath().normalize();
                 final Path absTarget = target.toAbsolutePath().normalize();
-                List<Path> files = new ArrayList<>();
-                for (String sub : new String[]{"mods", "config", "saves", "resourcepacks", "shaderpacks", "options.txt"}) {
-                    Path p = game.resolve(sub);
-                    if (Files.isDirectory(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                        try (var stream = Files.walk(p)) {
-                            stream.filter(f -> Files.isRegularFile(f, java.nio.file.LinkOption.NOFOLLOW_LINKS))
-                                    .filter(f -> !f.toAbsolutePath().normalize().equals(absPart))
-                                    .filter(f -> !f.toAbsolutePath().normalize().equals(absTarget))
-                                    .forEach(files::add);
-                        }
-                    } else if (Files.isRegularFile(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                        files.add(p);
-                    }
-                }
+                List<Path> files = InstanceBackup.collect(game, absTarget, absPart);
                 task.remainingFiles = files.size();
+                InstanceBackup.WriteResult result;
                 try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(
                         new FileOutputStream(part.toFile()), 64 * 1024))) {
                     zip.setLevel(1);
-                    int done = 0;
-                    for (Path p : files) {
-                        if (task.canceled) throw new Exception(Lang.t("已取消"));
-                        zip.putNextEntry(new ZipEntry(game.relativize(p).toString().replace('\\', '/')));
-                        Files.copy(p, zip);
-                        zip.closeEntry();
-                        done++;
-                        task.progress = done / (double) Math.max(1, files.size());
-                        task.stage = "正在备份 " + done + " / " + files.size();
-                    }
+                    result = InstanceBackup.writeEntries(zip, game, files, insName, insVersion,
+                            (done, total, label) -> {
+                                task.progress = done / (double) Math.max(1, total);
+                                task.stage = Lang.tf("正在备份 %d / %d", done, total);
+                            }, () -> task.canceled);
                 }
                 Io.moveAtomic(part, target);
                 task.state = Tasks.State.DONE;
                 task.subs.get(0).state = Tasks.State.DONE;
                 task.stage = "备份完成";
                 complete = true;
-                javafx.application.Platform.runLater(() -> win.toast("备份完成", file.getName(), 1));
+                final InstanceBackup.WriteResult r = result;
+                javafx.application.Platform.runLater(() -> win.toast("备份完成",
+                        r.servers ? Lang.tf("共 %d 个文件，含服务器列表。", r.files)
+                                : Lang.tf("共 %d 个文件。", r.files), 1));
             } catch (Throwable e) {
                 task.subs.forEach(sub -> {
                     if (sub.state == Tasks.State.RUNNING) sub.state = Tasks.State.FAILED;
@@ -5018,7 +5303,7 @@ public class PageInstanceSetup implements Page {
                 + "运行需要 Java 17 或更高版本；首次启动会自动下载 JavaFX 运行库。" + System.lineSeparator()
                 + "zip 不保存可执行位：Linux/macOS 下若 .sh 或 .command 无法直接运行，请用 sh 运行对应脚本（TCraftLauncher.sh / TCraftLauncher.command）。" + System.lineSeparator()
                 + System.lineSeparator()
-                + "整合包游戏文件位于 overrides 目录（Modrinth 格式请先导入 .mrpack）。" + System.lineSeparator();
+                + "游戏文件在 overrides / Modrinth 先导入 .mrpack～" + System.lineSeparator();
         Files.writeString(payloadRoot.resolve("启动器文件说明.txt"), readme, StandardCharsets.UTF_8);
     }
 

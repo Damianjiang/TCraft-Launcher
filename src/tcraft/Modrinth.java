@@ -116,6 +116,40 @@ public final class Modrinth {
         return arr;
     }
 
+    public static List<Object> projectVersions(String projectId, List<String> gameVersions) throws IOException {
+        List<String> filter = gameVersions == null ? List.of()
+                : gameVersions.stream().filter(v -> v != null && !v.isEmpty()).distinct()
+                .collect(java.util.stream.Collectors.toList());
+        if (filter.isEmpty()) return projectVersions(projectId);
+        StringBuilder facets = new StringBuilder("[");
+        for (int i = 0; i < filter.size(); i++) {
+            if (i > 0) facets.append(",");
+            facets.append("\"").append(filter.get(i).replace("\\", "").replace("\"", "")).append("\"");
+        }
+        facets.append("]");
+        String key = projectId + "@" + String.join(",", filter);
+        List<Object> cached = VERSIONS_CACHE.get(key);
+        Long at = VERSIONS_TIME.get(key);
+        if (cached != null && at != null && System.currentTimeMillis() - at < VERSIONS_TTL_MS) return cached;
+        String text = get(API + "/project/" + URLEncoder.encode(projectId, StandardCharsets.UTF_8)
+                + "/version?include_changelog=false&game_versions="
+                + URLEncoder.encode(facets.toString(), StandardCharsets.UTF_8));
+        List<Object> arr = Json.arr(Json.parse(text));
+        VERSIONS_CACHE.put(key, arr);
+        VERSIONS_TIME.put(key, System.currentTimeMillis());
+        return arr;
+    }
+
+    public static void clearVersionCache(String projectId) {
+        if (projectId == null || projectId.isEmpty()) return;
+        synchronized (VERSIONS_CACHE) {
+            VERSIONS_CACHE.keySet().removeIf(k -> k.equals(projectId) || k.startsWith(projectId + "@"));
+        }
+        synchronized (VERSIONS_TIME) {
+            VERSIONS_TIME.keySet().removeIf(k -> k.equals(projectId) || k.startsWith(projectId + "@"));
+        }
+    }
+
     public static List<Object> projectsInfo(List<String> ids) throws IOException {
         StringBuilder json = new StringBuilder("[");
         for (int i = 0; i < ids.size(); i++) {
@@ -188,6 +222,10 @@ public final class Modrinth {
     private static volatile boolean preferMirror = true;
 
     private static String get(String url) throws IOException {
+        return get(url, Http.TEXT_MAX_BYTES);
+    }
+
+    private static String get(String url, long maxBytes) throws IOException {
         List<String> candidates = Mirrors.apiCandidates(url);
         if (candidates.isEmpty()) return Http.get(url);
         if (Mirrors.mirrorFirst()) {
@@ -206,7 +244,7 @@ public final class Modrinth {
             for (String candidate : candidates) {
                 futures.add(Http.pool().submit(() -> {
                     try {
-                        String body = Http.getOnce(candidate, 6);
+                        String body = Http.getOnce(candidate, Map.of(), 6, maxBytes);
                         if (winner.compareAndSet(null, candidate)) winnerBody.complete(body);
                     } catch (IOException e) {
                         lastError.set(e);
@@ -236,7 +274,7 @@ public final class Modrinth {
         if (!preferMirror && ordered.size() > 1) java.util.Collections.reverse(ordered);
         for (String candidate : ordered) {
             try {
-                return Http.getOnce(candidate, candidate.equals(url) ? 4 : 10);
+                return Http.getOnce(candidate, Map.of(), candidate.equals(url) ? 4 : 10, maxBytes);
             } catch (IOException ignored) {
             }
         }

@@ -185,18 +185,6 @@ public final class Servers {
             return new String(buf, StandardCharsets.UTF_8);
         }
 
-        void skipBytes(long count) throws java.io.IOException {
-            long skipped = 0;
-            while (skipped < count) {
-                long n = in.skip(count - skipped);
-                if (n <= 0) {
-                    if (in.read() < 0) throw new java.io.EOFException("NBT 读取越界");
-                    n = 1;
-                }
-                skipped += n;
-            }
-        }
-
         private int nodes;
 
         Object readPayload(int type) throws Exception {

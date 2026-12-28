@@ -11,7 +11,7 @@ import javafx.scene.control.ScrollPane;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.DataFormat;
-import javafx.scene.layout.HBox;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
@@ -57,15 +57,22 @@ public final class Errors {
         final Behavior behavior;
         final boolean warn;
         final boolean feedbackCard;
+        final boolean nativeCard;
 
         Report(String title, String headline, String detail, Behavior behavior,
                boolean warn, boolean feedbackCard) {
+            this(title, headline, detail, behavior, warn, feedbackCard, false);
+        }
+
+        Report(String title, String headline, String detail, Behavior behavior,
+               boolean warn, boolean feedbackCard, boolean nativeCard) {
             this.title = title;
             this.headline = headline == null ? "" : headline;
             this.detail = detail == null ? "" : detail;
             this.behavior = behavior;
             this.warn = warn;
             this.feedbackCard = feedbackCard;
+            this.nativeCard = nativeCard;
         }
     }
 
@@ -89,6 +96,11 @@ public final class Errors {
 
     public static void alert(String brief, Throwable ex) {
         error(brief, ex, Behavior.ALERT);
+    }
+
+    public static void crash(String headline, String nativeLog) {
+        enqueue(new Report(Lang.t("游戏启动失败"), headline,
+                nativeLog == null ? "" : nativeLog, Behavior.ALERT_CRASH, true, false, true));
     }
 
     public static void panic(String brief, Throwable ex) {
@@ -226,17 +238,27 @@ public final class Errors {
             VBox.setMargin(head, new Insets(14, 7, 8, 7));
             card.getChildren().add(head);
 
-            Label detail = new Label(r.detail);
-            detail.setWrapText(true);
-            detail.setFont(Font.font("Monospaced", 11));
-            detail.setTextFill(Theme.gray2);
-            detail.setMaxWidth(468);
-            ScrollPane scroll = Ui.scroll(detail);
-            scroll.setFitToWidth(true);
-            scroll.setPrefViewportHeight(170);
-            scroll.setMaxHeight(230);
-            VBox.setMargin(scroll, new Insets(0, 7, 10, 7));
-            card.getChildren().add(scroll);
+            if (r.nativeCard) {
+                javafx.scene.control.TextArea area = new javafx.scene.control.TextArea(r.detail);
+                area.setEditable(false);
+                area.setWrapText(true);
+                area.setFont(Font.font("Monospaced", 11));
+                area.setPrefHeight(240);
+                area.setMaxHeight(320);
+                VBox.setMargin(area, new Insets(0, 7, 10, 7));
+                card.getChildren().add(area);
+            } else {
+                Label detail = Ui.label(r.detail, 11, Theme.gray2);
+                detail.setWrapText(true);
+                detail.setFont(Font.font("Monospaced", 11));
+                detail.setMaxWidth(468);
+                ScrollPane scroll = Ui.scroll(detail);
+                scroll.setFitToWidth(true);
+                scroll.setPrefViewportHeight(170);
+                scroll.setMaxHeight(230);
+                VBox.setMargin(scroll, new Insets(0, 7, 10, 7));
+                card.getChildren().add(scroll);
+            }
         } else {
             Label body = Ui.label(r.headline, 15, Theme.text);
             body.setWrapText(true);
@@ -254,18 +276,20 @@ public final class Errors {
             card.getChildren().add(ask);
         }
 
-        Label copyWarn = Ui.label("请不要发送截图。点「导出日志」保存错误报告，再把文件发到 TCL 交流群（1131373915）。",
+        Label copyWarn = Ui.label(r.nativeCard
+                        ? "勿发截图，完整复制日志或导出文件再发。"
+                        : "勿发截图，导出日志后发到 TCL 群（1131373915）。",
                 12, Theme.red);
         copyWarn.setWrapText(true);
         copyWarn.setMaxWidth(470);
         VBox.setMargin(copyWarn, new Insets(0, 7, 12, 7));
         card.getChildren().add(copyWarn);
 
-        HBox actions = new HBox(12);
+        FlowPane actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
-        Region spacer = Ui.spacer();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        actions.getChildren().add(spacer);
+        if (r.nativeCard) {
+            actions.getChildren().add(Ui.button("复制日志", Ui.BTN_NORMAL, () -> copyLog(r)));
+        }
 
         if (r.feedbackCard) {
             actions.getChildren().add(Ui.button("确定", r.warn ? Ui.BTN_RED : Ui.BTN_HIGHLIGHT,
@@ -274,9 +298,10 @@ public final class Errors {
             actions.getChildren().addAll(
                     Ui.button("导出日志", Ui.BTN_NORMAL, () -> exportAndToast(r)),
                     Ui.button("反馈", Ui.BTN_RED, () -> finish(() -> doFeedback(r))),
-                    Ui.button(r.behavior == Behavior.ALERT_CRASH ? "退出启动器" : "取消",
+                    Ui.button(r.behavior == Behavior.ALERT_CRASH
+                                    ? (r.nativeCard ? "返回启动器" : "退出启动器") : "取消",
                             Ui.BTN_NORMAL, () -> finish(() -> {
-                                if (r.behavior == Behavior.ALERT_CRASH) Platform.exit();
+                                if (r.behavior == Behavior.ALERT_CRASH && !r.nativeCard) Platform.exit();
                             })));
         } else {
             actions.getChildren().addAll(
@@ -285,6 +310,33 @@ public final class Errors {
         }
         card.getChildren().add(actions);
         return card;
+    }
+
+    private static void copyLog(Report r) {
+        Thread worker = new Thread(() -> {
+            try {
+                String text = exportText(r);
+                onFx(() -> {
+                    try {
+                        ClipboardContent c = new ClipboardContent();
+                        c.put(DataFormat.PLAIN_TEXT, text);
+                        Clipboard.getSystemClipboard().setContent(c);
+                        MainWindow w = window;
+                        if (w != null) w.toast("已复制完整崩溃日志", "已复制到剪贴板。", 1);
+                    } catch (Throwable t) {
+                        logOnly("写入剪贴板失败", t);
+                        MainWindow w = window;
+                        if (w != null) w.toast("复制失败", "请改用「导出日志」保存文件", 3);
+                    }
+                });
+            } catch (Throwable t) {
+                logOnly("复制崩溃日志失败", t);
+                MainWindow w = window;
+                if (w != null) onFx(() -> w.toast("复制失败", "请改用「导出日志」保存文件", 3));
+            }
+        }, "TCL-CopyCrashLog");
+        worker.setDaemon(true);
+        worker.start();
     }
 
     private static void exportAndToast(Report r) {
@@ -309,6 +361,7 @@ public final class Errors {
     private static Path exportReport(Report r) {
         Path file = null;
         try {
+            Log.pruneReports();
             Path dir = Resources.home().resolve("feedback");
             Files.createDirectories(dir);
             String stamp = LocalDateTime.now()
@@ -328,16 +381,19 @@ public final class Errors {
     }
 
     private static String exportText(Report r) {
-        return exportText(r.title, r.headline, r.detail);
+        return exportText(r.title, r.headline, r.detail, r.nativeCard);
     }
 
-    static String exportText(String title, String headline, String detail) {
+    private static String exportText(String title, String headline, String detail, boolean nativeCard) {
         StringBuilder sb = new StringBuilder();
         sb.append("TCraft Launcher ").append(Build.VERSION)
                 .append("（").append(Build.EDITION).append("）错误报告\n");
         sb.append("时间：").append(LocalDateTime.now().withNano(0)).append('\n');
         sb.append("\n===== 报错 =====\n").append(title).append('\n').append(headline).append('\n');
-        if (detail != null && !detail.isEmpty()) {
+        if (nativeCard) {
+            sb.append("\n===== 游戏原生崩溃日志（完整，未改写）=====\n")
+                    .append(detail == null ? "" : detail).append('\n');
+        } else if (detail != null && !detail.isEmpty()) {
             sb.append("\n===== 详细信息 =====\n").append(detail).append('\n');
         }
         sb.append("\n===== 诊断信息 =====\n").append(systemInfo()).append('\n');
@@ -377,8 +433,8 @@ public final class Errors {
             feedbackInfo();
             Path file = exportReport(r);
             String text = file == null
-                    ? "错误报告导出失败，可在 设置 → 日志 中手动导出，再把文件发到 TCL 交流群（1131373915）。"
-                    : "错误报告已导出，所在文件夹已自动打开。请把 .log 文件发到 TCraft Launcher 启动器交流群（群号 1131373915），不要只发截图。";
+                    ? "导出失败，可在 设置 → 日志 手动导出。"
+                    : "已导出并打开文件夹，请发 .log 到 TCL 群（1131373915）。";
             enqueue(new Report("反馈", text, "", Behavior.ALERT, true, true));
         }, "TCL-Feedback");
         worker.setDaemon(true);
@@ -448,7 +504,7 @@ public final class Errors {
         scroll.setFitToWidth(true);
         VBox.setVgrow(scroll, Priority.ALWAYS);
 
-        Label warn = new Label(Lang.t("请不要发送截图。点「导出日志」保存错误报告，再把文件发到 TCL 交流群（1131373915）。"));
+        Label warn = Ui.label("勿发截图，导出日志后发到 TCL 群（1131373915）。", 12, Theme.text);
         warn.setWrapText(true);
         warn.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #ce2111;");
 
@@ -478,7 +534,7 @@ public final class Errors {
         });
         stage.setOnCloseRequest(e -> done.run());
 
-        HBox actions = new HBox(10, export, close);
+        FlowPane actions = Ui.buttonRow(10, export, close);
         actions.setAlignment(Pos.CENTER_RIGHT);
 
         VBox box = new VBox(10, head, scroll, warn, actions);
@@ -530,14 +586,14 @@ public final class Errors {
         for (Throwable c = ex; c != null && chain.size() < 8; c = c.getCause()) chain.add(c);
         for (Throwable c : chain) {
             String cls = c.getClass().getName();
-            if (c instanceof OutOfMemoryError) return Lang.t("系统的运行内存不足。请在关闭一部分不需要的程序后再试。");
+            if (c instanceof OutOfMemoryError) return Lang.t("内存不够啦～ 关掉几个程序再试");
             if (c instanceof ExceptionInInitializerError || c instanceof NoClassDefFoundError
                     || c instanceof UnsupportedClassVersionError || c instanceof NoSuchMethodError
                     || cls.endsWith("TypeInitializationException"))
-                return Lang.t("运行环境存在问题，可能是 Java 版本过旧或程序文件不完整。请尝试重新安装最新 Java 与完整版启动器后再试。");
+                return Lang.t("运行环境异常，请重装 Java 与完整版启动器。");
             if (c instanceof SecurityException || c instanceof java.nio.file.AccessDeniedException
                     || cls.contains("UnauthorizedAccess"))
-                return Lang.t("程序权限不足。请尝试右键程序，选择以管理员身份运行，或将文件移动到其他文件夹。");
+                return Lang.t("权限不够～ 右键用管理员跑 或换个文件夹");
         }
         for (Throwable c : chain) {
             if (c instanceof java.net.SocketTimeoutException || c instanceof java.net.UnknownHostException

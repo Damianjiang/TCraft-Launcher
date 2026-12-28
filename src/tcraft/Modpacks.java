@@ -32,6 +32,7 @@ public final class Modpacks {
         public String loaderVersion = "";
         public boolean genericLayout;
         public boolean mmcLayout;
+        public boolean manualLayout;
         public List<String> unsupportedLoaders = new ArrayList<>();
         public long sizeBytes;
         public String readError = "";
@@ -48,7 +49,16 @@ public final class Modpacks {
             info.sizeBytes = Files.size(file);
             String base = baseFolder(zip);
             if (base == null) {
-                info.readError = unrecognizedError();
+                String mcDir = findMinecraftDirectory(zip);
+                if (mcDir == null) {
+                    info.readError = unrecognizedError();
+                    return info;
+                }
+                info.typeName = "手工整合包";
+                info.manualLayout = true;
+                info.mcVersion = guessMcVersion(zip, mcDir);
+                info.name = file.getFileName().toString().replaceAll("\\.(zip|mrpack|rar)$", "");
+                info.valid = true;
                 return info;
             }
             ZipEntry mcbbs = entry(zip, base + "mcbbs.packmeta");
@@ -463,16 +473,28 @@ public final class Modpacks {
         Files.createDirectories(versionFolder);
         try (ZipFile zip = new ZipFile(zipPath.toFile())) {
             String base = baseFolder(zip);
+            PackInfo info = new PackInfo();
+            List<String> contentDirs = new ArrayList<>();
+            if (base == null) {
+                String mcDir = findMinecraftDirectory(zip);
+                if (mcDir == null) {
+                    throw new Exception(Lang.t("无法识别整合包（缺清单文件）"));
+                }
+                base = "";
+                info.typeName = "手工整合包";
+                info.manualLayout = true;
+                info.mcVersion = guessMcVersion(zip, mcDir);
+                contentDirs.add(mcDir);
+            }
             ZipEntry mcbbs = entry(zip, base + "mcbbs.packmeta");
             ZipEntry index = entry(zip, base + "modrinth.index.json");
             ZipEntry manifest = entry(zip, base + "manifest.json");
             ZipEntry mmc = entry(zip, base + "mmc-pack.json");
             ZipEntry genericManifest = entry(zip, base + "modpack.json");
-            PackInfo info = new PackInfo();
-            List<String> contentDirs = new ArrayList<>();
             boolean isMcbbs = false;
             java.util.Map<String, Object> mcbbsJson = null;
-            if (mcbbs != null) {
+            if (info.manualLayout) {
+            } else if (mcbbs != null) {
                 isMcbbs = true;
                 mcbbsJson = readJson(zip, mcbbs);
                 parseMcbbs(mcbbsJson, info);
@@ -507,13 +529,13 @@ public final class Modpacks {
                     contentDirs.add(base + "overrides");
                 }
             } else {
-                throw new Exception(Lang.t("无法识别整合包类型（缺少 modrinth.index.json / manifest.json / mcbbs.packmeta）"));
+                throw new Exception(Lang.t("无法识别整合包（缺清单文件）"));
             }
             normalizeLoaderVersion(info);
             if (!safePackVersion(info.mcVersion) || !safePackVersion(info.loaderVersion)) {
                 throw new Exception(Lang.t("整合包版本号包含非法字符"));
             }
-            if (info.mcVersion.isEmpty()) {
+            if (!info.manualLayout && info.mcVersion.isEmpty()) {
                 throw new Exception(Lang.t("整合包未提供 Minecraft 版本信息"));
             }
             if (!info.unsupportedLoaders.isEmpty()) {
@@ -594,7 +616,8 @@ public final class Modpacks {
                 }
             }
 
-            String desc = Lang.t(info.typeName) + Lang.t(" · MC ") + info.mcVersion
+            String desc = Lang.t(info.typeName)
+                    + (info.mcVersion.isEmpty() ? "" : Lang.t(" · MC ") + info.mcVersion)
                     + (info.loader.isEmpty() ? "" : Lang.t("，") + info.loader + " " + info.loaderVersion);
             Data.Instance instance = new Data.Instance(instanceName, instanceName,
                     info.loader.isEmpty() ? "原版" : info.loader, info.loaderVersion, desc,
@@ -615,6 +638,20 @@ public final class Modpacks {
             data.save();
             task.progress = 0.9;
             if (idx < task.subs.size()) task.subs.get(idx).state = Tasks.State.DONE;
+            if (info.manualLayout && info.mcVersion.isEmpty()) {
+                data.log("手工整合包内容已解压，未安装游戏版本：" + instanceName);
+                Platform.runLater(() -> {
+                    win.toast("整合包内容已就绪", "请在版本设置中选择游戏版本", 1);
+                    win.refreshRight();
+                });
+                task.progress = 1;
+                task.state = Tasks.State.DONE;
+                task.stage = "整合包安装完成";
+                task.speed = "";
+                task.remainingFiles = 0;
+                task.threads = 0;
+                return;
+            }
             task.stage = "安装游戏版本 " + info.mcVersion
                     + (info.loader.isEmpty() ? "" : " · " + info.loader);
             task.progress = 0.92;
@@ -789,8 +826,7 @@ public final class Modpacks {
             if (!missingRequired.isEmpty()) {
                 logSkipped("整合包缺失以下必需文件（可能已被原作者删除）：" + missingRequired);
                 boolean go = askInBackground(win, "整合包内容缺失",
-                        Lang.tf("未找到该整合包所需的 %d 个内容，它们可能已被原作者删除。\n"
-                                + "缺失这些内容可能导致整合包出现异常！是否继续安装？", missingRequired.size()));
+                        Lang.tf("缺少 %d 个整合包内容，可能被作者删除。\n仍要安装？", missingRequired.size()));
                 if (!go) throw new java.io.IOException(Lang.t("已取消"));
             }
         }
@@ -972,7 +1008,7 @@ public final class Modpacks {
             javafx.scene.control.Label body = Ui.label(message, 12.5, Theme.gray1);
             body.setWrapText(true);
             body.setMaxWidth(380);
-            HBox actions = new HBox(10);
+            var actions = Ui.buttonRow(10);
             actions.setAlignment(javafx.geometry.Pos.CENTER_RIGHT);
             actions.getChildren().addAll(
                     Ui.button("取消", Ui.BTN_NORMAL, () -> {
@@ -1080,7 +1116,7 @@ public final class Modpacks {
             tools.getChildren().addAll(
                     Ui.button("全选", Ui.BTN_NORMAL, () -> boxes.values().forEach(b -> b.setSelected(true))),
                     Ui.button("全不选", Ui.BTN_NORMAL, () -> boxes.values().forEach(b -> b.setSelected(false))));
-            HBox actions = new HBox(10);
+            var actions = Ui.buttonRow(10);
             actions.setAlignment(javafx.geometry.Pos.CENTER_RIGHT);
             actions.getChildren().addAll(
                     Ui.button("取消", Ui.BTN_NORMAL, () -> {
@@ -1104,21 +1140,98 @@ public final class Modpacks {
         });
     }
 
+    private static final String[] MANIFEST_MARKERS = {"modrinth.index.json", "manifest.json",
+            "mcbbs.packmeta", "mmc-pack.json", "modpack.json", "instance.cfg"};
+
     private static String baseFolder(ZipFile zip) {
-        String[] markers = {"modrinth.index.json", "manifest.json", "mcbbs.packmeta",
-                "mmc-pack.json", "modpack.json", "instance.cfg"};
-        for (String marker : markers) {
+        for (String marker : MANIFEST_MARKERS) {
             if (entry(zip, marker) != null) return "";
         }
+        String best = null;
         for (java.util.Enumeration<? extends ZipEntry> entries = zip.entries(); entries.hasMoreElements(); ) {
             String name = entries.nextElement().getName().replace('\\', '/');
-            String[] parts = name.split("/");
-            if (parts.length == 2) {
-                String folder = parts[0];
-                if (folder.isEmpty() || folder.contains("..") || folder.contains(":")) continue;
-                for (String marker : markers) {
-                    if (parts[1].equals(marker)) return folder + "/";
+            int slash = name.lastIndexOf('/');
+            if (slash < 0) continue;
+            String file = name.substring(slash + 1);
+            boolean marker = false;
+            for (String m : MANIFEST_MARKERS) {
+                if (file.equalsIgnoreCase(m)) {
+                    marker = true;
+                    break;
                 }
+            }
+            if (!marker) continue;
+            String folder = name.substring(0, slash + 1);
+            if (folder.contains("..") || folder.contains(":")) continue;
+            if (best == null || folder.length() < best.length()
+                    || (folder.length() == best.length() && folder.compareTo(best) < 0)) best = folder;
+        }
+        return best;
+    }
+
+    private static final int DIR_VERSIONS = 1, DIR_MODS = 2, DIR_CONFIG = 4, DIR_SAVES = 8,
+            DIR_RESOURCEPACKS = 16, DIR_SHADERPACKS = 32, DIR_MINECRAFT = 64;
+
+    private static int dirFlag(String name) {
+        return switch (name) {
+            case "versions" -> DIR_VERSIONS;
+            case "mods" -> DIR_MODS;
+            case "config" -> DIR_CONFIG;
+            case "saves" -> DIR_SAVES;
+            case "resourcepacks" -> DIR_RESOURCEPACKS;
+            case "shaderpacks" -> DIR_SHADERPACKS;
+            case ".minecraft" -> DIR_MINECRAFT;
+            default -> 0;
+        };
+    }
+
+    private static String findMinecraftDirectory(ZipFile zip) {
+        java.util.Map<String, Integer> flags = new java.util.HashMap<>();
+        for (java.util.Enumeration<? extends ZipEntry> entries = zip.entries(); entries.hasMoreElements(); ) {
+            String name = entries.nextElement().getName().replace('\\', '/');
+            if (name.contains("..") || name.contains(":")) continue;
+            int slash = name.lastIndexOf('/');
+            String parent = slash < 0 ? "" : name.substring(0, slash + 1);
+            String child = slash < 0 ? name : name.substring(slash + 1);
+            StringBuilder cur = new StringBuilder();
+            if (!parent.isEmpty()) {
+                for (String part : parent.split("/")) {
+                    if (part.isEmpty()) continue;
+                    int f = dirFlag(part);
+                    if (f != 0) flags.merge(cur.toString(), f, (a, b) -> a | b);
+                    cur.append(part).append('/');
+                }
+            }
+            int cf = dirFlag(child);
+            if (cf != 0) flags.merge(parent, cf, (a, b) -> a | b);
+        }
+        java.util.List<String> dirs = new java.util.ArrayList<>(flags.keySet());
+        dirs.sort(java.util.Comparator.comparingInt((String d) -> d.isEmpty() ? 0
+                        : (int) d.chars().filter(c -> c == '/').count()).thenComparing(d -> d));
+        for (String dir : dirs) {
+            int f = flags.get(dir);
+            if ((f & DIR_VERSIONS) != 0) return dir;
+            if ((f & DIR_MODS) != 0 && (f & (DIR_CONFIG | DIR_SAVES | DIR_RESOURCEPACKS | DIR_SHADERPACKS)) != 0) {
+                return dir;
+            }
+            if ((f & DIR_MINECRAFT) != 0) return dir + ".minecraft/";
+        }
+        return null;
+    }
+
+    private static String guessMcVersion(ZipFile zip, String mcDir) {
+        String prefix = (mcDir.isEmpty() ? "" : mcDir.endsWith("/") ? mcDir : mcDir + "/") + "versions/";
+        for (java.util.Enumeration<? extends ZipEntry> entries = zip.entries(); entries.hasMoreElements(); ) {
+            ZipEntry e = entries.nextElement();
+            String name = e.getName().replace('\\', '/');
+            if (!name.startsWith(prefix) || !name.endsWith(".json")) continue;
+            try (InputStream in = zip.getInputStream(e)) {
+                java.util.Map<String, Object> obj = Json.obj(Json.parse(
+                        new String(Io.read(in, 256L * 1024), StandardCharsets.UTF_8)));
+                String inherits = Json.str(obj, "inheritsFrom", "");
+                String v = inherits.isEmpty() ? Json.str(obj, "id", "") : inherits;
+                if (safePackVersion(v) && v.matches("\\d+(\\.\\d+){1,3}")) return v;
+            } catch (Exception ignored) {
             }
         }
         return "";
@@ -1176,9 +1289,9 @@ public final class Modpacks {
         long written = 0;
         int entries = 0;
         for (String dir : contentDirs) {
-            if (dir == null || dir.isEmpty()) continue;
+            if (dir == null) continue;
             String prefix = dir.replace('\\', '/');
-            if (!prefix.endsWith("/")) prefix += "/";
+            if (!prefix.isEmpty() && !prefix.endsWith("/")) prefix += "/";
             for (java.util.Enumeration<? extends ZipEntry> it = zip.entries(); it.hasMoreElements(); ) {
                 ZipEntry e = it.nextElement();
                 if (task != null && task.canceled) throw new java.io.IOException(Lang.t("已取消"));
@@ -1188,7 +1301,7 @@ public final class Modpacks {
                 if (info.genericLayout && rel.equalsIgnoreCase("pack.json")) continue;
                 Path out = root.resolve(rel).normalize();
                 if (!out.startsWith(root)) {
-                    throw new Exception(Lang.t("整合包的覆盖目录超出了解压目录，请向整合包作者反馈此问题！"));
+                    throw new Exception(Lang.t("overrides 超出解压目录，请反馈给整合包作者。"));
                 }
                 if (++entries > MAX_ZIP_ENTRIES) {
                     throw new Exception(Lang.t("整合包条目过多，已中止解压"));
@@ -1235,7 +1348,7 @@ public final class Modpacks {
             }
             Path out = base.resolve(e.getName().replace('\\', '/')).normalize();
             if (!out.startsWith(base)) {
-                throw new java.io.IOException(Lang.t("整合包的覆盖目录超出了解压目录，请向整合包作者反馈此问题！"));
+                throw new java.io.IOException(Lang.t("overrides 超出解压目录，请反馈给整合包作者。"));
             }
             if (e.isDirectory()) {
                 Files.createDirectories(out);

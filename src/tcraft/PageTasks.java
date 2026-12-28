@@ -289,7 +289,7 @@ public class PageTasks implements Page {
             stateLabel.setMaxWidth(Region.USE_PREF_SIZE);
             Region sp = new Region();
             HBox.setHgrow(sp, Priority.ALWAYS);
-            cancel = Ui.button(Lang.t("取消任务"), Ui.BTN_NORMAL, () -> {
+            cancel = Ui.button("取消任务", Ui.BTN_NORMAL, () -> {
                 cancel.setDisable(true);
                 task.cancel();
                 update();

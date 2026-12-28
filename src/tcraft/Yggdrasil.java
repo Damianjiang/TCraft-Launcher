@@ -253,7 +253,7 @@ public final class Yggdrasil {
                     || "::1".equals(host) || "0:0:0:0:0:0:0:1".equals(host)) return;
         } catch (Exception ignored) {
         }
-        throw new AuthException(0, Lang.t("认证服务器不是 HTTPS 地址，密码会明文传输，请改用 https:// 开头的地址"));
+        throw new AuthException(0, Lang.t("认证服务器非 HTTPS，请改用 https:// 地址"));
     }
 
     private static String friendly(String error, String remote, int status) {

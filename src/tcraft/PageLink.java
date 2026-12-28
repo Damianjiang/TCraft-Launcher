@@ -171,8 +171,7 @@ public class PageLink implements Page {
         bar.setArcWidth(2);
         bar.setArcHeight(2);
 
-        Label text = Ui.label("联机基于 EasyTier 虚拟局域网，房间内只有 Minecraft 的流量会被转发。\n"
-                + "无需管理员权限；房主在单人游戏中「对局域网开放」后即可创建房间。", 13, Theme.gray2);
+        Label text = Ui.label("EasyTier 组网 只转发 MC 流量～\n房主开放局域网就能建房", 13, Theme.gray2);
         text.setWrapText(true);
         text.setLineSpacing(4);
         HBox.setHgrow(text, Priority.ALWAYS);
@@ -249,7 +248,7 @@ public class PageLink implements Page {
 
         Label title = Ui.label(serverSide ? "创建房间失败" : "加入房间失败", 19, Theme.accent);
         Label body = Ui.wrap(Ui.label(loadingError, 13, Theme.gray2), 416);
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.getChildren().addAll(
                 Ui.button("返回", Ui.BTN_NORMAL, this::cancelLoading),
@@ -296,7 +295,7 @@ public class PageLink implements Page {
         Node logo = Theme.icon("network", 28, Theme.accent);
         Label title = Ui.label(serverSide ? "已创建房间" : "已加入房间", 20, Theme.accent);
         Label desc = Ui.wrap(Ui.label(finishDesc(), 14, Theme.gray2), 400);
-        HBox actions = new HBox(15);
+        var actions = Ui.buttonRow(15);
         actions.setAlignment(Pos.CENTER_RIGHT);
         if (serverSide) actions.getChildren().add(Ui.button("复制联机码", Ui.BTN_HIGHLIGHT, this::copyCode));
         actions.getChildren().add(Ui.button(serverSide ? "关闭" : "离开", Ui.BTN_NORMAL, this::exitRoom));
@@ -323,11 +322,10 @@ public class PageLink implements Page {
 
     private String finishDesc() {
         if (serverSide) {
-            return Lang.tf("把下面的联机码整段发给朋友，让他们在「加入房间」里粘贴即可。\n%s",
+            return Lang.tf("整段联机码发给朋友 让他在「加入房间」贴～\n%s",
                     linkCode);
         }
-        return Lang.tf("如果多人游戏列表里没有自动出现房间，请选择「直接连接」，\n地址填 %s\n"
-                + "（可点击下方的地址复制）。\n注意：使用离线登录时不要手动输入 IP！", clientAddress);
+        return Lang.tf("房间未出现时选「直接连接」，\n地址填 %s\n离线登录勿手动输入 IP！", clientAddress);
     }
 
     private static Label pingLabel;
@@ -540,18 +538,18 @@ public class PageLink implements Page {
         TextField field = Ui.field("25565");
         field.setText("25565");
         field.setPrefHeight(32);
-        showInput("输入端口",
-                Lang.t("在单人游戏的暂停菜单选择「对局域网开放」，然后输入端口数字。\n甚至可以输入其他游戏的端口……嗯……"),
-                "端口号", field, value -> {
+        showInput("MC 端口",
+                Lang.t("在这边说 MC 端口……\n单人游戏里点「对局域网开放」就能看到～\n别的游戏端口也行"),
+                "端口", field, value -> {
                     int port;
                     try {
                         port = Integer.parseInt(value.trim());
                     } catch (Exception e) {
-                        win.toast("端口号无效", "端口号应为 1024 ~ 65535 的整数。", 2);
+                        win.toast("端口不对", "填 1024 ~ 65535 的整数就行", 2);
                         return false;
                     }
                     if (port < 1024 || port > 65535) {
-                        win.toast("端口号无效", "端口号应为 1024 ~ 65535 的整数。", 2);
+                        win.toast("端口不对", "填 1024 ~ 65535 的整数就行", 2);
                         return false;
                     }
                     serverSide = true;
@@ -955,7 +953,7 @@ public class PageLink implements Page {
             setStage(alive == 0 ? "正在连接到节点…" : "正在连接到房主…");
         }
         throw new Exception(serverSide
-                ? Lang.t("无法连接到节点：可能的原因是网络环境不佳、房主已关闭房间或联机码输错。")
+                ? Lang.t("无法连接节点：检查网络、房间与联机码。")
                 : Lang.t("无法连接到房主：可能的原因是网络环境不佳、房主已关闭房间或联机码输错。"));
     }
 
@@ -1048,7 +1046,7 @@ public class PageLink implements Page {
             }
             if (selectedNode.isEmpty() && !out.isEmpty()) selectedNode = out.get(0);
             if (!serverSide && pendingNode.isBlank()) {
-                win.toast("提示", "房主可能没有使用相同的自定义节点，请确认设置一致。", 1);
+                win.toast("提示", "房主可能没用同一个自定义节点～ 对一下设置", 1);
             }
             return out;
         }
@@ -1067,7 +1065,7 @@ public class PageLink implements Page {
             }
             if (selectedNode.isEmpty() && !out.isEmpty()) selectedNode = out.get(0);
             if (!serverSide && pendingNode.isBlank()) {
-                win.toast("提示", "房主可能没有使用相同的自定义节点，请确认设置一致。", 1);
+                win.toast("提示", "房主可能没用同一个自定义节点～ 对一下设置", 1);
             }
             return out;
         }
@@ -1106,7 +1104,7 @@ public class PageLink implements Page {
                         }
                     }
                     if (discover == null) {
-                        throw new Exception(Lang.t("房间已过期：联机码里的发现节点已下线，请让房主重新创建房间！"));
+                        throw new Exception(Lang.t("房间已过期，请让房主重新创建。"));
                     }
                     out.add(discover.address);
                     selectedNode = discover.address;
@@ -1211,7 +1209,7 @@ public class PageLink implements Page {
         Runnable submit = () -> {
             if (onOk.apply(field.getText() == null ? "" : field.getText())) win.closeModal();
         };
-        HBox actions = new HBox(10);
+        var actions = Ui.buttonRow(10);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.getChildren().addAll(
                 Ui.button("取消", Ui.BTN_NORMAL, win::closeModal),

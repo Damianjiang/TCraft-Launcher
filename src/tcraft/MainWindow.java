@@ -14,7 +14,6 @@ import javafx.beans.binding.Bindings;
 import javafx.beans.value.ChangeListener;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.CacheHint;
 import javafx.scene.Cursor;
 import javafx.scene.Node;
 import javafx.scene.Scene;
@@ -30,7 +29,6 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.*;
-import javafx.scene.media.MediaView;
 import javafx.scene.paint.Color;
 import javafx.scene.paint.CycleMethod;
 import javafx.scene.paint.ImagePattern;
@@ -161,12 +159,14 @@ public final class MainWindow {
     private VBox pluginFloatBox;
     private Ui.LiquidProgress taskLiquid;
     private volatile Process gameProcess;
+    private volatile ProcessHandle recoveredGame;
     private boolean musicAvailable;
     private ScrollPane currentScroll;
     private ChangeListener<Number> scrollListener;
     // Single-thread scheduler instead of an always-on Timeline so idle frames do not pulse
     private java.util.concurrent.ScheduledExecutorService shellPump;
     private volatile boolean shellPaused;
+    private volatile long lastBackgroundTrim;
     private PauseTransition focusTrimTask;
     private java.util.concurrent.ScheduledExecutorService wallpaperPump;
     private java.util.concurrent.ScheduledFuture<?> wallpaperTask;
@@ -276,7 +276,9 @@ public final class MainWindow {
                 e.consume();
             } else if (e.getCode() == KeyCode.ESCAPE) {
                 if (searchLayer != null && searchLayer.isVisible()) closeSearch();
-                else if (modalLayer != null && modalLayer.isVisible() && modalDismissable) closeModal();
+                else if (modalSubCard != null) {
+                    if (modalSubDismissable) closeSubModal();
+                } else if (modalLayer != null && modalLayer.isVisible() && modalDismissable) closeModal();
             } else if (e.getCode() == KeyCode.ENTER
                     && !(e.getTarget() instanceof javafx.scene.control.TextInputControl)) {
                 if (handleLaunchEnter()) e.consume();
@@ -457,7 +459,16 @@ public final class MainWindow {
                     Thread.currentThread().interrupt();
                     return;
                 }
-                if (shellPaused || closing) continue;
+                if (shellPaused || closing) {
+                    // Minimized: the page tree is already released by trimBackgroundMemory.
+                    // A low-rate full GC lets Serial GC give still-committed heap pages back
+                    // to the OS, so the launcher does not sit on its startup high-water mark.
+                    if (!closing && System.currentTimeMillis() - lastBackgroundTrim >= 60_000) {
+                        lastBackgroundTrim = System.currentTimeMillis();
+                        Memory.trimIdle();
+                    }
+                    continue;
+                }
                 try {
                     javafx.application.Platform.runLater(() -> {
                         if (closing) return;
@@ -492,7 +503,7 @@ public final class MainWindow {
 
     private boolean shellBusy() {
         if (launching || Tasks.INSTANCE.hasActive()) return true;
-        if (gameProcess != null && gameProcess.isAlive()) return true;
+        if (gameAlive()) return true;
         if (musicAvailable && !Music.isPaused()) return true;
         return toastList != null && !toastList.getChildren().isEmpty();
     }
@@ -605,7 +616,11 @@ public final class MainWindow {
             double p = Music.progress();
             musicProgressArc.setLength(p < 0 ? 0 : -360 * Math.max(0.02, Math.min(1, p)));
         }
-        if (btnExtraShutdown != null) setExtraVisible(btnExtraShutdown, gameProcess != null && gameProcess.isAlive());
+        if (btnExtraShutdown != null) setExtraVisible(btnExtraShutdown, gameAlive());
+        if (shellTick % 10 == 0 && recoveredGame != null && !recoveredGame.isAlive()) {
+            recoveredGame = null;
+            GameProcessTracker.forget(Isolation.run(data.instance()));
+        }
         if (btnExtraTop != null) {
             boolean top = currentScroll != null && currentScroll.getVvalue() > 0.03;
             setExtraVisible(btnExtraTop, top);
@@ -1047,31 +1062,84 @@ public final class MainWindow {
     private boolean stageWasHidden;
     private volatile boolean gameStopRequested;
 
-    private void analyzeCrashAsync(Data.Instance ins) {
-        if (ins == null) return;
-        java.nio.file.Path run = GameLauncher.runDirOf(ins);
+    private void reportGameCrash(Data.Instance ins, String stage, int exitCode) {
         Thread t = new Thread(() -> {
-            CrashAnalyzer.Result r = CrashAnalyzer.analyzeInstance(run, 600);
-            if (!r.found()) return;
-            Platform.runLater(() -> {
-                // Do not replace an open modal; log the crash instead
-                if (closing || hasOpenModal()) {
-                    data.log("游戏异常退出，但弹窗被占用，崩溃报告已写入 latest.log");
-                    return;
-                }
-                PageInstanceSetup.showCrashReport(this, r);
-            });
-        }, "TCL-CrashAnalyze");
+            Threads.sleep(250);
+            java.util.List<String> captured = launchNativeLines.snapshot(500);
+            String headline = Lang.t("游戏启动失败") + Lang.t("：") + stage
+                    + (exitCode >= 0 ? "（" + Lang.t("退出码 ") + exitCode + "）" : "");
+            StringBuilder sb = new StringBuilder();
+            java.nio.file.Path run = GameLauncher.runDirOf(ins);
+            if (data.crashAnalysisEnabled()) {
+                CrashAnalyzer.Result r = CrashAnalyzer.analyzeInstance(run, 600);
+                sb.append("===== ").append(Lang.t("崩溃分析")).append(" =====\n")
+                        .append(CrashAnalyzer.describe(r)).append('\n');
+            }
+            String nativeText = CrashAnalyzer.nativeReport(run);
+            if (!nativeText.isEmpty()) {
+                sb.append("===== ").append(Lang.t("游戏原生崩溃日志")).append(" =====\n").append(nativeText);
+            }
+            if (!captured.isEmpty()) {
+                sb.append("===== 游戏进程原始输出（启动器捕获）=====\n");
+                for (String line : captured) sb.append(line).append('\n');
+            }
+            if (sb.length() == 0) {
+                sb.append(Lang.t("没有匹配到已知的崩溃特征。"))
+                        .append('\n').append(Lang.t("这份日志里也没有错误级别的行。"));
+            }
+            Errors.crash(headline, sb.toString());
+        }, "TCL-CrashReport");
         t.setDaemon(true);
         t.start();
     }
 
+    private static int exitCodeOf(Process p) {
+        try {
+            return p != null && !p.isAlive() ? p.exitValue() : -1;
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    private ProcessHandle gameHandle() {
+        Process p = gameProcess;
+        if (p != null && p.isAlive()) return p.toHandle();
+        ProcessHandle h = recoveredGame;
+        return h != null && h.isAlive() ? h : null;
+    }
+
+    private boolean gameAlive() {
+        return gameHandle() != null;
+    }
+
     public boolean isGameRunning() {
-        return gameProcess != null && gameProcess.isAlive();
+        return gameAlive();
+    }
+
+    public void recoverRunningGame() {
+        Threads.start("TCL-Game-Detect", () -> {
+            try {
+                Data.Instance ins = data.instance();
+                java.nio.file.Path run = Isolation.run(ins);
+                java.nio.file.Path game = Isolation.base(ins);
+                ProcessHandle h = GameProcessTracker.detect(run, game);
+                if (h == null) {
+                    GameProcessTracker.forget(run);
+                    return;
+                }
+                Platform.runLater(() -> {
+                    if (closing || gameProcess != null) return;
+                    recoveredGame = h;
+                    data.log("已找回运行中的 Minecraft 进程，PID " + h.pid());
+                });
+            } catch (Throwable ignored) {
+            }
+        });
     }
 
     public void onGameStarted(Process process) {
         gameProcess = process;
+        recoveredGame = null;
         pendingLaunchProcess = null;
         launchWindowReady = true;
         gameStopRequested = false;
@@ -1080,19 +1148,24 @@ public final class MainWindow {
         // UiMusicStop/UiMusicStart pause and resume music around the game
         if (data.getBool("UiMusicStop", false)) Music.pauseForGame();
         else if (data.getBool("UiMusicStart", false)) Music.resumeAfterGame();
-        int visibility = data.getInt("LaunchVisibility", 5);
-        boolean closeOnExit = visibility == 2;
-        if (visibility == 4) {
+        final int visibility = data.getInt("LaunchVisibility", 5);
+        boolean performanceMode = data.getBool("SystemPerformanceMode", Resources.lowMemory());
+        final int effectiveVisibility = (!performanceMode && visibility == 0) ? 5 : visibility;
+        if (effectiveVisibility != visibility) {
+            data.log("性能模式已关闭，启动游戏后保持启动器打开");
+        }
+        boolean closeOnExit = effectiveVisibility == 2;
+        if (effectiveVisibility == 4) {
             stage.setIconified(true);
-        } else if (visibility == 2 || visibility == 3) {
+        } else if (effectiveVisibility == 2 || effectiveVisibility == 3) {
             stageWasHidden = true;
             stage.hide();
-        } else if (visibility == 0) {
+        } else if (effectiveVisibility == 0) {
             Platform.runLater(() -> {
                 data.log("已根据设置，在启动后关闭启动器");
                 Platform.exit();
             });
-        } else if (visibility == 5) {
+        } else if (effectiveVisibility == 5) {
             data.log("已根据设置，启动后保持启动器打开");
         }
         Thread watcher = new Thread(() -> {
@@ -1118,7 +1191,7 @@ public final class MainWindow {
                     stage.toFront();
                     stageWasHidden = false;
                 }
-                if (stage.isIconified() && visibility == 4) stage.setIconified(false);
+                if (stage.isIconified() && effectiveVisibility == 4) stage.setIconified(false);
                 if (data.getBool("UiMusicStop", false)) Music.resumeAfterGame();
                 else if (data.getBool("UiMusicStart", false)) Music.pauseForGame();
                 boolean normalExit = exit == 0 || gameStopRequested;
@@ -1126,8 +1199,8 @@ public final class MainWindow {
                 gameStopRequested = false;
                 data.log("游戏进程已退出，返回码 " + exit);
                 toast(normalExit ? "游戏已退出" : "游戏异常退出", Lang.t("返回码 ") + exit, normalExit ? 0 : 2);
-                if (!normalExit && data.crashAnalysisEnabled()) {
-                    analyzeCrashAsync(crashIns);
+                if (!normalExit) {
+                    reportGameCrash(crashIns, Lang.t("游戏进程异常退出"), exit);
                 }
             });
         }, "TCL-GameWatcher");
@@ -1136,11 +1209,16 @@ public final class MainWindow {
     }
 
     private void shutdownGame() {
-        if (gameProcess == null) return;
+        ProcessHandle handle = gameHandle();
+        if (handle == null) return;
         Dialogs.confirm(this, "关闭 Minecraft", "确定要强制关闭正在运行的 Minecraft 吗？\n未保存的游戏进度可能会丢失。", () -> {
             try {
-                gameStopRequested = true;
-                gameProcess.destroy();
+                Process p = gameProcess;
+                if (p != null && p.isAlive()) {
+                    gameStopRequested = true;
+                    p.destroy();
+                } else handle.destroy();
+                recoveredGame = null;
                 data.log("已请求关闭 Minecraft 进程");
                 toast("已关闭", "运行中的 Minecraft！", 1);
             } catch (Exception e) {
@@ -1192,11 +1270,21 @@ public final class MainWindow {
         frameBox.getChildren().addAll(titleBar, body);
 
         modalLayer = new StackPane();
+        modalLayer.setAlignment(Pos.CENTER);
         modalLayer.setVisible(false);
         modalLayer.setBackground(Ui.fill(Color.TRANSPARENT, 0));
         modalHost = new StackPane();
+        modalHost.setAlignment(Pos.CENTER);
         modalHost.setPickOnBounds(false);
-        modalLayer.getChildren().add(modalHost);
+        modalSubLayer = new StackPane();
+        modalSubLayer.setAlignment(Pos.CENTER);
+        modalSubLayer.setVisible(false);
+        modalSubLayer.setBackground(Ui.fill(Color.web("#000000", 0.28), 0));
+        modalLayer.getChildren().addAll(modalHost, modalSubLayer);
+        titleBar.heightProperty().addListener((o, a, b) -> refitModalCentering());
+        modalSubLayer.addEventHandler(MouseEvent.MOUSE_CLICKED, e -> {
+            if (e.getTarget() == modalSubLayer && modalSubDismissable) closeSubModal();
+        });
         modalLayer.addEventHandler(MouseEvent.MOUSE_CLICKED, e -> {
             if (e.getTarget() == modalLayer && modalDismissable) closeModal();
         });
@@ -1446,7 +1534,7 @@ public final class MainWindow {
         right.setAlignment(Pos.CENTER_RIGHT);
         right.setPadding(new Insets(0, 12, 0, 0));
         right.setPickOnBounds(false);
-        StackPane langBtn = Ui.iconButtonWhite("languages", 28, 17, "切换界面语言", null);
+        StackPane langBtn = Ui.iconButtonWhite("languages", 28, 17, Lang.t("切换界面语言"), null);
         langBtn.setOnMouseClicked(e -> {
             showLanguageMenu(langBtn);
             e.consume();
@@ -1455,11 +1543,11 @@ public final class MainWindow {
         pluginActionBox.setAlignment(Pos.CENTER_RIGHT);
         pluginActionBox.setPickOnBounds(false);
         right.getChildren().addAll(
-                Ui.iconButtonWhite("search", 28, 16, "全局搜索（Ctrl+K）", this::showGlobalSearch),
+                Ui.iconButtonWhite("search", 28, 16, Lang.t("全局搜索（Ctrl+K）"), this::showGlobalSearch),
                 langBtn,
                 pluginActionBox,
-                Ui.iconButtonWhite("minus", 28, 16, "最小化", () -> stage.setIconified(true)),
-                Ui.iconButtonWhite("x", 28, 16, "关闭", this::requestClose)
+                Ui.iconButtonWhite("minus", 28, 16, Lang.t("最小化"), () -> stage.setIconified(true)),
+                Ui.iconButtonWhite("x", 28, 16, Lang.t("关闭"), this::requestClose)
         );
         refreshPluginActions();
 
@@ -1468,7 +1556,7 @@ public final class MainWindow {
         titleInner.setPickOnBounds(false);
         titleInner.setMouseTransparent(true);
         titleInner.setOpacity(0);
-        StackPane backBtn = Ui.iconButtonWhite("arrow-left", 28, 17, "返回", this::pageBack);
+        StackPane backBtn = Ui.iconButtonWhite("arrow-left", 28, 17, Lang.t("返回"), this::pageBack);
         titleInnerLabel = Ui.label("", 15, Theme.accentPale3);
         titleInnerLabel.setMinWidth(0);
         titleInnerLabel.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
@@ -1495,6 +1583,7 @@ public final class MainWindow {
         StackPane.setMargin(titleInner, new Insets(0, 0, 0, 12));
         StackPane.setAlignment(right, Pos.CENTER_RIGHT);
         bar.getChildren().addAll(left, navBox, titleInner, right);
+        LangFx.localize(bar);
         final boolean[] adaptQueued = {false};
         bar.widthProperty().addListener((o, a, b) -> {
             if (b.doubleValue() <= 0 || adaptQueued[0]) return;
@@ -1643,7 +1732,7 @@ public final class MainWindow {
         badge.getChildren().addAll(badgeAvatar, badgeName);
         badge.setOnMouseClicked(e -> showAccountDialog());
         badge.setOnMousePressed(e -> e.consume());
-        Ui.tooltip(badge, "点击进入账户管理页面，可添加或切换账户");
+        Ui.tooltip(badge, Lang.t("点击进入账户管理页面，可添加或切换账户"));
         badge.setVisible(data.getBool("UiTitleAccountBadge", true));
         badge.setManaged(badge.isVisible());
         return badge;
@@ -1901,7 +1990,7 @@ public final class MainWindow {
         musicProgressArc.setStrokeWidth(2);
         musicProgressArc.setMouseTransparent(true);
         btnExtraMusic.getChildren().add(musicProgressArc);
-        Ui.tooltip(btnExtraMusic, "背景音乐（右键下一首）");
+        Ui.tooltip(btnExtraMusic, Lang.t("背景音乐（右键下一首）"));
         btnExtraMusic.setOnMouseClicked(e -> {
             if (e.getButton() == MouseButton.SECONDARY) Music.next();
             else Music.toggle();
@@ -2896,10 +2985,8 @@ public final class MainWindow {
 
     private static final class ActiveToast {
         final VBox stack;
-        final HBox card;
         final Region progress;
         final HBox progressTrack;
-        final StackPane close;
         final String title;
         final String message;
         final int totalMs;
@@ -2912,13 +2999,11 @@ public final class MainWindow {
         boolean hovering = false;
         boolean dragging = false;
 
-        ActiveToast(VBox stack, HBox card, Region progress, HBox progressTrack, StackPane close,
+        ActiveToast(VBox stack, Region progress, HBox progressTrack,
                     String title, String message, int totalMs) {
             this.stack = stack;
-            this.card = card;
             this.progress = progress;
             this.progressTrack = progressTrack;
-            this.close = close;
             this.title = title;
             this.message = message == null ? "" : message;
             this.totalMs = totalMs;
@@ -3101,7 +3186,7 @@ public final class MainWindow {
         stack.setTranslateX(28);
         // Keep toasts visible when aniMs is 0
         int duration = 800 + Math.max(5, Math.min(23, (message == null ? 0 : message.length() + title.length())) * 180);
-        ActiveToast at = new ActiveToast(stack, card, progress, progressTrack, close, title, message, duration);
+        ActiveToast at = new ActiveToast(stack, progress, progressTrack, title, message, duration);
         at.expire = () -> dismissToast(stack);
         stack.getProperties().put("toast", at);
         close.getProperties().put("toastClose", Boolean.TRUE);
@@ -3354,13 +3439,34 @@ public final class MainWindow {
         return modalContent != null;
     }
 
-    // current modal area, falls back to window size before first layout
+    // current modal layer size, falls back to window size before first layout
     public double[] modalViewport() {
         double w = modalLayer == null ? 0 : modalLayer.getWidth();
         double h = modalLayer == null ? 0 : modalLayer.getHeight();
         if (w <= 1) w = stage.getWidth();
         if (h <= 1) h = stage.getHeight();
         return new double[]{Math.max(280, w), Math.max(220, h)};
+    }
+
+    private double modalTitleBarHeight() {
+        if (titleBar == null) return 0;
+        double h = titleBar.getHeight();
+        return Math.max(0, h > 0 ? h : titleBarHeight());
+    }
+
+    private double modalContentHeight() {
+        return Math.max(180, modalViewport()[1] - modalTitleBarHeight());
+    }
+
+    private void centerModalNode(Node shown) {
+        if (shown == null) return;
+        StackPane.setAlignment(shown, Pos.CENTER);
+        StackPane.setMargin(shown, new Insets(modalTitleBarHeight(), 0, 0, 0));
+    }
+
+    private void refitModalCentering() {
+        if (modalContent != null) centerModalNode(modalScrollWrap == null ? modalContent : modalScrollWrap);
+        if (modalSubCard != null) centerModalNode(subModalScroll == null ? modalSubCard : subModalScroll);
     }
 
     private final List<ChangeListener<Number>> modalFitListeners = new ArrayList<>();
@@ -3404,7 +3510,8 @@ public final class MainWindow {
             card.setMinWidth(Math.min(w, 260));
             card.setPrefWidth(w);
             card.setMaxWidth(w);
-            card.setMaxHeight(vp[1] - 24);
+            card.setMaxHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
+            card.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
             // height follows the content, not only the first layout
             card.setPrefHeight(javafx.scene.layout.Region.USE_COMPUTED_SIZE);
             if (area == null) return;
@@ -3418,6 +3525,164 @@ public final class MainWindow {
         });
     }
 
+    private ScrollPane modalScrollWrap;
+
+    private void adaptFlowRows(Node node, double cardWidth) {
+        if (node instanceof FlowPane fp) {
+            fp.setPrefWrapLength(Math.max(120, cardWidth - 48));
+        }
+        if (node instanceof javafx.scene.Parent p) {
+            for (Node c : p.getChildrenUnmodifiable()) adaptFlowRows(c, cardWidth);
+        }
+    }
+
+    private void fitModalCard(javafx.scene.layout.Region region) {
+        double[] vp = modalViewport();
+        double maxW = Math.max(260, vp[0] - 72);
+        double want = region.getPrefWidth();
+        if (want <= 0 || Double.isNaN(want)) want = 480;
+        double w = Math.min(want, maxW);
+        region.setMinWidth(Math.min(260, w));
+        region.setPrefWidth(w);
+        region.setMaxWidth(w);
+        region.setMaxHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
+        region.setPrefHeight(javafx.scene.layout.Region.USE_COMPUTED_SIZE);
+        adaptFlowRows(region, w);
+    }
+
+    private void fitModalScrollWrap() {
+        if (modalScrollWrap == null) return;
+        double[] vp = modalViewport();
+        double w = modalScrollWrap.getContent() instanceof javafx.scene.layout.Region r ? r.getPrefWidth() : 400;
+        modalScrollWrap.setMaxSize(Math.min(vp[0] - 8, w + 12), Math.max(180, modalContentHeight() - 24));
+    }
+
+    private void applyModalScrollIfNeeded(javafx.scene.layout.Region region) {
+        if (modalScrollWrap != null || modalContent != region) return;
+        double maxH = Math.max(180, modalContentHeight() - 24);
+        double predicted = region.prefHeight(region.getPrefWidth());
+        double measured = region.getHeight();
+        double h = Math.max(Double.isNaN(predicted) ? 0 : predicted, measured);
+        if (h <= maxH) return;
+        double contentMaxWidth = region.getMaxWidth();
+        ScrollPane sp = Ui.scroll(region);
+        region.setMaxWidth(contentMaxWidth);
+        sp.setPickOnBounds(false);
+        sp.setPadding(Insets.EMPTY);
+        sp.setStyle("-fx-background-color: transparent; -fx-background-insets: 0;");
+        modalScrollWrap = sp;
+        fitModalScrollWrap();
+        modalHost.getChildren().setAll(sp);
+        centerModalNode(sp);
+        if (modalEnter != null && modalEnter.getStatus() == javafx.animation.Animation.Status.RUNNING) {
+            modalEnter.stop();
+            sp.setOpacity(1);
+            sp.setTranslateY(0);
+            if (modalRotate != null) modalRotate.setAngle(0);
+        }
+        region.setOpacity(1);
+        region.setTranslateY(0);
+    }
+
+    public void refitModalScroll() {
+        if (modalContent instanceof javafx.scene.layout.Region region) {
+            applyModalScrollIfNeeded(region);
+            fitModalScrollWrap();
+        }
+    }
+
+    private StackPane modalSubLayer;
+    private Node modalSubCard;
+    private boolean modalSubDismissable;
+    private ChangeListener<Number> modalSubFit;
+    private ScrollPane subModalScroll;
+
+    private void fitSubModal() {
+        if (!(modalSubCard instanceof javafx.scene.layout.Region r)) return;
+        double[] vp = modalViewport();
+        double w = Math.min(r.getPrefWidth() > 0 ? r.getPrefWidth() : 420, Math.max(260, vp[0] - 36));
+        r.setMinWidth(Math.min(260, w));
+        r.setPrefWidth(w);
+        r.setMaxWidth(w);
+        r.setMaxHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
+        r.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
+        r.setPrefHeight(javafx.scene.layout.Region.USE_COMPUTED_SIZE);
+        adaptFlowRows(r, w);
+        applySubModalScrollIfNeeded(r);
+        fitSubModalScroll();
+    }
+
+    private void fitSubModalScroll() {
+        if (subModalScroll == null) return;
+        double[] vp = modalViewport();
+        double w = subModalScroll.getContent() instanceof javafx.scene.layout.Region r ? r.getPrefWidth() : 420;
+        subModalScroll.setMaxSize(Math.min(vp[0] - 8, w + 12), Math.max(180, modalContentHeight() - 24));
+    }
+
+    private void applySubModalScrollIfNeeded(javafx.scene.layout.Region r) {
+        if (subModalScroll != null || modalSubCard != r) return;
+        double maxH = Math.max(180, modalContentHeight() - 24);
+        double predicted = r.prefHeight(r.getPrefWidth());
+        double h = Math.max(Double.isNaN(predicted) ? 0 : predicted, r.getHeight());
+        if (h <= maxH) return;
+        double contentMaxWidth = r.getMaxWidth();
+        ScrollPane sp = Ui.scroll(r);
+        r.setMaxWidth(contentMaxWidth);
+        sp.setPickOnBounds(false);
+        sp.setPadding(Insets.EMPTY);
+        sp.setStyle("-fx-background-color: transparent; -fx-background-insets: 0;");
+        subModalScroll = sp;
+        fitSubModalScroll();
+        modalSubLayer.getChildren().setAll(sp);
+        centerModalNode(sp);
+    }
+
+    public void showSubModal(Node card) {
+        showSubModal(card, true);
+    }
+
+    public void showSubModal(Node card, boolean dismissable) {
+        if (modalSubLayer == null) return;
+        closeSubModal();
+        modalSubCard = card;
+        modalSubDismissable = dismissable;
+        solidifyModal(card);
+        subModalScroll = null;
+        fitSubModal();
+        Node shown = subModalScroll == null ? card : subModalScroll;
+        modalSubLayer.getChildren().setAll(shown);
+        centerModalNode(shown);
+        LangFx.localize(card);
+        modalSubLayer.setVisible(true);
+        Platform.runLater(() -> {
+            if (modalSubCard == card) fitSubModal();
+        });
+        modalSubFit = (o, a, b) -> {
+            if (modalSubCard == card) fitSubModal();
+        };
+        modalLayer.widthProperty().addListener(modalSubFit);
+        modalLayer.heightProperty().addListener(modalSubFit);
+    }
+
+    public void closeSubModal() {
+        if (modalSubFit != null) {
+            modalLayer.widthProperty().removeListener(modalSubFit);
+            modalLayer.heightProperty().removeListener(modalSubFit);
+            modalSubFit = null;
+        }
+        if (modalSubLayer != null) {
+            modalSubLayer.setVisible(false);
+            modalSubLayer.getChildren().clear();
+        }
+        modalSubCard = null;
+        subModalScroll = null;
+        modalSubDismissable = true;
+    }
+
+    public void setSubModalDismissable(boolean dismissable) {
+        modalSubDismissable = dismissable;
+    }
+
     public void showModal(Node card, boolean dismissable) {
         showModal(card, dismissable, null);
     }
@@ -3428,6 +3693,7 @@ public final class MainWindow {
         if (modalExit != null) modalExit.stop();
         if (modalEnter != null) modalEnter.stop();
         Color target = mask == null ? Theme.modalMask : mask;
+        closeSubModal(); // drop stale sub modal when replacing main modal
         dropModalFitListeners();
         Color from = maskColor(modalLayer);
         // A replaced dialog must still release waiters
@@ -3441,22 +3707,28 @@ public final class MainWindow {
         }
         modalContent = card;
         modalDismissable = dismissable;
+        modalScrollWrap = null;
+        card.getTransforms().removeIf(t -> t instanceof Rotate);
         solidifyModal(card); // Dialogs are always fully opaque
         if (card instanceof javafx.scene.layout.Region region) {
-            double prefW = region.getPrefWidth();
-            if (prefW > 0 && !Double.isNaN(prefW)) region.setMaxWidth(prefW);
-            // StackPane stretches a Region to fill
-            region.setMaxHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
+            fitModalCard(region);
+            keepModalFitted(region, () -> {
+                fitModalCard(region);
+                applyModalScrollIfNeeded(region);
+                fitModalScrollWrap();
+                centerModalNode(modalScrollWrap == null ? card : modalScrollWrap);
+            });
+            applyModalScrollIfNeeded(region);
             Platform.runLater(() -> {
-                if (region.getWidth() > 0) {
-                    double h = region.prefHeight(region.getWidth());
-                    if (h > 0 && !Double.isNaN(h)) region.setPrefHeight(h);
-                }
+                if (modalContent != card) return;
+                applyModalScrollIfNeeded(region);
+                centerModalNode(modalScrollWrap == null ? card : modalScrollWrap);
             });
         }
-        modalHost.getChildren().setAll(card);
+        Node shown = modalScrollWrap == null ? card : modalScrollWrap;
+        modalHost.getChildren().setAll(shown);
         LangFx.localize(card);
-        StackPane.setAlignment(card, Pos.CENTER);
+        centerModalNode(shown);
         modalLayer.setVisible(true);
         modalLayer.setOpacity(1);
         // Fade only the mask color
@@ -3471,30 +3743,30 @@ public final class MainWindow {
         modalRotate.pivotYProperty().bind(Bindings.createDoubleBinding(
                 () -> card.getLayoutBounds().getHeight() / 2, card.layoutBoundsProperty()));
         card.getTransforms().add(modalRotate);
-        card.setOpacity(0);
-        card.setTranslateY(40);
-        card.setScaleX(1);
-        card.setScaleY(1);
+        shown.setOpacity(0);
+        shown.setTranslateY(40);
+        shown.setScaleX(1);
+        shown.setScaleY(1);
         int delay = Ui.aniMs(60);
         int moveMs = Ui.aniMs(300);
         if (moveMs <= 0) {
-            card.setOpacity(1);
-            card.setTranslateY(0);
+            shown.setOpacity(1);
+            shown.setTranslateY(0);
             modalRotate.setAngle(0);
         } else {
             modalEnter = new Timeline(
                     new KeyFrame(Duration.ZERO,
-                            new KeyValue(card.opacityProperty(), 0),
-                            new KeyValue(card.translateYProperty(), 40),
+                            new KeyValue(shown.opacityProperty(), 0),
+                            new KeyValue(shown.translateYProperty(), 40),
                             new KeyValue(modalRotate.angleProperty(), -4)),
                     new KeyFrame(Duration.millis(delay),
-                            new KeyValue(card.opacityProperty(), 0),
-                            new KeyValue(card.translateYProperty(), 40),
+                            new KeyValue(shown.opacityProperty(), 0),
+                            new KeyValue(shown.translateYProperty(), 40),
                             new KeyValue(modalRotate.angleProperty(), -4)),
                     new KeyFrame(Duration.millis(delay + Ui.aniMs(120)),
-                            new KeyValue(card.opacityProperty(), 1)),
+                            new KeyValue(shown.opacityProperty(), 1)),
                     new KeyFrame(Duration.millis(delay + moveMs),
-                            new KeyValue(card.translateYProperty(), 0, Ui.EASE_OUT_BACK),
+                            new KeyValue(shown.translateYProperty(), 0, Ui.EASE_OUT_BACK),
                             new KeyValue(modalRotate.angleProperty(), 0, Ui.EASE_OUT_FLUENT_WEAK)));
             modalEnter.play();
         }
@@ -3550,6 +3822,11 @@ public final class MainWindow {
     public void closeModal() {
         // Ignore duplicate closes during exit
         if (modalLayer == null || !modalLayer.isVisible() || modalContent == null) return;
+        if (modalSubCard != null && !modalSubDismissable) {
+            data.log("子弹窗忙碌，已阻止关闭主弹窗");
+            return;
+        }
+        closeSubModal();
         // Stop the entry animation first
         if (modalEnter != null) modalEnter.stop();
         if (maskFade != null) maskFade.stop();
@@ -3566,26 +3843,29 @@ public final class MainWindow {
             }
         }
         final Node card = modalContent;
+        final Node shown = modalScrollWrap == null ? card : modalScrollWrap;
         final Rotate rot = modalRotate;
         modalContent = null;
         modalRotate = null;
+        modalScrollWrap = null;
         int moveMs = Ui.aniMs(150);
-        if (card != null && moveMs > 0) {
+        if (shown != null && moveMs > 0) {
             Timeline out = new Timeline(
                     new KeyFrame(Duration.ZERO,
-                            new KeyValue(card.opacityProperty(), card.getOpacity()),
-                            new KeyValue(card.translateYProperty(), card.getTranslateY()),
+                            new KeyValue(shown.opacityProperty(), shown.getOpacity()),
+                            new KeyValue(shown.translateYProperty(), shown.getTranslateY()),
                             new KeyValue(rot == null ? card.rotateProperty() : rot.angleProperty(),
                                     rot == null ? card.getRotate() : rot.getAngle())),
                     new KeyFrame(Duration.millis(Ui.aniMs(20)),
-                            new KeyValue(card.opacityProperty(), card.getOpacity())),
+                            new KeyValue(shown.opacityProperty(), shown.getOpacity())),
                     new KeyFrame(Duration.millis(Ui.aniMs(20) + Ui.aniMs(80)),
-                            new KeyValue(card.opacityProperty(), 0)),
+                            new KeyValue(shown.opacityProperty(), 0)),
                     new KeyFrame(Duration.millis(moveMs),
-                            new KeyValue(card.translateYProperty(), 20, Ui.EASE_OUT_FLUENT),
+                            new KeyValue(shown.translateYProperty(), 20, Ui.EASE_OUT_FLUENT),
                             new KeyValue(rot == null ? card.rotateProperty() : rot.angleProperty(),
                                     6, Ui.fluentIn(2))));
             out.setOnFinished(e -> {
+                if (rot != null) card.getTransforms().remove(rot);
                 if (modalContent != null) return;
                 modalHost.getChildren().clear();
                 finishModalHide();
@@ -3593,6 +3873,7 @@ public final class MainWindow {
             modalExit = out;
             out.play();
         } else if (card != null) {
+            if (rot != null) card.getTransforms().remove(rot);
             modalHost.getChildren().clear();
         }
         if (modalContent == null) {
@@ -3618,6 +3899,18 @@ public final class MainWindow {
         modalLayer.setVisible(false);
     }
 
+    private ChangeListener<Number> searchFit;
+
+    private double searchTopMargin() {
+        double[] vp = modalViewport();
+        return Math.min(70, Math.max(12, vp[1] * 0.08));
+    }
+
+    private double searchMaxResults() {
+        double[] vp = modalViewport();
+        return Math.max(80, Math.min(330, vp[1] - searchTopMargin() - 120));
+    }
+
     private void showGlobalSearch() {
         if (searchLayer == null) return;
         // close fade would fire setOnFinished later and wipe new content
@@ -3625,9 +3918,16 @@ public final class MainWindow {
             searchCloseFade.stop();
             searchCloseFade = null;
         }
+        if (searchFit != null) {
+            searchLayer.widthProperty().removeListener(searchFit);
+            searchLayer.heightProperty().removeListener(searchFit);
+            searchFit = null;
+        }
         searchLayer.getChildren().clear();
         VBox card = new VBox(8);
         card.setMaxWidth(430);
+        card.setMaxHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
+        card.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
         card.setPadding(new Insets(14, 14, 12, 14));
         card.setBackground(Ui.fill(Theme.dialogBg, 10));
         card.setEffect(Theme.shadow(18, 3, 0.3, Theme.text));
@@ -3635,14 +3935,14 @@ public final class MainWindow {
         field.setPrefHeight(34);
         VBox results = new VBox(2);
         ScrollPane scroll = Ui.scroll(results);
-        scroll.setMaxHeight(330);
+        scroll.setMaxHeight(searchMaxResults());
         Label empty = Ui.label("没有匹配的结果", 12, Theme.gray3);
         empty.setOpacity(0.7);
         empty.setVisible(false);
         empty.setManaged(false);
         card.getChildren().addAll(field, scroll, empty);
         StackPane.setAlignment(card, Pos.TOP_CENTER);
-        StackPane.setMargin(card, new Insets(70, 0, 0, 0));
+        StackPane.setMargin(card, new Insets(searchTopMargin(), 0, 0, 0));
         List<Object[]> entries = searchEntries();
         final List<Runnable> visibleActions = new ArrayList<>();
         Consumer<String> filter = q -> {
@@ -3679,11 +3979,32 @@ public final class MainWindow {
             empty.setManaged(count == 0);
             scroll.setVisible(count > 0);
             scroll.setManaged(count > 0);
-            // cap at 7 rows, 40 px each
-            int rows = Math.min(7, Math.max(1, count));
-            scroll.setPrefViewportHeight(rows * 40.0 - 2);
+            // cap at 7 rows, 40 px each, and never exceed the visible area
+            double maxList = searchMaxResults();
+            scroll.setMaxHeight(maxList);
+            int rowsByHeight = Math.max(1, (int) (maxList / 40.0));
+            int rows = Math.min(Math.min(7, rowsByHeight), Math.max(1, count));
+            scroll.setPrefViewportHeight(Math.min(rows * 40.0 - 2, maxList));
         };
         filter.accept("");
+        searchFit = (o, a, b) -> {
+            if (!searchLayer.isVisible() || !searchLayer.getChildren().contains(card)) {
+                searchLayer.widthProperty().removeListener(searchFit);
+                searchLayer.heightProperty().removeListener(searchFit);
+                searchFit = null;
+                return;
+            }
+            double[] vp = modalViewport();
+            double w = Math.min(430, Math.max(260, vp[0] - 36));
+            card.setMinWidth(Math.min(260, w));
+            card.setPrefWidth(w);
+            card.setMaxWidth(w);
+            StackPane.setMargin(card, new Insets(searchTopMargin(), 0, 0, 0));
+            adaptFlowRows(card, w);
+            filter.accept(field.getText());
+        };
+        searchLayer.widthProperty().addListener(searchFit);
+        searchLayer.heightProperty().addListener(searchFit);
         PauseTransition searchDebounce = new PauseTransition(Duration.millis(130));
         searchDebounce.setOnFinished(e -> filter.accept(field.getText()));
         field.textProperty().addListener((o, a, b) -> searchDebounce.playFromStart());
@@ -3789,23 +4110,27 @@ public final class MainWindow {
                 }, Lang.t("设置 - ") + Lang.t(s[0]), Lang.t("设置")});
             }
         }
-        String[][] settingNames = {
-                {"启动选项", "launch"}, {"默认版本隔离", "launch"}, {"游戏窗口标题", "launch"}, {"内存分配", "launch"},
-                {"联机设置", "link"}, {"主题", "ui"}, {"背景", "ui"}, {"背景音乐", "ui"}, {"动画速度", "ui"}, {"窗口圆角", "ui"},
-                {"文件下载源", "system"}, {"HTTP 代理", "system"}, {"语言", "system"},
-                {"Java 运行时", "java"}, {"启动日志", "log"}, {"存储与清理", "cache"},
-                {"下载源测速", "network"}, {"数据备份", "more"}, {"社区", "more"}
-        };
         if (!data.getBool("UiHiddenPageSetup", false)) {
-            for (String[] s : settingNames) {
-                String label = s[0], section = s[1];
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (Object[] e : entries) seen.add((String) e[0]);
+            for (String[] term : SetupSearchIndex.TERMS) {
+                final String label = term[1], section = term[0];
                 if (setupHidden(section)) continue;
-                if (entries.stream().anyMatch(o -> label.equals(o[0]))) continue;
-                entries.add(new Object[]{"设置 - " + label, "设置", "settings", (Runnable) () -> {
+                String title = "设置 - " + label;
+                if (!seen.add(title)) continue;
+                String sectionName = SetupSearchIndex.sectionName(section);
+                String subRaw = "设置 - " + sectionName;
+                String sub = Lang.t("设置 - ") + Lang.t(sectionName);
+                entries.add(new Object[]{title, subRaw, "settings", (Runnable) () -> {
                     pendingSetupSection = section;
                     openPage("setup", true);
-                }, Lang.t("设置 - ") + Lang.t(label), Lang.t("设置")});
+                }, Lang.t("设置 - ") + Lang.t(label), sub});
             }
+            entries.add(searchEntry("性能模式", "游戏启动后关闭启动器", "cpu",
+                    (Runnable) () -> {
+                        pendingSetupSection = "launch";
+                        openPage("setup", true);
+                    }));
         }
         return entries;
     }
@@ -3831,6 +4156,11 @@ public final class MainWindow {
 
     private void closeSearch() {
         if (searchLayer == null || !searchLayer.isVisible()) return;
+        if (searchFit != null) {
+            searchLayer.widthProperty().removeListener(searchFit);
+            searchLayer.heightProperty().removeListener(searchFit);
+            searchFit = null;
+        }
         if (searchCloseFade != null) searchCloseFade.stop();
         FadeTransition ft = new FadeTransition(Duration.millis(120), searchLayer);
         ft.setToValue(0);
@@ -3854,18 +4184,20 @@ public final class MainWindow {
             langPopup = null;
             return;
         }
-        String[] names = {"简体中文", "English", "繁體中文"};
-        Ui.MenuRow[] rows = new Ui.MenuRow[names.length];
+        String[] names = {"简体中文", "English", "繁體中文", "跟随系统"};
+        Ui.MenuRow[] rows = new Ui.MenuRow[names.length + 1];
         for (int i = 0; i < names.length; i++) {
             final int mode = i;
-            rows[i] = Ui.MenuRow.of((Lang.mode == i ? "✓  " : "") + Lang.t(names[i]), null, () -> {
-                if (Lang.mode == mode) return;
+            int at = i == 3 ? 4 : i;
+            rows[at] = Ui.MenuRow.of((Lang.setting == i ? "✓  " : "") + Lang.t(names[i]), null, () -> {
+                if (Lang.setting == mode) return;
                 Lang.setMode(mode);
                 data.set("SystemLanguage", mode);
                 rebuildUi();
-                toast("界面语言", Lang.t("已切换为 ") + Lang.langName(), 1);
+                toast(Lang.t("界面语言"), Lang.t("已切换为 ") + Lang.langName(), 1);
             });
         }
+        rows[3] = Ui.MenuRow.separator();
         langPopup = Ui.menuCard(anchor, rows);
     }
 
@@ -4061,6 +4393,7 @@ public final class MainWindow {
     private volatile Process pendingLaunchProcess;
     private volatile boolean launchWindowReady;
     private volatile boolean launchWindowSignal;
+    private final LogRing launchNativeLines = new LogRing(500);
     private boolean pendingRebuild;
 
     private String launchServerIp;
@@ -4203,7 +4536,7 @@ public final class MainWindow {
         launchHintBox = hintBox;
         launchInfoBox = info;
 
-        HBox actions = new HBox();
+        var actions = Ui.buttonRow(10);
         actions.setAlignment(Pos.CENTER_RIGHT);
         StackPane cancel = Ui.button("取消", Ui.BTN_NORMAL, this::cancelLaunch);
         cancel.setMinWidth(70);
@@ -4292,7 +4625,7 @@ public final class MainWindow {
             "Minecraft 的钻石剑其实是参考了经典传说中石中剑的造型！(๑•̀ㅂ•́)و",
             "苦力怕是因为代码 Bug 而诞生的，原本作者只是想制作一头猪……",
             "Minecraft 最初只是一个洞穴游戏，后来才变成了沙盒生存游戏。",
-            "末影人英文名 Enderman，名字来源于 Slender Man 和 Minecraft 的合成。",
+            "Enderman = Slender Man + Minecraft。",
             "金苹果曾经需要八个金块来合成，后来才改为八个金锭。",
             "村庄与掠夺更新让村庄拥有了职业与工作站，这一切都源于村民 AI 重写。",
             "红石电路的设计灵感来自于现实中的数字逻辑电路。",
@@ -4355,6 +4688,7 @@ public final class MainWindow {
         Thread thread = new Thread(() -> {
             try {
                 data.launchLog.clear();
+                launchNativeLines.clear();
                 launchStepText("检查版本文件", 0.08);
                 if (stale(token)) return;
                 String launchVersion = GameLauncher.resolveLaunchVersion(ins);
@@ -4407,8 +4741,31 @@ public final class MainWindow {
                     }
                 }
                 GameLauncher.clearLaunchMarker(ins);
+                int globalRenderer = data.getInt("LaunchAdvanceRenderer", 0);
+                int instanceRenderer = data.getInstanceInt("Renderer", RendererSettings.FOLLOW);
+                int renderer = RendererSettings.effective(globalRenderer, instanceRenderer);
+                if (RendererSettings.applies(renderer) && !Mesa.ready(renderer)) {
+                    launchStepText("准备渲染器组件", 0.5);
+                    if (stale(token)) return;
+                    try {
+                        Mesa.ensure(renderer, p -> {
+                            if (p < 0 || p > 1 || stale(token)) return;
+                            Platform.runLater(() -> {
+                                if (!stale(token)) setLaunchProgress(0.5 + p * 0.07);
+                            });
+                        });
+                        data.launchLog("渲染器组件已就绪：" + RendererSettings.item(renderer));
+                    } catch (Exception e) {
+                        data.launchLog("渲染器组件准备失败，本次启动回退默认渲染器：" + Log.describe(e));
+                        Platform.runLater(() -> {
+                            if (!stale(token)) toast("渲染器组件下载失败", "本次启动使用默认渲染器", 2);
+                        });
+                    }
+                }
                 launchStepText("检查游戏需要的 Java", 0.58);
                 if (stale(token)) return;
+                JavaCompat.Check compat = JavaCompat.check(ins);
+                data.launchLog(Lang.t("检测 Java 与游戏版本匹配") + "：" + compat.detail());
                 String resolvedJava = GameLauncher.resolveJava(ins,
                         s -> {
                             data.launchLog(s);
@@ -4435,11 +4792,13 @@ public final class MainWindow {
                 if (!GameLauncher.waitForWindow(process, () -> launchWindowSignal, () -> stale(token))) {
                     if (stale(token)) return;
                     if (!process.isAlive()) {
+                        int exit = exitCodeOf(process);
                         Platform.runLater(() -> {
                             if (stale(token)) return;
                             if (launchStep != null) launchStep.setText(Lang.t("启动失败"));
                             toast("启动失败", "游戏已退出", 2);
                             closeLaunchPanel();
+                            reportGameCrash(ins, Lang.t("游戏进程在窗口出现前退出"), exit);
                         });
                     }
                     return;
@@ -4447,9 +4806,11 @@ public final class MainWindow {
                 Platform.runLater(() -> {
                     if (stale(token)) return;
                     if (!process.isAlive()) {
+                        int exit = exitCodeOf(process);
                         if (launchStep != null) launchStep.setText(Lang.t("启动失败"));
                         toast("启动失败", "游戏已退出", 2);
                         closeLaunchPanel();
+                        reportGameCrash(ins, Lang.t("游戏进程在窗口出现前退出"), exit);
                         return;
                     }
                     setLaunchProgress(1);
@@ -4571,7 +4932,9 @@ public final class MainWindow {
     }
 
     private void onGameLogLine(String line, int token) {
-        if (stale(token) || launchWindowSignal || line == null) return;
+        if (line == null) return;
+        if (!stale(token)) launchNativeLines.add(line);
+        if (stale(token) || launchWindowSignal) return;
         // lines emitted after client window exists
         if (line.contains("Sound engine started")
                 || line.contains("OpenAL initialized")
@@ -4673,7 +5036,7 @@ public final class MainWindow {
         }
         if (active.size() > shown) msg.append(Lang.tf("· 还有 %d 个任务\n", active.size() - shown));
         if (transfer) msg.append(Lang.t("· 正在导入或导出数据\n"));
-        msg.append(Lang.t("\n退出会中断这些任务，未完成的下载、安装或导入可能留下不完整文件。确定要退出吗？"));
+        msg.append(Lang.t("\n退出会中断任务并可能留下不完整文件。仍要退出？"));
         Dialogs.confirm(this, "退出启动器", msg.toString(), this::closeWindow, true, () -> {
         });
     }
