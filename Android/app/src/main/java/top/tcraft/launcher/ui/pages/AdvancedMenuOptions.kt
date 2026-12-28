@@ -82,6 +82,7 @@ internal fun AdvancedMenuOptions(onToast: (String, String) -> Unit) {
             BoolRow("滑动加速", GameMenuOptions.SLIDE_ACCELERATION)
             BoolRow("距离加速", GameMenuOptions.DISTANCE_ACCELERATION)
             BoolRow("同时视图控制", GameMenuOptions.SIMULTANEOUS_CONTROL)
+            BoolRow("按住功能键转动视角", GameMenuOptions.HOLD_KEY_LOOK, true)
             BoolRow("隐藏全部控件", GameMenuOptions.HIDE_ALL_VIEWS)
             BoolRow("隐藏悬浮球", GameMenuOptions.HIDE_MENU_VIEW)
             BoolRow("检测到外接键鼠时自动隐藏控件", GameMenuOptions.AUTO_HIDE_EXTERNAL, true)
@@ -99,8 +100,6 @@ internal fun AdvancedMenuOptions(onToast: (String, String) -> Unit) {
             ChoiceRow("手柄输入模式", GameMenuOptions.GAMEPAD_INPUT_MODE, listOf("自动", "鼠标", "键盘"))
             SliderRow("窗口缩放", GameMenuOptions.WINDOW_SCALE, 100, 25, 200)
             SliderRow("鼠标大小", GameMenuOptions.MOUSE_SIZE, 15, 5, 60)
-            SliderRow("物品栏宽度", GameMenuOptions.ITEM_BAR_WIDTH, 100, 50, 200)
-            SliderRow("物品栏高度", GameMenuOptions.ITEM_BAR_HEIGHT, 100, 50, 200)
             SliderRow("贴合距离", GameMenuOptions.AUTO_FIT_DIST, 0, 0, 40)
             TclButton("恢复高级选项默认", TclButtonType.Normal, Modifier.height(32.dp)) {
                 GameMenuOptions.KEYS.forEach { key -> update(key, GameMenuOptions.defaults(key)) }

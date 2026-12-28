@@ -5,13 +5,19 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -26,6 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -45,6 +52,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
@@ -201,6 +210,7 @@ fun HomePage(
                     LaunchButton(
                         instance = instance,
                         busy = top.tcraft.launcher.ui.LaunchUiState.busy.value,
+                        progress = top.tcraft.launcher.ui.LaunchUiState.progress.value,
                         modifier = Modifier.weight(1f),
                         onClick = {
                             closeMenu()
@@ -298,26 +308,74 @@ fun HomePage(
 }
 
 @Composable
-private fun LaunchButton(instance: Instance?, busy: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun LaunchButton(
+    instance: Instance?,
+    busy: Boolean,
+    progress: String,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(8.dp)
-    val bg by androidx.compose.animation.animateColorAsState(
-        targetValue = if (pressed) TclColors.Accent else TclColors.AccentDark,
+    val bg by animateColorAsState(
+        targetValue = if (pressed && !busy) TclColors.Accent else TclColors.AccentDark,
         animationSpec = tween(100),
         label = "launchBg"
     )
+    val sweep = if (busy && LauncherPrefs.animSpeed > 0) {
+        val transition = rememberInfiniteTransition(label = "launchSweep")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1300, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "launchSweepValue"
+        )
+    } else null
     Box(
         modifier = modifier
             .height(56.dp)
-            .tclPress(pressed, 0.96f)
+            .tclPress(pressed && !busy, 0.96f)
             .shadow(10.dp, shape, ambientColor = Color(0xFF1A2233).copy(alpha = 0.25f))
             .clip(shape)
-            .background(if (busy) bg.copy(alpha = 0.65f) else bg)
+            // 始终使用不透明底色：此前忙碌态用 0.65 透明度，壁纸上的方块会透进按钮内部。
+            .background(bg)
             .clickNoRipple({ if (!busy) onClick() }),
         contentAlignment = Alignment.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (sweep != null) {
+            val sweepValue = sweep.value
+            Canvas(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(3.dp)
+            ) {
+                drawRect(Color.White.copy(alpha = 0.16f))
+                val segment = size.width * 0.36f
+                val start = (size.width + segment) * sweepValue - segment
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.85f),
+                            Color.Transparent
+                        ),
+                        startX = start,
+                        endX = start + segment
+                    ),
+                    topLeft = Offset(start, 0f),
+                    size = Size(segment, size.height)
+                )
+            }
+        }
+        Column(
+            Modifier.padding(horizontal = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             TclText(
                 if (busy) "正在启动游戏" else if (instance != null) "启动游戏" else "下载游戏",
                 15f,
@@ -327,19 +385,65 @@ private fun LaunchButton(instance: Instance?, busy: Boolean, modifier: Modifier,
                 maxLines = 1
             )
             Spacer(Modifier.height(2.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                if (instance != null) InstanceIconView(instance, 15.dp, corner = 4.dp)
-                TclText(
-                    if (instance != null) versionLine(instance) else "尚未创建实例",
-                    11f,
-                    Color.White.copy(alpha = 0.86f),
-                    lineHeight = 13f,
-                    maxLines = 1
-                )
+            if (busy) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    BusyDots()
+                    TclText(
+                        progress.ifBlank { "正在准备…" },
+                        11f,
+                        Color.White.copy(alpha = 0.9f),
+                        lineHeight = 13f,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    if (instance != null) InstanceIconView(instance, 15.dp, corner = 4.dp)
+                    TclText(
+                        if (instance != null) versionLine(instance) else "尚未创建实例",
+                        11f,
+                        Color.White.copy(alpha = 0.86f),
+                        lineHeight = 13f,
+                        maxLines = 1
+                    )
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun BusyDots() {
+    val transition = rememberInfiniteTransition(label = "launchDots")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "launchDotsPhase"
+    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        repeat(3) { index ->
+            val dist = (phase - index + 3f) % 3f
+            val alpha = if (dist < 1f) 0.35f + 0.65f * (1f - dist) else 0.35f
+            Box(
+                Modifier
+                    .size(4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = alpha))
+            )
         }
     }
 }

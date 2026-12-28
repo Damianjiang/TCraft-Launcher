@@ -449,10 +449,16 @@ object JreManager {
         packs.forEach { pack ->
             val jar = File(pack.absolutePath.removeSuffix(".pack"))
             val code = runCatching {
-                ProcessBuilder("./libunpack200.so", "-r", pack.absolutePath, jar.absolutePath)
+                val process = ProcessBuilder("./libunpack200.so", "-r", pack.absolutePath, jar.absolutePath)
                     .directory(nativeDir)
                     .start()
-                    .waitFor()
+                // 个别设备上 unpack200 可能卡死，限时等待并强制结束，避免启动流程被阻塞。
+                if (process.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)) {
+                    process.exitValue()
+                } else {
+                    process.destroyForcibly()
+                    -2
+                }
             }.getOrDefault(-1)
             if (code != 0) AppLog.log("JreManager", "unpack200 失败 ${pack.name} code=$code")
             else AppLog.log("JreManager", "unpack200 ${pack.name} -> ${jar.name}")

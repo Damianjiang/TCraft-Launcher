@@ -24,20 +24,19 @@ object GameMenuOptions {
     const val SLIDE_ACCELERATION = "menuSlideAcceleration"
     const val DISTANCE_ACCELERATION = "menuDistanceAcceleration"
     const val SIMULTANEOUS_CONTROL = "menuSimultaneousControl"
+    const val HOLD_KEY_LOOK = "menuHoldKeyLook"
     const val GAMEPAD_INPUT_MODE = "menuGamepadInputMode"
     const val SHOW_LOG = "menuShowLog"
     const val AUTO_SHOW_LOG = "menuAutoShowLog"
     const val SHOW_LAUNCH_PROGRESS = "menuShowLaunchProgress"
     const val PERFORMANCE_MODE = "menuPerformanceMode"
-    const val ITEM_BAR_WIDTH = "menuItemBarWidth"
-    const val ITEM_BAR_HEIGHT = "menuItemBarHeight"
     const val AUTO_FIT = "menuAutoFit"
     const val AUTO_FIT_DIST = "menuAutoFitDist"
     const val SNAP_ADJACENT_ONLY = "menuSnapAdjacentOnly"
     const val SHOW_BOUNDARY = "menuShowBoundary"
-    const val HIDE_ALL_VIEWS = "menuHideAllViews"
+    const val HIDE_ALL_VIEWS = "menuHideAllViews2"
     const val HIDE_MENU_VIEW = "menuHideMenuView"
-    const val AUTO_HIDE_EXTERNAL = "menuAutoHideOnExternal"
+    const val AUTO_HIDE_EXTERNAL = "menuAutoHideOnExternal2"
     const val CROSS_GROUP_EDIT = "menuCrossGroupEdit"
     const val GAMEPAD_PROMPTED = "menuGamepadPrompted"
 
@@ -55,8 +54,9 @@ object GameMenuOptions {
         PHYSICAL_MOUSE, MOUSE_MOVE_MODE, CAPTURE_POINTER_KEY, CAPTURE_POINTER_MODIFIER,
         IME_TOGGLE_KEY, IME_TOGGLE_MODIFIER, DISABLE_GESTURE, GESTURE_MODE,
         DISABLE_LEFT_TOUCH, SLIDE_ACCELERATION, DISTANCE_ACCELERATION, SIMULTANEOUS_CONTROL,
+        HOLD_KEY_LOOK,
         GAMEPAD_INPUT_MODE, SHOW_LOG, AUTO_SHOW_LOG,
-        SHOW_LAUNCH_PROGRESS, PERFORMANCE_MODE, ITEM_BAR_WIDTH, ITEM_BAR_HEIGHT,
+        SHOW_LAUNCH_PROGRESS, PERFORMANCE_MODE,
         AUTO_FIT, AUTO_FIT_DIST, SNAP_ADJACENT_ONLY, SHOW_BOUNDARY, HIDE_ALL_VIEWS,
         HIDE_MENU_VIEW, AUTO_HIDE_EXTERNAL, CROSS_GROUP_EDIT, GAMEPAD_PROMPTED
     )
@@ -88,6 +88,7 @@ object GameMenuOptions {
     private val BOOL_KEYS = setOf(
         FORCE_RESOLUTION, PHYSICAL_MOUSE, DISABLE_GESTURE, DISABLE_LEFT_TOUCH,
         SLIDE_ACCELERATION, DISTANCE_ACCELERATION, SIMULTANEOUS_CONTROL,
+        HOLD_KEY_LOOK,
         SHOW_LOG, AUTO_SHOW_LOG, SHOW_LAUNCH_PROGRESS, PERFORMANCE_MODE,
         AUTO_FIT, SNAP_ADJACENT_ONLY, HIDE_ALL_VIEWS, HIDE_MENU_VIEW,
         AUTO_HIDE_EXTERNAL, CROSS_GROUP_EDIT
@@ -101,9 +102,9 @@ object GameMenuOptions {
         CAPTURE_POINTER_KEY -> FCLKeycodes.KEY_F8
         IME_TOGGLE_KEY -> FCLKeycodes.KEY_ENTER
         IME_TOGGLE_MODIFIER -> 1
-        ITEM_BAR_WIDTH -> 100
-        ITEM_BAR_HEIGHT -> 100
-        AUTO_FIT, SHOW_LAUNCH_PROGRESS, SHOW_BOUNDARY, AUTO_HIDE_EXTERNAL -> true
+        AUTO_FIT, SHOW_LAUNCH_PROGRESS, SHOW_BOUNDARY -> true
+        AUTO_HIDE_EXTERNAL -> false
+        HOLD_KEY_LOOK -> true
         GAMEPAD_PROMPTED -> false
         in BOOL_KEYS -> false
         else -> 0

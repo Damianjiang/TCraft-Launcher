@@ -65,12 +65,12 @@ class GameMenuView(context: Context) : FrameLayout(context) {
     private val prefs = context.getSharedPreferences("game_overlay", Context.MODE_PRIVATE)
     private val dialogs = mutableListOf<TclGameDialog>()
 
-    private val drawerAlpha = 64
-    private val cardAlpha = 26
-    private val accent = Color.rgb(146, 108, 38)
-    private val textColor = Color.rgb(20, 20, 22)
-    private val muted = Color.rgb(88, 88, 94)
-    private val strokeColor = Color.argb(70, 255, 255, 255)
+    private val drawerAlpha = 128
+    private val cardAlpha = 32
+    private val accent = Color.rgb(247, 202, 104)
+    private val textColor = Color.rgb(248, 248, 250)
+    private val muted = Color.rgb(205, 209, 220)
+    private val strokeColor = Color.argb(78, 255, 255, 255)
     private val ballSize = dp(44)
     private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val longPressTimeout = android.view.ViewConfiguration.getLongPressTimeout().toLong()
@@ -131,7 +131,10 @@ class GameMenuView(context: Context) : FrameLayout(context) {
     private var drawerWidthPx = dp(300)
     private var drawerDragStartX = 0f
     private var drawerDragStartY = 0f
+    private var drawerDragOriginX = 0f
+    private var drawerDragBaseX = 0f
     private var drawerDragging = false
+    private var drawerVerticalLocked = false
     private var performanceOn = false
     private var mouseGrabbed = false
     private var rotationMode = 0
@@ -144,7 +147,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
     init {
         setWillNotDraw(true)
         rotationMode = prefs.getInt("rotation_mode", 0).coerceIn(0, 2)
-        menuBgAlpha = prefs.getInt("menu_alpha", drawerAlpha).coerceIn(20, 200)
+        menuBgAlpha = prefs.getInt("menu_alpha_v2", drawerAlpha).coerceIn(20, 200)
         ballLocked = prefs.getBoolean("ball_locked", false)
         ballMini = prefs.getBoolean("ball_mini", false)
         selectedTab = prefs.getInt("last_tab", 0).coerceIn(0, categoryNames.lastIndex)
@@ -156,7 +159,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
             setPadding(pad, pad, pad, pad)
             isClickable = true
             isFocusable = true
-            background = circle(Color.argb(menuBgAlpha, 244, 244, 244), Color.DKGRAY, 2)
+            background = circle(Color.argb(menuBgAlpha, 20, 22, 28), Color.argb(170, 255, 255, 255), 2)
             elevation = dp(8).toFloat()
             alpha = orbAlpha()
             contentDescription = Lang.translate("TCraft 游戏菜单")
@@ -164,12 +167,12 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         leftPanel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = rounded(Color.argb(menuBgAlpha, 244, 244, 244), strokeColor, 8)
+            background = rounded(Color.argb(menuBgAlpha, 20, 22, 28), strokeColor, 8)
         }
         rightPanel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = rounded(Color.argb(menuBgAlpha, 244, 244, 244), strokeColor, 8)
+            background = rounded(Color.argb(menuBgAlpha, 20, 22, 28), strokeColor, 8)
         }
         tabBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -213,7 +216,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
             setTextColor(muted)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setPadding(dp(2), dp(2), dp(2), dp(8))
-            setShadowLayer(1f, 0f, 1f, Color.argb(140, 255, 255, 255))
+            setShadowLayer(1f, 0f, 1f, Color.argb(200, 0, 0, 0))
         }
         leftPanel.addView(info)
         leftPanel.addView(sectionLabel("快捷操作"))
@@ -356,21 +359,19 @@ class GameMenuView(context: Context) : FrameLayout(context) {
             fullscreenState
         ) { putSetting("LaunchFullscreen", it) })
         content.addView(sliderRow(
-            Lang.translate("菜单不透明度"), menuBgAlpha * 100 / 255, 10, 80, "%"
+            Lang.translate("菜单不透明度"), (menuBgAlpha * 100 + 127) / 255, 10, 80, "%"
         ) { percent ->
-            menuBgAlpha = ((percent * 255 / 100)).coerceIn(20, 200)
-            prefs.edit().putInt("menu_alpha", menuBgAlpha).commit()
+            menuBgAlpha = ((percent * 255 + 50) / 100).coerceIn(20, 200)
+            prefs.edit().putInt("menu_alpha_v2", menuBgAlpha).commit()
             applyMenuAlpha()
         })
-        content.addView(hint("透明度与配色即时生效，可随游戏画面调整。"))
+        content.addView(hint("背景透明度可调；文字已切换为高对比浅色配色。"))
         content.addView(optionSwitch("强制分辨率", GameMenuOptions.FORCE_RESOLUTION))
         if (GameMenuOptions.bool(context, GameMenuOptions.FORCE_RESOLUTION)) {
             content.addView(optionNumber("强制分辨率宽度", GameMenuOptions.FORCE_RESOLUTION_WIDTH, 1920, 320, 4096))
             content.addView(optionNumber("强制分辨率高度", GameMenuOptions.FORCE_RESOLUTION_HEIGHT, 1080, 240, 4096))
         }
         content.addView(optionSlider("窗口缩放", GameMenuOptions.WINDOW_SCALE, 100, 25, 200, "%"))
-        content.addView(optionSlider("物品栏宽度", GameMenuOptions.ITEM_BAR_WIDTH, 100, 50, 200, "%"))
-        content.addView(optionSlider("物品栏高度", GameMenuOptions.ITEM_BAR_HEIGHT, 100, 50, 200, "%"))
         content.addView(actionRow(Lang.translate("快捷输入文本管理")) {
             hideMenu()
             listener?.onQuickInputManage()
@@ -424,6 +425,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         content.addView(optionSwitch("滑动加速", GameMenuOptions.SLIDE_ACCELERATION))
         content.addView(optionSwitch("距离加速", GameMenuOptions.DISTANCE_ACCELERATION))
         content.addView(optionSwitch("同时视图控制", GameMenuOptions.SIMULTANEOUS_CONTROL))
+        content.addView(optionSwitch("按住功能键转动视角", GameMenuOptions.HOLD_KEY_LOOK))
         content.addView(optionSwitch("隐藏全部控件", GameMenuOptions.HIDE_ALL_VIEWS))
         content.addView(sectionLabel("布局编辑"))
         content.addView(optionSwitch("自动贴合", GameMenuOptions.AUTO_FIT))
@@ -658,7 +660,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         setTypeface(typeface, Typeface.BOLD)
         gravity = Gravity.CENTER
-        setShadowLayer(1f, 0f, 1f, Color.argb(150, 255, 255, 255))
+        setShadowLayer(1f, 0f, 1f, Color.argb(200, 0, 0, 0))
         setPadding(0, 0, 0, dp(10))
     }
 
@@ -668,7 +670,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
         setTypeface(typeface, Typeface.BOLD)
         setPadding(dp(2), dp(6), 0, dp(4))
-        setShadowLayer(1f, 0f, 1f, Color.argb(150, 255, 255, 255))
+        setShadowLayer(1f, 0f, 1f, Color.argb(200, 0, 0, 0))
     }
 
     private fun hint(text: String): TextView = TextView(context).apply {
@@ -676,7 +678,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         setTextColor(muted)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
         setPadding(dp(2), dp(6), dp(2), dp(2))
-        setShadowLayer(1f, 0f, 1f, Color.argb(140, 255, 255, 255))
+        setShadowLayer(1f, 0f, 1f, Color.argb(200, 0, 0, 0))
     }
 
     private fun plainRow(text: String): TextView = TextView(context).apply {
@@ -684,7 +686,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         setTextColor(muted)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         setPadding(dp(12), dp(4), dp(12), dp(4))
-        setShadowLayer(1f, 0f, 1f, Color.argb(140, 255, 255, 255))
+        setShadowLayer(1f, 0f, 1f, Color.argb(200, 0, 0, 0))
     }
 
     private fun card(): GradientDrawable = rounded(
@@ -699,7 +701,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         setPadding(dp(12), 0, dp(12), 0)
         isClickable = true
         background = card()
-        setShadowLayer(1f, 0f, 1f, Color.argb(150, 255, 255, 255))
+        setShadowLayer(1f, 0f, 1f, Color.argb(200, 0, 0, 0))
         setOnClickListener { action() }
         layoutParams = LinearLayout.LayoutParams(MP, dp(40)).apply { bottomMargin = dp(5) }
     }
@@ -714,7 +716,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
                 this.text = Lang.translate(label)
                 setTextColor(textColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                setShadowLayer(1f, 0f, 1f, Color.argb(150, 255, 255, 255))
+                setShadowLayer(1f, 0f, 1f, Color.argb(200, 0, 0, 0))
             }
             val sw = Switch(context).apply {
                 isChecked = checked
@@ -740,7 +742,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
             text = Lang.translate(label) + "  " + value + unit
             setTextColor(textColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setShadowLayer(1f, 0f, 1f, Color.argb(150, 255, 255, 255))
+            setShadowLayer(1f, 0f, 1f, Color.argb(200, 0, 0, 0))
         }
         val seek = SeekBar(context).apply {
             max = maxValue - minValue
@@ -897,10 +899,10 @@ class GameMenuView(context: Context) : FrameLayout(context) {
     }
 
     private fun applyMenuAlpha() {
-        val fill = Color.argb(menuBgAlpha, 244, 244, 244)
+        val fill = Color.argb(menuBgAlpha, 20, 22, 28)
         leftPanel.background = rounded(fill, strokeColor, 8)
         rightPanel.background = rounded(fill, strokeColor, 8)
-        ball.background = circle(fill, Color.DKGRAY, 2)
+        ball.background = circle(fill, Color.argb(170, 255, 255, 255), 2)
     }
 
     private fun applyBallMode() {
@@ -996,6 +998,10 @@ class GameMenuView(context: Context) : FrameLayout(context) {
     fun showMenu() {
         if (menuOpen) return
         menuOpen = true
+        drawerDragging = false
+        drawerVerticalLocked = false
+        leftScroll.animate().cancel()
+        rightScroll.animate().cancel()
         val dual = width >= dp(600)
         leftScroll.visibility = if (dual) View.VISIBLE else View.INVISIBLE
         rightScroll.visibility = View.VISIBLE
@@ -1017,6 +1023,10 @@ class GameMenuView(context: Context) : FrameLayout(context) {
     fun hideMenu() {
         if (!menuOpen) return
         menuOpen = false
+        drawerDragging = false
+        drawerVerticalLocked = false
+        leftScroll.animate().cancel()
+        rightScroll.animate().cancel()
         leftScroll.animate().translationX(-drawerWidthPx.toFloat()).setDuration(200)
             .setInterpolator(android.view.animation.DecelerateInterpolator())
             .withEndAction { leftScroll.visibility = View.INVISIBLE }.start()
@@ -1036,7 +1046,10 @@ class GameMenuView(context: Context) : FrameLayout(context) {
             MotionEvent.ACTION_DOWN -> {
                 drawerDragStartX = event.x
                 drawerDragStartY = event.y
+                drawerDragOriginX = event.x
+                drawerDragBaseX = view.translationX
                 drawerDragging = false
+                drawerVerticalLocked = false
                 // Consume DOWN or MOVE/UP are lost.
                 view.onTouchEvent(event)
                 return true
@@ -1044,33 +1057,50 @@ class GameMenuView(context: Context) : FrameLayout(context) {
             MotionEvent.ACTION_MOVE -> {
                 val dx = event.x - drawerDragStartX
                 val dy = event.y - drawerDragStartY
-                if (!drawerDragging && abs(dx) > dp(8).toFloat() && abs(dx) > abs(dy)) {
-                    drawerDragging = true
+                if (!drawerDragging) {
+                    if (abs(dy) > dp(8).toFloat() && abs(dy) > abs(dx)) {
+                        drawerVerticalLocked = true
+                    }
+                    val closingDir = if (right) dx > 0 else dx < 0
+                    // 只有明显横向且朝关闭方向拖动时才接管，避免纵向滚动列表时左侧抽屉抖动。
+                    if (!drawerVerticalLocked && closingDir &&
+                        abs(dx) > dp(22).toFloat() && abs(dx) > abs(dy) * 1.8f
+                    ) {
+                        drawerDragging = true
+                        drawerDragOriginX = event.x
+                        view.animate().cancel()
+                        val cancel = MotionEvent.obtain(event)
+                        cancel.action = MotionEvent.ACTION_CANCEL
+                        view.onTouchEvent(cancel)
+                        cancel.recycle()
+                    }
                 }
                 if (drawerDragging) {
-                    val closing = if (right) dx > 0 else dx < 0
-                    if (closing) {
-                        view.animate().cancel()
-                        view.translationX = if (right) {
-                            dx.coerceIn(0f, drawerWidthPx.toFloat())
-                        } else {
-                            dx.coerceIn(-drawerWidthPx.toFloat(), 0f)
-                        }
+                    val delta = event.x - drawerDragOriginX
+                    view.translationX = if (right) {
+                        (drawerDragBaseX + delta).coerceIn(0f, drawerWidthPx.toFloat())
+                    } else {
+                        (drawerDragBaseX + delta).coerceIn(-drawerWidthPx.toFloat(), 0f)
                     }
                     return true
                 }
                 return view.onTouchEvent(event)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (!drawerDragging) return view.onTouchEvent(event)
+                if (!drawerDragging) {
+                    drawerVerticalLocked = false
+                    return view.onTouchEvent(event)
+                }
                 drawerDragging = false
+                drawerVerticalLocked = false
                 val shouldClose = if (right) {
                     view.translationX > drawerWidthPx * 0.4f
                 } else {
                     view.translationX < -drawerWidthPx * 0.4f
                 }
                 if (shouldClose) hideMenu()
-                else view.animate().translationX(0f).setDuration(180).start()
+                else view.animate().translationX(0f).setDuration(160)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
                 return true
             }
         }
@@ -1098,7 +1128,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
                 startBallY = view.y
                 downTime = event.eventTime
                 dragging = false
-                ball.background = circle(Color.argb(140, 244, 244, 244), Color.DKGRAY, 2)
+                ball.background = circle(Color.argb(110, 20, 22, 28), Color.argb(150, 255, 255, 255), 2)
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -1123,12 +1153,12 @@ class GameMenuView(context: Context) : FrameLayout(context) {
                 } else if (event.eventTime - downTime <= longPressTimeout) {
                     if (menuOpen) hideMenu() else showMenu()
                 }
-                ball.background = circle(Color.argb(menuBgAlpha, 244, 244, 244), Color.DKGRAY, 2)
+                ball.background = circle(Color.argb(menuBgAlpha, 20, 22, 28), Color.argb(170, 255, 255, 255), 2)
                 dragging = false
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
-                ball.background = circle(Color.argb(menuBgAlpha, 244, 244, 244), Color.DKGRAY, 2)
+                ball.background = circle(Color.argb(menuBgAlpha, 20, 22, 28), Color.argb(170, 255, 255, 255), 2)
                 dragging = false
                 return true
             }

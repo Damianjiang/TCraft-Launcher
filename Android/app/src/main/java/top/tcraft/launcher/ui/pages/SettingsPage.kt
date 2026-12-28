@@ -567,11 +567,11 @@ private fun UiSettings(showDialog: (TclDialog) -> Unit, onToast: (String, String
         SliderRow("动画速度", animSpeed.toFloat(), 0f, 200f, " %") {
             top.tcraft.launcher.LauncherPrefs.updateAnimSpeed(it.toInt())
         }
-        TclCheckbox(pageBounce, "页面切换弹跳动画（实验）") {
+        TclCheckbox(pageBounce, "页面切换弹跳动画") {
             top.tcraft.launcher.LauncherPrefs.updatePageBounce(it)
         }
         TclText(
-            "默认关闭；开启后切换页面时组件会自上而下弹跳入场，与电脑版一致。",
+            "默认开启；切换页面时 UI 组件会自上而下依次弹跳入场，与电脑版一致。",
             11.5f, TclColors.TextTertiary, lineHeight = 16f
         )
         TclCheckbox(badge, "在标题栏显示账户头像与名字") {
