@@ -96,6 +96,7 @@ public class PageSetup implements Page {
                 if (n instanceof Ui.ListItem li) {
                     String key = li.getUserData() == null ? "" : li.getUserData().toString();
                     boolean match = q.isEmpty() || li.title.getText().toLowerCase(java.util.Locale.ROOT).contains(q);
+                    // Generated index maps a setting to its section; the nav row shows the matched term.
                     String term = match ? "" : SetupSearchIndex.firstMatch(key, q);
                     String hit = term == null ? "" : Lang.t(term);
                     match = match || !hit.isEmpty();
@@ -175,7 +176,6 @@ public class PageSetup implements Page {
                 data.set("UiMenuAnimation", true);
                 data.set("UiListButtonsAlwaysShow", false);
                 data.set("UiAnimSpeed", 100);
-                data.set("UiPageBounce", false);
                 data.set("UiTitleAccountBadge", true);
                 data.set("UiRememberWindowPos", false);
                 data.set("UiBackgroundType", 0);
@@ -210,7 +210,7 @@ public class PageSetup implements Page {
             }
             case "java" -> {
                 data.invalidateJavaScan();
-                // detectJava 放后台
+                // Run detectJava in the background.
                 Threads.start("TCL-JavaDetect", () -> {
                     String detected = data.detectJava();
                     javafx.application.Platform.runLater(() -> {
@@ -320,6 +320,8 @@ public class PageSetup implements Page {
         comboRow(arg, "启动器可见性", VISIBILITY_ITEMS, visIndex,
                 i -> data.set("LaunchVisibility", VISIBILITY_VALUES[i]));
         arg.add(Ui.hint("游戏起来后启动器还在～ 想省内存就关掉或藏起来", 0));
+        // Performance mode is checked by default under low-memory mode; unchecking keeps the launcher open.
+        // Same card as launcher visibility so it can be found in search and disabled.
         Ui.Check performanceMode = Ui.checkBox("性能模式", false);
         performanceMode.setSelected(data.getBool("SystemPerformanceMode", Resources.lowMemory()));
         performanceMode.setOnAction(() -> data.set("SystemPerformanceMode", performanceMode.isSelected()));
@@ -404,7 +406,7 @@ public class PageSetup implements Page {
         HBox initRow = new HBox(12, initRam, initVal);
         maxRow.setAlignment(Pos.CENTER_LEFT);
         initRow.setAlignment(Pos.CENTER_LEFT);
-        // 滑条常驻 自动配置时置灰
+        // Keep the slider visible; disable it during auto config.
         mem.add(radios, Ui.settingRow("最大内存", maxRow), Ui.settingRow("初始内存", initRow));
         auto.setOnAction(() -> {
             data.set("LaunchRamType", 0);
@@ -472,7 +474,7 @@ public class PageSetup implements Page {
         });
         adv.add(waitCmd);
 
-        // 无缓存先占位
+        // Show a placeholder without cache.
         List<String> javas;
         String javaNotFound = Lang.t("未找到 Java");
         if (data.hasJavaScanCache()) {
@@ -493,7 +495,7 @@ public class PageSetup implements Page {
             String path = javaCombo.getSelectionModel().getSelectedItem();
             if (path == null || path.equals(javaNotFound)) return;
             if (data.javaPath.equals(path)) return;
-            // javaMajor 放后台
+            // Run javaMajor in the background.
             win.toast("正在识别 Java 版本…", path, 0);
             Threads.start("TCL-Java-Switch", () -> {
                 int major = Data.javaMajor(path);
@@ -523,13 +525,14 @@ public class PageSetup implements Page {
         crash.setSelected(data.crashAnalysisEnabled());
         crash.setOnAction(() -> {
             data.set("LaunchCrashAnalysis", crash.isSelected());
-            // 同步写旧配置反向键
+            // Mirror the legacy inverse config key.
             data.set("LaunchAdvanceDisableCrashAnalysis", !crash.isSelected());
         });
         adv.add(crash);
         adv.add(Ui.hint("版本独立设置中还有更多高级选项可供调整。", 0));
     }
 
+    // Global renderer card; instance settings can override it.
     private void buildRendererCard(VBox page) {
         Ui.Card card = addCard(page, "渲染器");
         card.header.getChildren().add(0, Theme.icon("gpu", 15, Theme.accent));
@@ -538,6 +541,7 @@ public class PageSetup implements Page {
         if (stored != cur[0]) data.set("LaunchAdvanceRenderer", cur[0]);
         ComboBox<String> combo = Ui.combo(RendererSettings.globalItems(), cur[0]);
         combo.setPrefWidth(300);
+        // Same shrink/grow behavior as Ui.comboRow; never push row content out of the card.
         combo.setMinWidth(0);
         combo.setMaxWidth(Double.MAX_VALUE);
         card.add(Ui.settingRow("全局渲染器", combo));
@@ -566,6 +570,7 @@ public class PageSetup implements Page {
             data.set("LaunchAdvanceRenderer", i);
             desc.setText(RendererSettings.description(i));
             status.setText(componentStatus(i));
+            // A ready component updates this card only; rebuilding the page would interrupt other edits.
             if (RendererSettings.applies(i)) prefetchRenderer(i, () -> status.setText(componentStatus(i)));
             win.toast("渲染器已设置", RendererSettings.item(i), 1);
         });
@@ -573,6 +578,7 @@ public class PageSetup implements Page {
     }
 
     private String componentStatus(int v) {
+        // Config may come from another device (portable mode); state clearly when it cannot apply.
         if (v != RendererSettings.DEFAULT && !RendererSettings.supported(v)) {
             return Lang.t("（当前系统不支持，将使用默认渲染器）");
         }
@@ -580,6 +586,7 @@ public class PageSetup implements Page {
         return Lang.t(Mesa.ready(v) ? "渲染器组件已就绪" : "组件未就绪，启动时自动下载。");
     }
 
+    // Background download; failure only warns and never blocks settings.
     private void prefetchRenderer(int renderer, Runnable onDone) {
         Threads.start("TCL-Mesa", () -> {
             try {
@@ -764,7 +771,7 @@ public class PageSetup implements Page {
         theme.add(Ui.settingRow("界面配色", darkMode, "深色模式会同步切换面板、卡片、输入框与弹窗的配色。"));
         if (!Theme.nextHiddenThemeName().isEmpty()) {
             int left = Theme.launchesToNextUnlock(data.getInt("SystemCount", 0));
-            // 键须与 res 表完全一致
+            // Keys must match the res table exactly.
             Label prog = Ui.label(Lang.tf("隐藏主题 %d/%d · 每累计启动 %d 次解锁一个，再启动 %d 次可解锁「%s」",
                             Theme.unlockedHiddenIds().size(), Theme.HIDDEN_THEMES.length,
                             Theme.UNLOCK_EVERY_LAUNCHES, left, Lang.t(Theme.nextHiddenThemeName())),
@@ -810,7 +817,7 @@ public class PageSetup implements Page {
     }
 
     private void buildMenuCards(VBox page) {
-        // JavaFX 没有独立的弹卡透明度
+        // JavaFX has no separate popup-card opacity.
         Ui.Card menu = addCard(page, "弹出菜单");
         Ui.Check menuAnim = Ui.checkBox("启用弹出菜单动画效果", false);
         menuAnim.setSelected(data.getBool("UiMenuAnimation", true));
@@ -836,11 +843,6 @@ public class PageSetup implements Page {
         sliderRow(detail, "动画速度", 0, 200, data.getInt("UiAnimSpeed", 100), v -> {
             data.set("UiAnimSpeed", v.intValue());
         }, "%");
-        Ui.Check pageBounce = Ui.checkBox("页面切换弹跳动画（实验）", false);
-        pageBounce.setSelected(data.getBool("UiPageBounce", false));
-        pageBounce.setOnAction(() -> data.set("UiPageBounce", pageBounce.isSelected()));
-        detail.add(pageBounce);
-        detail.add(Ui.label("默认关～ 开了切页面组件从上往下弹进来", 12, Theme.gray3));
         Ui.Check badge = Ui.checkBox("在标题栏显示账户头像与名字", false);
         badge.setSelected(data.getBool("UiTitleAccountBadge", true));
         badge.setOnAction(() -> {
@@ -867,7 +869,7 @@ public class PageSetup implements Page {
         TextField logoText = textRow(detail, "标题栏文字", "TCL", data.get("UiLogoText", "TCL"), s -> {
             data.set("UiLogoText", s);
         });
-        // 失焦/回车才重建
+        // Rebuild only on blur or Enter.
         logoText.focusedProperty().addListener((o, a, focused) -> {
             if (!focused) win.rebuildUi();
         });
@@ -906,6 +908,7 @@ public class PageSetup implements Page {
                 });
     }
 
+    // Scroll, animation and window behavior switches share one assist card.
     private void buildAssistCard(VBox page) {
         Ui.Card assist = addCard(page, "辅助设置");
         sliderRow(assist, "上下滑动速度", 25, 300, data.getInt("UiScrollWheelSpeed", 100), v -> {
@@ -916,6 +919,7 @@ public class PageSetup implements Page {
         smoothScroll.setOnAction(() -> data.set("UiScrollSmooth", smoothScroll.isSelected()));
         assist.add(smoothScroll);
         assist.add(Ui.label("页面 / 列表 / 弹窗都管～ 关了滚轮直接跳", 12, Theme.gray3));
+        // SystemJankGuard used to require editing config.properties; this switch applies instantly.
         Ui.Check jankGuard = Ui.checkBox("卡顿守护（连续掉帧时自动降低动画）", false);
         jankGuard.setSelected(data.getBool("SystemJankGuard", true));
         jankGuard.setOnAction(() -> {
@@ -1116,7 +1120,7 @@ public class PageSetup implements Page {
 
         int mark = bg.content.getChildren().size();
         if (imageCount > 0) {
-            // 下拉顺序对应存储值
+            // Dropdown order matches stored values.
             String[] suitNames = {"自动", "平铺", "居中", "拉伸", "左上 (保持长宽比)",
                     "左中 (保持长宽比)", "左下 (保持长宽比)", "中上 (保持长宽比)",
                     "居中 (保持长宽比)", "中下 (保持长宽比)", "右上 (保持长宽比)",
@@ -1172,7 +1176,7 @@ public class PageSetup implements Page {
                 data.set("UiThemePreset", -1);
                 Theme.applyWallpaperTheme();
             } else {
-                // 关闭跟随时固化当前取色
+                // Freeze the sampled color when follow-mode is turned off.
                 Theme.saveCurrentAsCustom(data);
                 data.set("UiThemePreset", 14);
             }
@@ -1280,7 +1284,7 @@ public class PageSetup implements Page {
                 }),
                 Ui.button("清空背景音乐", Ui.BTN_RED, () -> Dialogs.confirm(win,
                         "清空背景音乐", Lang.t("背景音乐全删 / 撤不回来～\n确定？"), () -> {
-                            // Windows 播放中的文件删不掉
+                            // Windows cannot delete a file while it is playing.
                             Music.clear();
                             clearMusicFolder();
                             win.refreshExtraButtons();
@@ -1446,7 +1450,7 @@ public class PageSetup implements Page {
         textRow(download, "最大线程数", "64", data.get("SystemMaxThreads", "64"), s -> data.set("SystemMaxThreads", s));
         textRow(download, "速度限制", "不限", data.get("SystemSpeedLimit", ""), s -> data.set("SystemSpeedLimit", s));
         TextField cacheField = textRow(download, "缓存文件夹", "留空使用默认", data.get("SystemSystemCache", ""), s -> {
-            // 路径检查通过后再写缓存
+            // Write cache only after the path check passes.
         });
         cacheField.setOnAction(e -> commitCachePath(cacheField));
         cacheField.focusedProperty().addListener((o, was, now) -> {
@@ -1536,7 +1540,7 @@ public class PageSetup implements Page {
                     File file = chooser.showOpenDialog(win.stage);
                     if (file == null) return;
                     Dialogs.confirm(win, "导入全部数据",
-                            // 四段拼接用完整键
+                            // Use the full key for four-part joins.
                             Lang.tf("导入 %s 的配置 同名覆盖～\n\n启动前命令 / Java 路径 / 代理 / 令牌 / 参数 不收\n\n确认？",
                                     file.getName()),
                             () -> {
@@ -1557,6 +1561,8 @@ public class PageSetup implements Page {
                 }));
         other.add(dataBtns);
         other.add(directCheck("进入下载页时自动检查启动器更新", "CheckUpdateOnStartup", true));
+        // Legacy ToolHelpChinese=false also disables auto-switch; count it in the initial state.
+        // Moving the switch normalizes the old key as a soft migration.
         Ui.Check noAutoGameLang = Ui.checkBox("不自动切换游戏语言", false);
         noAutoGameLang.setSelected(data.getBool("DisableAutoGameOptions", false)
                 || !data.getBool("ToolHelpChinese", true));
@@ -1644,7 +1650,7 @@ public class PageSetup implements Page {
         orderHint.setWrapText(true);
         found.add(orderHint);
         if (!data.hasJavaScanCache()) {
-            // 首次扫描后台 完成刷新
+            // First scan runs in background; refresh on completion.
             found.add(Ui.label("正在扫描本机的 Java…", 12.5, Theme.gray2));
             Threads.start("TCL-JavaScan", () -> {
                 data.scanJavaRuntimes();
@@ -1664,7 +1670,7 @@ public class PageSetup implements Page {
             Ui.ListItem item = new Ui.ListItem(Theme.icon("coffee", 17, selected ? Theme.accent : Theme.text),
                     name, rt.path(), 44);
             item.setSelected(selected);
-            // 顺序写入 LaunchJavaOrder
+            // Write LaunchJavaOrder in order.
             StackPane up = Ui.iconButton("arrow-up", 26, 15, "上移", () -> moveJava(rt, -1));
             StackPane down = Ui.iconButton("arrow-down", 26, 15, "下移", () -> moveJava(rt, 1));
             up.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_CLICKED,
@@ -1706,7 +1712,7 @@ public class PageSetup implements Page {
     }
 
     private void moveJava(Data.JavaRuntime rt, int dir) {
-        // orderedJavas 放后台
+        // Run orderedJavas in the background.
         Threads.start("TCL-Java-Order", () -> {
             List<Data.JavaRuntime> list = orderedJavas();
             int index = -1;
@@ -1754,7 +1760,7 @@ public class PageSetup implements Page {
         FileChooser chooser = new FileChooser();
         chooser.setTitle(Lang.t("选择 Java 可执行文件"));
         boolean winOs = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("windows");
-        // macOS/Linux 的 java 没有扩展名，加扩展名过滤器会把真正的可执行文件藏掉
+        // macOS/Linux java has no extension; a filter would hide the real binary.
         if (winOs) {
             chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("Java 可执行文件"),
                     new String[]{"javaw.exe", "java.exe"}));
@@ -1762,7 +1768,7 @@ public class PageSetup implements Page {
         }
         File file = chooser.showOpenDialog(win.stage);
         if (file == null) return;
-        // 探测整段放后台
+        // Run the whole probe in the background.
         Threads.start("TCL-Java-Import", () -> {
             int major = Data.javaMajor(file.getAbsolutePath());
             javafx.application.Platform.runLater(() -> {
@@ -1777,7 +1783,7 @@ public class PageSetup implements Page {
         });
     }
 
-    // 手动指定非常规路径
+    // A manual path outside the usual locations.
     private void pickJavaFolder() {
         javafx.stage.DirectoryChooser chooser = new javafx.stage.DirectoryChooser();
         chooser.setTitle(Lang.t("选择要搜索 Java 的文件夹"));
@@ -1889,7 +1895,7 @@ public class PageSetup implements Page {
             if (key.equals(lastKey[0])) return;
             lastKey[0] = key;
             busy.set(true);
-            // 读盘过滤放后台
+            // Run disk filtering in the background.
             Threads.start("TCL-Log-View", () -> {
                 String[] lines = new String[0];
                 String text = "";
@@ -1962,7 +1968,7 @@ public class PageSetup implements Page {
     private String[] readLogLines(Path file) {
         try {
             if (Files.isRegularFile(file)) {
-                // 只读末尾 384 KiB
+                // Read only the last 384 KiB.
                 long size = Files.size(file);
                 long start = Math.max(0, size - 384 * 1024L);
                 byte[] bytes = new byte[(int) (size - start)];
@@ -1994,7 +2000,7 @@ public class PageSetup implements Page {
                 return tail;
             }
         } catch (Exception e) {
-            // 内存日志要在状态栏说明
+            // Explain the in-memory log in the status bar.
             lastLogReadError = e.getMessage() == null ? e.toString() : e.getMessage();
         }
         return data.log.toArray(new String[0]);
@@ -2253,7 +2259,7 @@ public class PageSetup implements Page {
 
     private static java.util.List<String> deleteDirCollect(Path dir, java.util.List<String> failedSink) {
         if (!Files.isDirectory(dir)) return failedSink;
-        Path running = Resources.jar(); // 运行中的 jar 被 JVM 锁定 跳过
+        Path running = Resources.jar(); // Running jar is locked by the JVM; skip it
         try {
             Files.walkFileTree(dir, new java.nio.file.SimpleFileVisitor<Path>() {
                 @Override
@@ -2327,8 +2333,20 @@ public class PageSetup implements Page {
         buildProxyCard(page);
         buildUpdateCard(page);
         buildEngineCard(page);
+        buildDependencyCard(page);
         buildMirrorCard(page);
         buildSpeedCard(page);
+    }
+
+    private void buildDependencyCard(VBox page) {
+        Ui.Card card = addCard(page, "前置检测");
+        Ui.Check auto = Ui.checkBox("自动检查前置", false);
+        auto.setSelected(data.getBool("AutoResolveModDependencies", true));
+        auto.setOnAction(() -> data.set("AutoResolveModDependencies", auto.isSelected()));
+        card.add(auto);
+        Label hint = Ui.label("装得多就关掉，省得卡～", 12, Theme.gray3);
+        hint.setWrapText(true);
+        card.add(hint);
     }
 
     private void buildProxyCard(VBox page) {
@@ -2408,6 +2426,7 @@ public class PageSetup implements Page {
     private void buildUpdateCard(VBox page) {
         Ui.Card update = addCard(page, "TCL 检查更新");
         update.add(directCheck("进入下载页时自动检查启动器更新", "CheckUpdateOnStartup", true));
+        // Stable channel by default; switching to beta needs a serious confirm, switching back needs none.
         ComboBox<String> channelCombo = Ui.combo(UpdateChannel.names(), UpdateChannel.current());
         channelCombo.setPrefWidth(220);
         channelCombo.setMaxWidth(Double.MAX_VALUE);
@@ -2659,7 +2678,7 @@ public class PageSetup implements Page {
         java.net.Proxy proxy;
         try {
             if (mode == 0 || mode == 1) {
-                proxy = null; // 无代理或跟随系统 由 JVM 系统属性决定
+                proxy = null; // No proxy or system proxy mode uses JVM properties
             } else if (mode == 3) {
                 proxy = new java.net.Proxy(java.net.Proxy.Type.SOCKS,
                         new java.net.InetSocketAddress(host, Integer.parseInt(port)));
@@ -2749,7 +2768,7 @@ public class PageSetup implements Page {
             if (!typed.isEmpty()) {
                 Path wanted = Paths.get(typed).toAbsolutePath().normalize();
                 if (!wanted.equals(actual.toAbsolutePath().normalize())) {
-                    // 非空且无缓存标记的目录不接管 防止清理缓存误删用户文件
+                    // Never take over a non-empty dir without a cache marker; clearing cache could delete user files.
                     field.clear();
                     data.set("SystemSystemCache", "");
                     win.toast("缓存目录未启用", "该目录非空且不是缓存目录，已回退到默认目录。", 3);
@@ -2779,7 +2798,7 @@ public class PageSetup implements Page {
         return slider;
     }
 
-    // 拖动更新数字 80ms 后重建
+    // Update the number on drag; rebuild after 80ms.
     private Ui.SliderBar sliderRowDebounced(Ui.Card card, String label, double min, double max, double value,
                                             Consumer<Double> onChange, String suffix) {
         Ui.SliderBar slider = Ui.sliderBar(min, max, value);

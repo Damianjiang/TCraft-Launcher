@@ -23,10 +23,10 @@
 生命周期回调、页面构建、按钮与命令回调都在 **JavaFX Application Thread** 执行。
 
 ```java
-// 错误：在 UI 线程里同步下载，界面会卡住
+// Wrong: a sync download on the UI thread freezes the window
 String json = ctx.network().get(url);
 
-// 正确：后台任务做 IO，回到 UI 线程更新控件
+// Right: IO in a background task, update widgets on the UI thread
 ctx.scheduler().async(() -> {
     try {
         String json = ctx.network().get(url);

@@ -19,6 +19,8 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
+// Single-instance backup and restore; caches, logs and credentials stay out of archives.
+// Restore overwrites archived files only, so an archive without servers.dat keeps the current server list.
 public final class InstanceBackup {
 
     public static final String MARKER = "tcl-instance-backup.json";
@@ -73,6 +75,7 @@ public final class InstanceBackup {
         }
     }
 
+    // Excludes caches, logs, backup artifacts, temp files and token files.
     public static boolean skipRel(String rel) {
         if (rel == null || rel.isEmpty()) return true;
         String lower = rel.replace('\\', '/').toLowerCase(Locale.ROOT);
@@ -82,6 +85,7 @@ public final class InstanceBackup {
                 || first.equals("crash-reports")) return true;
         if (lower.equals("tcl/backups") || lower.startsWith("tcl/backups/")) return true;
         if (lower.equals(".tcl/config.properties")) return true;
+        // The archive marker owns this name; skipping it avoids duplicate entries on restore.
         if (lower.equals(MARKER.toLowerCase(Locale.ROOT))) return true;
         return lower.endsWith(".part") || lower.endsWith(".tmp")
                 || lower.endsWith(".import.tmp") || lower.endsWith(".old") || lower.endsWith(".bak");
@@ -111,6 +115,7 @@ public final class InstanceBackup {
             }
         });
         if (out.size() > MAX_ENTRIES) throw new IOException(Lang.t("备份条目过多"));
+        // An on-disk server list must be included; missing it fails the backup instead of reporting success.
         if (Files.isRegularFile(root.resolve("servers.dat"), java.nio.file.LinkOption.NOFOLLOW_LINKS)
                 && !containsServers(out, root)) {
             throw new IOException(Lang.t("服务器列表未被备份，已中止"));
@@ -148,6 +153,7 @@ public final class InstanceBackup {
         return sb.toString();
     }
 
+    // End only at an unescaped quote; undo esc() escaping since instance names may contain quotes or backslashes.
     private static String markerField(String text, String key) {
         String needle = "\"" + key + "\":\"";
         int i = text.indexOf(needle);
@@ -182,6 +188,9 @@ public final class InstanceBackup {
         zos.closeEntry();
     }
 
+    // Write the marker first, then all instance files.
+    // Cap by actual written bytes (Files.copy does not limit reads) and abort on any failure,
+    // so a reported success never hides a truncated archive.
     public static WriteResult writeEntries(ZipOutputStream zip, Path game, List<Path> files,
                                            String instanceName, String version,
                                            Progress progress, BooleanSupplier canceled) throws IOException {
@@ -214,6 +223,7 @@ public final class InstanceBackup {
                 if (rel.equalsIgnoreCase("servers.dat")) serversWritten = true;
             } catch (Exception e) {
                 Data.get().log("备份失败文件：" + rel + " " + Log.describe(e));
+                // Restore the stream to no-current-entry when putNextEntry throws, then let the caller delete the partial file.
                 try { zip.closeEntry(); } catch (Exception ignored) { }
                 throw new IOException(Lang.t("备份失败，文件无法完整写入：") + rel
                         + (e.getMessage() == null ? "" : "（" + e.getMessage() + "）"), e);
@@ -228,6 +238,7 @@ public final class InstanceBackup {
         return new WriteResult(done, serversWritten);
     }
 
+    // Marker is optional for old whitelist backups; server list presence follows actual entries.
     public static Inspect inspect(Path zip) throws IOException {
         try (ZipFile zf = new ZipFile(zip.toFile())) {
             boolean marker = false;
@@ -279,6 +290,8 @@ public final class InstanceBackup {
                 || lower.startsWith("shaderpacks/") || lower.startsWith("screenshots/");
     }
 
+    // Restore overwrites same-named files only; no other instance file is deleted.
+    // An old backup without servers.dat therefore keeps the current server list.
     public static RestoreResult restore(Path zip, Path game, Progress progress, BooleanSupplier canceled)
             throws IOException {
         Path root = game.toAbsolutePath().normalize();
@@ -288,6 +301,7 @@ public final class InstanceBackup {
         long totalBytes = 0;
         int entries = 0;
         try (ZipFile zf = new ZipFile(zip.toFile())) {
+            // ZipFile.size() counts directory entries and the marker; used only as a progress denominator.
             int total = zf.size();
             if (progress != null) progress.accept(0, total, "");
             for (Enumeration<? extends ZipEntry> it = zf.entries(); it.hasMoreElements(); ) {
@@ -310,6 +324,8 @@ public final class InstanceBackup {
                 long declared = e.getSize();
                 if (declared > MAX_FILE) throw new IOException(Lang.t("单个文件过大：") + name);
                 Files.createDirectories(out.getParent());
+                // Unique temp file then atomic replace; ZipEntry.getSize() is only declared,
+                // so cap by actual written bytes (zip bomb) and never leave a half-written target on failure.
                 Path tmp = Files.createTempFile(out.getParent(), "tcl-restore-", ".part");
                 try (InputStream in = zf.getInputStream(e);
                      java.io.OutputStream os = Files.newOutputStream(tmp)) {

@@ -959,6 +959,7 @@ public class PageInstanceSetup implements Page {
         page.getChildren().add(actions);
     }
 
+    // Instance renderer card overrides the global preset for this instance only.
     private void buildRendererCard(VBox page) {
         Ui.Card card = addCard(page, "渲染器");
         card.header.getChildren().add(0, Theme.icon("gpu", 15, Theme.accent));
@@ -969,6 +970,7 @@ public class PageInstanceSetup implements Page {
         ComboBox<String> combo = Ui.combo(RendererSettings.instanceItems(global),
                 RendererSettings.instanceIndex(inst[0]));
         combo.setPrefWidth(320);
+        // Same shrink/grow behavior as Ui.comboRow; never push row content out of the card.
         combo.setMinWidth(0);
         combo.setMaxWidth(Double.MAX_VALUE);
         card.add(Ui.settingRow("实例渲染器", combo));
@@ -992,6 +994,7 @@ public class PageInstanceSetup implements Page {
             int value = RendererSettings.instanceValue(index);
             if (value == inst[0]) return;
             int chosen = RendererSettings.effective(global, value);
+            // Following global is always allowed; only explicit values are checked against the platform.
             if (value != RendererSettings.FOLLOW && !RendererSettings.supported(chosen)) {
                 combo.getSelectionModel().select(RendererSettings.instanceIndex(inst[0]));
                 win.toast("渲染器不可用", "当前系统不支持，已保持原设置。", 2);
@@ -1148,6 +1151,7 @@ public class PageInstanceSetup implements Page {
 
     private void buildJavaSettings(VBox page) {
         Ui.Card java = addCard(page, "Java 与高级");
+        // Runtime status row: state dot, requirement text, one-click install and download progress.
         final JavaCompat.Check compat = JavaCompat.check(data.instance());
         javafx.scene.layout.StackPane dot = new javafx.scene.layout.StackPane();
         dot.setMinSize(7, 7);
@@ -1210,6 +1214,8 @@ public class PageInstanceSetup implements Page {
             javaPaths.add(rt.path());
             if (rt.path().equals(insJava)) javaSel = javaOpts.size() - 1;
         }
+        // A manual path outside the scan cache is still used by resolveJava; show it
+        // so the dropdown does not display "follow global" while injecting another Java.
         if (!insJava.isEmpty() && !"@auto".equals(insJava) && !javaPaths.contains(insJava)) {
             javaOpts.add(Lang.t("自定义 Java") + " · " + insJava);
             javaPaths.add(insJava);
@@ -1276,6 +1282,7 @@ public class PageInstanceSetup implements Page {
 
 
 
+    // Per-instance game language; follows the launcher language by default, first launch only.
     private void buildGameLanguageCard(VBox page) {
         Ui.Card card = addCard(page, Lang.t("游戏语言"));
         java.util.List<String> items = new ArrayList<>();
@@ -1289,12 +1296,15 @@ public class PageInstanceSetup implements Page {
             values.add(choice[0]);
         }
         String current = data.getInstance("GameLanguage", GameLanguage.FOLLOW);
+        // known() accepts more codes than the dropdown lists (imports or old data may carry pt_br, lzh).
+        // Show them so the dropdown cannot claim "follow launcher language" while injecting another one.
         if (!values.contains(current) && GameLanguage.known(current)) {
             items.add(current);
             values.add(current);
         }
         int selected = values.indexOf(current);
         if (selected < 0) {
+            // Invalid values (import or manual edit) fall back to follow without keeping a stale state.
             current = GameLanguage.FOLLOW;
             data.setInstance("GameLanguage", current);
             selected = 0;
@@ -1311,6 +1321,7 @@ public class PageInstanceSetup implements Page {
         card.add(Ui.hint("只写首次启动那次 / 之后不动～", 0));
     }
 
+    // Java version card: list local runtimes and whether each fits the instance.
     private void buildDetectedJavaCard(VBox page, JavaCompat.Check compat) {
         Ui.Card card = addCard(page, Lang.t("已检测 Java"));
         java.util.List<Data.JavaRuntime> runtimes = JavaCompat.runtimes();
@@ -3282,6 +3293,7 @@ public class PageInstanceSetup implements Page {
     }
 
     private final java.util.List<Servers.Entry> serverList = new ArrayList<>();
+    // Block writes when servers.dat fails to read; an empty list must not overwrite the file.
     private boolean serverListSafe = true;
     private final java.util.List<Label> serverStatusLabels = new ArrayList<>();
     private boolean pingLock = false;
@@ -3400,6 +3412,7 @@ public class PageInstanceSetup implements Page {
     private void buildServer(VBox page) {
         header(page, "服务器", "在游戏中添加的多人服务器会显示在这里。");
         try {
+            // Read into a temp list first; clearing before a failed read would overwrite the file with an empty list.
             java.util.List<Servers.Entry> read = Servers.listRead(instanceRoot());
             serverList.clear();
             serverList.addAll(read);
@@ -3961,6 +3974,7 @@ public class PageInstanceSetup implements Page {
         Ui.Card picker = addCard(page, "选择 Mod");
         String[] modNames = new String[modJars.size()];
         for (int i = 0; i < modJars.size(); i++) modNames[i] = modJars.get(i).getFileName().toString();
+        // Ui.combo selects item 0 before the listener is attached.
         jijCombo = Ui.combo(modNames, 0);
         jijCombo.setPrefWidth(340);
         jijCombo.setOnAction(e -> {
@@ -4900,6 +4914,7 @@ public class PageInstanceSetup implements Page {
         exportTo(file, "备份实例 · " + ins.name);
     }
 
+    // Backup and restore entry; both actions live here.
     private void backupRestoreMenu() {
         if (data.instance() == null) return;
         VBox card = Dialogs.msgCard("备份与恢复");
@@ -4968,6 +4983,7 @@ public class PageInstanceSetup implements Page {
     }
 
     private void doRestore(Path zip) {
+        // Resolve on the FX thread so switching instances cannot redirect the restore.
         final Path game = instanceRoot();
         final Path backups = baseRoot().resolve("TCL").resolve("Backups");
         final String name = data.instance() == null ? "" : data.instance().name;
@@ -5002,6 +5018,7 @@ public class PageInstanceSetup implements Page {
                             Files.copy(rb, currentServers,
                                     java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                         } else {
+                            // No server list before restore: delete the broken file to return to "no list".
                             Files.deleteIfExists(currentServers);
                         }
                     }
@@ -5037,6 +5054,7 @@ public class PageInstanceSetup implements Page {
         });
     }
 
+    // Full backup: all instance files except caches, logs, backup artifacts and tokens, plus servers.dat and a marker.
     private void exportTo(File file, String title) {
         Tasks.Task task = new Tasks.Task(title);
         task.subs.add(new Tasks.SubTask("写入压缩包"));

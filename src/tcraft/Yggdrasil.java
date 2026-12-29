@@ -34,7 +34,7 @@ public final class Yggdrasil {
     public static final class Profile {
         public final String id;
         public final String name;
-        // 签名后的 base64 皮肤数据
+        // Signed base64 skin data.
         public final Map<String, String> properties = new java.util.LinkedHashMap<>();
 
         Profile(String id, String name) {
@@ -226,7 +226,7 @@ public final class Yggdrasil {
         }
     }
 
-    // 只存服务器码 还原 API 地址
+    // Store only the server code; rebuild the API URL.
     public static Server accountServer(Data.Account account) {
         if (account == null) return null;
         if ("nide".equals(account.userType)) {
@@ -247,7 +247,7 @@ public final class Yggdrasil {
             URI uri = URI.create(server.apiRoot);
             if ("https".equalsIgnoreCase(uri.getScheme())) return;
             String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
-            // IPv6 返回值可能带方括号
+            // IPv6 return values may include brackets.
             if (host.startsWith("[") && host.endsWith("]")) host = host.substring(1, host.length() - 1);
             if ("localhost".equals(host) || "127.0.0.1".equals(host)
                     || "::1".equals(host) || "0:0:0:0:0:0:0:1".equals(host)) return;
@@ -290,7 +290,7 @@ public final class Yggdrasil {
             HttpResponse<InputStream> resp = Http.noRedirectClient().send(
                     b.build(), HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream in = resp.body()) {
-                // 认证响应也可能超大 限 20MB 防 OOM
+                // Auth responses can be huge too; cap at 20MB to avoid OOM.
                 String text = new String(Fetch.readAll(in, 20_000, 20L * 1024 * 1024),
                         StandardCharsets.UTF_8);
                 return new Reply(resp.statusCode(), text, resp.headers());

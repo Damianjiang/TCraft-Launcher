@@ -29,7 +29,7 @@ public class PageAccountManager implements Page {
 
     private final java.util.Set<Data.Account> refreshing =
             java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-    // 每次启动补拉一次
+    // Fetch once on each startup.
     private static final java.util.Set<String> autoChecked =
             java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final java.util.concurrent.ExecutorService skinPool =

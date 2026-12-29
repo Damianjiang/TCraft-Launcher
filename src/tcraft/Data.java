@@ -1476,7 +1476,6 @@ public final class Data {
                 props.setProperty("UiLauncherTransparent", "600");
                 props.setProperty("UiWindowRadius", "6");
                 props.setProperty("UiAnimSpeed", "100");
-                props.setProperty("UiPageBounce", "false");
                 props.setProperty("UiMenuAnimation", "true");
                 props.setProperty("UiListButtonsAlwaysShow", "false");
                 props.setProperty("UiTitleAccountBadge", "true");
@@ -1936,6 +1935,7 @@ public final class Data {
     }
 
     private void applyProxyProps() {
+        Http.setProxyAuth(get("SystemProxyUser", ""), get("SystemProxyPass", ""));
         // 0 none, 1 system, 2 HTTP, 3 SOCKS5
         int mode = Math.max(0, Math.min(3, getInt("SystemHttpProxyType", 1)));
         System.clearProperty("http.proxyHost");

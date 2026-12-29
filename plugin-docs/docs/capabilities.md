@@ -119,7 +119,7 @@ ctx.dialogs().confirmDanger("桌面操作", "将移动鼠标并输入文字，�
 ```java
 ctx.scheduler().delay(Duration.ofSeconds(2), () -> ctx.log("两秒后执行"));
 ctx.scheduler().repeat(Duration.ofSeconds(30), () -> {
-    // 轮询接口或检查文件
+    // Poll an endpoint or check a file
 });
 ctx.scheduler().ui(() -> label.setText("回到 UI 线程"));
 ```

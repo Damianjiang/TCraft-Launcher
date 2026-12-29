@@ -332,7 +332,7 @@ export default defineConfig({
   title: 'TCraft Launcher 插件开发文档站',
   description: 'TCraft Launcher 插件开发文档站：清单、完整 API、网络/系统/桌面能力与可运行示例。',
   base,
-  // 文档成品直接放进官网目录 部署后从 /wiki/ 访问
+  // Build output goes straight into the site dir; served from /wiki/ after deploy.
   outDir: '../../website/wiki',
 
   head: [

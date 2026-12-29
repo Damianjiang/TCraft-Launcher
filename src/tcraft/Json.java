@@ -7,7 +7,7 @@ import java.util.Map;
 
 public final class Json {
 
-    // 防恶意深嵌套
+    // Guard against malicious deep nesting.
     private static final int MAX_DEPTH = 128;
 
     public static class MalformedException extends RuntimeException {
@@ -94,7 +94,7 @@ public final class Json {
 
     private Object value(int depth) {
         if (depth > MAX_DEPTH) throw new MalformedException("JSON 嵌套超过 " + MAX_DEPTH + " 层");
-        ws(); // 先跳空白 否则空格会被当数字
+        ws(); // Skip whitespace first so spaces are not parsed as digits
         if (i >= s.length()) throw new MalformedException("JSON 意外结束");
         char c = s.charAt(i);
         switch (c) {
@@ -176,7 +176,7 @@ public final class Json {
             char c = s.charAt(i++);
             if (c == '"') break;
             if (c == '\\') {
-                // 转义符后无内容按未闭合处理
+                // An escape with nothing after it is treated as unterminated.
                 if (i >= s.length()) throw new MalformedException("JSON 字符串未闭合");
                 char e = s.charAt(i++);
                 switch (e) {

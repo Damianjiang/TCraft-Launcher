@@ -23,6 +23,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
+// Easter egg: three identical buttons, each firing a different harmless full-screen effect.
+// Every monitor gets a transparent always-on-top stage sharing one timeline.
+// All stages close on finish; no settings, theme colors or files are changed.
 final class DontClick {
 
     private static final Random RANDOM = new Random();

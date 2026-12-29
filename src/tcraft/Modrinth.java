@@ -38,7 +38,7 @@ public final class Modrinth {
                                       List<String> versions, List<String> loaders,
                                       String category, int offset, String index) throws IOException {
         boolean hasQuery = query != null && !query.isEmpty();
-        // 拼 JSON 前先剥双引号
+        // Strip quotes before building the JSON.
         StringBuilder facets = new StringBuilder("[[\"project_type:")
                 .append(facet(projectType)).append("\"]");
         if (versions != null && !versions.isEmpty()) {
@@ -116,6 +116,8 @@ public final class Modrinth {
         return arr;
     }
 
+    // Fetch only the known game version: full lists for projects like Fabric API hold thousands of entries.
+    // Filtering drops the response from megabytes to kilobytes, with no need for a larger buffer.
     public static List<Object> projectVersions(String projectId, List<String> gameVersions) throws IOException {
         List<String> filter = gameVersions == null ? List.of()
                 : gameVersions.stream().filter(v -> v != null && !v.isEmpty()).distinct()
@@ -150,6 +152,13 @@ public final class Modrinth {
         }
     }
 
+    // One stale id fails the whole batch; single lookup covers the misses.
+    public static Map<String, Object> projectInfo(String id) throws IOException {
+        String key = id == null ? "" : id.trim();
+        if (key.isEmpty()) throw new IOException("empty project id");
+        return Json.obj(Json.parse(get(API + "/project/" + URLEncoder.encode(key, StandardCharsets.UTF_8))));
+    }
+
     public static List<Object> projectsInfo(List<String> ids) throws IOException {
         StringBuilder json = new StringBuilder("[");
         for (int i = 0; i < ids.size(); i++) {
@@ -161,10 +170,10 @@ public final class Modrinth {
         return Json.arr(Json.parse(text));
     }
 
-    // null 仅表示未收录
+    // null only means not indexed.
     public static String[] checkUpdateBySha1(String sha1) throws IOException {
         String key = sha1 == null ? "" : sha1.trim().toLowerCase(java.util.Locale.ROOT);
-        // 空哈希查询会被 API 判为参数错误，按未收录处理
+        // An empty hash query is an API error; treat it as not indexed.
         if (key.isEmpty()) return null;
         Object[] cached = UPDATE_CACHE.get(key);
         if (cached != null && System.currentTimeMillis() - (Long) cached[1] < UPDATE_TTL_MS) {
@@ -212,7 +221,7 @@ public final class Modrinth {
     }
 
     static void downloadUrl(Tasks.Task task, String url, Path target, String sha1, boolean report) throws IOException {
-        // 资源镜像同样走候选 并按域名测速排序
+        // Resource mirrors use the same candidates, sorted by domain speed.
         Fetch.fileCandidates(task, Sources.rank(Mirrors.images(url)), target, sha1,
                 0, report ? 0.98 : 0, report);
         if (report && task != null) task.remainingFiles = 1;

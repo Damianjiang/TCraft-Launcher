@@ -40,7 +40,7 @@ public final class JavaInstaller {
             return arm64 ? "mac-os-arm64" : "mac-os";
         }
         if (!os.contains("linux")) return "";
-        // Mojang 没有发布 Linux ARM 运行时 走手动安装
+        // Mojang ships no Linux ARM runtime; install manually.
         if (arm64 || arm32) return "";
         if (x86) return "linux-i386";
         return "linux";
@@ -56,7 +56,7 @@ public final class JavaInstaller {
                                java.util.function.DoubleConsumer progress) throws Exception {
         String key = platformKey();
         if (key.isEmpty()) throw new IOException(Lang.t("当前平台不受 Mojang Java 运行时支持"));
-        // source 同 Downloader.mirrors
+        // source mirrors Downloader.mirrors.
         String text = Data.get().getInt("SystemDownloadSource", 2) == 1
                 ? Downloader.getText(ALL_JSON)
                 : Downloader.getText(ALL_JSON_BMCL, ALL_JSON);
@@ -102,7 +102,7 @@ public final class JavaInstaller {
                 String rel = e.getKey();
                 Map<String, Object> file = Json.obj(e.getValue());
                 String type = Json.str(file, "type", "file");
-                // 清单路径须限制在临时目录
+                // Manifest paths must stay inside the temp dir.
                 Path dst = temp.resolve(rel).normalize();
                 if (!dst.startsWith(temp)) throw new IOException(Lang.t("清单包含非法路径：") + rel);
                 if ("directory".equals(type)) {
@@ -233,7 +233,7 @@ public final class JavaInstaller {
             }
             Path exe = target.resolve("bin").resolve(Shell.windows() ? "java.exe" : "java");
             if (!Files.isRegularFile(exe) && Shell.mac()) {
-                // macOS JRE 在 Contents/Home
+                // macOS JRE lives in Contents/Home.
                 Path bundled = target.resolve("jre.bundle").resolve("Contents").resolve("Home")
                         .resolve("bin").resolve("java");
                 if (Files.isRegularFile(bundled)) exe = bundled;
@@ -256,7 +256,7 @@ public final class JavaInstaller {
                     } catch (Exception ignored) {
                     }
                 } else if (!hadTarget) {
-                    // 没有旧版本可回滚时删掉半成品
+                    // Remove the partial install when no old version can be restored.
                     deleteDir(target);
                 }
             }

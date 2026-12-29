@@ -52,17 +52,17 @@ ctx.commands().register("demo.sum", "求和", c -> {
 ## 對話框
 
 ```java
-// 訊息
+// Message
 ctx.dialogs().message("標題", "內容");
-// 錯誤樣式
+// Error style
 ctx.dialogs().error("出錯了", "檔案不存在。");
-// 確認
+// Confirm
 ctx.dialogs().confirm("繼續", "確定要刪除嗎？", () -> {
-    // 使用者點確定後執行
+    // Runs after the user confirms
 });
-// 危險確認 紅色
+// Danger confirm, red
 ctx.dialogs().confirmDanger("刪除實例", "此操作不可撤銷。", this::deleteInstance);
-// 輸入
+// Input
 String name = ctx.dialogs().input("重新命名", "新的名稱", "預設值");
 if (name != null) { /* 使用者點了確定 */ }
 ```
@@ -163,7 +163,7 @@ ctx.scheduler().async(() -> {
 
 ```java
 ctx.scheduler().repeat(java.time.Duration.ofSeconds(30), () -> {
-    // 輪詢介面、檢查檔案
+    // Poll an endpoint, check a file
 });
 ```
 
@@ -183,7 +183,7 @@ public void onInstall(PluginContext ctx) {
 
 @Override
 public void onUninstall(PluginContext ctx) {
-    // 清理外掛在外部建立的檔案 外掛資料目錄會保留
+    // Clean files the plugin created outside; its data dir stays
 }
 ```
 

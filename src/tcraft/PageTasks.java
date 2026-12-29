@@ -101,6 +101,8 @@ public class PageTasks implements Page {
         head.setMaxWidth(Double.MAX_VALUE);
         VBox titles = Ui.pageHead("任务管理", "下载、安装与解压任务会在这里排队。");
         HBox.setHgrow(titles, Priority.ALWAYS);
+        // Header action is a single clear-finished button, matching the mobile task center.
+        // Task management is a standalone page; no history subpage here.
         StackPane clear = Ui.button("清除已完成", Ui.BTN_NORMAL, () -> {
             Tasks.INSTANCE.clearFinished();
             rebuild();
@@ -183,7 +185,7 @@ public class PageTasks implements Page {
     private String lastStateSig = "";
 
     private void tick() {
-        if (taskList == null) return;
+        if (taskList == null || !Ui.isDisplayed(taskList)) return;
         int count = Tasks.INSTANCE.list.size();
         String sig = stateSignature();
         if (count != lastCount || !sig.equals(lastStateSig)) {

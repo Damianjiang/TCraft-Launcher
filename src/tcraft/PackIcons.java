@@ -17,14 +17,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-// 读取资源包/光影包的本地图标
+// Read local icons of resource and shader packs.
 final class PackIcons {
 
     private static final long MAX_BYTES = 8L * 1024 * 1024;
     private static final int MAX_ENTRIES = 20000;
     private static final int MAX_CACHE = Resources.lowMemory() ? 16 : 32;
 
-    // 已知图标位置 前面的优先
+    // Known icon locations, first match wins.
     private static final String[] NAMES = {
             "pack.png", "icon.png", "logo.png", "preview.png",
             "shaders/pack.png", "shaders/icon.png", "shaders/logo.png", "shaders/preview.png",
@@ -55,7 +55,7 @@ final class PackIcons {
         if (pack == null) return null;
         String key = key(pack);
         Cached cached = CACHE.get(key);
-        // 失败缓存 60 秒 文件占用解除后会重试
+        // Cache failures for 60s; retry once the file is released.
         if (cached != null && (cached.image != null || System.currentTimeMillis() - cached.time < 60_000)) {
             return cached.image;
         }
@@ -133,7 +133,7 @@ final class PackIcons {
 
     private static Image fromZip(Path file) throws Exception {
         try (ZipFile zip = new ZipFile(file.toFile())) {
-            // 先按标准文件名直接查 大资源包不用全表扫描
+            // Check standard filenames first so big packs need no full scan.
             for (String name : NAMES) {
                 ZipEntry entry = zip.getEntry(name);
                 if (entry == null) continue;
@@ -158,9 +158,9 @@ final class PackIcons {
                 Image image = decode(zip, entry);
                 if (image != null) return image;
             }
-            // 截图目录与 shaders 根的预览图
+            // Preview images in the screenshot dir and shaders root.
             TreeMap<String, ZipEntry> sorted = new TreeMap<>(images);
-            // 单层目录包裹的 pack.png
+            // pack.png inside a single wrapper dir.
             for (Map.Entry<String, ZipEntry> item : sorted.entrySet()) {
                 String name = item.getKey();
                 if (!name.endsWith("/pack.png")) continue;

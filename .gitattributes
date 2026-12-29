@@ -1,6 +1,6 @@
 * text=auto
 
-# 保持脚本和源码为 LF，避免 Windows 检出后弄坏 linux.sh / shebang
+# Keep scripts and sources on LF; Windows checkout would break linux.sh / shebang.
 *.sh text eol=lf
 *.py text eol=lf
 *.java text eol=lf
@@ -19,7 +19,7 @@
 .gitignore text eol=lf
 .gitattributes text eol=lf
 
-# 二进制文件不参与换行转换
+# Binaries skip newline conversion.
 *.exe binary
 *.jar binary
 *.zip binary
@@ -27,5 +27,5 @@
 *.jpg binary
 *.ico binary
 *.ttf binary
-# 翻译表按列存原文，保留文案尾随空格，不做空白检查
+# Lang table stores columns as-is; keep trailing spaces and skip whitespace checks.
 res/LangTables.txt whitespace=-blank-at-eol

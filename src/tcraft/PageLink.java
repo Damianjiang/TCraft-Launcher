@@ -37,7 +37,7 @@ public class PageLink implements Page {
     private static int rpcPort = -1;
     private static String clientAddress = "";
     private static final int LINK_CODE_VERSION = 3;
-    // 联机线程写 FX 线程读
+    // Network thread writes, FX thread reads.
     private static volatile double linkPing;
     private static volatile int peopleCount = 1;
     private static volatile int myNat = 10;
@@ -688,7 +688,7 @@ public class PageLink implements Page {
         if (head.find()) kv.putIfAbsent("v", head.group(1));
 
         if (kv.isEmpty()) {
-            // 兼容单行竖线格式
+            // Accept the single-line pipe format.
             String[] parts = text.split("\\s*[|｜]\\s*");
             if (parts.length >= 4) {
                 kv.put("n", parts[0]);
@@ -844,7 +844,7 @@ public class PageLink implements Page {
     }
 
     private void runLink() {
-        // 旧 worker 不污染新一轮
+        // An old worker must not pollute the new round.
         final int gen = peerGeneration;
         try {
             EasyTier.ensureInstalled(false, (stage, v) -> setStage(stage));
@@ -862,7 +862,7 @@ public class PageLink implements Page {
             int clientPort = EasyTier.freePort();
             String host = (serverSide ? "Server-" : "Client-") + stableName();
 
-            // 无 TUN 也能组网
+            // Networking works without a TUN adapter.
             StringBuilder a = new StringBuilder("--no-tun --console-log-level info");
             a.append(" --network-name=").append(networkName)
                     .append(" --network-secret=").append(networkSecret)
@@ -884,13 +884,13 @@ public class PageLink implements Page {
 
             setStage("正在启动联机模块…");
             EasyTier.start(a.toString());
-            // 取消/报错都回收 core
+            // Reclaim the core on cancel or error.
             try {
                 waitUntilConnected(port);
                 if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
                 if (!serverSide) waitStable(port);
 
-                // 落 FINISH 前复核中断
+                // Recheck interruption before marking FINISH.
                 if (state != State.LOADING) return;
                 state = State.FINISH;
                 javafx.application.Platform.runLater(() -> {
@@ -911,7 +911,7 @@ public class PageLink implements Page {
                     state = State.LOADING;
                     win.reloadPageIf("link");
                 });
-                // 页内只显示状态 详情进弹窗
+                // The page shows status only; details go in a dialog.
                 Errors.panic("无法建立联机", e);
             }
         } catch (InterruptedException e) {
@@ -959,7 +959,7 @@ public class PageLink implements Page {
 
     private void waitStable(int port) throws InterruptedException {
         setStage("连接优化中……");
-        // 每轮 fork 250ms 间隔
+        // 250ms between forks each round.
         for (int i = 0; i < 20; i++) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
             if (targetPeer != null && !targetPeer.relay && targetPeer.ping < 100) return;
@@ -1009,7 +1009,7 @@ public class PageLink implements Page {
         }
         List<String> ranked = new ArrayList<>(probe);
         if (!probe.isEmpty()) {
-            // 只测前 12 个节点
+            // Test only the first 12 nodes.
             List<String> measure = probe.size() > 12 ? new ArrayList<>(probe.subList(0, 12)) : probe;
             nodeLatency.putAll(EasyTier.measureNodes(measure, 1200));
             ranked.sort((a, b) -> {
@@ -1032,14 +1032,14 @@ public class PageLink implements Page {
         List<String> out = new ArrayList<>();
         nodeLatency.clear();
         Data d = Data.get();
-        // 双方须连同一节点
+        // Both sides must join the same node.
         if (!serverSide && !pendingNode.isBlank()) {
             out.add(pendingNode);
             selectedNode = pendingNode;
         }
         int peer = d.getInt("LinkPeer", 0);
         String custom = d.get("LinkCustomPeer", "");
-        if (custom == null || custom.isBlank()) custom = d.get("LinkRelay", ""); // 兼容旧配置
+        if (custom == null || custom.isBlank()) custom = d.get("LinkRelay", ""); // Support legacy config format
         if (peer == 4 && custom != null && !custom.isBlank()) {
             for (String one : custom.split("[,;\\s]+")) {
                 if (!one.isBlank() && !out.contains(one.trim())) out.add(one.trim());
@@ -1188,7 +1188,7 @@ public class PageLink implements Page {
         boolean apply(String value);
     }
 
-    // 离开页面不持有节点 回来按 state 重建
+    // Leaving the page holds no nodes; rebuild from state on return.
     @Override
     public void onHide() {
         // stop the 1s peer poll while the link page is not visible
@@ -1230,7 +1230,7 @@ public class PageLink implements Page {
     }
 
     private String localAddress() {
-        // getLocalHost 可能 DNS 反查
+        // getLocalHost may trigger a reverse DNS lookup.
         try {
             java.util.Enumeration<java.net.NetworkInterface> nis = java.net.NetworkInterface.getNetworkInterfaces();
             while (nis.hasMoreElements()) {

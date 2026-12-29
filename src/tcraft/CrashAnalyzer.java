@@ -106,6 +106,8 @@ public final class CrashAnalyzer {
         return analyze(lines);
     }
 
+    // Native crash log: full crash-reports file plus the tail of logs/latest.log, verbatim.
+    // No rule analysis or rewriting; the crash dialog shows, copies and exports it as is.
     public static String nativeReport(Path runDir) {
         if (runDir == null) return "";
         StringBuilder sb = new StringBuilder();

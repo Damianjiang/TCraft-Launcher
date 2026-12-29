@@ -854,6 +854,7 @@ public final class Dialogs {
         boolean readonly = account.online;
         VBox card = msgCard(Lang.t(readonly ? "查看皮肤" : "编辑皮肤") + " - " + account.name);
         card.setPrefWidth(580);
+        // No fixed minWidth; showModal's fitModalCard shrinks it to the window.
         card.setMinWidth(0);
         VBox body = new VBox(10);
         body.setPadding(new Insets(15, 7, 0, 7));
@@ -877,6 +878,7 @@ public final class Dialogs {
         previewBack.setMaxSize(216, 240);
         previewBack.setBackground(Ui.fill(Theme.brush7, 5));
         previewBack.setPadding(new Insets(0, 0, 0, 0));
+        // Overlay containers use pickOnBounds(false) so only the 26x26 controls intercept viewer drags.
         StackPane zoomLayer = new StackPane();
         zoomLayer.setPickOnBounds(false);
         zoomLayer.setPadding(new Insets(6));
@@ -938,6 +940,7 @@ public final class Dialogs {
                     selectSource(win, t, type, items, srcTitle, srcInfo, skinRes, ticket, viewer, account, readonly));
             list.getChildren().add(items[i]);
         }
+        // Fixed preview on the left, scrollable source list on the right, matching the mobile layout.
         ScrollPane srcScroll = Ui.scroll(list);
         srcScroll.setPrefViewportHeight(252);
         srcScroll.setMinHeight(0);
@@ -954,6 +957,7 @@ public final class Dialogs {
         side.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(right, Priority.ALWAYS);
         side.getChildren().addAll(previewBack, right);
+        // Switch to vertical layout on narrow windows (sideBySide threshold on mobile is 380dp).
         VBox stacked = new VBox(12);
         stacked.setMinWidth(0);
         stacked.setMaxWidth(Double.MAX_VALUE);
@@ -969,10 +973,13 @@ public final class Dialogs {
         hint.setWrapText(true);
         hint.setMinWidth(0);
         hint.setMaxWidth(Double.MAX_VALUE);
+        // Tip and buttons share a FlowPane; buttons wrap to the next line on narrow windows
+        // instead of being pushed out of the card by an HBox.
         FlowPane bottom = new FlowPane(12, 8);
         bottom.setAlignment(Pos.CENTER_RIGHT);
         bottom.setMinWidth(0);
         bottom.setMaxWidth(Double.MAX_VALUE);
+        // Tip width tracks 55% of available width (140..360) so it can wrap on narrow windows.
         hint.prefWidthProperty().bind(Bindings.createDoubleBinding(
                 () -> Math.max(140, Math.min(360, bottom.getWidth() * 0.55)), bottom.widthProperty()));
         bottom.getChildren().add(hint);
@@ -1009,11 +1016,14 @@ public final class Dialogs {
         for (int i = 0; i < items.length; i++) items[i].setSelected(i == type[0]);
 
         win.showModal(card);
-        final int[] layout = {-1}; // -1 unset, 0 stacked, 1 side by side
+        // Right scroll area tracks window height; narrow windows switch to vertical layout
+        // so bottom tips and buttons stay inside the dialog.
+        final int[] layout = {-1}; // -1 unlaid, 0 vertical, 1 side by side
         win.keepModalFitted(card, () -> {
             double[] vp = win.modalViewport();
             int want = vp[0] >= 560 ? 1 : 0;
             srcScroll.setPrefViewportHeight(Math.max(160, Math.min(want == 1 ? 320 : 200, vp[1] - 230)));
+            // Content is filled after showModal and its height follows the window; each refit uses the final height.
             win.refitModalScroll();
             if (want == layout[0]) return;
             layout[0] = want;
@@ -1033,6 +1043,7 @@ public final class Dialogs {
         });
     }
 
+    // Text-input sources use a separate dialog instead of putting the field in the main card.
     private static void skinFetchDialog(MainWindow win, int t, String[] srcTitle, String[] srcInfo,
                                         int[] ticket, String[] skinRes, Skin3D viewer,
                                         Data.Account account) {
@@ -1175,10 +1186,8 @@ public final class Dialogs {
             list.getChildren().add(Ui.label(Lang.t("这个平台下还没有已添加的账户。"), 13, Theme.text));
         }
 
-        javafx.scene.control.ScrollPane scroll = new javafx.scene.control.ScrollPane(list);
-        scroll.setFitToWidth(true);
+        ScrollPane scroll = Ui.scroll(list);
         scroll.setPrefViewportHeight(Math.min(300, Math.max(60, count * 46 + groups.size() * 20)));
-        scroll.setStyle("-fx-background: transparent; -fx-background-color: transparent;");
 
         StackPane open = Ui.button("打开平台", Ui.BTN_THEME, () -> openPlatform(win, source.server));
         StackPane add = Ui.button("添加账户", Ui.BTN_NORMAL, () -> {
@@ -1295,6 +1304,7 @@ public final class Dialogs {
                     Errors.error("导入本地皮肤失败", ex);
                 }
             }
+            // Text-input sources use a separate dialog; the main card holds preview and source list.
             case 3, 5, 6 -> {
                 if (readonly) return;
                 skinFetchDialog(win, t, srcTitle, srcInfo, ticket, skinRes, viewer, account);

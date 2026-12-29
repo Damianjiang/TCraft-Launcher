@@ -6,7 +6,7 @@ import javafx.scene.layout.VBox;
 import javafx.scene.text.Text;
 import javafx.scene.text.TextFlow;
 
-// Markdown 标题 列表 粗体 行内代码
+// Markdown headings, lists, bold and inline code.
 public final class Md {
 
     private static final java.util.regex.Pattern TAG = java.util.regex.Pattern.compile(
@@ -46,7 +46,7 @@ public final class Md {
         return box;
     }
 
-    // 更新日志常带 HTML 先转换成 Markdown 再渲染
+    // Changelogs often contain HTML; convert to Markdown before rendering.
     private static String plainText(String markdown) {
         if (markdown == null) return null;
         String text = markdown.replace("\r\n", "\n");

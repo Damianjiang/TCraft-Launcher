@@ -8,6 +8,8 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.function.DoubleConsumer;
 
+// Renderer agent download and offline checks for Windows software, D3D12 and Zink backends.
+// Installed jars are checked by size and ZIP header; downloads are SHA1-checked before atomic move.
 public final class Mesa {
 
     private static final String MIRROR = "https://mirrors.cloud.tencent.com/nexus/repository/maven-public/";
@@ -29,16 +31,20 @@ public final class Mesa {
     private Mesa() {
     }
 
+    // Picks the component required by the current OS version.
     private static Component component() {
         return RendererSettings.legacyWindows()
                 ? new Component(LLVMPIPE_PATH, LLVMPIPE_FILE, LLVMPIPE_SHA1, LLVMPIPE_SIZE)
                 : new Component(MESA_PATH, MESA_FILE, MESA_SHA1, MESA_SIZE);
     }
 
+    // Pure path join, no IO.
     public static Path path() {
         return Resources.home().resolve("dependencies").resolve("mesa").resolve(component().file());
     }
 
+    // Offline readiness check for the launch path and settings page.
+    // Size + 4-byte ZIP magic catches a same-size corrupt or replaced file without reading the whole jar.
     public static boolean ready(int renderer) {
         if (RendererSettings.valid(renderer) == RendererSettings.DEFAULT) return false;
         return validJar(path(), component().size());
@@ -51,6 +57,7 @@ public final class Mesa {
             try (InputStream in = Files.newInputStream(jar)) {
                 byte[] magic = new byte[4];
                 if (in.read(magic) != 4) return false;
+                // Local header PK\x03\x04; empty archive PK\x05\x06; spanned PK\x07\x08.
                 return magic[0] == 'P' && magic[1] == 'K'
                         && ((magic[2] == 3 && magic[3] == 4)
                             || (magic[2] == 5 && magic[3] == 6)
@@ -65,7 +72,9 @@ public final class Mesa {
         return ensure(renderer, null);
     }
 
+    // Progress may be null; the launch flow wires it to the progress bar.
     public static synchronized Path ensure(int renderer, DoubleConsumer progress) throws Exception {
+        // Only prepare a component for renderers that will actually attach the agent.
         if (!RendererSettings.applies(renderer)) {
             throw new IOException(Lang.t("渲染器组件下载校验失败，请重试"));
         }

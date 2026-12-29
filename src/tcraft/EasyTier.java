@@ -105,7 +105,7 @@ public final class EasyTier {
     }
 
     private static boolean is64Bit() {
-        // os.arch 必带 64 sun.arch.data.model 不可靠
+        // os.arch must contain 64; sun.arch.data.model is unreliable.
         String a = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT);
         return a.contains("64");
     }
@@ -135,7 +135,7 @@ public final class EasyTier {
     }
 
     public static String[] mirrorHosts() {
-        // 标签仅展示 下载用原始值
+        // Labels are display only; downloads use the raw value.
         String[] out = new String[PREFIXES.length];
         for (int i = 0; i < PREFIXES.length; i++) {
             String host = Lang.t("节点 ") + (i + 1);
@@ -199,7 +199,7 @@ public final class EasyTier {
             }));
         }
         pool.shutdown();
-        // 等待上限含任务与排队余量
+        // Wait cap includes task and queue slack.
         long perTaskMs = 7000;
         int rounds = (PREFIXES.length + threads - 1) / threads;
         long getTimeoutMs = perTaskMs * (rounds + 1);
@@ -297,7 +297,7 @@ public final class EasyTier {
     }
 
     private static void download(String url, Path target, Progress p) throws Exception {
-        // core/dll 会被执行 无校验值不下载
+        // core/dll gets executed; skip downloads without a checksum.
         String expected = SHA256.getOrDefault(osTag() + "-" + arch(), "");
         if (expected.isEmpty()) {
             throw new Exception(Lang.tf("当前平台（%s-%s）没有内置的联机模块校验值，出于安全考虑已取消下载",
@@ -313,7 +313,7 @@ public final class EasyTier {
         int code = c.getResponseCode();
         if (code != 200) throw new Exception("HTTP " + code);
         long total = c.getContentLengthLong();
-        // 联机核心固定 SHA-256 先限体积 防坏镜像写满磁盘
+        // The network core has a fixed SHA-256; cap size first so a bad mirror cannot fill the disk.
         long maxBytes = 256L * 1024 * 1024;
         if (total > maxBytes) throw new Exception(Lang.t("联机模块体积异常"));
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -431,7 +431,7 @@ public final class EasyTier {
             scheme = raw.substring(0, sep).toLowerCase(Locale.ROOT);
             rest = raw.substring(sep + 3);
         }
-        // HTTP 节点直接测首响应
+        // HTTP nodes are measured on the first response.
         if (scheme.equals("http") || scheme.equals("https")) {
             HttpURLConnection c = null;
             try {
@@ -527,7 +527,7 @@ public final class EasyTier {
         stop();
         Path exe = corePath();
         if (!Files.isRegularFile(exe)) throw new Exception(Lang.t("联机模块未安装"));
-        // 拷贝可能丢执行位
+        // Copying may drop the executable bit.
         if (!isWindows()) markExecutable();
         List<String> cmd = new ArrayList<>();
         cmd.add(exe.toString());
@@ -699,7 +699,7 @@ public final class EasyTier {
 
     private static String runCommand(String... cmd) throws Exception {
         Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-        // 进程不关 stdout 时 transferTo 永远阻塞 先等退出
+        // transferTo blocks forever if a process keeps stdout open; wait for exit first.
         if (!p.waitFor(3, TimeUnit.SECONDS)) {
             p.destroyForcibly();
             // Wait for the pipe to close, otherwise transferTo can block forever

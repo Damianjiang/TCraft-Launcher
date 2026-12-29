@@ -5,7 +5,7 @@ import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.layout.VBox;
 
-// 页面容器 root 已带内边距和滚动
+// Page container; root already has padding and scrolling.
 public final class PageView {
 
     private final VBox root;

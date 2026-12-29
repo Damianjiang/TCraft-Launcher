@@ -76,6 +76,7 @@ public class PageOther implements Page {
             panel.getChildren().add(item);
         }
         panel.getChildren().add(nav("Minecraft 新闻", "newspaper", "news"));
+        // Task management is a section of the More page, not a subpage.
         panel.getChildren().add(nav("任务管理", "layout-list", "tasks"));
         if (!data.getBool("UiHiddenPageSetup", false)) {
             Ui.ListItem setup = new Ui.ListItem(Theme.icon("settings", 17, Theme.text), "设置", null, 34);
@@ -299,7 +300,7 @@ public class PageOther implements Page {
         return l;
     }
 
-    // 30 分钟缓存 切页不重拉
+    // 30-minute cache; switching pages does not refetch.
     private VBox newsPage;
     private final java.util.List<Node> newsNodes = new java.util.ArrayList<>();
     private boolean newsLoading;
@@ -326,11 +327,11 @@ public class PageOther implements Page {
         page.getChildren().addAll(skeletons);
         Thread thread = new Thread(() -> {
             try {
-                // news.json 解析留后台
+                // Parse news.json off the UI thread.
                 String body = Http.get("https://launchercontent.mojang.com/v2/news.json");
                 java.util.List<Object> entries = Json.arr(Json.obj(Json.parse(body)), "entries");
                 javafx.application.Platform.runLater(() -> {
-                    // 重进后丢弃旧请求
+                    // Drop stale requests on re-entry.
                     if (gen != newsGen) return;
                     newsCache = entries;
                     newsCacheAt = System.currentTimeMillis();
@@ -366,7 +367,7 @@ public class PageOther implements Page {
             String text = Json.str(n, "text", Json.str(n, "shortText", ""));
             String link = Json.str(n, "readMoreLink", "");
             Ui.Card card = Ui.card(title);
-            // 配图相对路径 异步拼域名
+            // Image paths are relative; prepend the domain asynchronously.
             String imgPath = Json.str(Json.obj(n, "newsPageImage"), "url", "");
             if (imgPath.isEmpty()) imgPath = Json.str(Json.obj(n, "playPageImage"), "url", "");
             if (!imgPath.isEmpty()) {
@@ -427,7 +428,7 @@ public class PageOther implements Page {
             pulseNodes.add(card);
             out.add(card);
         }
-        // 骨架呼吸闪烁 离场自停
+        // Skeleton breathing animation stops when leaving.
         javafx.animation.Timeline pulse = new javafx.animation.Timeline(
                 new javafx.animation.KeyFrame(javafx.util.Duration.ZERO,
                         new javafx.animation.KeyValue(skeletonOpacity, 1.0)),
@@ -626,7 +627,7 @@ public class PageOther implements Page {
         return btn;
     }
 
-    // Deep memory clean: page out working sets, clear the file cache and standby list
+    // Memory clean: pure Java heap GC on macOS/Linux, system cache cleanup on Windows
     private void freeMemory() {
         if (Shell.windows() && !Memory.isAdmin()) {
             Dialogs.confirm(win, "清理内存",

@@ -8,7 +8,7 @@ public final class Lang {
 
     public static volatile int mode = 0;
     public static volatile int setting = 0;
-    // 整体换表 读不到半张
+    // Swap the whole table; a partial read is rejected.
     private static volatile Map<String, String[]> TABLE = Map.of();
 
     static {
@@ -23,7 +23,7 @@ public final class Lang {
         try {
             String text = loadTableText();
             if (!text.isEmpty()) {
-                // 记事本 UTF-8 可能带 BOM
+                // Notepad UTF-8 files may carry a BOM.
                 if (text.charAt(0) == '\uFEFF') text = text.substring(1);
                 for (String line : text.split("\\R")) {
                     if (line.isEmpty()) continue;
@@ -41,13 +41,21 @@ public final class Lang {
         TABLE = fresh;
     }
 
-    // JavaFX 前读表 不能经 Theme 会 NoClassDefFoundError
+    // Read the table before JavaFX; going through Theme would throw NoClassDefFoundError.
     private static String loadTableText() {
+        // ClassLoader resource lookup uses the jar index; do not enumerate all exe/jar entries.
+        try (var in = Lang.class.getResourceAsStream("/res/LangTables.txt")) {
+            if (in != null) {
+                return new String(Io.read(in, 2L * 1024 * 1024),
+                        java.nio.charset.StandardCharsets.UTF_8);
+            }
+        } catch (Throwable ignored) {
+        }
+        // Fallback for single-file launches that do not expose jar resources.
         try {
             Path code = java.nio.file.Paths.get(
                     Lang.class.getProtectionDomain().getCodeSource().getLocation().toURI());
             if (java.nio.file.Files.isRegularFile(code)) {
-                // 单文件版从 jar 读 res
                 try (java.util.jar.JarFile jf = new java.util.jar.JarFile(code.toFile())) {
                     var entries = jf.entries();
                     while (entries.hasMoreElements()) {
@@ -60,8 +68,14 @@ public final class Lang {
                         }
                     }
                 }
-            } else {
-                // 开发态从 classes 向上找 res/
+            }
+        } catch (Throwable ignored) {
+        }
+        // Dev mode fallback when classes are not packaged in a jar.
+        try {
+            Path code = java.nio.file.Paths.get(
+                    Lang.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            if (!java.nio.file.Files.isRegularFile(code)) {
                 Path cur = code.getParent();
                 for (int i = 0; i < 5 && cur != null; i++) {
                     Path f = cur.resolve("res").resolve("LangTables.txt");
@@ -73,13 +87,6 @@ public final class Lang {
                     }
                     cur = cur.getParent();
                 }
-            }
-        } catch (Throwable ignored) {
-        }
-        // 兜底走 classpath
-        try (var in = Lang.class.getResourceAsStream("/res/LangTables.txt")) {
-            if (in != null) {
-                return new String(Io.read(in, 2L * 1024 * 1024), java.nio.charset.StandardCharsets.UTF_8);
             }
         } catch (Throwable ignored) {
         }

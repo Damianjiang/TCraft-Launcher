@@ -21,6 +21,11 @@ public interface Page {
         return null;
     }
 
+    // Non-null when a main page hosts a focused sub-view; null means the normal layout.
+    default String subViewTitle() {
+        return null;
+    }
+
     default void onHide() {
     }
 }

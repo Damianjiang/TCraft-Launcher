@@ -5,7 +5,7 @@ import javafx.scene.Node;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-// 启动器桥接接口 插件不应直接调用
+// Launcher bridge; plugins should not call it directly.
 public interface PluginHost {
 
     PluginInfo info();

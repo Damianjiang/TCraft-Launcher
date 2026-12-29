@@ -47,17 +47,17 @@ ctx.commands().register("demo.sum", "求和", c -> {
 ## 弹窗
 
 ```java
-// 消息
+// Message
 ctx.dialogs().message("标题", "内容");
-// 错误样式
+// Error style
 ctx.dialogs().error("出错了", "文件不存在。");
-// 确认
+// Confirm
 ctx.dialogs().confirm("继续", "确定要删除吗？", () -> {
-    // 用户点确定后执行
+    // Runs after the user confirms
 });
-// 危险确认 红色
+// Danger confirm, red
 ctx.dialogs().confirmDanger("删除实例", "此操作不可撤销。", this::deleteInstance);
-// 输入
+// Input
 String name = ctx.dialogs().input("重命名", "新的名称", "默认值");
 if (name != null) { /* 用户点了确定 */ }
 ```
@@ -158,7 +158,7 @@ ctx.scheduler().async(() -> {
 
 ```java
 ctx.scheduler().repeat(java.time.Duration.ofSeconds(30), () -> {
-    // 轮询接口、检查文件
+    // Poll an endpoint, check a file
 });
 ```
 
@@ -178,7 +178,7 @@ public void onInstall(PluginContext ctx) {
 
 @Override
 public void onUninstall(PluginContext ctx) {
-    // 清理插件在外部创建的文件 插件数据目录会保留
+    // Clean files the plugin created outside; its data dir stays
 }
 ```
 

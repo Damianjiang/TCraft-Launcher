@@ -196,7 +196,7 @@ public final class PluginsPage {
     private static void refresh(MainWindow win, VBox rows) {
         rows.getChildren().clear();
         showLoading(rows);
-        // 先让镐子动画出一帧再扫描
+        // Let the pickaxe animation show one frame before scanning.
         PauseTransition delay = new PauseTransition(Duration.millis(80));
         delay.setOnFinished(e -> {
             Plugins.get().loadAll();

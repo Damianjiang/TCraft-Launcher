@@ -57,6 +57,7 @@ public final class Errors {
         final Behavior behavior;
         final boolean warn;
         final boolean feedbackCard;
+        // Native crash log dialog: selectable full text, copy button, export includes the raw log.
         final boolean nativeCard;
 
         Report(String title, String headline, String detail, Behavior behavior,
@@ -98,6 +99,7 @@ public final class Errors {
         error(brief, ex, Behavior.ALERT);
     }
 
+    // Launch failure or abnormal exit: full native log, red hint, copy, export and feedback.
     public static void crash(String headline, String nativeLog) {
         enqueue(new Report(Lang.t("游戏启动失败"), headline,
                 nativeLog == null ? "" : nativeLog, Behavior.ALERT_CRASH, true, false, true));
@@ -119,7 +121,7 @@ public final class Errors {
     }
 
     public static void uncaught(Thread thread, Throwable ex, boolean fxThread) {
-        // brief 含线程名
+        // brief includes the thread name.
         String brief = Lang.t(fxThread ? "界面线程未捕获异常" : "后台线程未捕获异常")
                 + (thread == null ? "" : " @" + thread.getName());
         if (!fxThread) {
@@ -132,7 +134,7 @@ public final class Errors {
     public static void onModalDismissed() {
         if (internalClose) return;
         if (!showing) {
-            // 模态关闭后补 drain
+            // Drain the queue after a modal closes.
             scheduleDrain();
             return;
         }
@@ -149,7 +151,7 @@ public final class Errors {
             lastKey = key;
             lastShownAt = now;
             QUEUE.addLast(r);
-            // 队列有上限
+            // The queue is bounded.
             while (QUEUE.size() > 20) QUEUE.pollFirst();
         }
         onFx(Errors::drain);
@@ -166,7 +168,7 @@ public final class Errors {
             if (r != null) fallback(r);
             return;
         }
-        // 不可关闭模态占用时留队列
+        // Keep the queue when a non-dismissable modal is up.
         if (w.hasOpenModal()) return;
         Report r;
         synchronized (QUEUE) {
@@ -220,13 +222,12 @@ public final class Errors {
         VBox card = new VBox(0);
         card.setPadding(new Insets(22, 22, 18, 22));
         card.setPrefWidth(520);
-        card.setMinWidth(400);
         card.setBackground(Ui.fill(Theme.dialogBg, 7));
         card.setEffect(Theme.shadow(20, 4, 0.8, Theme.text));
 
         Color accent = r.warn ? Theme.red : Theme.accentDark;
         Label title = Ui.semi(r.title, 23, accent);
-        title.setPadding(new Insets(0, 70, 9, 7));
+        title.setPadding(new Insets(0, 40, 9, 7));
         Region line = Ui.line(accent, 2);
         line.setMaxWidth(Double.MAX_VALUE);
         card.getChildren().addAll(title, line);
@@ -234,11 +235,12 @@ public final class Errors {
         if (!r.feedbackCard) {
             Label head = Ui.label(r.headline, 15, Theme.text);
             head.setWrapText(true);
-            head.setMaxWidth(470);
+            head.setMaxWidth(Double.MAX_VALUE);
             VBox.setMargin(head, new Insets(14, 7, 8, 7));
             card.getChildren().add(head);
 
             if (r.nativeCard) {
+                // Labels are not selectable; a read-only TextArea allows full copy and scrolling.
                 javafx.scene.control.TextArea area = new javafx.scene.control.TextArea(r.detail);
                 area.setEditable(false);
                 area.setWrapText(true);
@@ -251,7 +253,7 @@ public final class Errors {
                 Label detail = Ui.label(r.detail, 11, Theme.gray2);
                 detail.setWrapText(true);
                 detail.setFont(Font.font("Monospaced", 11));
-                detail.setMaxWidth(468);
+                detail.setMaxWidth(Double.MAX_VALUE);
                 ScrollPane scroll = Ui.scroll(detail);
                 scroll.setFitToWidth(true);
                 scroll.setPrefViewportHeight(170);
@@ -262,7 +264,7 @@ public final class Errors {
         } else {
             Label body = Ui.label(r.headline, 15, Theme.text);
             body.setWrapText(true);
-            body.setMaxWidth(470);
+            body.setMaxWidth(Double.MAX_VALUE);
             VBox.setMargin(body, new Insets(15, 7, 16, 7));
             card.getChildren().add(body);
         }
@@ -271,7 +273,7 @@ public final class Errors {
             Label ask = Ui.label("是否反馈此问题？如果不反馈，这个问题可能永远无法得到解决！",
                     13, Theme.gray2);
             ask.setWrapText(true);
-            ask.setMaxWidth(470);
+            ask.setMaxWidth(Double.MAX_VALUE);
             VBox.setMargin(ask, new Insets(0, 7, 8, 7));
             card.getChildren().add(ask);
         }
@@ -281,10 +283,11 @@ public final class Errors {
                         : "勿发截图，导出日志后发到 TCL 群（1131373915）。",
                 12, Theme.red);
         copyWarn.setWrapText(true);
-        copyWarn.setMaxWidth(470);
+        copyWarn.setMaxWidth(Double.MAX_VALUE);
         VBox.setMargin(copyWarn, new Insets(0, 7, 12, 7));
         card.getChildren().add(copyWarn);
 
+        // Up to four buttons; FlowPane wraps on narrow windows so none is pushed out of the card.
         FlowPane actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         if (r.nativeCard) {
@@ -301,6 +304,7 @@ public final class Errors {
                     Ui.button(r.behavior == Behavior.ALERT_CRASH
                                     ? (r.nativeCard ? "返回启动器" : "退出启动器") : "取消",
                             Ui.BTN_NORMAL, () -> finish(() -> {
+                                // Game crash returns to the launcher; only launcher crash exits.
                                 if (r.behavior == Behavior.ALERT_CRASH && !r.nativeCard) Platform.exit();
                             })));
         } else {
@@ -312,6 +316,8 @@ public final class Errors {
         return card;
     }
 
+    // Copy matches export exactly, so a full native log is sent instead of a screenshot.
+    // Assembling the report may read a multi-MB log; do it off the FX thread, clipboard work on FX.
     private static void copyLog(Report r) {
         Thread worker = new Thread(() -> {
             try {
@@ -367,7 +373,7 @@ public final class Errors {
             String stamp = LocalDateTime.now()
                     .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS"));
             file = dir.resolve("TCraft-错误报告-" + stamp + ".log");
-            // UTF-8 BOM 记事本/QQ 不乱码
+            // UTF-8 BOM keeps Notepad/QQ from garbling text.
             Files.writeString(file, "\uFEFF" + exportText(r), StandardCharsets.UTF_8);
         } catch (Throwable t) {
             logOnly("导出错误报告失败", t);
@@ -391,6 +397,7 @@ public final class Errors {
         sb.append("时间：").append(LocalDateTime.now().withNano(0)).append('\n');
         sb.append("\n===== 报错 =====\n").append(title).append('\n').append(headline).append('\n');
         if (nativeCard) {
+            // Write the native log verbatim, keeping only the standard secret redaction.
             sb.append("\n===== 游戏原生崩溃日志（完整，未改写）=====\n")
                     .append(detail == null ? "" : detail).append('\n');
         } else if (detail != null && !detail.isEmpty()) {
@@ -412,7 +419,7 @@ public final class Errors {
         }
         if (!errors.isEmpty() || !runtime.isEmpty()) return;
         try {
-            // 日志文件不可用时退回内存
+            // Fall back to memory when the log file is unavailable.
             List<String> logs = new ArrayList<>();
             for (String line : Data.get().log) logs.add(line);
             int from = Math.max(0, logs.size() - 200);
@@ -633,7 +640,7 @@ public final class Errors {
         String entry = sanitize("[" + LocalDateTime.now().withNano(0) + "] " + title + " — " + headline
                 + " @ " + Thread.currentThread().getName());
         try {
-            // 写 errors.log 与 launcher.log
+            // Write errors.log and launcher.log.
             Data.get().log.add(entry);
             if (Data.get().getBool("SystemDebugMode", false)) System.out.println("[TCL] " + entry);
         } catch (Throwable ignored) {
@@ -646,7 +653,7 @@ public final class Errors {
             if (Platform.isFxApplicationThread()) r.run();
             else Platform.runLater(r);
         } catch (Throwable t) {
-            // FX 未初始化或已关闭时直接跑
+            // Run directly when FX is not initialized or already shut down.
             try {
                 r.run();
             } catch (Throwable ignored) {

@@ -85,6 +85,7 @@ public final class CurseForge {
         SEARCH_CACHE.clear();
     }
 
+    // Reset one project's file list without touching other caches.
     public static void clearFilesCache(long id) {
         FILES_CACHE.remove(id);
     }
@@ -139,6 +140,9 @@ public final class CurseForge {
         return p;
     }
 
+    // API caps pageSize at 50 and index+pageSize at 10000; a huge page is rejected or amplified by mirrors.
+    // 1000 items already exceeds real projects; a Json graph plus a ResourceVersion copy cannot fit
+    // tens of thousands of objects in the launcher's -Xmx96m heap.
     private static final int FILES_PAGE_SIZE = 50;
     private static final int FILES_MAX_ITEMS = 1000;
     private static final int FILES_MAX_PAGES = FILES_MAX_ITEMS / FILES_PAGE_SIZE;
@@ -159,6 +163,7 @@ public final class CurseForge {
                         + "/files?index=" + index + "&pageSize=" + FILES_PAGE_SIZE, key)));
             } catch (IOException e) {
                 last = e;
+                // Keep partial results when a page fails instead of emptying the list.
                 break;
             }
             List<Object> data = Json.arr(root.get("data"));
@@ -167,14 +172,18 @@ public final class CurseForge {
             for (Object o : data) {
                 java.util.Map<String, Object> m = Json.obj(o);
                 long fid = (long) Json.num(m, "id", -1);
+                // Dedupe abnormal entries without ids; repeated mirror pages could fill MAX_PAGES.
                 String k = fid > 0 ? "id:" + fid
                         : "raw:" + Json.str(m, "fileName", "") + "|" + Json.str(m, "displayName", "") + "|" + o;
                 if (!seen.add(k)) continue;
                 all.add(o);
                 fresh++;
             }
-            if (fresh == 0) break; // mirror repeated the same page
+            if (fresh == 0) break; // Mirror keeps returning the same page; stop.
+            // Accept the page before checking pagination; mirrors may ignore index and return everything,
+            // so a mismatched pagination.index must not discard the data.
             if ((int) Json.num(paging, "index", index) != index) break;
+            // Under 50 means last page; over 50 means the source ignored pageSize and returned everything.
             if (data.size() != FILES_PAGE_SIZE) break;
             int total = (int) Json.num(paging, "totalCount", -1);
             if (total >= 0 && all.size() >= total) break;
@@ -261,13 +270,13 @@ public final class CurseForge {
     private static String get(String url, String key) throws IOException {
         IOException last = null;
         boolean keyed = key != null && !key.isEmpty();
-        // 官方接口有 Key 时 4 秒足够；公共镜像冷请求曾要 20 秒，重试两次并给每次 12 秒。
+        // 4s is enough for the official API with a key; cold mirror requests took 20s, so retry twice at 12s each.
         int attempts = 2;
         int mirrorTimeout = 12;
         for (int attempt = 0; attempt < attempts; attempt++) {
             java.util.List<String> candidates = Mirrors.apiCandidates(url);
             if (keyed) {
-                // 有 Key 时官方接口优先，镜像只作兜底；不能先等 20 秒镜像。
+                // With a key the official API comes first and mirrors are only a fallback.
                 candidates.remove(url);
                 candidates.add(0, url);
             }
@@ -293,7 +302,7 @@ public final class CurseForge {
         throw new IOException("资源接口请求失败");
     }
 
-    // API Key 只发给 CurseForge 官方域 镜像不接触个人凭据
+    // Send the API key to official CurseForge domains only; mirrors never see credentials.
     private static Map<String, String> headers(String url, String key) {
         Map<String, String> out = new java.util.LinkedHashMap<>();
         out.put("Accept", "application/json");

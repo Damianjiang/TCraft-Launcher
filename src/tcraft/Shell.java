@@ -9,7 +9,7 @@ public final class Shell {
     private Shell() {
     }
 
-    // 按空白切分 保留引号内空格
+    // Split on whitespace, keeping spaces inside quotes.
     public static List<String> splitArgs(String text) {
         List<String> out = new ArrayList<>();
         if (text == null || text.isEmpty()) return out;
@@ -66,7 +66,7 @@ public final class Shell {
     public static java.nio.file.Path desktopDir() {
         String home = System.getProperty("user.home", "");
         if (windows()) {
-            // OneDrive / 企业策略可能重定向桌面
+            // OneDrive or enterprise policy may redirect the desktop.
             for (String env : new String[]{"OneDrive", "OneDriveCommercial"}) {
                 String value = System.getenv(env);
                 if (value == null || value.isBlank()) continue;
@@ -114,12 +114,12 @@ public final class Shell {
                     default -> null;
                 };
                 if (cls == null) return;
-                // wmic 已移除 改用 PS
+                // wmic is gone; use PowerShell.
                 runHidden(30, "powershell", "-NoProfile", "-NonInteractive", "-Command",
                         "(Get-Process -Id " + pid + " -ErrorAction Stop).PriorityClass='" + cls + "'");
                 return;
             }
-            // renice 数值越小优先级越高
+            // Lower renice values mean higher priority.
             int nice = switch (level) {
                 case 0 -> -5;
                 case 2 -> 10;
@@ -136,7 +136,7 @@ public final class Shell {
     private static final java.util.Set<String> GPU_APPLIED = java.util.Collections.newSetFromMap(
             new java.util.concurrent.ConcurrentHashMap<>());
 
-    // 让指定 java 优先使用独显 仅 Windows 每个路径写一次
+    // Make a given java prefer the discrete GPU; Windows only, once per path.
     public static void setHighPerformanceGpu(String javaPath) {
         if (!windows() || javaPath == null || javaPath.isBlank()) return;
         String path;
@@ -186,7 +186,7 @@ public final class Shell {
         runHidden(10, cmd);
     }
 
-    // Linux/macOS 的 open 不能只看进程起来了 等退出码才算成功
+    // On Linux/macOS, open needs the exit code, not just a started process.
     private static boolean openExternally(String... cmd) {
         try {
             Process p = new ProcessBuilder(cmd)
@@ -194,7 +194,7 @@ public final class Shell {
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                     .start();
             if (fxThread()) {
-                // 浏览器/文件管理器可能一直挂着 FX 线程不能等
+                // A browser or file manager may stay open; the FX thread must not wait.
                 if (p.waitFor(200, java.util.concurrent.TimeUnit.MILLISECONDS)) {
                     return p.exitValue() == 0;
                 }
@@ -208,7 +208,7 @@ public final class Shell {
                 return true;
             }
             if (!p.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) {
-                // 有的 open 会挂到浏览器退出 拉起就算成功 不卡调用线程
+                // Some open calls hang until the browser exits; launching is success, do not block the caller.
                 return true;
             }
             return p.exitValue() == 0;
@@ -225,7 +225,7 @@ public final class Shell {
         }
     }
 
-    // 只放行网页协议 防 file:/javascript:/自定义 handler 进系统打开
+    // Allow web schemes only; keep file:/javascript:/custom handlers out of the system opener.
     private static boolean webUrl(String url) {
         try {
             java.net.URI uri = java.net.URI.create(url.trim());
@@ -295,7 +295,7 @@ public final class Shell {
             }
         }
         if (!os.contains("windows")) {
-            // gio 失败即失败 不可回退成永久删除
+            // A gio failure is final; never fall back to permanent delete.
             try {
                 Process p = new ProcessBuilder("gio", "trash", path)
                         .redirectErrorStream(true)

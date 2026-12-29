@@ -1,6 +1,6 @@
 name: Deploy website
 
-# 推送到 main 时构建插件文档并发布 website/ 到 GitHub Pages
+# Build plugin docs and publish website/ to GitHub Pages on main push.
 on:
   push:
     branches: [main]
@@ -34,7 +34,7 @@ jobs:
           cache: npm
           cache-dependency-path: plugin-docs/package-lock.json
 
-      # wiki 是构建产物，不提交到仓库；每次部署前从 plugin-docs 重新生成。
+      # wiki/ is generated, not committed; rebuild from plugin-docs on each deploy.
       - name: Build plugin docs
         working-directory: plugin-docs
         run: |

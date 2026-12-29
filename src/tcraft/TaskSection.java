@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
+// Task management is a section of the More page, not a subpage.
+// Mirrors the mobile layout: totals, active queue with cancel actions, and history with paging.
 final class TaskSection {
 
     private static final int PAGE_SIZE = 10;
@@ -91,7 +93,9 @@ final class TaskSection {
         page.getChildren().add(history);
 
         refresh();
-        Timeline timer = new Timeline(new KeyFrame(Duration.millis(320), e -> refresh()));
+        Timeline timer = new Timeline(new KeyFrame(Duration.millis(320), e -> {
+            if (Ui.isDisplayed(page)) refresh();
+        }));
         timer.setCycleCount(Timeline.INDEFINITE);
         page.sceneProperty().addListener((o, oldScene, newScene) -> {
             if (newScene == null) timer.stop();
@@ -185,6 +189,7 @@ final class TaskSection {
             if (t.state == Tasks.State.RUNNING) queueRows.getChildren().add(progressRow(t));
             if (i != active.size() - 1) queueRows.getChildren().add(divider());
         }
+        // Show this button only while tasks are active.
         StackPane cancelAll = Ui.button(Tasks.INSTANCE.hasActive() ? "取消全部任务" : "清空排队",
                 Ui.BTN_NORMAL, () -> {
                     for (Tasks.Task t : Tasks.INSTANCE.active()) t.cancel();
@@ -284,6 +289,7 @@ final class TaskSection {
         Ui.Check pick = picks.get(t);
         if (pick != null && pick.isSelected() != on) pick.setSelected(on);
         if (selectedLabel != null) selectedLabel.setText(Lang.tf("已选 %d 项", picked.size()));
+        // Do not rebuild the node tree here; the next 320ms refresh handles signature changes.
     }
 
     private void deleteSelected() {

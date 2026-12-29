@@ -4,7 +4,7 @@ import javafx.stage.Stage;
 
 import java.util.function.Function;
 
-// UI 扩展 页面和按钮应在 onLoad 中注册
+// UI extension; register pages and buttons in onLoad.
 public final class Ui {
 
     private final PluginHost host;
@@ -13,7 +13,7 @@ public final class Ui {
         this.host = host;
     }
 
-    // 在更多添加页面
+    // Add a page to More.
     public void page(String id, String title, String icon, Function<PageView, javafx.scene.Node> builder) {
         host.addPage(id, title, icon, builder);
     }
@@ -30,7 +30,7 @@ public final class Ui {
         host.addToolButton(node);
     }
 
-    // 标题栏图标按钮 icon 如 star / puzzle
+    // Title bar icon button, e.g. star / puzzle.
     public void titleButton(String icon, String tooltip, Runnable action) {
         host.addTitleButton(tcraft.Ui.iconButtonWhite(
                 icon == null || icon.isBlank() ? "puzzle" : icon, 28, 16, tooltip, action));
@@ -49,7 +49,7 @@ public final class Ui {
                 icon == null || icon.isBlank() ? "puzzle" : icon, 38, 18, tooltip, action));
     }
 
-    // 重建插件相关界面
+    // Rebuild plugin-related UI.
     public void refresh() {
         tcraft.Plugins.get().refreshUi();
     }
@@ -62,7 +62,7 @@ public final class Ui {
         return host.stage() == null ? null : host.stage().getScene();
     }
 
-    // 打开内置页 参数见文档
+    // Open a built-in page; see docs for args.
     public void openPage(String key) {
         tcraft.Plugins.get().openPage(key);
     }

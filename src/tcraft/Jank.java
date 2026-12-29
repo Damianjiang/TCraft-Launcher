@@ -18,7 +18,7 @@ final class Jank {
     // stop sampling when nothing goes wrong, so the timer does not run forever
     private static final long WATCH_MS = 6000;
 
-    private static volatile boolean degraded;
+    private static volatile long degradedUntil;
     private static volatile boolean enabled = true;
     private static AnimationTimer timer;
     private static boolean installed;
@@ -34,7 +34,7 @@ final class Jank {
     }
 
     static boolean degraded() {
-        return degraded;
+        return enabled && System.currentTimeMillis() < degradedUntil;
     }
 
     // last sampling result, written to the log when tcl.time is set
@@ -49,12 +49,15 @@ final class Jank {
         watch(WATCH_MS);
     }
 
+    // Settings switch applies instantly; off stops sampling and prevents reattaching the timer.
     static synchronized void setEnabled(boolean on) {
         enabled = on;
         if (!on) {
             stopTimer();
             installed = false;
-        } else if (!degraded) {
+        } else {
+            degradedUntil = 0;
+            // Restart warmup and sampling window instead of reusing the old frame baseline.
             installed = false;
             install();
         }
@@ -63,7 +66,7 @@ final class Jank {
     // restart or extend a sampling window; page swaps drop frames most often
     static synchronized void watch(long millis) {
         // no sampling before install, the first layout would always look bad
-        if (!enabled || !installed || degraded) return;
+        if (!enabled || !installed || System.currentTimeMillis() < degradedUntil) return;
         watchUntil = Math.max(watchUntil, System.currentTimeMillis() + Math.max(800, millis));
         if (timer != null) return;
         prevFrame = 0;
@@ -117,7 +120,8 @@ final class Jank {
     }
 
     private static void degrade() {
-        degraded = true;
+        // Cooldown instead of latching for the whole session so one stutter never mutes animations forever.
+        degradedUntil = System.currentTimeMillis() + 20_000;
         stopTimer();
         try {
             Data.get().log("卡顿优化：连续掉帧（" + report

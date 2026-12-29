@@ -37,11 +37,11 @@ public final class Music {
         } catch (Exception ignored) {
         }
         available = !FILES.isEmpty();
-        // 列表变短时 index 归零
+        // Reset index when the list shrinks.
         if (index >= FILES.size()) index = 0;
     }
 
-    // MediaPlayer 只能 FX 线程建 调用方保证
+    // MediaPlayer must be created on the FX thread; caller guarantees it.
     public static synchronized void autoStart() {
         if (!available() || !Data.get().getBool("UiMusicAuto", false)) return;
         stopPlayer();
@@ -169,14 +169,14 @@ public final class Music {
             player.setVolume(volumePercent() / 100.0);
             player.play();
             paused = false;
-            // 播 1.5s 后清零连败
+            // Clear the failure streak after 1.5s of playback.
             player.currentTimeProperty().addListener((o, was, now) -> {
                 if (now != null && now.toMillis() > 1500) errorStreak = 0;
             });
-            // 必须挂 onError
+            // onError must be attached.
             final MediaPlayer mp = player;
             player.setOnError(() -> javafx.application.Platform.runLater(() -> {
-                // 旧播放器回调不计数
+                // Callbacks from the old player do not count.
                 if (player != mp) return;
                 errorStreak++;
                 if (errorStreak >= FILES.size()) {
@@ -186,12 +186,12 @@ public final class Music {
                 }
                 Music.next();
             }));
-            // dispose 延后一帧
+            // Delay dispose by one frame.
             if (multiple) player.setOnEndOfMedia(() -> javafx.application.Platform.runLater(Music::next));
         } catch (Exception e) {
             player = null;
             paused = true;
-            // 构造失败同熔断
+            // A constructor failure counts like a circuit break.
             errorStreak++;
             if (errorStreak < FILES.size()) {
                 javafx.application.Platform.runLater(Music::next);
@@ -203,7 +203,7 @@ public final class Music {
         if (player != null) player.setVolume(Math.max(0, Math.min(1, percent / 100.0)));
     }
 
-    // 播放进度 不可用 -1
+    // Playback progress; -1 when unavailable.
     public static double progress() {
         if (player == null || !available() || totalTime == null) return -1;
         try {

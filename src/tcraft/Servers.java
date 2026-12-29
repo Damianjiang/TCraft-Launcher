@@ -21,7 +21,7 @@ public final class Servers {
         public String name = "";
         public String ip = "";
         public String icon = "";
-        // 额外 NBT 字段原样写回
+        // Write extra NBT fields back verbatim.
         public java.util.Map<String, Object> extra;
     }
 
@@ -68,7 +68,7 @@ public final class Servers {
                     } else if ("ip".equals(key)) {
                         e.ip = str(value);
                     } else if ("icon".equals(key)) {
-                        // icon 转 base64 给界面
+                        // Convert icon to base64 for the UI.
                         if (value instanceof byte[] bytes) {
                             e.icon = java.util.Base64.getEncoder().encodeToString(bytes);
                             extra.put(key, value);
@@ -76,7 +76,7 @@ public final class Servers {
                             e.icon = str(value);
                         }
                     } else {
-                        // 保留 hidden 等标记
+                        // Keep markers such as hidden.
                         extra.put(key, value);
                     }
                 }
@@ -106,7 +106,7 @@ public final class Servers {
             w.writeString("ip");
             w.writeString(s.ip);
             if (s.extra != null && s.extra.get("icon") instanceof byte[] bytes) {
-                // icon 须按 ByteArray 写回
+                // icon must be written back as ByteArray.
                 w.writeByte(7);
                 w.writeString("icon");
                 w.writeByteArray(bytes);
@@ -115,7 +115,7 @@ public final class Servers {
                 w.writeString("icon");
                 w.writeString(s.icon);
             }
-            // 未知字段按序写回 条目上限
+            // Write unknown fields back in order, with an entry cap.
             if (s.extra != null && s.extra.size() <= 64) {
                 for (Map.Entry<String, Object> f : s.extra.entrySet()) {
                     if ("icon".equals(f.getKey())) continue;
@@ -302,7 +302,7 @@ public final class Servers {
             s.write(b);
         }
 
-        // 一种 NBT 类型只映射一种 Java 类型 才能写回
+        // One NBT type maps to one Java type so it can be written back.
         static int typeOf(Object v) {
             if (v instanceof Byte) return 1;
             if (v instanceof Short) return 2;
@@ -319,7 +319,7 @@ public final class Servers {
             return -1;
         }
 
-        // 写无名字段的负载 列表元素 / compound 内字段
+        // Write unnamed payloads: list elements and compound fields.
         void writePayload(Object v) throws java.io.IOException {
             if (v instanceof Byte b) writeByte(b);
             else if (v instanceof Short sh) writeShort(sh);
@@ -414,7 +414,7 @@ public final class Servers {
         return String.valueOf(desc);
     }
 
-    // 拆分 IPv6 与端口
+    // Split IPv6 address and port.
     public static String[] splitAddress(String address) {
         String host = address == null ? "" : address.trim();
         String port = "";
@@ -471,7 +471,7 @@ public final class Servers {
             sendPacket(client.getOutputStream(), new byte[]{0});
             InputStream stream = client.getInputStream();
             int packetLength = readVarInt(stream);
-            // 响应包上限 1MB+6
+            // Response cap: 1MB + 6.
             if (packetLength <= 0 || packetLength > 2 * 1024 * 1024) {
                 throw new Exception(Lang.t("意外的状态响应包长度：") + packetLength);
             }
@@ -509,7 +509,7 @@ public final class Servers {
         return result;
     }
 
-    // SRV 结果缓存 10 分钟 含失败
+    // Cache SRV results for 10 minutes, including failures.
     private static final Map<String, Object[]> SRV_CACHE =
             java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>());
     private static final long SRV_TTL_MS = 600_000L;

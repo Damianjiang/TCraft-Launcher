@@ -65,7 +65,7 @@ public class MyPlugin implements TcraftPlugin {
 
     @Override
     public void onDisable() {
-        // 只需要处理插件自己的外部资源；调度器、网络连接和子进程会由启动器关闭。
+        // Only clean up the plugin's own external resources; the launcher stops schedulers, connections and child processes.
     }
 }
 ```

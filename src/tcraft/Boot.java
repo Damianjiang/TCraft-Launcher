@@ -1,5 +1,6 @@
 package tcraft;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
@@ -20,19 +21,19 @@ public final class Boot {
     }
 
     public static void main(String[] args) {
-        // 优先 IPv4，避免公共镜像域名解析到不可达 IPv6 时卡住几十秒
+        // Prefer IPv4; unreachable IPv6 on public mirrors can stall for tens of seconds.
         if (System.getProperty("java.net.preferIPv4Stack") == null) {
             System.setProperty("java.net.preferIPv4Stack", "true");
         }
-        // 旧实例还在关窗口时先等它释放数据目录和锁 跨平台通用
+        // Wait for the closing old instance to release the data dir and lock; cross-platform.
         args = waitForPrevious(args);
-        // 更新进程先替换文件 再拉起新版本
+        // The updater replaces files first, then starts the new version.
         if (args.length == 2 && args[0].equals("--apply-to")) {
             Path oldFile = Paths.get(args[1]);
             try {
                 SelfUpdate.applyUpdate(oldFile);
             } catch (Throwable t) {
-                // javaw 无 stderr 失败落盘并留标记
+                // javaw has no stderr; log failures to disk and leave a marker.
                 System.err.println("[TCL] 应用更新失败：" + t);
                 try {
                     Log.error("应用更新失败：" + t);
@@ -44,7 +45,7 @@ public final class Boot {
                 } catch (Throwable ignored) {
                 }
                 try {
-                    // 失败时保留本体并回滚旧版；改名成功后原路径已不存在 用实际落位文件
+                    // On failure keep the jar and roll back; after rename use the file actually installed.
                     Path installed = SelfUpdate.installed;
                     SelfUpdate.startAny(installed != null ? installed : oldFile);
                 } catch (Throwable ignored) {
@@ -53,7 +54,7 @@ public final class Boot {
             }
             return;
         }
-        // 数据导入先落位 再读导入后的配置启动
+        // Land the imported data first, then start with the imported config.
         if (args.length == 2 && args[0].equals("--apply-data-import")) {
             if (!applyDataImport(Paths.get(args[1]))) {
                 dataImportFail();
@@ -61,7 +62,7 @@ public final class Boot {
             }
             args = new String[0];
         }
-        // 部分单文件外壳不转发命令行参数，导入重启用标记文件交接
+        // Some single-file shells drop args; a marker file hands over the import restart.
         if (args.length == 0) {
             Path pending = Resources.home().toAbsolutePath().normalize()
                     .resolveSibling(Resources.home().getFileName() + ".import-pending");
@@ -93,7 +94,7 @@ public final class Boot {
                 try {
                     Files.deleteIfExists(pending);
                 } catch (Throwable ignored) {
-                    // 删不掉就留到下次启动重试
+                    // If deletion fails, retry on next startup.
                 }
                 if (hasSource && !applied) {
                     dataImportFail();
@@ -101,7 +102,7 @@ public final class Boot {
                 }
             }
         }
-        // 语言先于一切 UI
+        // Language is set before any UI.
         applySystemProperties();
         if (Runtime.version().feature() < 17) {
             fail(Lang.t("TCraft Launcher 需要 Java 17 或更高版本。\n\n")
@@ -109,6 +110,7 @@ public final class Boot {
                     + Lang.t("请安装 64 位 Java 17 后重新运行。"), null);
             return;
         }
+        if (relaunchTuned(args)) return;
         // Prepare JavaFX first so every UI path runs in a JavaFX-capable JVM
         if (!hasFx()) {
             try {
@@ -127,7 +129,6 @@ public final class Boot {
                 return;
             }
         }
-        if (relaunchTuned(args)) return;
         if (!acquireInstanceLock()) {
             System.err.println("[TCL] 已有实例在运行，本次启动退出");
             String notice = Lang.t("启动器已在运行，请切换到已打开的窗口。");
@@ -159,7 +160,7 @@ public final class Boot {
         }
     }
 
-    // 普通启动来自原生壳，未经过 Resources.directLaunchCommand；用低占用参数重启一次。
+    // Normal starts come from the native shell; relaunch once with a low-footprint heap.
     private static boolean relaunchTuned(String[] args) {
         if (Boolean.getBoolean("tcl.jvmTuned")) return false;
         Path app = Resources.jar();
@@ -170,9 +171,19 @@ public final class Boot {
             try {
                 pb.directory(Resources.home().toFile());
             } catch (Throwable ignored) {
-                // 工作目录不可用时仍按绝对路径启动
+                // Start by absolute path even when the working dir is unusable.
             }
-            pb.inheritIO().start();
+            // Closed stdin pipe gives immediate EOF on every OS without inheriting a NULL parent handle.
+            pb.redirectInput(ProcessBuilder.Redirect.PIPE);
+            pb.redirectErrorStream(true);
+            try {
+                Path log = Resources.logDir().resolve("launch.log");
+                Files.createDirectories(log.getParent());
+                pb.redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
+            } catch (Throwable ignored) {
+                pb.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+            }
+            pb.start().getOutputStream().close();
             return true;
         } catch (Throwable t) {
             System.err.println("[TCL] JVM 参数重启失败：" + t);
@@ -180,7 +191,7 @@ public final class Boot {
         }
     }
 
-    // --wait-pid <pid>：等旧进程退出后再继续 避免抢锁 超时也照常启动
+    // --wait-pid waits for the old process to release the lock; start anyway on timeout.
     private static String[] waitForPrevious(String[] args) {
         long pid = -1;
         java.util.List<String> rest = new java.util.ArrayList<>();
@@ -203,7 +214,7 @@ public final class Boot {
         }
     }
 
-    // 旧进程可能还在关窗口，等它退出最多 timeout 毫秒
+    // The old process may still be closing; wait up to timeout ms.
     private static void waitForPid(long pid, long timeoutMillis) {
         if (pid <= 0) return;
         try {
@@ -212,7 +223,7 @@ public final class Boot {
                 old.get().onExit().get(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
             }
         } catch (Throwable ignored) {
-            // 超时或无权查询时继续启动
+            // Continue on timeout or when the process cannot be queried.
         }
     }
 
@@ -221,11 +232,11 @@ public final class Boot {
         // stub mutex unreliable; file lock keeps single instance
         Path lockFile = Resources.home().resolve("launcher.lock");
         try {
-            // 锁文件可能是符号链接 不能顺它锁外部文件
+            // The lock file may be a symlink; never follow it to lock an outside file.
             if (Files.isSymbolicLink(lockFile)) Files.deleteIfExists(lockFile);
         } catch (Exception ignored) {
         }
-        // 旧进程退出可能拖到 2 秒以上，导入重启时放宽到 10 秒
+        // Old process exit can exceed 2s; allow 10s for an import restart.
         for (int attempt = 0; attempt < 100; attempt++) {
             FileChannel ch;
             try {
@@ -252,12 +263,12 @@ public final class Boot {
                 closeQuietly(ch);
                 return false;
             } catch (Exception e) {
-                // 文件已持锁 按已运行处理
+                // A held lock means another instance is running.
                 closeQuietly(ch);
                 return false;
             }
             try {
-                // 旧进程退出需要一点时间
+                // Give the old process a moment to exit.
                 Thread.sleep(100);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -282,7 +293,7 @@ public final class Boot {
                 Files.deleteIfExists(cache);
                 return;
             } catch (Throwable ignored) {
-                // 旧进程可能还压着 jar 稍后再删
+                // The old process may still hold the jar; delete later.
             }
             try {
                 Thread.sleep(100);
@@ -334,10 +345,10 @@ public final class Boot {
             if ("true".equalsIgnoreCase(p.getProperty("SystemDebugMode", "false"))) {
                 System.setProperty("prism.verbose", "true");
             }
-            // 读语言要先于 Data.get 0简/1英/2繁/3系统
+            // Read language before Data.get: 0 zh / 1 en / 2 zh-TW / 3 system.
             Lang.setMode(parseInt(p.getProperty("SystemLanguage", "0")));
         } catch (Throwable ignored) {
-            // 配置损坏按默认启动
+            // Start with defaults on a broken config.
         }
     }
 
@@ -389,7 +400,7 @@ public final class Boot {
         Path base = Resources.home().toAbsolutePath().normalize();
         Path payload = stage.resolve("data").normalize();
         try {
-            // 只接受 DataBackup 生成的临时目录，防止任意目录被当成导入源
+            // Accept only temp dirs made by DataBackup as import sources.
             Path parent = base.getParent();
             if (parent == null || stage.getParent() == null || !stage.getParent().equals(parent)) {
                 throw new IOException("导入临时目录不在启动器数据目录旁");
@@ -408,8 +419,8 @@ public final class Boot {
             if (!"tcraft-backup-import".equals(Json.str(root, "type", ""))) {
                 throw new IOException("导入标记类型不正确");
             }
-            // 旧窗口退出和文件锁释放需要时间；单文件外壳会占住 .tcl 内的句柄，
-            // 所以不整目录改名，先快照旧数据再按文件覆盖，Windows / macOS / Linux 同一套
+            // Old window exit and lock release take time; single-file shells hold handles in .tcl.
+            // So snapshot old data and overwrite per file instead of renaming the whole dir; same on all platforms.
             Thread.sleep(1200);
             Path backup = base.resolveSibling(base.getFileName() + ".pre-import-"
                     + System.currentTimeMillis());
@@ -456,7 +467,7 @@ public final class Boot {
         System.exit(1);
     }
 
-    // 导入前把旧数据快照到 .tcl.pre-import-*；运行库和游戏目录不复制，避免几 GB 拷贝
+    // Snapshot old data to .tcl.pre-import-* before import; skip runtimes and game dirs to avoid copying GBs.
     private static final java.util.Set<String> SNAPSHOT_SKIP = java.util.Set.of(
             "cache", "log", "logs", "update", "dependencies", "java", "EasyTier",
             "assets", "libraries", "versions", "mods", "saves", "resourcepacks",
@@ -483,7 +494,7 @@ public final class Boot {
                         Files.createDirectories(out.getParent());
                         Files.copy(file, out, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                     } catch (Throwable ignored) {
-                        // 被占用的文件跳过，快照只是兜底
+                        // Skip locked files; the snapshot is only a fallback.
                     }
                     return java.nio.file.FileVisitResult.CONTINUE;
                 }
@@ -494,11 +505,11 @@ public final class Boot {
                 }
             });
         } catch (Throwable ignored) {
-            // 快照失败不阻断导入
+            // A failed snapshot does not block the import.
         }
     }
 
-    // 把备份里的文件逐个覆盖回数据目录，返回失败数量
+    // Overwrite the data dir file by file from the backup; return the failure count.
     private static int copyOver(Path payload, Path base) throws IOException {
         int[] failed = {0};
         Files.walkFileTree(payload, new java.nio.file.SimpleFileVisitor<Path>() {
@@ -576,7 +587,7 @@ public final class Boot {
             sb.append("\n===== 完整日志 =====\n");
             String dump = Log.exportAll();
             sb.append(dump.isEmpty() ? "（暂无日志）\n" : dump);
-            // UTF-8 BOM 记事本/QQ 不乱码
+            // UTF-8 BOM keeps Notepad/QQ from garbling text.
             Files.writeString(file, "\uFEFF" + Redact.apply(sb.toString()), java.nio.charset.StandardCharsets.UTF_8);
             try {
                 Shell.openFolder(dir.toString());
@@ -586,7 +597,7 @@ public final class Boot {
         }
     }
 
-    // 日志可能几十 MB 只留尾部
+    // Logs can be tens of MB; keep only the tail.
     static Path writeCrash(Throwable t) {
         return Log.crash(t);
     }

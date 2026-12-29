@@ -28,13 +28,16 @@ public final class Memory {
     private static final long IDLE_TRIM_INTERVAL_MS = 30_000;
     private static volatile long lastIdleTrim;
 
-    // Called when idle or minimized: unconditionally do one full GC (rate limited), because with
-    // MaxHeapFreeRatio=10 the Serial GC shrinks the committed heap afterwards and returns the pages
-    // to the OS. The old "only above 70% of max" rule left the heap sitting at its high-water mark.
-    // Pure Java on every OS so no hidden helper process is spawned.
     public static void trimIdle() {
+        trimIdle(false);
+    }
+
+    // Idle full GC on a daemon thread; with MaxHeapFreeRatio=10 Serial GC returns freed heap pages to the OS.
+    // Pure Java on Windows, Linux and macOS; never launches a helper process.
+    public static void trimIdle(boolean force) {
         long now = System.currentTimeMillis();
-        if (now - lastIdleTrim < IDLE_TRIM_INTERVAL_MS) return;
+        long minGap = force ? 10_000 : IDLE_TRIM_INTERVAL_MS;
+        if (now - lastIdleTrim < minGap) return;
         if (!IDLE_TRIM.compareAndSet(false, true)) return;
         lastIdleTrim = now;
         Thread t = new Thread(() -> {
@@ -133,34 +136,25 @@ public final class Memory {
         }
     }
 
-    // macOS/Linux deep clean: collect the heap, then clear system caches when permitted
+    // macOS/Linux: pure Java heap collection with before/after measurement; needs no root or shell tools.
     private static Result runUnix() {
-        System.gc();
-        boolean executed = false;
-        if (Shell.linux()) {
-            try {
-                Path drop = Path.of("/proc/sys/vm/drop_caches");
-                if (Files.isWritable(drop)) {
-                    Files.writeString(drop, "3");
-                    executed = true;
-                }
-            } catch (Throwable ignored) {
-            }
-        } else if (Shell.mac() && isAdmin()) {
-            try {
-                Process p = new ProcessBuilder("purge").redirectErrorStream(true)
-                        .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-                if (p.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)) {
-                    executed = p.exitValue() == 0;
-                } else {
-                    p.destroyForcibly();
-                }
-            } catch (Throwable ignored) {
-            }
+        try {
+            java.lang.management.MemoryMXBean bean = java.lang.management.ManagementFactory.getMemoryMXBean();
+            long max = bean.getHeapMemoryUsage().getMax();
+            if (max <= 0) max = Runtime.getRuntime().maxMemory();
+            long before = bean.getHeapMemoryUsage().getUsed();
+            System.gc();
+            long after = bean.getHeapMemoryUsage().getUsed();
+            int beforePct = (int) Math.min(100, Math.round(before * 100.0 / max));
+            int afterPct = (int) Math.min(100, Math.round(after * 100.0 / max));
+            long freedMb = Math.max(0, (before - after) / (1024L * 1024L));
+            Result result = new Result(beforePct, afterPct, freedMb, false, true);
+            Data.get().log("内存清理完成：" + result.describe());
+            return result;
+        } catch (Throwable t) {
+            Data.get().log("内存清理失败：" + Log.describe(t));
+            return new Result(0, 0, 0, false, false);
         }
-        Result result = new Result(0, 0, 0, false, executed);
-        Data.get().log("内存深度清理（" + (Shell.mac() ? "macOS" : "Linux") + "）：" + result.describe());
-        return result;
     }
 
     private static Result parse(String text) {

@@ -105,6 +105,7 @@ public class PageInstance implements Page {
         toolbar.setMaxWidth(Double.MAX_VALUE);
         toolbar.setPadding(new Insets(14, 25, 4, 25));
         HBox.setHgrow(search, Priority.ALWAYS);
+        // Min width fits the prompt, icon and clear button even when the font scales up.
         search.setMinWidth(160);
         search.setPrefWidth(260);
         boolean narrow = win.stage.getWidth() < 760;
@@ -951,6 +952,7 @@ public class PageInstance implements Page {
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("压缩包"), "*.zip"));
         File out = chooser.showSaveDialog(win.stage);
         if (out == null) return;
+        // With version isolation, back up this instance directory, not the whole game directory.
         java.nio.file.Path src = Isolation.run(ins);
         if (!java.nio.file.Files.isDirectory(src)) {
             win.toast("备份失败", Lang.t("实例目录不存在：") + src, 2);
@@ -961,11 +963,13 @@ public class PageInstance implements Page {
         Thread worker = new Thread(() -> {
             java.nio.file.Path partZip = null;
             try {
+                // Unique temp file so two backups cannot delete each other's partial output.
                 partZip = java.nio.file.Files.createTempFile(outPath.getParent(),
                         outPath.getFileName() + ".", ".part");
                 try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(
                         new java.io.BufferedOutputStream(java.nio.file.Files.newOutputStream(partZip)))) {
                     zos.setLevel(1);
+                    // Same full-backup scope as backup and restore; root files like servers.dat are included.
                     java.util.List<java.nio.file.Path> files = InstanceBackup.collect(src, outPath, partZip);
                     InstanceBackup.WriteResult res = InstanceBackup.writeEntries(zos, src, files,
                             ins.name, ins.version == null ? "" : ins.version, null, null);

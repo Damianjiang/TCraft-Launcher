@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
 
-// 异步日志 调用线程入队 守护线程写盘
+// Async log: callers enqueue, a daemon thread writes.
 public final class Log {
 
     private static final int QUEUE_CAPACITY = 4096;
@@ -61,7 +61,7 @@ public final class Log {
         if (text != null) enqueue(Redact.apply(text), true);
     }
 
-    // 日志/报错共用环境信息
+    // Logs and errors share the environment block.
     public static String environment() {
         StringBuilder sb = new StringBuilder();
         sb.append("软件：TCraft Launcher ").append(Build.VERSION)
@@ -78,7 +78,7 @@ public final class Log {
     public static void startSession() {
         if (!SESSION.compareAndSet(false, true)) return;
         try {
-            // launch.log 超 1MB 归档
+            // Archive launch.log past 1MB.
             rotateIfBig(Resources.logDir().resolve("launch.log"), 1024 * 1024, "launch");
             // One-off legacy cleanup: reading and rewriting the whole 2 MB log before the
             // first frame made every start slower as the log grew. New sessions never add
@@ -90,7 +90,7 @@ public final class Log {
         String header = "===== 启动 " + LocalDateTime.now().withNano(0) + " =====";
         try {
             Path file = Resources.logDir().resolve("launcher.log");
-            // 环境信息只在新建日志时写一次，后续启动不重复堆积
+            // Write the environment block once per new log; later starts do not pile it up.
             if (!Files.isRegularFile(file) || Files.size(file) == 0) {
                 header += "\n" + environment();
             }
@@ -116,7 +116,7 @@ public final class Log {
         }
     }
 
-    // 清理旧版本写进日志的重复环境块
+    // Clean duplicate environment blocks written by older versions.
     private static void compactLegacyLogs() {
         compactEnvironment("errors.log", true);
         compactEnvironment("launcher.log", false);
@@ -153,7 +153,7 @@ public final class Log {
         }
     }
 
-    // 异常描述 类名 + message + 首帧
+    // Exception text: class name + message + first frame.
     public static String describe(Throwable t) {
         if (t == null) return "无异常对象";
         StringBuilder sb = new StringBuilder();
@@ -189,7 +189,7 @@ public final class Log {
         }
     }
 
-    // 运行日志全文 按时间排序
+    // Full runtime log, sorted by time.
     public static String exportCurrent() {
         return readGroup("launcher.log", EXPORT_LIMIT);
     }
@@ -253,6 +253,7 @@ public final class Log {
         return count;
     }
 
+    // Keep the newest regular files within maxBytes; never follow symlinks.
     public static int pruneOldFiles(Path dir, Predicate<String> match, int keep, long maxBytes) {
         if (dir == null || keep < 0) return 0;
         int removed = 0;
@@ -300,6 +301,7 @@ public final class Log {
         }
     }
 
+    // Cap timestamped startup-failure exports (log/) and feedback reports (feedback/).
     public static int pruneReports() {
         int removed = pruneOldFiles(Resources.logDir(),
                 n -> n.startsWith("TCraft-启动失败-") && n.endsWith(".log"),
@@ -311,6 +313,7 @@ public final class Log {
         return removed;
     }
 
+    // Installer stdout logs are <loader>-<mc>.log in TCL/installers; same-file reruns truncate.
     public static int pruneInstallerLogs(Path dir) {
         return pruneOldFiles(dir, name -> {
             String n = name.toLowerCase(java.util.Locale.ROOT);
@@ -327,7 +330,7 @@ public final class Log {
 
     private static void enqueue(String text, boolean isError) {
         ensureStarted();
-        // 单条日志限长 防异常消息带超大响应体写盘
+        // Cap one log line so huge response bodies in exceptions are not written.
         String line = text;
         if (line.length() > 8192) line = line.substring(0, 8192) + "…";
         if (!QUEUE.offer(new String[]{line, isError ? "1" : "0"})) DROPPED.incrementAndGet();

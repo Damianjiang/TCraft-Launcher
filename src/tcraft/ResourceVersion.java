@@ -23,7 +23,8 @@ public class ResourceVersion {
     public List<String> gameVersions = new ArrayList<>();
     public List<String> loaders = new ArrayList<>();
     public List<String> rawDependencies = new ArrayList<>();
-    public List<String> dependencies = new ArrayList<>();
+    // Optional dependencies are shown only, never auto-installed.
+    public List<String> optionalDependencies = new ArrayList<>();
     public String resourceType = "mod";
 
     public static ResourceVersion fromModrinthJson(Map<String, Object> data, String expectedType) {
@@ -79,12 +80,14 @@ public class ResourceVersion {
         } else {
             r.resourceType = expectedType;
         }
+        // Modrinth dependency_type: required / optional / incompatible.
         for (Object d : Json.arr(data.get("dependencies"))) {
             Map<String, Object> dep = Json.obj(d);
-            if (!"required".equals(Json.str(dep, "dependency_type", ""))) continue;
+            String kind = Json.str(dep, "dependency_type", "");
             String pid = Json.str(dep, "project_id", "");
-            if (pid.isEmpty() || pid.equals("P7dR8mSH") || pid.equals("qvIfYCYJ")) continue;
-            r.rawDependencies.add(pid);
+            if (pid.isEmpty()) continue;
+            if ("required".equals(kind) && !r.rawDependencies.contains(pid)) r.rawDependencies.add(pid);
+            else if ("optional".equals(kind) && !r.optionalDependencies.contains(pid)) r.optionalDependencies.add(pid);
         }
         List<String> rawVersions = strList(data.get("game_versions"));
         List<String> standards = new ArrayList<>();
@@ -143,13 +146,16 @@ public class ResourceVersion {
             addDownloadUrl(r.downloadUrls, url.replace("-service.overwolf.wtf", ".forgecdn.net"));
             addDownloadUrl(r.downloadUrls, url.replace("://media.", "://edge."));
         }
-        // relationType 3 是依赖
+        // FileRelationType 2 = optional, 3 = required; other types are informational only.
         for (Object d : Json.arr(data.get("dependencies"))) {
             Map<String, Object> dep = Json.obj(d);
-            if ((int) Json.num(dep, "relationType", 0) != 3) continue;
+            int rel = (int) Json.num(dep, "relationType", 0);
+            if (rel != 2 && rel != 3) continue;
             long mid = (long) Json.num(dep, "modId", 0);
-            if (mid == 306612 || mid == 634179) continue;
-            r.rawDependencies.add(String.valueOf(mid));
+            if (mid <= 0) continue;
+            String id = String.valueOf(mid);
+            if (rel == 3 && !r.rawDependencies.contains(id)) r.rawDependencies.add(id);
+            else if (rel == 2 && !r.optionalDependencies.contains(id)) r.optionalDependencies.add(id);
         }
         List<String> rawVersions = strList(data.get("gameVersions"));
         List<String> standards = new ArrayList<>();
@@ -179,7 +185,6 @@ public class ResourceVersion {
         if (!fileName.isEmpty() && !fileName.equals(display)) {
             parts.add(stripExtension(fileName));
         }
-        if (!dependencies.isEmpty()) parts.add(dependencies.size() + Lang.t(" 项前置"));
         boolean allNonStandard = !gameVersions.isEmpty();
         for (String v : gameVersions) {
             if (v.contains(".") && !v.contains("w") && !v.toLowerCase(java.util.Locale.ROOT).contains("snapshot")
@@ -191,7 +196,7 @@ public class ResourceVersion {
         }
         if (allNonStandard) parts.add(Lang.t("游戏版本 ") + String.join(Lang.t("、"), gameVersions));
         if (downloadCount > 0) {
-            // 英文 k 为千位
+            // English k means thousands.
             parts.add(Lang.t("下载 ") + (downloadCount > 100000
                     ? (Lang.mode == 1 ? Math.round(downloadCount / 1000d) + "k"
                     : Math.round(downloadCount / 10000d) + Lang.t(" 万")) : downloadCount + " ") + Lang.t("次"));
@@ -271,7 +276,7 @@ public class ResourceVersion {
             boolean na = xa.chars().allMatch(Character::isDigit) && !xa.isEmpty();
             boolean nb = xb.chars().allMatch(Character::isDigit) && !xb.isEmpty();
             if (na && nb) {
-                // 防 long 溢出
+                // Guard against long overflow.
                 long va, vb;
                 try {
                     va = Long.parseLong(xa);

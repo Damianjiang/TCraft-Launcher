@@ -22,7 +22,7 @@ public final class Skins {
         int[] size = pngSize(png);
         if (size == null) throw new IOException(Lang.t("皮肤文件不是有效的 PNG 图片"));
         int w = size[0], h = size[1];
-        // 解码前先拒超大 PNG
+        // Reject huge PNGs before decoding.
         if (w < 64 || w % 64 != 0 || (h != w && h != w / 2) || (long) w * h > 2048L * 2048L) {
             throw new IOException(Lang.tf("皮肤图片尺寸无效（%d×%d，应为 64×32、64×64 或它们的整数倍）", w, h));
         }
@@ -171,7 +171,7 @@ public final class Skins {
         return root;
     }
 
-    // 只读签名与 IHDR
+    // Read only the signature and IHDR.
     private static int[] pngSize(byte[] data) {
         if (data == null || data.length < 24) return null;
         if ((data[0] & 0xFF) != 0x89 || data[1] != 'P' || data[2] != 'N' || data[3] != 'G') return null;

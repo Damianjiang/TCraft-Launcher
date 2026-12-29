@@ -22,112 +22,199 @@ import java.util.List;
 public class App extends Application {
 
     private MainWindow window;
+    private Splash splash;
+    private volatile Throwable initFailure;
+    private long tPhase;
 
     public static void main(String[] args) {
-        Boot.main(args); // 走 Boot JavaFX 起不来还能提示
+        Boot.main(args); // Run through Boot so JavaFX launch failures can still show a prompt
+    }
+
+    // init() runs on the launcher thread before start(); it must not create a Scene or Stage.
+    @Override
+    public void init() {
+        try {
+            prepareStartup();
+        } catch (Throwable t) {
+            initFailure = t;
+        }
+    }
+
+    private void prepareStartup() {
+        Log.startSession();
+        tPhase = System.nanoTime();
+        // Global errors show an FX dialog; background threads only log.
+        Thread.setDefaultUncaughtExceptionHandler((thread, throwable) ->
+                Errors.uncaught(thread, throwable, false));
+        Thread.currentThread().setUncaughtExceptionHandler((thread, throwable) ->
+                Errors.uncaught(thread, throwable, true));
+        Theme.init();
+        // Load config/data and the language table in parallel with FX toolkit and splash startup.
+        Threads.start("TCL-Data-Warm", () -> {
+            Lang.t("");
+            Data.get();
+        });
+    }
+
+    private void prepareRuntime() {
+        Theme.applyComponentOpacity();
+        applyInitialTheme();
+        // Rebuild the proxy-aware client once Data is ready.
+        Data.get().applyProxy();
+        Data.get().log("数据目录：" + Resources.home());
+        if (Boolean.getBoolean("tcl.time")) {
+            Data.get().log("阶段：主题与语言 " + (System.nanoTime() - tPhase) / 1_000_000 + " ms");
+        }
+        Thread cleanup = new Thread(EasyTier::killLeftovers, "TCL-Cleanup");
+        cleanup.setDaemon(true);
+        cleanup.start();
     }
 
     @Override
     public void start(Stage stage) {
-        // startup failures after Application.launch must stay inside JavaFX so the error dialog can show
+        // Startup failures after Application.launch must stay inside JavaFX so the error dialog can show.
+        if (initFailure != null) {
+            showFatal(initFailure);
+            return;
+        }
         try {
-            startApp(stage);
+            splash = new Splash(stage);
+        } catch (Throwable t) {
+            splash = null;
+        }
+        if (splash == null) {
+            launchAfterSplash();
+            return;
+        }
+        final boolean[] started = {false};
+        Runnable go = () -> {
+            if (started[0]) return;
+            started[0] = true;
+            launchAfterSplash();
+        };
+        // Wait for the splash window to be shown and painted before the build blocks the FX thread.
+        javafx.animation.AnimationTimer wait = new javafx.animation.AnimationTimer() {
+            private int frames;
+
+            @Override
+            public void handle(long now) {
+                if (++frames < 2) return;
+                stop();
+                go.run();
+            }
+        };
+        // Without onShown (headless or failed show) the fallback still starts the window.
+        PauseTransition fallback = new PauseTransition(Duration.millis(1500));
+        fallback.setOnFinished(e -> go.run());
+        stage.setOnShown(e -> {
+            wait.start();
+        });
+        try {
+            splash.show();
+        } catch (Throwable t) {
+            splash = null;
+            go.run();
+            return;
+        }
+        fallback.play();
+    }
+
+    private void launchAfterSplash() {
+        try {
+            prepareRuntime();
+            startApp();
         } catch (Throwable t) {
             showFatal(t);
         }
     }
 
-    private void startApp(Stage stage) {
-        Log.startSession();
-        long tPhase = System.nanoTime();
-
+    private void startApp() {
+        Stage mainStage = new Stage();
         try {
-            // 全局异常 FX 线程弹窗 后台只记日志
-            Thread.setDefaultUncaughtExceptionHandler((thread, throwable) ->
-                    Errors.uncaught(thread, throwable, false));
-            Thread.currentThread().setUncaughtExceptionHandler((thread, throwable) ->
-                    Errors.uncaught(thread, throwable, true));
-            Theme.init();
-            Theme.applyComponentOpacity();
-            applyInitialTheme();
-            // Data 就绪后重建带代理的客户端
-            Data.get().applyProxy();
-            Data.get().log("数据目录：" + Resources.home());
-            if (Boolean.getBoolean("tcl.time")) {
-                Data.get().log("阶段：主题与语言 " + (System.nanoTime() - tPhase) / 1_000_000 + " ms");
-            }
-            Thread cleanup = new Thread(EasyTier::killLeftovers, "TCL-Cleanup");
-            cleanup.setDaemon(true);
-            cleanup.start();
-        } catch (Throwable t) {
-            showFatal(t);
-            return;
-        }
-
-        try {
-            window = new MainWindow(stage);
+            window = new MainWindow(mainStage);
             if (Boolean.getBoolean("tcl.time")) {
                 Data.get().log("阶段：界面构建 " + (System.nanoTime() - tPhase) / 1_000_000 + " ms");
             }
-            // 首帧优先 重活留到空闲
+            // Build the hidden window fully before the splash leaves; reveal shows it with the intro.
             window.prepareIntro();
-            stage.show();
+            // Look up leftover MC java processes once; the red close button returns on normal refresh.
             window.recoverRunningGame();
-            if (Boolean.getBoolean("tcl.time")) {
-                Data.get().log("阶段：显示 " + (System.nanoTime() - tPhase) / 1_000_000 + " ms");
-            }
-            stage.setAlwaysOnTop(false);
-            window.playIntroWhenReady();
-            // sample frames after the intro and degrade only on sustained drops
+            mainStage.setAlwaysOnTop(false);
+            // Sample frames after the intro and degrade only on sustained drops.
             Jank.setEnabled(Data.get().getBool("SystemJankGuard", true));
+            // Keep heavy background work off the entrance animation.
             PauseTransition legalPrompt = new PauseTransition(Duration.millis(900));
             legalPrompt.setOnFinished(e -> Legal.ensureAccepted(window));
             legalPrompt.play();
             Plugins.get().attach(window);
-            // 通知旧进程收掉启动窗
-            try {
-                Files.writeString(Resources.logDir().resolve(".window-ready"), "1");
-            } catch (Exception ignored) {
-            }
-            if (!Data.get().getBool("SystemDebugMode", false)) {
-                // 关重定向流才能删 java-error.log
+            // Startup cleanup waits until the intro has settled; the first frame stays clean.
+            final long startupMs = (System.nanoTime() - Boot.STARTED_AT) / 1_000_000L;
+            PauseTransition introIdle = new PauseTransition(Duration.millis(500));
+            introIdle.setOnFinished(e -> {
+                if (!Data.get().getBool("SystemDebugMode", false)) {
+                    // Redirect to a discard stream and close the file streams behind java-error.log.
+                    try {
+                        java.io.PrintStream oldOut = System.out;
+                        java.io.PrintStream oldErr = System.err;
+                        java.io.PrintStream quiet = new java.io.PrintStream(java.io.OutputStream.nullOutputStream());
+                        System.setOut(quiet);
+                        System.setErr(quiet);
+                        oldOut.close();
+                        oldErr.close();
+                    } catch (Exception ignored) {
+                    }
+                }
+                // One cleanup after closing the file streams covers noise logs.
+                Resources.cleanupNoiseLogs();
+                Data.get().log("启动完成，用时 " + startupMs + " ms");
+            });
+            Splash current = splash;
+            Runnable reveal = () -> {
+                if (splash == current) splash = null;
+                window.revealMain();
+                if (Boolean.getBoolean("tcl.time")) {
+                    Data.get().log("阶段：显示 " + (System.nanoTime() - tPhase) / 1_000_000 + " ms");
+                }
                 try {
-                    System.out.close();
-                    System.err.close();
+                    Files.writeString(Resources.logDir().resolve(".window-ready"), "1");
                 } catch (Exception ignored) {
                 }
-            }
-            Resources.cleanupNoiseLogs();
-            long ms = (System.nanoTime() - Boot.STARTED_AT) / 1_000_000L;
-            Data.get().log("启动完成，用时 " + ms + " ms");
+                introIdle.play();
+                Updates.checkOnStartup(window);
+                startStartupInstance();
+            };
+            if (current != null) current.fadeOut(reveal);
+            else reveal.run();
         } catch (Throwable t) {
             showFatal(t);
             return;
         }
-        stage.setAlwaysOnTop(false);
+        mainStage.setAlwaysOnTop(false);
         javafx.application.Platform.runLater(() -> {
-            stage.setAlwaysOnTop(false);
-            stage.toFront();
+            mainStage.setAlwaysOnTop(false);
+            mainStage.toFront();
         });
         PauseTransition top = new PauseTransition(Duration.millis(1500));
-        top.setOnFinished(e -> stage.setAlwaysOnTop(false));
+        top.setOnFinished(e -> mainStage.setAlwaysOnTop(false));
         top.play();
 
-        // One serial timeline: a single heavy task per second, starting after the intro
-        // and the first-screen layout settle. Five overlapping PauseTransitions used to
-        // fire inside the first 3 s, stacking disk scans, network requests and a full
-        // page rebuild on the FX thread -- that was the startup stutter.
+        // Run post-startup tasks serially on one timeline so disk and network work do not overlap.
         Timeline idleTasks = new Timeline(
                 new KeyFrame(Duration.millis(4200), e -> {
                     Plugins.get().loadAll();
                     window.onPluginsChanged();
                     Plugins.get().fire("app.start", java.util.Map.of("version", Build.VERSION));
                 }),
-                new KeyFrame(Duration.millis(5200), e -> Data.get().refreshVersions(false, () -> {
-                    if (window != null && "launch".equals(window.currentKey) && !window.hasOpenModal()) {
-                        window.refreshRight();
-                    }
-                })),
+                new KeyFrame(Duration.millis(5200), e -> {
+                    final long revBefore = Data.get().versionRevision();
+                    Data.get().refreshVersions(false, () -> {
+                        // Rebuild launch right pane only if version list actually changed and no modal is open.
+                        if (window != null && Data.get().versionRevision() != revBefore
+                                && "launch".equals(window.currentKey) && !window.hasOpenModal()) {
+                            window.refreshRight();
+                        }
+                    });
+                }),
                 new KeyFrame(Duration.millis(6200), e -> Http.warmup(
                         "https://api.modrinth.com/v2/tag/game_version",
                         "https://cdn.modrinth.com/",
@@ -172,9 +259,6 @@ public class App extends Application {
             Data.get().log("startup phase: idle timeline armed");
         }
 
-        Updates.checkOnStartup(window);
-        startStartupInstance();
-
         // One idle trim once the startup animation and first-screen caches settle
         PauseTransition memoryTrim = new PauseTransition(Duration.seconds(10));
         memoryTrim.setOnFinished(e -> Memory.trimIdle());
@@ -188,7 +272,7 @@ public class App extends Application {
     }
 
     private void applyInitialTheme() {
-        // 先定主题色 首帧不出默认蓝
+        // Set the accent before the first frame to avoid default blue.
         Theme.prepareStartupAccent(java.nio.file.Paths.get(Data.get().gameDir, "TCL", "Pictures"));
     }
 
@@ -222,7 +306,7 @@ public class App extends Application {
                 return;
             }
             final Data.Instance chosen = target;
-            // usableJava 等 5s 仅后台
+            // usableJava waits up to 5s, background only.
             Threads.start("TCL-QuickLaunch", () -> {
                 boolean ok = Data.usableJava(Data.get().javaPath);
                 Platform.runLater(() -> {
@@ -250,6 +334,9 @@ public class App extends Application {
     }
 
     private void showFatal(Throwable t) {
+        Splash s = splash;
+        splash = null;
+        if (s != null) s.abort();
         Path crash = Boot.writeCrash(t);
 
         String root = String.valueOf(t);
@@ -341,13 +428,13 @@ public class App extends Application {
 
     @Override
     public void stop() {
-        // 退出前同步保存 防最后一次改动丢失
+        // Save synchronously on exit so the last edit is kept.
         try {
             Data.get().flushSave();
             Data.get().shutdown();
         } catch (Throwable ignored) {
         }
-        // 退出前回收联机子进程、常驻启动前命令与静态线程池
+        // On exit, reapnetwork child processes, pre-launch commands and static pools.
         EasyTier.stop();
         GameLauncher.reclaimPreCommands();
         PageInstanceSetup.shutdownPools();

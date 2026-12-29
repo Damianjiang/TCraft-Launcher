@@ -124,7 +124,7 @@ ctx.dialogs().confirmDanger("桌面操作", "將移動滑鼠並輸入文字，�
 ```java
 ctx.scheduler().delay(Duration.ofSeconds(2), () -> ctx.log("兩秒後執行"));
 ctx.scheduler().repeat(Duration.ofSeconds(30), () -> {
-    // 輪詢介面或檢查檔案
+    // Poll an endpoint or check a file
 });
 ctx.scheduler().ui(() -> label.setText("回到 UI 執行緒"));
 ```

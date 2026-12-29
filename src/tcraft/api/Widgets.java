@@ -12,7 +12,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
-// 启动器风格基础组件
+// Basic widgets in launcher style.
 public final class Widgets {
 
     private Widgets() {

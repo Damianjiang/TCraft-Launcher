@@ -72,6 +72,7 @@ public final class Loaders {
         return list;
     }
 
+    // Clear one loader's list cache for the current game version; key must match versions().
     public static void clearCache(String loader, String mc) {
         synchronized (CACHE) {
             CACHE.remove(loader + "@" + mc);
@@ -157,6 +158,7 @@ public final class Loaders {
     }
 
     private static List<String> fabricApi(String mc) throws Exception {
+        // No MC version means no matching Fabric API build; skip the multi-MB full list.
         if (mc == null || mc.isEmpty()) return List.of();
         List<Object> versions = Modrinth.projectVersions("fabric-api", List.of(mc));
         List<String> out = new ArrayList<>();

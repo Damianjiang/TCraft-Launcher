@@ -55,13 +55,13 @@ final class LogRing extends AbstractList<String> {
         return removed;
     }
 
-    // 快照迭代 不长期持锁
+    // Iterate a snapshot; never hold the lock long.
     @Override
     public synchronized Iterator<String> iterator() {
         return new java.util.ArrayList<>(items).iterator();
     }
 
-    // 直接迭代会 CME 先拷贝
+    // Direct iteration can throw CME; copy first.
     public synchronized List<String> snapshot(int last) {
         ArrayList<String> copy = new ArrayList<>(items);
         int from = Math.max(0, copy.size() - Math.max(0, last));

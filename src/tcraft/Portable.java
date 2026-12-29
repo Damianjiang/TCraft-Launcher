@@ -193,6 +193,8 @@ public final class Portable {
         return parseManifest(new String(raw, StandardCharsets.UTF_8));
     }
 
+    // Keep the checked-exception signature: callers catch IOException/InterruptedException.
+    // Removing it makes those catches unreachable; suppress only the ecj unusedThrown style warning.
     @SuppressWarnings("unused")
     static Plugins.Manifest parseManifest(String text) throws IOException {
         Map<String, Object> root = Json.obj(Json.parse(text));
@@ -926,6 +928,8 @@ public final class Portable {
         th.start();
     }
 
+    // Keep the checked-exception signature: callers catch IOException/InterruptedException.
+    // Removing it makes those catches unreachable; suppress only the ecj unusedThrown style warning.
     @SuppressWarnings("unused")
     private static String httpRequest(String url, String method, String body)
             throws IOException, InterruptedException {

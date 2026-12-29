@@ -34,7 +34,7 @@ public final class DataBackup {
     private static final long MAX_FILE = 4L * 1024 * 1024 * 1024;
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
-    // 运行库、缓存和游戏文件不进启动器数据备份，避免备份变成几个 GB
+    // Runtimes, caches and game files are excluded so backups stay small.
     private static final Set<String> SKIP_DIRS = new HashSet<>(List.of(
             "cache", "log", "logs", "update", "feedback",
             "dependencies", "java", "EasyTier",
@@ -129,7 +129,7 @@ public final class DataBackup {
         });
     }
 
-    // 不创建或依赖窗口，可在无界面环境导出
+    // No window is created or needed; export works headless.
     static ZipInfo exportArchive(Path base, Path target, Path part, Progress progress) throws IOException {
         Files.deleteIfExists(part);
         List<Path> files = collect(base, target, part);
@@ -147,7 +147,7 @@ public final class DataBackup {
         }
         try (ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(
                 Files.newOutputStream(part), 64 * 1024))) {
-            // 速度优先：备份/导入的瓶颈是磁盘 IO 和单线程压缩，低压缩比换更快吞吐
+            // Speed first: disk IO and single-thread compression dominate; low ratio buys throughput.
             zos.setLevel(1);
             putText(zos, MARKER, marker(count, bytes));
             int done = 0;
@@ -173,7 +173,7 @@ public final class DataBackup {
         List<Path> out = new ArrayList<>();
         final Path absTarget = target.toAbsolutePath().normalize();
         final Path absPart = part.toAbsolutePath().normalize();
-        // 用 walkFileTree 直接剪掉 cache/游戏目录，不让导出扫描整个资源树
+        // walkFileTree prunes cache/ and game dirs instead of scanning the whole tree.
         Files.walkFileTree(base, new java.nio.file.SimpleFileVisitor<>() {
             @Override
             public java.nio.file.FileVisitResult preVisitDirectory(Path dir,
@@ -236,7 +236,7 @@ public final class DataBackup {
         });
     }
 
-    // 解压到 data/ 子目录并写导入标记；重启由 Boot 读取标记处理
+    // Unpack into data/ and write an import marker; Boot handles it on restart.
     static void extractArchive(Path zip, ZipInfo info, Path staging, Progress progress) throws IOException {
         Path dataRoot = staging.resolve("data").toAbsolutePath().normalize();
         Files.createDirectories(dataRoot);
@@ -275,7 +275,7 @@ public final class DataBackup {
         Path base = Data.get().baseDir().toAbsolutePath().normalize();
         Path pending = base.resolveSibling(base.getFileName() + ".import-pending");
         try {
-            // 单文件外壳不保证把参数传给内嵌 jar，用标记文件交接，Windows / macOS / Linux 同一套
+            // Single-file shells may drop args to the embedded jar; a marker file hands over, on all platforms.
             // write then rename: a half-written marker is silently dropped by Boot
             Path tmp = pending.resolveSibling(pending.getFileName() + ".tmp");
             Files.writeString(tmp, ProcessHandle.current().pid() + System.lineSeparator()
@@ -286,7 +286,7 @@ public final class DataBackup {
             try {
                 Files.deleteIfExists(pending);
             } catch (Throwable ignored) {
-                // 标记清不掉时下一次启动会重试导入
+                // A marker that cannot be cleared retries the import next startup.
             }
             Dialogs.message(win, Lang.t("重启失败"),
                     Lang.tf("新进程启动失败：\n%s\n请手动重启。", message(t)),
@@ -305,7 +305,7 @@ public final class DataBackup {
         }
     }
 
-    // 只读校验，不落盘
+    // Read-only check; nothing is written.
     static ZipInfo inspectArchive(Path zip) throws IOException {
         if (!Files.isRegularFile(zip)) throw new IOException("找不到备份文件。");
         if (Files.size(zip) > MAX_TOTAL) throw new IOException("备份文件超过 8 GB");

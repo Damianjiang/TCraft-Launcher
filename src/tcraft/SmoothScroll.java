@@ -72,7 +72,7 @@ final class SmoothScroll {
         pane.getProperties().put(WHEEL_KEY, wheelSpeed);
         SmoothScroll scroll = new SmoothScroll(pane);
         pane.getProperties().put(KEY, scroll);
-        // 先拦截 避免原生再滚
+        // Consume first so native scrolling does not double up.
         pane.addEventFilter(ScrollEvent.SCROLL, scroll::onScroll);
         pane.addEventFilter(MouseEvent.MOUSE_PRESSED, e -> scroll.stop());
         pane.contentProperty().addListener((o, a, b) -> {
@@ -167,7 +167,7 @@ final class SmoothScroll {
             moved = queue(true, px);
             moved |= queue(false, py);
         }
-        // 到边界就放行给外层
+        // At the edge, pass the event to the outer layer.
         if (moved) {
             suspendEffects();
             e.consume();
@@ -269,7 +269,7 @@ final class SmoothScroll {
             axis.velocity = clamp(axis.velocity, -MAX_VELOCITY, MAX_VELOCITY);
             double next = axis.current + axis.velocity * h;
             double limited = clamp(next, 0, over);
-            if (limited != next) axis.velocity = 0; // 撞到边界别回弹
+            if (limited != next) axis.velocity = 0; // Zero velocity at scroll bounds instead of rebounding
             axis.current = limited;
         }
         moveTo(horizontal, axis.current);
@@ -398,7 +398,7 @@ final class SmoothScroll {
     private void collectEffects(Node node, List<EffectNode> out, Set<Node> held) {
         Effect effect = node.getEffect();
         if (effect == null && held != null && held.contains(node)) {
-            // 挂起节点保留原特效
+            // Keep the original effect on suspended nodes.
             for (EffectNode n : suspended) {
                 if (n.node == node) {
                     effect = n.effect;

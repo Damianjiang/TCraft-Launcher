@@ -5,6 +5,7 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+// Launcher update channel: stable or beta, plus release tag classification.
 public final class UpdateChannel {
 
     public static final int STABLE = 0;
@@ -32,15 +33,18 @@ public final class UpdateChannel {
         return new String[]{"正式版", "测试版"};
     }
 
+    // Stable accepts stable only; beta accepts both so the newest build wins.
     public static boolean allows(boolean snapshot) {
         return beta() || !snapshot;
     }
 
+    // Desktop branch: Android releases use a -android tag suffix.
     public static boolean desktop(String tag) {
         String t = tag == null ? "" : tag.trim().toLowerCase(Locale.ROOT);
         return !t.isEmpty() && !t.endsWith("-android");
     }
 
+    // Read the release marker and the tag itself; either can mark a beta build.
     public static boolean snapshot(String tag, boolean prerelease) {
         if (prerelease) return true;
         String t = (tag == null ? "" : tag).toLowerCase(Locale.ROOT);
@@ -51,6 +55,7 @@ public final class UpdateChannel {
         return desktop(tag) && allows(snapshot(tag, prerelease));
     }
 
+    // Pick the newest desktop tag allowed by the current channel, or null.
     public static String pick(List<String> tags, List<Boolean> prereleases) {
         String best = null;
         int n = Math.min(tags.size(), prereleases.size());
@@ -63,6 +68,7 @@ public final class UpdateChannel {
         return best;
     }
 
+    // Strip a leading v/V for display and asset names.
     public static String clean(String version) {
         String value = normalize(version);
         return value.isEmpty() ? String.valueOf(version) : value;

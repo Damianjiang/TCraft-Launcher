@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-// plugin.json 只读信息
+// Read-only info from plugin.json.
 public final class PluginInfo {
 
     public final String id;

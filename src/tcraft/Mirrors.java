@@ -3,7 +3,7 @@ package tcraft;
 import java.util.ArrayList;
 import java.util.List;
 
-// 资源镜像默认优先，失败回退官方
+// Resource mirrors first by default; fall back to official.
 public final class Mirrors {
 
     public static final String PRESET = "https://mod.mcimirror.top";
@@ -33,7 +33,7 @@ public final class Mirrors {
         String mirrored = api(url);
         if (mirrored != null && !mirrored.equals(url)) out.add(mirrored);
         if (url != null && !url.equals(mirrored)) out.add(url);
-        // 无 Key 时 base() 已经是镜像地址，api() 不会再改写；候选不能为空。
+        // Without a key base() is already a mirror URL and api() leaves it; candidates must be non-empty.
         if (out.isEmpty() && url != null) out.add(url);
         return out;
     }
@@ -68,7 +68,7 @@ public final class Mirrors {
     }
 
     public static List<String> files(String url) {
-        // CurseForge 文件与图片在同一个镜像域下，复用同一套地址改写
+        // CurseForge files and images share a mirror domain, so reuse the same URL rewrite.
         return images(url);
     }
 

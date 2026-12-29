@@ -107,7 +107,7 @@ public final class ZhEngine {
     public static boolean installed() {
         int state = installedState;
         if (state >= 0) return state == 1;
-        // 旧版本更新时可能只留下词库或 version.txt，meta 缺失不应让整份中文失效。
+        // Old updates may leave only the dictionary or version.txt; a missing meta must not disable Chinese.
         boolean ok = Files.isRegularFile(dataFile())
                 && (Files.isRegularFile(metaFile()) || Files.isRegularFile(dir().resolve("version.txt")));
         installedState = ok ? 1 : 0;
@@ -170,7 +170,7 @@ public final class ZhEngine {
         }
     }
 
-    // 引擎文件解压/建索引会占用一段时间，绝不能放在 JavaFX 线程上做
+    // Unpacking and indexing take time; never do it on the JavaFX thread.
     public static void reloadAsync(Runnable done) {
         Thread t = new Thread(() -> {
             reload();

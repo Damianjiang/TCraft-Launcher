@@ -4,7 +4,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-// 启动器事件 data 为只读
+// Launcher event; data is read-only.
 public final class Event {
 
     public final String name;

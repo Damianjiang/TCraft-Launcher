@@ -38,7 +38,7 @@ public final class Modpacks {
         public String readError = "";
     }
 
-    // readError 区分文案 须恒等比较
+    // readError distinguishes messages; compare by identity.
     static String unrecognizedError() {
         return Lang.t("无法识别整合包格式（压缩包里没有清单文件）");
     }
@@ -49,6 +49,8 @@ public final class Modpacks {
             info.sizeBytes = Files.size(file);
             String base = baseFolder(zip);
             if (base == null) {
+                // A zip without a manifest can still be a hand-packed modpack.
+                // Scan the first few levels for .minecraft / versions and import as generic content.
                 String mcDir = findMinecraftDirectory(zip);
                 if (mcDir == null) {
                     info.readError = unrecognizedError();
@@ -390,7 +392,7 @@ public final class Modpacks {
         thread.start();
     }
 
-    // 版本号会拼进目录与下载地址 拒路径分隔与上跳
+    // Version ids go into dirs and URLs; reject separators and traversal.
     static boolean safePackVersion(String value) {
         if (value == null || value.isEmpty()) return true;
         if (value.equals(".") || value.equals("..")) return false;
@@ -476,6 +478,7 @@ public final class Modpacks {
             PackInfo info = new PackInfo();
             List<String> contentDirs = new ArrayList<>();
             if (base == null) {
+                // Match readInfo: a zip without a manifest imports as a hand-packed modpack.
                 String mcDir = findMinecraftDirectory(zip);
                 if (mcDir == null) {
                     throw new Exception(Lang.t("无法识别整合包（缺清单文件）"));
@@ -494,6 +497,7 @@ public final class Modpacks {
             boolean isMcbbs = false;
             java.util.Map<String, Object> mcbbsJson = null;
             if (info.manualLayout) {
+                // No manifest; contentDirs already points at the game directory, so unpack directly.
             } else if (mcbbs != null) {
                 isMcbbs = true;
                 mcbbsJson = readJson(zip, mcbbs);
@@ -512,7 +516,7 @@ public final class Modpacks {
                 contentDirs.add(base.endsWith("minecraft/") ? base : base + "minecraft");
             } else if (index != null) {
                 parseModrinth(readJson(zip, index), info);
-                // client-overrides 优先于 overrides
+                // client-overrides wins over overrides.
                 contentDirs.add(base + "overrides");
                 contentDirs.add(base + "client-overrides");
             } else if (manifest != null) {
@@ -545,7 +549,7 @@ public final class Modpacks {
             if (index != null) {
                 downloadModrinthContent(win, zip, index, versionFolder, task);
             } else if (info.genericLayout || info.mmcLayout) {
-                // 这类包的内容全在覆盖目录里
+                // These packs keep all content in the overrides dir.
                 task.progress = 0.6;
             } else if (isMcbbs) {
                 downloadMcbbsContent(win, mcbbsJson, versionFolder, task);
@@ -556,7 +560,7 @@ public final class Modpacks {
             task.stage = "解压整合包文件";
             task.progress = Math.max(task.progress, 0.78);
             extractContent(zip, versionFolder, info, contentDirs, task);
-            // 清包内危险设置（含覆盖目录带来的 Setup.ini）
+            // Strip dangerous settings from the pack, including Setup.ini from overrides.
             sanitizeImportedInstanceSettings(versionFolder);
 
             task.stage = "整理文件";
@@ -639,6 +643,7 @@ public final class Modpacks {
             task.progress = 0.9;
             if (idx < task.subs.size()) task.subs.get(idx).state = Tasks.State.DONE;
             if (info.manualLayout && info.mcVersion.isEmpty()) {
+                // No version manifest; content is ready and the user picks a version in instance settings.
                 data.log("手工整合包内容已解压，未安装游戏版本：" + instanceName);
                 Platform.runLater(() -> {
                     win.toast("整合包内容已就绪", "请在版本设置中选择游戏版本", 1);
@@ -667,7 +672,7 @@ public final class Modpacks {
                     task.stage = "已取消";
                     return;
                 }
-                // 内容已解压 不删实例目录
+                // Content is unpacked; do not delete the instance dir.
                 task.state = Tasks.State.FAILED;
                 task.error = Lang.tf("整合包内容已解压，但游戏版本安装失败：%s",
                         e.getMessage() == null ? Lang.t("网络错误") : e.getMessage());
@@ -718,7 +723,7 @@ public final class Modpacks {
         }
     }
 
-    // 清除包内命令与附加参数
+    // Strip commands and extra args from the pack.
     private static void sanitizeImportedInstanceSettings(Path versionFolder) {
         try {
             Path ini = versionFolder.resolve("TCL").resolve("Setup.ini");
@@ -754,7 +759,7 @@ public final class Modpacks {
         }
     }
 
-    // 仅接受纯文件名
+    // Accept plain filenames only.
     private static String safeIconName(String raw) {
         String name = raw == null ? "" : raw.trim();
         if (name.isEmpty()) return "";
@@ -778,8 +783,8 @@ public final class Modpacks {
             java.util.Map<String, Object> hashes = Json.obj(f.get("hashes"));
             String sha1 = Json.str(hashes, "sha1", "");
             Path target = versionFolder.resolve(relPath).normalize();
-            if (!target.startsWith(versionFolder)) continue; // 别写穿
-            // TCL/ 是配置目录 禁止 javaagent
+            if (!target.startsWith(versionFolder)) continue; // Reject paths outside the version folder
+            // TCL/ is config; javaagent is forbidden.
             if (target.startsWith(versionFolder.resolve("TCL"))) {
                 logSkipped("跳过写向 TCL 目录的整合包内容：" + relPath);
                 continue;
@@ -849,7 +854,7 @@ public final class Modpacks {
             ResourceVersion rv = ResourceVersion.fromCurseForgeJson(f, "mod");
             if (rv.fileName.isEmpty()) continue;
             if (rv.downloadUrls.isEmpty()) {
-                // 作者禁止分发时不返回下载地址
+                // No download URL when the author forbids redistribution.
                 noUrl++;
                 logSkipped("整合包内容没有下载地址：" + rv.fileName);
                 continue;
@@ -863,7 +868,7 @@ public final class Modpacks {
             if (!lower.endsWith(".jar") && !lower.endsWith(".litemod")) {
                 long modId = (long) Json.num(f, "modId", 0);
                 if (modId > 0) {
-                    // 分类未知则中止
+                    // Abort on an unknown category.
                     int classId;
                     try {
                         classId = classCache.computeIfAbsent(modId, id -> {
@@ -882,8 +887,8 @@ public final class Modpacks {
                 }
             }
             Path target = versionFolder.resolve(sub).resolve(rv.fileName).normalize();
-            if (!target.startsWith(versionFolder)) continue; // 别写穿目录
-            // TCL/ 不可写穿
+            if (!target.startsWith(versionFolder)) continue; // Do not write outside the version folder
+            // Never write into TCL/.
             if (target.startsWith(versionFolder.resolve("TCL"))) {
                 logSkipped("跳过写向 TCL 目录的整合包内容：" + target.getFileName());
                 continue;
@@ -913,7 +918,7 @@ public final class Modpacks {
             var hashes = Json.obj(source.get("hashes"));
             Path target = versionFolder.resolve(relPath).normalize();
             if (!target.startsWith(versionFolder)) continue;
-            // TCL/ 不可写穿
+            // Never write outside TCL/.
             if (target.startsWith(versionFolder.resolve("TCL"))) {
                 logSkipped("跳过写向 TCL 目录的整合包内容：" + relPath);
                 continue;
@@ -931,7 +936,7 @@ public final class Modpacks {
 
     static String inferModuleTarget(List<String> modules, String fileName) {
         String lower = fileName == null ? "" : fileName.toLowerCase(java.util.Locale.ROOT);
-        // jar 优先归 mod
+        // A jar counts as a mod first.
         if (lower.endsWith(".jar") || lower.endsWith(".litemod")) return "mods";
         if (lower.endsWith(".mrpack")) return "modpacks";
         for (String m : modules) {
@@ -958,10 +963,10 @@ public final class Modpacks {
         CountDownLatch latch = new CountDownLatch(1);
         AtomicBoolean ok = new AtomicBoolean(false);
         AtomicBoolean alive = new AtomicBoolean(true);
-        // 模态占用时 3s 后重试 仍占用按取消
+        // If a modal is busy, retry after 3s; still busy means cancel.
         showAsk(win, latch, ok, alive, title, message, 1);
         try {
-            // 10 分钟超时按取消
+            // 10-minute timeout counts as cancel.
             if (!latch.await(10, java.util.concurrent.TimeUnit.MINUTES)) {
                 alive.set(false);
                 Platform.runLater(() -> {
@@ -1022,12 +1027,12 @@ public final class Modpacks {
                     }));
             card.getChildren().addAll(Ui.bold(title, 17, Theme.text), body, actions);
             win.showModal(card, false);
-            // hook 在 showModal 后设
+            // Set the hook after showModal.
             win.setModalCloseHook(latch::countDown);
         });
     }
 
-    // 返回未勾选的可选文件 id
+    // Return ids of unchecked optional files.
     private static java.util.Set<Long> askOptionalInBackground(MainWindow win, List<Object> fileInfos,
                                                                List<Long> optional) {
         java.util.Map<Long, String> names = new java.util.HashMap<>();
@@ -1147,6 +1152,7 @@ public final class Modpacks {
         for (String marker : MANIFEST_MARKERS) {
             if (entry(zip, marker) != null) return "";
         }
+        // The manifest may sit at any depth; take the shallowest match instead of assuming root or level one.
         String best = null;
         for (java.util.Enumeration<? extends ZipEntry> entries = zip.entries(); entries.hasMoreElements(); ) {
             String name = entries.nextElement().getName().replace('\\', '/');
@@ -1185,6 +1191,9 @@ public final class Modpacks {
         };
     }
 
+    // One pass records directory -> key-entry bitmask instead of a full tree.
+    // Large packs have tens of thousands of entries; a full Set<String> plus string concat
+    // would raise heap and CPU under -Xmx96m. Then pick the game directory by depth.
     private static String findMinecraftDirectory(ZipFile zip) {
         java.util.Map<String, Integer> flags = new java.util.HashMap<>();
         for (java.util.Enumeration<? extends ZipEntry> entries = zip.entries(); entries.hasMoreElements(); ) {
@@ -1214,11 +1223,13 @@ public final class Modpacks {
             if ((f & DIR_MODS) != 0 && (f & (DIR_CONFIG | DIR_SAVES | DIR_RESOURCEPACKS | DIR_SHADERPACKS)) != 0) {
                 return dir;
             }
+            // A .minecraft folder at any depth is unpacked as instance files.
             if ((f & DIR_MINECRAFT) != 0) return dir + ".minecraft/";
         }
         return null;
     }
 
+    // Without a manifest, guess the game version from version json files under versions/.
     private static String guessMcVersion(ZipFile zip, String mcDir) {
         String prefix = (mcDir.isEmpty() ? "" : mcDir.endsWith("/") ? mcDir : mcDir + "/") + "versions/";
         for (java.util.Enumeration<? extends ZipEntry> entries = zip.entries(); entries.hasMoreElements(); ) {
@@ -1230,6 +1241,7 @@ public final class Modpacks {
                         new String(Io.read(in, 256L * 1024), StandardCharsets.UTF_8)));
                 String inherits = Json.str(obj, "inheritsFrom", "");
                 String v = inherits.isEmpty() ? Json.str(obj, "id", "") : inherits;
+                // Only dotted numeric ids; custom ids like 1.20.1-forge fail in Downloader.
                 if (safePackVersion(v) && v.matches("\\d+(\\.\\d+){1,3}")) return v;
             } catch (Exception ignored) {
             }
@@ -1265,7 +1277,7 @@ public final class Modpacks {
         try (InputStream in = zip.getInputStream(entry)) {
             byte[] bytes = in.readNBytes(10 * 1024 * 1024 + 1);
             if (bytes.length > 10 * 1024 * 1024) {
-                // getSize 可能 -1 按实读长度
+                // getSize can be -1; use bytes actually read.
                 throw new java.io.IOException(Lang.tf("整合包清单文件过大：%s（%d 字节）",
                         entry.getName(), bytes.length));
             }
@@ -1291,6 +1303,7 @@ public final class Modpacks {
         for (String dir : contentDirs) {
             if (dir == null) continue;
             String prefix = dir.replace('\\', '/');
+            // Empty prefix means the game directory is the zip root; unpack everything.
             if (!prefix.isEmpty() && !prefix.endsWith("/")) prefix += "/";
             for (java.util.Enumeration<? extends ZipEntry> it = zip.entries(); it.hasMoreElements(); ) {
                 ZipEntry e = it.nextElement();
@@ -1330,7 +1343,7 @@ public final class Modpacks {
 
     private static void extractZip(ZipFile zip, Path targetDir) throws java.io.IOException {
         Path base = targetDir.toAbsolutePath().normalize();
-        // 限制条目数与解压总量
+        // Cap entry count and total unpacked size.
         long totalBytes = 0;
         long written = 0;
         int entries = 0;
@@ -1408,7 +1421,7 @@ public final class Modpacks {
         List<DownloadJob> failed = java.util.Collections.synchronizedList(new ArrayList<>());
         long started = System.nanoTime();
         List<DownloadJob> batch = jobs;
-        // 先全部尝试 再补抓失败项 单个文件失败不放弃其余
+        // Try all first, then retry failures; one bad file does not abandon the rest.
         for (int round = 0; round <= 2 && !batch.isEmpty(); round++) {
             failed.clear();
             if (round > 0) {

@@ -154,7 +154,7 @@ public final class ImportPanel extends StackPane {
         return l;
     }
 
-    // 底部说明文字 导出/导入时用，空字符串则不占位
+    // Bottom hint used by export/import; empty means no space taken.
     public void note(String text) {
         String value = text == null ? "" : text;
         note.setText(value);

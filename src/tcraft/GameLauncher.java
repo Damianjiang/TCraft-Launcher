@@ -757,6 +757,7 @@ public final class GameLauncher {
         }
         List<Map<String, Object>> chain = readChain(game, launchVersion);
         if (chain.isEmpty()) throw new Exception(Lang.t("版本 JSON 无效"));
+        // Handle first-launch language only once the version chain is readable.
         GameLanguage.applyOnFirstLaunch(run, launchVersion);
 
         Map<String, Object> merged = new LinkedHashMap<>();
@@ -770,6 +771,7 @@ public final class GameLauncher {
         if (requiredJava > 0) {
             int currentJava = Data.javaMajor(javaExe);
             if (currentJava > 0 && currentJava < requiredJava) {
+                // Give a clear pointer to instance settings instead of only two numbers.
                 throw new Exception(Lang.tf("需要 Java %d，当前 Java %d",
                         requiredJava, currentJava));
             }
@@ -1001,12 +1003,17 @@ public final class GameLauncher {
         cmd.add(javaExe);
         // LWJGL3 needs the macOS main thread; LWJGL2's AWT path conflicts
         if ("osx".equals(osName()) && needsFirstThread(libs)) cmd.add("-XstartOnFirstThread");
+        // Global default plus instance override; attach the agent only on supported renderers.
+        // Download and validation happen in the visible launch stage and in background prefetch.
+        // Never download 52MB synchronously while building the command.
         int globalRenderer = data.getInt("LaunchAdvanceRenderer", 0);
         int instanceRenderer = data.getInstanceInt("Renderer", RendererSettings.FOLLOW);
         int renderer = RendererSettings.effective(globalRenderer, instanceRenderer);
         if (RendererSettings.applies(renderer)) {
             Path agent = Mesa.path();
             String agentPath = agent.toAbsolutePath().toString();
+            // A '=' in the path truncates the -javaagent argument, so skip it.
+            // If the jar was removed after the check, fall back instead of pointing -javaagent at a missing file.
             if (agentPath.indexOf('=') >= 0) {
                 data.log("渲染器组件路径含 '='，已跳过加载器：" + agentPath);
             } else if (!Mesa.ready(renderer)) {
@@ -1068,6 +1075,7 @@ public final class GameLauncher {
         if (brand == null || brand.isBlank()) brand = "TCraftLauncher";
         cmd.add("-Dminecraft.launcher.brand=" + subst(brand, vars));
         cmd.add("-Dminecraft.launcher.version=" + Build.VERSION);
+        // Unique tag per launch so a restart recovers only this game's process.
         cmd.add(GameProcessTracker.newTag());
 
         if (account != null && "nide".equals(account.userType) && account.server != null && !account.server.isEmpty()) {
@@ -1243,6 +1251,7 @@ public final class GameLauncher {
         builder.directory(run.toFile());
         builder.redirectErrorStream(true);
         Process process = builder.start();
+        // Remember the PID for direct lookup after restart; the tag is still checked in the command line.
         GameProcessTracker.remember(run, process.pid());
         try {
             if (onProcess != null) onProcess.accept(process);
@@ -1346,6 +1355,8 @@ public final class GameLauncher {
     }
 
     private static boolean linuxHasWindow(long pid) {
+        String display = System.getenv("DISPLAY");
+        if (display == null || display.isBlank()) return false;
         String xdo = readCommand(new String[]{"xdotool", "search", "--onlyvisible", "--pid",
                 Long.toString(pid)}, 2500);
         for (String line : xdo.split("\n")) {

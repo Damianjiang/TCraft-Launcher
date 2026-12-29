@@ -121,6 +121,7 @@ public final class MainWindow {
     private Node curLeft, curRight;
     private double pageLeftWidth;
     private double currentLeftWidth;
+    private boolean subViewActive;
     public String currentKey = "launch";
     // Returning from sub-pages goes back to the main page that opened them
     private String lastMainKey = "launch";
@@ -159,6 +160,7 @@ public final class MainWindow {
     private VBox pluginFloatBox;
     private Ui.LiquidProgress taskLiquid;
     private volatile Process gameProcess;
+    // Game process recovered after launcher restart (handle only, no Process object).
     private volatile ProcessHandle recoveredGame;
     private boolean musicAvailable;
     private ScrollPane currentScroll;
@@ -166,6 +168,8 @@ public final class MainWindow {
     // Single-thread scheduler instead of an always-on Timeline so idle frames do not pulse
     private java.util.concurrent.ScheduledExecutorService shellPump;
     private volatile boolean shellPaused;
+    private volatile boolean windowFocused = true;
+    private volatile boolean fxBusy;
     private volatile long lastBackgroundTrim;
     private PauseTransition focusTrimTask;
     private java.util.concurrent.ScheduledExecutorService wallpaperPump;
@@ -185,6 +189,7 @@ public final class MainWindow {
 
     private int extraShown = -1;
     private int shellTick;
+    private boolean revealPending;
 
     public MainWindow(Stage stage) {
         this.stage = stage;
@@ -255,15 +260,17 @@ public final class MainWindow {
         if (winIcon != null && winIcon.isError()) winIcon = null;
         if (winIcon == null) winIcon = Theme.loadImage("Logo.png");
         if (winIcon != null && winIcon.isError()) winIcon = null;
-        if (winIcon != null) stage.getIcons().add(winIcon);
-        stage.setMinWidth(MIN_WINDOW_WIDTH);
-        stage.setMinHeight(MIN_WINDOW_HEIGHT);
+        if (winIcon != null && stage.getIcons().isEmpty()) stage.getIcons().add(winIcon);
         stage.setAlwaysOnTop(false);
         restoreWindowBounds();
         // Re-fit to the real screen after first show so the window never exceeds the usable desktop
         stage.setOnShown(e -> {
             fitWindowToScreen(true);
             Platform.runLater(() -> fitWindowToScreen(true));
+            if (revealPending) {
+                revealPending = false;
+                if (introPrepared) playIntro();
+            }
         });
         lastScreenSignature = screenSignature();
         installToastHoverGuard(scene);
@@ -326,39 +333,47 @@ public final class MainWindow {
         return Math.min(DEFAULT_WINDOW_HEIGHT, Math.max(240, vb.getHeight() - SCREEN_EDGE_MARGIN));
     }
 
-    private void restoreWindowBounds() {
+    // Returns width, height, x, y, minWidth, minHeight clamped to the saved screen.
+    private static double[] windowBounds(Data data) {
         double px = Double.NaN, py = Double.NaN;
         if (data.getBool("UiRememberWindowPos", false)) {
             px = parseDouble(data.get("Window.X", ""), Double.NaN);
             py = parseDouble(data.get("Window.Y", ""), Double.NaN);
         }
-        // Use the screen containing the coordinates for bounds
         javafx.geometry.Rectangle2D vb = Double.isNaN(px) || Double.isNaN(py)
                 ? javafx.stage.Screen.getPrimary().getVisualBounds()
                 : screenFor(px, py);
         double maxW = Math.max(320, vb.getWidth() - SCREEN_EDGE_MARGIN);
         double maxH = Math.max(240, vb.getHeight() - SCREEN_EDGE_MARGIN);
-        // Minimum size must not exceed the screen
         double minW = Math.min(MIN_WINDOW_WIDTH, maxW);
         double minH = Math.min(MIN_WINDOW_HEIGHT, maxH);
-        stage.setMinWidth(minW);
-        stage.setMinHeight(minH);
         double defW = Math.min(DEFAULT_WINDOW_WIDTH, maxW);
         double defH = Math.min(DEFAULT_WINDOW_HEIGHT, maxH);
         double w = parseDouble(data.get("Window.Width", ""), defW);
         double h = parseDouble(data.get("Window.Height", ""), defH);
         w = Math.min(Math.max(minW, w), maxW);
         h = Math.min(Math.max(minH, h), maxH);
+        double x, y;
+        if (!Double.isNaN(px) && !Double.isNaN(py)) {
+            x = clamp(px, vb.getMinX(), Math.max(vb.getMinX(), vb.getMaxX() - w));
+            y = clamp(py, vb.getMinY(), Math.max(vb.getMinY(), vb.getMaxY() - h));
+        } else {
+            x = vb.getMinX() + Math.max(0, (vb.getWidth() - w) / 2);
+            y = vb.getMinY() + Math.max(0, (vb.getHeight() - h) / 2);
+        }
+        return new double[]{w, h, x, y, minW, minH};
+    }
+
+    private void restoreWindowBounds() {
+        double[] b = windowBounds(data);
+        double w = b[0], h = b[1];
+        stage.setMinWidth(b[4]);
+        stage.setMinHeight(b[5]);
         root.setPrefSize(w, h);
         stage.setWidth(w);
         stage.setHeight(h);
-        if (!Double.isNaN(px) && !Double.isNaN(py)) {
-            stage.setX(clamp(px, vb.getMinX(), Math.max(vb.getMinX(), vb.getMaxX() - w)));
-            stage.setY(clamp(py, vb.getMinY(), Math.max(vb.getMinY(), vb.getMaxY() - h)));
-        } else {
-            stage.setX(vb.getMinX() + Math.max(0, (vb.getWidth() - w) / 2));
-            stage.setY(vb.getMinY() + Math.max(0, (vb.getHeight() - h) / 2));
-        }
+        stage.setX(b[2]);
+        stage.setY(b[3]);
     }
 
     private void fitWindowToScreen(boolean forceVisible) {
@@ -424,7 +439,7 @@ public final class MainWindow {
         return v < min ? min : Math.min(v, max);
     }
 
-    private double parseDouble(String s, double def) {
+    private static double parseDouble(String s, double def) {
         try {
             return Double.parseDouble(s);
         } catch (Exception e) {
@@ -451,31 +466,27 @@ public final class MainWindow {
         });
         shellPump.execute(() -> {
             while (!shellPump.isShutdown()) {
-                // Idle stays at 1 Hz; active downloads, music or a running game need finer updates
-                long period = shellBusy() ? 300 : 1000;
+                long period = !windowFocused || shellPaused ? 1500 : (shellBusy() ? 300 : 1000);
                 try {
                     Thread.sleep(period);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     return;
                 }
-                if (shellPaused || closing) {
-                    // Minimized: the page tree is already released by trimBackgroundMemory.
-                    // A low-rate full GC lets Serial GC give still-committed heap pages back
-                    // to the OS, so the launcher does not sit on its startup high-water mark.
+                if (closing || shellPaused) {
                     if (!closing && System.currentTimeMillis() - lastBackgroundTrim >= 60_000) {
                         lastBackgroundTrim = System.currentTimeMillis();
-                        Memory.trimIdle();
+                        Memory.trimIdle(true);
                     }
                     continue;
                 }
+                if (!windowFocused) continue;
                 try {
                     javafx.application.Platform.runLater(() -> {
-                        if (closing) return;
+                        if (closing || !windowFocused) return;
                         try {
                             updateExtras();
                         } catch (Throwable ignored) {
-                            // One failed poll must not stop the scheduler
                         }
                     });
                 } catch (Throwable ignored) {
@@ -486,11 +497,13 @@ public final class MainWindow {
         stage.iconifiedProperty().addListener((o, a, b) -> syncShellTimer());
         stage.showingProperty().addListener((o, a, b) -> syncShellTimer());
         stage.focusedProperty().addListener((o, a, focused) -> {
+            windowFocused = focused;
             if (focused) {
                 if (focusTrimTask != null) {
                     focusTrimTask.stop();
                     focusTrimTask = null;
                 }
+                updateExtras();
             } else {
                 scheduleFocusTrim();
             }
@@ -502,13 +515,11 @@ public final class MainWindow {
     }
 
     private boolean shellBusy() {
-        if (launching || Tasks.INSTANCE.hasActive()) return true;
-        if (gameAlive()) return true;
-        if (musicAvailable && !Music.isPaused()) return true;
-        return toastList != null && !toastList.getChildren().isEmpty();
+        if (launching || fxBusy || gameAlive()) return true;
+        return musicAvailable && !Music.isPaused();
     }
 
-    // Trim once after focus has been lost for a while so the working set pages out
+    // Trim once after focus has been lost for a while
     private void scheduleFocusTrim() {
         if (closing || focusTrimTask != null) return;
         focusTrimTask = new PauseTransition(Duration.seconds(15));
@@ -516,7 +527,7 @@ public final class MainWindow {
             focusTrimTask = null;
             if (closing || stage.isFocused() || stage.isIconified() || !stage.isShowing()) return;
             RemoteImages.trimMemory();
-            Memory.trimIdle();
+            Memory.trimIdle(true);
         });
         focusTrimTask.play();
     }
@@ -589,10 +600,11 @@ public final class MainWindow {
         PackIcons.clearCache();
         CurseForge.clearCache();
         Modrinth.clearCache();
-        Memory.trimIdle();
+        Memory.trimIdle(true);
     }
 
     private void updateExtras() {
+        fxBusy = Tasks.INSTANCE.hasActive() || (toastList != null && !toastList.getChildren().isEmpty());
         // Display topology rarely changes, so probe it roughly every 10 s
         if (shellTick++ % 10 == 0) {
             String sig = screenSignature();
@@ -617,6 +629,7 @@ public final class MainWindow {
             musicProgressArc.setLength(p < 0 ? 0 : -360 * Math.max(0.02, Math.min(1, p)));
         }
         if (btnExtraShutdown != null) setExtraVisible(btnExtraShutdown, gameAlive());
+        // Clear the handle once the recovered process exits; a 10s isAlive poll needs no waiter thread.
         if (shellTick % 10 == 0 && recoveredGame != null && !recoveredGame.isAlive()) {
             recoveredGame = null;
             GameProcessTracker.forget(Isolation.run(data.instance()));
@@ -650,17 +663,19 @@ public final class MainWindow {
             if (pending instanceof ScaleTransition hide) hide.stop();
             node.setVisible(true);
             node.setManaged(true);
-            ScaleTransition st = new ScaleTransition(Duration.millis(220), node);
-            st.setFromX(0);
-            st.setFromY(0);
+            ScaleTransition st = new ScaleTransition(Duration.millis(Math.max(1, Ui.aniMs(500))), node);
+            st.setFromX(node.getScaleX());
+            st.setFromY(node.getScaleY());
             st.setToX(1);
             st.setToY(1);
-            st.setInterpolator(Ui.EASE_OUT_BACK);
+            st.setDelay(Duration.millis(Ui.aniMs(60)));
+            st.setInterpolator(Ui.FLOAT_BTN_SHOW_CURVE);
             st.play();
         } else {
-            ScaleTransition st = new ScaleTransition(Duration.millis(140), node);
+            ScaleTransition st = new ScaleTransition(Duration.millis(Math.max(1, Ui.aniMs(100))), node);
             st.setToX(0);
             st.setToY(0);
+            st.setInterpolator(Ui.EASE_IN_FLUENT_WEAK);
             node.getProperties().put("tclExtraHide", st);
             st.setOnFinished(e -> {
                 // Hide only if this request is still current; newer show requests win
@@ -689,18 +704,31 @@ public final class MainWindow {
         button.setOnMouseEntered(e -> Ui.animateBg(button, Theme.accent, Theme.accentLight, 100));
         button.setOnMouseExited(e -> Ui.animateBg(button, Theme.accentLight, Theme.accent, 200));
         button.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> {
-            javafx.animation.Timeline tl = new javafx.animation.Timeline(new javafx.animation.KeyFrame(
-                    javafx.util.Duration.millis(Ui.aniMs(800)),
-                    new javafx.animation.KeyValue(button.scaleXProperty(), 0.85, Ui.EASE_OUT_FLUENT_STRONG),
-                    new javafx.animation.KeyValue(button.scaleYProperty(), 0.85, Ui.EASE_OUT_FLUENT_STRONG)));
-            tl.play();
+            double s0 = button.getScaleX();
+            javafx.animation.Transition press = new javafx.animation.Transition() {
+                { setCycleDuration(javafx.util.Duration.millis(Math.max(1, Ui.aniMs(800)))); }
+                @Override protected void interpolate(double f) {
+                    double sc = s0 + (0.85 - s0) * Ui.easeOutP(4, f)
+                            - 0.05 * Ui.easeOutP(3, Math.min(1, f * 800 / 60));
+                    button.setScaleX(sc);
+                    button.setScaleY(sc);
+                }
+            };
+            Ui.startExclusive(button, "extraBtnScale", press);
         });
         button.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_RELEASED, e -> {
             javafx.animation.Timeline tl = new javafx.animation.Timeline(new javafx.animation.KeyFrame(
-                    javafx.util.Duration.millis(Ui.aniMs(300)),
+                    javafx.util.Duration.millis(Math.max(1, Ui.aniMs(300))),
                     new javafx.animation.KeyValue(button.scaleXProperty(), 1, Ui.EASE_OUT_BACK_MIDDLE),
                     new javafx.animation.KeyValue(button.scaleYProperty(), 1, Ui.EASE_OUT_BACK_MIDDLE)));
-            tl.play();
+            Ui.startExclusive(button, "extraBtnScale", tl);
+        });
+        button.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_EXITED, e -> {
+            javafx.animation.Timeline tl = new javafx.animation.Timeline(new javafx.animation.KeyFrame(
+                    javafx.util.Duration.millis(Math.max(1, Ui.aniMs(500))),
+                    new javafx.animation.KeyValue(button.scaleXProperty(), 1, Ui.EASE_OUT_FLUENT),
+                    new javafx.animation.KeyValue(button.scaleYProperty(), 1, Ui.EASE_OUT_FLUENT)));
+            Ui.startExclusive(button, "extraBtnScale", tl);
         });
         if (action != null) button.setOnMouseClicked(e -> action.run());
         return button;
@@ -1062,14 +1090,19 @@ public final class MainWindow {
     private boolean stageWasHidden;
     private volatile boolean gameStopRequested;
 
+    // All launch failures and abnormal exits show the full native log in a crash dialog.
+    // Rule matching used to return silently, so JVM fast-exit and early waitForWindow failures
+    // skipped the dialog entirely.
     private void reportGameCrash(Data.Instance ins, String stage, int exitCode) {
         Thread t = new Thread(() -> {
+            // The log reader is async; give stdout/stderr a moment to drain after exit.
             Threads.sleep(250);
             java.util.List<String> captured = launchNativeLines.snapshot(500);
             String headline = Lang.t("游戏启动失败") + Lang.t("：") + stage
                     + (exitCode >= 0 ? "（" + Lang.t("退出码 ") + exitCode + "）" : "");
             StringBuilder sb = new StringBuilder();
             java.nio.file.Path run = GameLauncher.runDirOf(ins);
+            // Crash analysis setting gates the conclusion block only; the native log dialog always shows.
             if (data.crashAnalysisEnabled()) {
                 CrashAnalyzer.Result r = CrashAnalyzer.analyzeInstance(run, 600);
                 sb.append("===== ").append(Lang.t("崩溃分析")).append(" =====\n")
@@ -1080,6 +1113,7 @@ public final class MainWindow {
                 sb.append("===== ").append(Lang.t("游戏原生崩溃日志")).append(" =====\n").append(nativeText);
             }
             if (!captured.isEmpty()) {
+                // Raw captured stdout/stderr lines, no timestamps or rewriting.
                 sb.append("===== 游戏进程原始输出（启动器捕获）=====\n");
                 for (String line : captured) sb.append(line).append('\n');
             }
@@ -1101,6 +1135,7 @@ public final class MainWindow {
         }
     }
 
+    // Prefer the in-memory Process; otherwise use the handle recovered after restart.
     private ProcessHandle gameHandle() {
         Process p = gameProcess;
         if (p != null && p.isAlive()) return p.toHandle();
@@ -1116,6 +1151,7 @@ public final class MainWindow {
         return gameAlive();
     }
 
+    // Run once after restart; only tagged MC java processes are considered.
     public void recoverRunningGame() {
         Threads.start("TCL-Game-Detect", () -> {
             try {
@@ -1149,6 +1185,8 @@ public final class MainWindow {
         if (data.getBool("UiMusicStop", false)) Music.pauseForGame();
         else if (data.getBool("UiMusicStart", false)) Music.resumeAfterGame();
         final int visibility = data.getInt("LaunchVisibility", 5);
+        // Performance mode gates auto-close after launch; on by default under low-memory mode.
+        // Unchecking it keeps the launcher open even when visibility is set to close immediately.
         boolean performanceMode = data.getBool("SystemPerformanceMode", Resources.lowMemory());
         final int effectiveVisibility = (!performanceMode && visibility == 0) ? 5 : visibility;
         if (effectiveVisibility != visibility) {
@@ -1200,6 +1238,7 @@ public final class MainWindow {
                 data.log("游戏进程已退出，返回码 " + exit);
                 toast(normalExit ? "游戏已退出" : "游戏异常退出", Lang.t("返回码 ") + exit, normalExit ? 0 : 2);
                 if (!normalExit) {
+                    // No silent drop on unmatched rules; show exit code and native log together.
                     reportGameCrash(crashIns, Lang.t("游戏进程异常退出"), exit);
                 }
             });
@@ -1276,11 +1315,16 @@ public final class MainWindow {
         modalHost = new StackPane();
         modalHost.setAlignment(Pos.CENTER);
         modalHost.setPickOnBounds(false);
+        // Sub-dialog layer above the main modal, matching the nested mobile dialog.
+        // It fills and picks events so an input dialog cannot trigger the main dialog
+        // or be closed by a mask click on it.
         modalSubLayer = new StackPane();
         modalSubLayer.setAlignment(Pos.CENTER);
         modalSubLayer.setVisible(false);
         modalSubLayer.setBackground(Ui.fill(Color.web("#000000", 0.28), 0));
         modalLayer.getChildren().addAll(modalHost, modalSubLayer);
+        // Card layer fills the stack; centering offset sits on the card node's own margin.
+        // Container sizing stays unchanged, so the scroll wrap cannot grow past the card.
         titleBar.heightProperty().addListener((o, a, b) -> refitModalCentering());
         modalSubLayer.addEventHandler(MouseEvent.MOUSE_CLICKED, e -> {
             if (e.getTarget() == modalSubLayer && modalSubDismissable) closeSubModal();
@@ -1583,6 +1627,8 @@ public final class MainWindow {
         StackPane.setMargin(titleInner, new Insets(0, 0, 0, 12));
         StackPane.setAlignment(right, Pos.CENTER_RIGHT);
         bar.getChildren().addAll(left, navBox, titleInner, right);
+        // Title bar text and tooltips skip applyPage's localize; rebuildUi recreates the bar,
+        // so apply the same translation pass here.
         LangFx.localize(bar);
         final boolean[] adaptQueued = {false};
         bar.widthProperty().addListener((o, a, b) -> {
@@ -2203,11 +2249,7 @@ public final class MainWindow {
             Errors.error(Lang.t("构造「") + currentKey + Lang.t("」右栏失败"), e);
             return;
         }
-        if (rightRefreshAnim != null) {
-            rightRefreshAnim.stop();
-            rightRefreshAnim = null;
-        }
-        // Stop background work of the old page immediately so transitions cannot mutate its tree
+        cancelRightRefresh();
         hidePage(oldPage);
         final int token = ++rightRefreshToken;
         if (!animate || !animationsOn()) {
@@ -2215,50 +2257,32 @@ public final class MainWindow {
             return;
         }
 
-        constrainRight(right);
-        syncLeftSelection(page.sectionKey());
-        if (rightHost.getChildren().size() > 1) {
-            rightHost.getChildren().removeIf(n -> n != curRight);
-        }
+        // Sub-page switch: exit right blocks, swap at 130 ms, enter 30 ms later; left stays still.
         Node old = curRight;
-        // Rapid clicks exit from a settled state
-        old.setOpacity(1);
-        old.setTranslateY(0);
-        old.setScaleX(1);
-        old.setScaleY(1);
-        old.setCache(true);
-        old.setCacheHint(javafx.scene.CacheHint.SPEED);
         rightHost.setMouseTransparent(true);
+        syncLeftSelection(page.sectionKey());
+        exitRightBlocks(old);
 
-        // Prevent a blank flash while the old pane leaves
-        right.setOpacity(0);
-        right.setTranslateY(8);
-        rightHost.getChildren().add(right);
-        Timeline cross = new Timeline(
-                new KeyFrame(Duration.ZERO,
-                        new KeyValue(old.opacityProperty(), 1),
-                        new KeyValue(old.translateYProperty(), 0),
-                        new KeyValue(right.opacityProperty(), 0),
-                        new KeyValue(right.translateYProperty(), 8)),
-                new KeyFrame(Duration.millis(210),
-                        new KeyValue(old.opacityProperty(), 0, Ui.fluentIn(2)),
-                        new KeyValue(old.translateYProperty(), -7, Ui.fluentIn(2)),
-                        new KeyValue(right.opacityProperty(), 1, Ui.EASE_OUT_FLUENT),
-                        new KeyValue(right.translateYProperty(), 0, Ui.EASE_OUT_FLUENT)));
-        cross.setOnFinished(e -> {
-            if (token != rightRefreshToken) {
-                rightHost.getChildren().remove(right);
-                right.setOpacity(1);
-                right.setTranslateY(0);
-                return;
-            }
+        Timeline swap = new Timeline(new KeyFrame(Duration.millis(Math.max(1, Ui.aniMs(130))), e -> {
+            if (token != rightRefreshToken) return;
             old.setCache(false);
             old.setCacheHint(javafx.scene.CacheHint.DEFAULT);
-            settlePage(page, right);
-            rightRefreshAnim = null;
-        });
-        rightRefreshAnim = cross;
-        cross.play();
+            applyRight(oldPage, page, right);
+            right.setOpacity(0);
+            rightHost.setMouseTransparent(true);
+            Timeline enter = new Timeline(new KeyFrame(Duration.millis(Math.max(1, Ui.aniMs(30))), e2 -> {
+                if (token != rightRefreshToken) return;
+                rightRefreshAnim = null;
+                setOpacitySafe(right, 1);
+                rightHost.setMouseTransparent(false);
+                int span = enterRight(right, pageAnimOn() && !Performance.struggling());
+                settleEnter(null, right, span);
+            }));
+            rightRefreshAnim = enter;
+            enter.play();
+        }));
+        rightRefreshAnim = swap;
+        swap.play();
     }
 
     // Run once per page
@@ -2312,6 +2336,7 @@ public final class MainWindow {
         right.setOpacity(1);
         right.setTranslateY(0);
         resetBlocks(right);
+        syncSubView();
     }
 
     private void syncLeftSelection(String key) {
@@ -2338,6 +2363,7 @@ public final class MainWindow {
             rightRefreshAnim.stop();
             rightRefreshAnim = null;
         }
+        stopEnterAnims();
         rightRefreshToken++;
         if (rightHost != null) {
             rightHost.setMouseTransparent(false);
@@ -2348,6 +2374,7 @@ public final class MainWindow {
         if (curRight != null) {
             curRight.setOpacity(1);
             curRight.setTranslateY(0);
+            resetBlocks(curRight);
         }
     }
 
@@ -2384,14 +2411,24 @@ public final class MainWindow {
             commitPage(page, key);
             enterPage(currentPage, !samePage && !suppressPageEnter && !firstShow);
         } else {
+            stopEnterAnims();
             exitPage(currentPage);
-            PauseTransition delay = new PauseTransition(Duration.millis(90));
-            delay.setOnFinished(e -> {
+            PauseTransition swap = new PauseTransition(Duration.millis(Math.max(1, Ui.aniMs(110))));
+            swap.setOnFinished(e -> {
                 if (token != switchToken) return;
                 commitPage(nextPage, nextKey);
-                enterPage(currentPage, !suppressPageEnter);
+                if (curLeft != null) setOpacitySafe(curLeft, 0);
+                if (curRight != null) setOpacitySafe(curRight, 0);
+                leftHost.setMouseTransparent(true);
+                rightHost.setMouseTransparent(true);
+                PauseTransition enter = new PauseTransition(Duration.millis(Math.max(1, Ui.aniMs(30))));
+                enter.setOnFinished(e2 -> {
+                    if (token != switchToken) return;
+                    enterPage(currentPage, !suppressPageEnter);
+                });
+                enter.play();
             });
-            delay.play();
+            swap.play();
         }
     }
 
@@ -2461,6 +2498,7 @@ public final class MainWindow {
         if (left instanceof javafx.scene.layout.Region lr) {
             lr.setMinWidth(0);
         }
+        subViewActive = false;
         updatePageWidth();
         // getWidth lags one page before layout; use computed width for cover
         animateCover(currentLeftWidth);
@@ -2524,7 +2562,7 @@ public final class MainWindow {
         if (leftHost == null) return;
         double stageW = stage.getWidth();
         if (stageW <= 1) stageW = DEFAULT_WINDOW_WIDTH;
-        double w = pageLeftWidth;
+        double w = subViewActive ? 0 : pageLeftWidth;
         if (w > 0) {
             double available = stageW - 340;
             w = Math.min(w, Math.max(160, available));
@@ -2537,119 +2575,257 @@ public final class MainWindow {
         leftHost.setManaged(w > 0);
     }
 
+    // KeyFrame helper: merges values sharing one timestamp so times are unique.
+    private static void addFrame(java.util.TreeMap<Long, List<KeyValue>> map, long ms, KeyValue... values) {
+        List<KeyValue> list = map.computeIfAbsent(Math.max(0, ms), k -> new ArrayList<>());
+        java.util.Collections.addAll(list, values);
+    }
+
+    private static Timeline buildFrames(java.util.TreeMap<Long, List<KeyValue>> map) {
+        List<KeyFrame> frames = new ArrayList<>();
+        for (var e : map.entrySet()) {
+            frames.add(new KeyFrame(Duration.millis(e.getKey()),
+                    e.getValue().toArray(new KeyValue[0])));
+        }
+        return new Timeline(frames.toArray(new KeyFrame[0]));
+    }
+
+    // Staggered exit for left items and right content blocks.
     private void exitPage(Page page) {
         if (page == null) return;
         leftHost.setMouseTransparent(true);
         rightHost.setMouseTransparent(true);
-        // Calling page.left again builds a hidden new tree
         Node left = curLeft;
         Node right = curRight;
         if (left != null) {
-            left.setCache(true);
-            left.setCacheHint(javafx.scene.CacheHint.SPEED);
-            Timeline tl = new Timeline(
-                    new KeyFrame(Duration.ZERO, new KeyValue(left.opacityProperty(), left.getOpacity())),
-                    new KeyFrame(Duration.millis(90),
-                            new KeyValue(left.scaleXProperty(), 0.97, Ui.fluentIn(2)),
-                            new KeyValue(left.scaleYProperty(), 0.97, Ui.fluentIn(2)),
-                            new KeyValue(left.opacityProperty(), 0, Ui.fluentIn(2))));
-            tl.setOnFinished(e -> {
-                left.setCache(false);
-                left.setCacheHint(javafx.scene.CacheHint.DEFAULT);
-            });
-            tl.play();
+            List<Node> items = sidebarAnimItems(left);
+            if (!items.isEmpty()) {
+                int count = items.size();
+                for (int i = 0; i < count; i++) {
+                    Node c = items.get(i);
+                    double fromOp = c.getOpacity();
+                    double fromX = c.getTranslateX();
+                    long d = Ui.aniMs((int) Math.round(70.0 / count * i));
+                    long dur = Math.max(1, Ui.aniMs(50));
+                    var map = new java.util.TreeMap<Long, List<KeyValue>>();
+                    addFrame(map, 0, new KeyValue(c.opacityProperty(), fromOp),
+                            new KeyValue(c.translateXProperty(), fromX));
+                    addFrame(map, d, new KeyValue(c.opacityProperty(), fromOp),
+                            new KeyValue(c.translateXProperty(), fromX));
+                    addFrame(map, d + dur,
+                            new KeyValue(c.opacityProperty(), 0, Interpolator.LINEAR),
+                            new KeyValue(c.translateXProperty(), fromX - 6, Interpolator.LINEAR));
+                    trackEnter(buildFrames(map));
+                }
+            } else {
+                java.util.TreeMap<Long, List<KeyValue>> scaleMap = new java.util.TreeMap<>();
+                addFrame(scaleMap, 0, new KeyValue(left.scaleXProperty(), left.getScaleX()),
+                        new KeyValue(left.scaleYProperty(), left.getScaleY()));
+                addFrame(scaleMap, Math.max(1, Ui.aniMs(110)),
+                        new KeyValue(left.scaleXProperty(), 0.95, Ui.EASE_IN_FLUENT_WEAK),
+                        new KeyValue(left.scaleYProperty(), 0.95, Ui.EASE_IN_FLUENT_WEAK));
+                trackEnter(buildFrames(scaleMap));
+                java.util.TreeMap<Long, List<KeyValue>> opMap = new java.util.TreeMap<>();
+                addFrame(opMap, 0, new KeyValue(left.opacityProperty(), left.getOpacity()));
+                addFrame(opMap, Ui.aniMs(30), new KeyValue(left.opacityProperty(), left.getOpacity()));
+                addFrame(opMap, Math.max(1, Ui.aniMs(110)), new KeyValue(left.opacityProperty(), 0, Interpolator.LINEAR));
+                Timeline opTl = buildFrames(opMap);
+                opTl.setOnFinished(e -> setOpacitySafe(left, 1));
+                trackEnter(opTl);
+            }
         }
-        if (right != null) {
-            right.setCache(true);
-            right.setCacheHint(javafx.scene.CacheHint.SPEED);
-            Timeline tl = new Timeline(
-                    new KeyFrame(Duration.ZERO,
-                            new KeyValue(right.opacityProperty(), right.getOpacity()),
-                            new KeyValue(right.translateYProperty(), 0)),
-                    new KeyFrame(Duration.millis(90),
-                            new KeyValue(right.opacityProperty(), 0, Ui.fluentIn(2)),
-                            new KeyValue(right.translateYProperty(), -10, Ui.fluentIn(2))));
-            tl.setOnFinished(e -> {
-                right.setCache(false);
-                right.setTranslateY(0);
-            });
-            tl.play();
+        exitRightBlocks(right);
+    }
+
+    private void exitRightBlocks(Node right) {
+        if (right == null) return;
+        List<Node> blocks = pageBlocks(right);
+        for (int i = 0; i < blocks.size(); i++) {
+            Node c = blocks.get(i);
+            double fromOp = c.getOpacity();
+            double fromY = c.getTranslateY();
+            long d = Ui.aniMs(15 * Math.min(i, 4));
+            long dur = Math.max(1, Ui.aniMs(70));
+            var map = new java.util.TreeMap<Long, List<KeyValue>>();
+            addFrame(map, 0, new KeyValue(c.opacityProperty(), fromOp),
+                    new KeyValue(c.translateYProperty(), fromY));
+            addFrame(map, d, new KeyValue(c.opacityProperty(), fromOp),
+                    new KeyValue(c.translateYProperty(), fromY));
+            addFrame(map, d + dur,
+                    new KeyValue(c.opacityProperty(), 0, Interpolator.LINEAR),
+                    new KeyValue(c.translateYProperty(), fromY - 6, Interpolator.LINEAR));
+            Timeline tl = buildFrames(map);
+            trackEnter(tl);
         }
     }
 
     private void enterPage(Page page, boolean animate) {
         if (page == null) return;
         stopEnterAnims();
-        boolean on = animate && pageBounceOn();
+        if (enterSettle != null) {
+            enterSettle.stop();
+            enterSettle = null;
+        }
+        boolean on = animate && pageAnimOn() && !Performance.struggling();
         Node left = curLeft;
         Node right = curRight;
-        if (left != null) {
-            setOpacitySafe(left, 1);
-            left.setTranslateY(0);
-            left.setScaleX(1);
-            left.setScaleY(1);
-            left.setCache(false);
-            // Sidebar items share the top-down bounce with a smaller amplitude
-            animateBlocks(pageBlocks(left), on, LEFT_BLOCK_RISE);
-        }
-        enterRight(right, on);
+        resetBlocks(left);
+        resetBlocks(right);
+        int leftMs = enterLeft(left, on);
+        int rightMs = enterRight(right, on);
         leftHost.setMouseTransparent(false);
         rightHost.setMouseTransparent(false);
-        settleEnter(left, right);
+        if (on) settleEnter(left, right, Math.max(leftMs, rightMs));
     }
 
-    // Page entry: each block drops from above and bounces, top to bottom
-    private static final double BLOCK_RISE = 20;
-    private static final double LEFT_BLOCK_RISE = 12;
-    private static final int BLOCK_STAGGER_MS = 28;
-    private static final int BLOCK_STAGGER_MAX_MS = 280;
-    private static final int BLOCK_ANIM_MS = 430;
-    private static final int BLOCK_LIMIT = 18;
-    // Original opacity restored after the entry animation ends
+    // Content entrance timing parameters.
+    private static final int BLOCK_STAGGER_MS = 25;
+    private static final int BLOCK_ANIM_MS = 350;
+    private static final int BLOCK_FADE_MS = 100;
+    private static final int BLOCK_LIMIT = 24;
+    private static final double BLOCK_RISE = 16;
     private static final String REST_OPACITY = "tcl.blockRestOpacity";
 
-    private void enterRight(Node right, boolean animate) {
-        if (right == null) return;
+    private List<Node> sidebarAnimItems(Node root) {
+        List<Node> all = new ArrayList<>();
+        collectSidebarItems(root, all);
+        boolean hasListItem = false;
+        for (Node n : all) {
+            if (n instanceof Ui.ListItem) {
+                hasListItem = true;
+                break;
+            }
+        }
+        return hasListItem ? all : new ArrayList<>();
+    }
+
+    private void collectSidebarItems(Node node, List<Node> out) {
+        if (node == null || !node.isVisible()) return;
+        if (node instanceof Ui.ListItem) {
+            out.add(node);
+            return;
+        }
+        if (node instanceof Label l) {
+            if (l.getText() != null && !l.getText().isEmpty()) out.add(node);
+            return;
+        }
+        if (node instanceof ScrollPane sp) {
+            collectSidebarItems(sp.getContent(), out);
+            return;
+        }
+        if (node instanceof javafx.scene.layout.Pane p) {
+            for (Node child : p.getChildren()) collectSidebarItems(child, out);
+        }
+    }
+
+    // Staggered left item entrance; returns total span in ms.
+    private int enterLeft(Node left, boolean animate) {
+        if (left == null) return 0;
+        left.setTranslateX(0);
+        left.setTranslateY(0);
+        left.setScaleX(1);
+        left.setScaleY(1);
+        left.setCache(false);
+        List<Node> items = sidebarAnimItems(left);
+        if (items.isEmpty()) {
+            if (!animate) {
+                setOpacitySafe(left, 1);
+                return 0;
+            }
+            setOpacitySafe(left, 0);
+            left.setScaleX(0.96);
+            left.setScaleY(0.96);
+            java.util.TreeMap<Long, List<KeyValue>> map = new java.util.TreeMap<>();
+            addFrame(map, 0, new KeyValue(left.opacityProperty(), 0),
+                    new KeyValue(left.scaleXProperty(), 0.96),
+                    new KeyValue(left.scaleYProperty(), 0.96));
+            addFrame(map, Math.max(1, Ui.aniMs(100)),
+                    new KeyValue(left.opacityProperty(), 1, Interpolator.LINEAR));
+            addFrame(map, Math.max(1, Ui.aniMs(400)),
+                    new KeyValue(left.scaleXProperty(), 1, Ui.EASE_OUT_BACK),
+                    new KeyValue(left.scaleYProperty(), 1, Ui.EASE_OUT_BACK));
+            trackEnter(buildFrames(map));
+            return Ui.aniMs(400);
+        }
+        setOpacitySafe(left, 1);
+        int delay = 0;
+        int lastEnd = 0;
+        for (int id = 0; id < items.size(); id++) {
+            Node c = items.get(id);
+            boolean boundOpacity = c.opacityProperty().isBound();
+            double rest = 1;
+            if (!boundOpacity) {
+                Object saved = c.getProperties().remove(REST_OPACITY);
+                rest = saved instanceof Double d ? d : c.getOpacity();
+                c.getProperties().put(REST_OPACITY, rest);
+            }
+            long d = Ui.aniMs(delay);
+            long fade = Math.max(1, Ui.aniMs(100));
+            long move = Math.max(1, Ui.aniMs(300));
+            long restoreHover = d + Ui.aniMs(280);
+            if (c instanceof Ui.ListItem li) li.setHoverAnimEnabled(false);
+            setOpacitySafe(c, 0);
+            c.setTranslateX(-25);
+            var map = new java.util.TreeMap<Long, List<KeyValue>>();
+            addFrame(map, 0, new KeyValue(c.opacityProperty(), 0),
+                    new KeyValue(c.translateXProperty(), -25));
+            addFrame(map, d, new KeyValue(c.opacityProperty(), 0),
+                    new KeyValue(c.translateXProperty(), -25));
+            addFrame(map, d + fade, new KeyValue(c.opacityProperty(), rest, Ui.EASE_OUT_FLUENT_WEAK));
+            addFrame(map, d + move, new KeyValue(c.translateXProperty(), 0, Ui.LEFT_ITEM_ENTER_CURVE));
+            trackEnter(buildFrames(map));
+            if (c instanceof Ui.ListItem li) {
+                Timeline hover = new Timeline(new KeyFrame(Duration.millis(restoreHover), e -> {
+                    if (li.getScene() != null) li.setHoverAnimEnabled(true);
+                }));
+                trackEnter(hover);
+            }
+            lastEnd = Math.max(lastEnd, (int) Math.max(d + move, restoreHover));
+            delay += Math.max(15 - id, 7) * 2;
+        }
+        return lastEnd;
+    }
+
+    private int enterRight(Node right, boolean animate) {
+        if (right == null) return 0;
         setOpacitySafe(right, 1);
         right.setTranslateY(0);
         right.setCache(false);
-        animateBlocks(pageBlocks(right), animate, BLOCK_RISE);
-    }
-
-    private void animateBlocks(List<Node> blocks, boolean animate, double rise) {
+        List<Node> blocks = pageBlocks(right);
+        int lastEnd = 0;
         for (int i = 0; i < blocks.size(); i++) {
             Node c = blocks.get(i);
             boolean boundOpacity = c.opacityProperty().isBound();
+            double rest = 1;
+            if (!boundOpacity) {
+                Object saved = c.getProperties().remove(REST_OPACITY);
+                rest = saved instanceof Double d ? d : c.getOpacity();
+                c.getProperties().put(REST_OPACITY, rest);
+            }
             if (!animate || boundOpacity) {
-                // Before entry only clear previous animation state; keep component opacity untouched
-                if (!boundOpacity) {
-                    Object rest = c.getProperties().remove(REST_OPACITY);
-                    if (rest instanceof Double d) setOpacitySafe(c, d);
-                }
+                if (!boundOpacity) setOpacitySafe(c, rest);
                 c.setTranslateY(0);
                 continue;
             }
-            double rest = c.getOpacity();
-            c.getProperties().put(REST_OPACITY, rest);
+            long d = Ui.aniMs(Math.min(i, 10) * BLOCK_STAGGER_MS);
+            long fade = Math.max(1, Ui.aniMs(BLOCK_FADE_MS));
+            long move = Math.max(1, Ui.aniMs(BLOCK_ANIM_MS));
             setOpacitySafe(c, 0);
-            c.setTranslateY(-rise);
-            int delay = Math.min(i * BLOCK_STAGGER_MS, BLOCK_STAGGER_MAX_MS);
-            Timeline tl = new Timeline(
-                    new KeyFrame(Duration.ZERO,
-                            new KeyValue(c.opacityProperty(), 0),
-                            new KeyValue(c.translateYProperty(), -rise)),
-                    new KeyFrame(Duration.millis(delay),
-                            new KeyValue(c.opacityProperty(), 0),
-                            new KeyValue(c.translateYProperty(), -rise)),
-                    new KeyFrame(Duration.millis(delay + 180),
-                            new KeyValue(c.opacityProperty(), rest, Ui.fluentOut(2))),
-                    new KeyFrame(Duration.millis(delay + BLOCK_ANIM_MS),
-                            new KeyValue(c.translateYProperty(), 0, Ui.EASE_OUT_BACK_MIDDLE)));
+            c.setTranslateY(-BLOCK_RISE);
+            var map = new java.util.TreeMap<Long, List<KeyValue>>();
+            addFrame(map, 0, new KeyValue(c.opacityProperty(), 0),
+                    new KeyValue(c.translateYProperty(), -BLOCK_RISE));
+            addFrame(map, d, new KeyValue(c.opacityProperty(), 0),
+                    new KeyValue(c.translateYProperty(), -BLOCK_RISE));
+            addFrame(map, d + fade, new KeyValue(c.opacityProperty(), rest, Ui.EASE_OUT_FLUENT_WEAK));
+            addFrame(map, d + move, new KeyValue(c.translateYProperty(), 0, Ui.RIGHT_ITEM_ENTER_CURVE));
+            Timeline tl = buildFrames(map);
             trackEnter(tl);
+            lastEnd = Math.max(lastEnd, (int) (d + move));
         }
+        return lastEnd;
     }
 
-    // Restore a component to its final post-entry state
     private void resetBlocks(Node root) {
         if (root == null) return;
         for (Node c : pageBlocks(root)) {
@@ -2658,6 +2834,14 @@ public final class MainWindow {
                 if (rest instanceof Double d) setOpacitySafe(c, d);
             }
             c.setTranslateY(0);
+        }
+        for (Node c : sidebarAnimItems(root)) {
+            if (!c.opacityProperty().isBound()) {
+                Object rest = c.getProperties().remove(REST_OPACITY);
+                if (rest instanceof Double d) setOpacitySafe(c, d);
+            }
+            c.setTranslateX(0);
+            if (c instanceof Ui.ListItem li) li.setHoverAnimEnabled(true);
         }
     }
 
@@ -2676,7 +2860,6 @@ public final class MainWindow {
             return;
         }
         if (!(node instanceof javafx.scene.layout.Pane pane) || isWidget(node)) {
-            // Skip decorative shapes so stray lines do not fly in alone
             if (!(node instanceof javafx.scene.shape.Shape)
                     && !(node instanceof javafx.scene.canvas.Canvas)) {
                 out.add(node);
@@ -2738,14 +2921,15 @@ public final class MainWindow {
     private void animateCover(double target) {
         if (cover == null) return;
         double from = cover.getWidth();
+        if (Math.abs(from - target) < 0.5) return;
         if (!animationsOn()) {
             cover.setWidth(target);
             return;
         }
         Timeline t = new Timeline(
                 new KeyFrame(Duration.ZERO, new KeyValue(cover.widthProperty(), from)),
-                new KeyFrame(Duration.millis(180), new KeyValue(cover.widthProperty(), target,
-                        Interpolator.EASE_OUT)));
+                new KeyFrame(Duration.millis(Math.max(1, Ui.aniMs(180))),
+                        new KeyValue(cover.widthProperty(), target, Ui.EASE_OUT_FLUENT_EXTRA)));
         t.play();
     }
 
@@ -2756,11 +2940,6 @@ public final class MainWindow {
     // Page transitions follow the user animation setting and stay enabled in low-memory mode
     private boolean pageAnimOn() {
         return data.getInt("UiAnimSpeed", 100) > 0;
-    }
-
-    // Experimental page bounce, opt-in from personalization
-    private boolean pageBounceOn() {
-        return pageAnimOn() && data.getBool("UiPageBounce", false);
     }
 
     private void stopEnterAnims() {
@@ -2776,35 +2955,38 @@ public final class MainWindow {
     }
 
     // snap layout to final state after entrance
-    private void settleEnter(Node left, Node right) {
+    private void settleEnter(Node left, Node right, int spanMs) {
         if (enterSettle != null) enterSettle.stop();
-        enterSettle = new PauseTransition(Duration.millis(820));
+        enterSettle = new PauseTransition(Duration.millis(Math.max(1, spanMs + 60)));
         enterSettle.setOnFinished(e -> {
             enterSettle = null;
-            if (left != null) {
-                setOpacitySafe(left, 1);
-                left.setTranslateY(0);
-                left.setScaleX(1);
-                left.setScaleY(1);
-                left.setCache(false);
-                resetBlocks(left);
-            }
-            if (right != null) {
-                setOpacitySafe(right, 1);
-                right.setTranslateY(0);
-                resetBlocks(right);
+            enterAnims.clear();
+            for (Node n : new Node[]{left, right}) {
+                if (n == null) continue;
+                setOpacitySafe(n, 1);
+                n.setTranslateX(0);
+                n.setTranslateY(0);
+                n.setScaleX(1);
+                n.setScaleY(1);
+                n.setCache(false);
+                resetBlocks(n);
             }
         });
         enterSettle.play();
     }
 
     private void applyNav(String key) {
+        subViewActive = false;
         String sub = subPageTitle(key);
         if (sub != null) {
             switchTitleInner(sub);
             return;
         }
         hideTitleInner();
+        applyNavHighlight(key);
+    }
+
+    private void applyNavHighlight(String key) {
         String nav = switch (key) {
             case "instance", "instanceSetup", "versions" -> "instance";
             case "resourceDetail" -> "download";
@@ -2817,6 +2999,21 @@ public final class MainWindow {
         }
     }
 
+    // A main page can host a focused sub-view; show the same back arrow and full width as a sub-page.
+    public void syncSubView() {
+        if (titleInner == null || currentPage == null) return;
+        String title = currentPage.subViewTitle();
+        boolean active = title != null && !title.isEmpty();
+        if (active) switchTitleInner(title);
+        else if (subViewActive) {
+            hideTitleInner();
+            applyNavHighlight(currentKey);
+        }
+        subViewActive = active;
+        updatePageWidth();
+        animateCover(currentLeftWidth);
+    }
+
     private String subPageTitle(String key) {
         switch (key) {
             case "account":
@@ -2825,13 +3022,15 @@ public final class MainWindow {
                 return Lang.t("设置");
             case "tasks":
                 return Lang.t("任务管理");
+            case "versions":
+                return Lang.t("版本选择");
             case "instanceSetup": {
                 Data.Instance ins = data.instance();
                 return Lang.tf("版本设置 - %s", ins == null ? Lang.t("未知版本") : ins.name);
             }
             case "resourceDetail": {
                 ResourceInfo ri = pendingResource;
-                if (ri == null || ri.name == null || ri.name.isEmpty()) return "资源详情";
+                if (ri == null || ri.name == null || ri.name.isEmpty()) return Lang.t("资源详情");
                 return ri.name;
             }
             default:
@@ -2839,35 +3038,133 @@ public final class MainWindow {
         }
     }
 
+    private Timeline titleBarAnim;
+    private boolean titleInnerShown;
+
     private void switchTitleInner(String text) {
         if (titleInner == null) return;
-        titleInnerLabel.setText(text);
+        if (titleBarAnim != null) titleBarAnim.stop();
         navBox.setMouseTransparent(true);
+        leftGroup.setMouseTransparent(true);
         titleInner.setMouseTransparent(false);
-        Timeline t = new Timeline(
-                new KeyFrame(Duration.millis(130), new KeyValue(navBox.opacityProperty(), 0),
-                        new KeyValue(leftGroup.opacityProperty(), 0)),
-                new KeyFrame(Duration.millis(150), new KeyValue(titleInner.opacityProperty(), 1)));
+        if (titleInnerShown && pageAnimOn() && !Performance.struggling()) {
+            long swapMs = Math.max(1, Ui.aniMs(130));
+            Timeline t = new Timeline(
+                    new KeyFrame(Duration.ZERO, new KeyValue(titleInnerLabel.opacityProperty(), titleInnerLabel.getOpacity())),
+                    new KeyFrame(Duration.millis(swapMs), e -> titleInnerLabel.setText(text),
+                            new KeyValue(titleInnerLabel.opacityProperty(), 0, Interpolator.LINEAR)),
+                    new KeyFrame(Duration.millis(swapMs + Math.max(1, Ui.aniMs(150))),
+                            new KeyValue(titleInnerLabel.opacityProperty(), 1, Interpolator.LINEAR)));
+            titleBarAnim = t;
+            t.setOnFinished(e -> titleBarAnim = null);
+            t.play();
+            return;
+        }
+        titleInnerShown = true;
+        titleInnerLabel.setText(text);
+        titleInnerLabel.setOpacity(1);
+        titleInner.setOpacity(0);
+        titleInner.setTranslateX(-16);
+        navBox.setOpacity(1);
+        leftGroup.setOpacity(1);
+        navBox.setTranslateX(0);
+        leftGroup.setTranslateX(0);
+        long navDur = Math.max(1, Ui.aniMs(150));
+        var map = new java.util.TreeMap<Long, List<KeyValue>>();
+        addFrame(map, 0,
+                new KeyValue(titleInner.opacityProperty(), 0),
+                new KeyValue(titleInner.translateXProperty(), -16),
+                new KeyValue(navBox.opacityProperty(), 1),
+                new KeyValue(leftGroup.opacityProperty(), 1),
+                new KeyValue(navBox.translateXProperty(), 0),
+                new KeyValue(leftGroup.translateXProperty(), 0));
+        addFrame(map, navDur,
+                new KeyValue(navBox.opacityProperty(), 0, Interpolator.LINEAR),
+                new KeyValue(leftGroup.opacityProperty(), 0, Interpolator.LINEAR),
+                new KeyValue(navBox.translateXProperty(), 12, Ui.EASE_IN_FLUENT_WEAK),
+                new KeyValue(leftGroup.translateXProperty(), 12, Ui.EASE_IN_FLUENT_WEAK));
+        addFrame(map, Ui.aniMs(200),
+                new KeyValue(titleInner.opacityProperty(), 0),
+                new KeyValue(titleInner.translateXProperty(), -16));
+        addFrame(map, Math.max(Ui.aniMs(350), Ui.aniMs(200) + navDur),
+                new KeyValue(titleInner.opacityProperty(), 1, Interpolator.LINEAR));
+        addFrame(map, Math.max(1, Ui.aniMs(550)),
+                new KeyValue(titleInner.translateXProperty(), 0, Ui.EASE_OUT_BACK_MIDDLE));
+        Timeline t = buildFrames(map);
+        titleBarAnim = t;
+        t.setOnFinished(e -> titleBarAnim = null);
         t.play();
     }
 
     private void hideTitleInner() {
-        if (titleInner == null || titleInner.getOpacity() == 0) return;
-        navBox.setMouseTransparent(false);
+        if (titleInner == null || !titleInnerShown) return;
+        titleInnerShown = false;
+        if (titleBarAnim != null) titleBarAnim.stop();
+        titleInnerLabel.setOpacity(1);
+        if (!pageAnimOn() || Performance.struggling()) {
+            titleInner.setOpacity(0);
+            titleInner.setTranslateX(0);
+            navBox.setOpacity(1);
+            leftGroup.setOpacity(1);
+            navBox.setTranslateX(0);
+            leftGroup.setTranslateX(0);
+            navBox.setMouseTransparent(false);
+            leftGroup.setMouseTransparent(false);
+            titleInner.setMouseTransparent(true);
+            return;
+        }
         titleInner.setMouseTransparent(true);
-        Timeline t = new Timeline(
-                new KeyFrame(Duration.millis(150), new KeyValue(titleInner.opacityProperty(), 0)),
-                new KeyFrame(Duration.millis(130), new KeyValue(navBox.opacityProperty(), 1),
-                        new KeyValue(leftGroup.opacityProperty(), 1)));
+        double inOp = titleInner.getOpacity();
+        double inX = titleInner.getTranslateX();
+        double navOp = navBox.getOpacity();
+        double navX = navBox.getTranslateX();
+        long innerDur = Math.max(1, Ui.aniMs(150));
+        var map = new java.util.TreeMap<Long, List<KeyValue>>();
+        addFrame(map, 0,
+                new KeyValue(titleInner.opacityProperty(), inOp),
+                new KeyValue(titleInner.translateXProperty(), inX),
+                new KeyValue(navBox.opacityProperty(), navOp),
+                new KeyValue(leftGroup.opacityProperty(), navOp),
+                new KeyValue(navBox.translateXProperty(), navX),
+                new KeyValue(leftGroup.translateXProperty(), navX));
+        addFrame(map, innerDur,
+                new KeyValue(titleInner.opacityProperty(), 0, Interpolator.LINEAR),
+                new KeyValue(titleInner.translateXProperty(), -18, Ui.EASE_IN_FLUENT));
+        addFrame(map, Ui.aniMs(200),
+                new KeyValue(titleInner.opacityProperty(), 0),
+                new KeyValue(titleInner.translateXProperty(), -18),
+                new KeyValue(navBox.opacityProperty(), navOp),
+                new KeyValue(leftGroup.opacityProperty(), navOp),
+                new KeyValue(navBox.translateXProperty(), navX),
+                new KeyValue(leftGroup.translateXProperty(), navX));
+        addFrame(map, Math.max(innerDur, Ui.aniMs(350)),
+                new KeyValue(navBox.opacityProperty(), 1, Interpolator.LINEAR),
+                new KeyValue(leftGroup.opacityProperty(), 1, Interpolator.LINEAR));
+        addFrame(map, Math.max(1, Ui.aniMs(550)),
+                new KeyValue(navBox.translateXProperty(), 0, Ui.EASE_OUT_BACK),
+                new KeyValue(leftGroup.translateXProperty(), 0, Ui.EASE_OUT_BACK));
+        Timeline t = buildFrames(map);
+        t.setOnFinished(e -> {
+            titleBarAnim = null;
+            navBox.setMouseTransparent(false);
+            leftGroup.setMouseTransparent(false);
+            navBox.setTranslateX(0);
+            leftGroup.setTranslateX(0);
+        });
+        titleBarAnim = t;
         t.play();
     }
 
     private void pageBack() {
+        if (subViewActive && currentPage instanceof PageDownload dl) {
+            dl.exitSelectPage();
+            return;
+        }
         String back = lastMainKey;
         openPage(back == null || back.isEmpty() ? "launch" : back, true);
     }
 
-    // Jumping straight to the final state flashes one frame
+    // Entry start state: fully transparent, tilted -4 degrees, shifted down 60 px.
     public void prepareIntro() {
         if (isSoftwareRendering()) {
             root.setOpacity(baseOpacity);
@@ -2875,43 +3172,35 @@ public final class MainWindow {
             frame.setTranslateY(0);
             frame.setScaleX(1);
             frame.setScaleY(1);
-            if (titleLogoNode != null) titleLogoNode.setOpacity(1);
             return;
         }
         introPrepared = true;
         introRunning = true;
-        frame.setRotate(-6);
-        frame.setTranslateY(50);
-        frame.setScaleX(0.96);
-        frame.setScaleY(0.96);
+        frame.setRotate(-4);
+        frame.setTranslateY(60);
+        frame.setScaleX(1);
+        frame.setScaleY(1);
         frame.setOpacity(1);
-        root.setOpacity(0.4);
-        if (titleLogoNode != null) titleLogoNode.setOpacity(0);
+        root.setOpacity(0);
     }
 
-    // Wait for the first frame before animating
-    public void playIntroWhenReady() {
-        if (!introPrepared) return;
-        javafx.animation.AnimationTimer timer = new javafx.animation.AnimationTimer() {
-            private int frames;
-
-            @Override
-            public void handle(long now) {
-                if (++frames < 3) return;
-                stop();
-                playIntro();
-            }
-        };
-        timer.start();
+    // Show the prepared window; the entry animation starts once the window is actually on screen.
+    public void revealMain() {
+        if (stage.isShowing()) {
+            if (introPrepared) playIntro();
+            return;
+        }
+        revealPending = true;
+        stage.show();
     }
 
-    // Bounce easing
-    private static final Interpolator EASE_OUT_BACK = new Interpolator() {
+    // Weak back-out: p = 2, 1 - (1 - t)^p * cos(1.5 * pi * t).
+    private static final Interpolator EASE_OUT_BACK_WEAK = new Interpolator() {
         @Override
         protected double curve(double t) {
-            double c1 = 0.9;
-            double u = t - 1;
-            return 1 + (c1 + 1) * u * u * u + c1 * u * u;
+            double x = Math.max(0, Math.min(1, t));
+            double u = 1 - x;
+            return 1 - u * u * Math.cos(1.5 * Math.PI * x);
         }
     };
 
@@ -2924,7 +3213,6 @@ public final class MainWindow {
             frame.setScaleX(1);
             frame.setScaleY(1);
             root.setOpacity(baseOpacity);
-            if (titleLogoNode != null) titleLogoNode.setOpacity(1);
             introRunning = false;
             introPrepared = false;
             if (pendingAccentRebuild && !closing) {
@@ -2933,15 +3221,22 @@ public final class MainWindow {
             }
             return;
         }
+        // After a 100 ms delay: opacity 250 ms linear, rotation 500 ms and translation 600 ms back-out.
         Timeline move = new Timeline(
-                new KeyFrame(Duration.ZERO, new KeyValue(frame.translateYProperty(), 50),
-                        new KeyValue(frame.rotateProperty(), -6),
-                        new KeyValue(frame.scaleXProperty(), 0.96),
-                        new KeyValue(frame.scaleYProperty(), 0.96)),
-                new KeyFrame(Duration.millis(360), new KeyValue(frame.rotateProperty(), 0, EASE_OUT_BACK)),
-                new KeyFrame(Duration.millis(420), new KeyValue(frame.translateYProperty(), 0, EASE_OUT_BACK),
-                        new KeyValue(frame.scaleXProperty(), 1, EASE_OUT_BACK),
-                        new KeyValue(frame.scaleYProperty(), 1, EASE_OUT_BACK)));
+                new KeyFrame(Duration.ZERO,
+                        new KeyValue(frame.translateYProperty(), 60),
+                        new KeyValue(frame.rotateProperty(), -4),
+                        new KeyValue(root.opacityProperty(), 0)),
+                new KeyFrame(Duration.millis(100),
+                        new KeyValue(frame.translateYProperty(), 60),
+                        new KeyValue(frame.rotateProperty(), -4),
+                        new KeyValue(root.opacityProperty(), 0)),
+                new KeyFrame(Duration.millis(350),
+                        new KeyValue(root.opacityProperty(), baseOpacity, Interpolator.LINEAR)),
+                new KeyFrame(Duration.millis(600),
+                        new KeyValue(frame.rotateProperty(), 0, EASE_OUT_BACK_WEAK)),
+                new KeyFrame(Duration.millis(700),
+                        new KeyValue(frame.translateYProperty(), 0, EASE_OUT_BACK_WEAK)));
         move.setOnFinished(e -> {
             introRunning = false;
             introPrepared = false;
@@ -2951,19 +3246,6 @@ public final class MainWindow {
             }
         });
         move.play();
-        if (titleLogoNode != null) {
-            FadeTransition logoFade = new FadeTransition(Duration.millis(340), titleLogoNode);
-            logoFade.setFromValue(0);
-            logoFade.setToValue(1);
-            logoFade.setDelay(Duration.millis(160));
-            logoFade.play();
-        }
-        FadeTransition fade = new FadeTransition(Duration.millis(220), root);
-        fade.setFromValue(0.4);
-        fade.setToValue(baseOpacity);
-        fade.setDelay(Duration.millis(40));
-        fade.setInterpolator(Interpolator.EASE_OUT);
-        fade.play();
     }
 
     private static boolean isSoftwareRendering() {
@@ -3448,16 +3730,19 @@ public final class MainWindow {
         return new double[]{Math.max(280, w), Math.max(220, h)};
     }
 
+    // Actual title bar height, falling back to the configured height before layout.
     private double modalTitleBarHeight() {
         if (titleBar == null) return 0;
         double h = titleBar.getHeight();
         return Math.max(0, h > 0 ? h : titleBarHeight());
     }
 
+    // Content area height; the mask fills the window and the card centers below the title bar.
     private double modalContentHeight() {
         return Math.max(180, modalViewport()[1] - modalTitleBarHeight());
     }
 
+    // Center inside the content area; the top margin reserves the title bar.
     private void centerModalNode(Node shown) {
         if (shown == null) return;
         StackPane.setAlignment(shown, Pos.CENTER);
@@ -3510,6 +3795,8 @@ public final class MainWindow {
             card.setMinWidth(Math.min(w, 260));
             card.setPrefWidth(w);
             card.setMaxWidth(w);
+            // StackPane stretches resizable children; lock maxHeight to pref,
+            // otherwise the card grows near window height with content pinned to the top.
             card.setMaxHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
             card.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
             // height follows the content, not only the first layout
@@ -3525,8 +3812,11 @@ public final class MainWindow {
         });
     }
 
+    // Card width follows the viewport; height is delegated to the scroll container.
     private ScrollPane modalScrollWrap;
 
+    // FlowPane rows wrap at the card's real width; prefWrapLength drives the height estimate.
+    // The default 400 would predict one line on a narrow card and get clipped by the parent VBox.
     private void adaptFlowRows(Node node, double cardWidth) {
         if (node instanceof FlowPane fp) {
             fp.setPrefWrapLength(Math.max(120, cardWidth - 48));
@@ -3540,6 +3830,8 @@ public final class MainWindow {
         double[] vp = modalViewport();
         double maxW = Math.max(260, vp[0] - 72);
         double want = region.getPrefWidth();
+        // Use a normal dialog width when prefWidth is unset; never fall back to maxW,
+        // which would stretch the scroll wrap and push its scrollbar outside the card.
         if (want <= 0 || Double.isNaN(want)) want = 480;
         double w = Math.min(want, maxW);
         region.setMinWidth(Math.min(260, w));
@@ -3550,13 +3842,64 @@ public final class MainWindow {
         adaptFlowRows(region, w);
     }
 
+    // Shrink an existing inner scroll area to the available height first.
+    // Otherwise double scrolling leaves the outer scrollbar outside the card background.
+    private void shrinkModalInnerScroll(javafx.scene.layout.Region card) {
+        javafx.scene.layout.Region area = largestScrollArea(card);
+        if (area == null) return;
+        double maxH = Math.max(180, modalContentHeight() - 24);
+        double w = card.getPrefWidth();
+        double own = area instanceof javafx.scene.control.ScrollPane sp
+                ? Math.max(sp.getPrefViewportHeight(), sp.getPrefHeight())
+                : area.getPrefHeight();
+        double total = card.prefHeight(w);
+        double others = Double.isNaN(total) ? maxH * 0.35 : Math.max(60, total - own);
+        double h = Math.max(100, Math.min(own, maxH - others - 16));
+        if (area instanceof javafx.scene.control.ScrollPane sp) {
+            sp.setPrefViewportHeight(h);
+        } else {
+            area.setPrefHeight(h);
+        }
+        area.setMinHeight(Math.min(100, h));
+        area.setMaxHeight(h);
+    }
+
+    // Pick the tallest shrinkable scroll area in the subtree; skip the outer wrap itself.
+    private javafx.scene.layout.Region largestScrollArea(Node node) {
+        javafx.scene.layout.Region best = null;
+        double bestH = 0;
+        java.util.List<Node> queue = new ArrayList<>();
+        queue.add(node);
+        for (int i = 0; i < queue.size(); i++) {
+            Node n = queue.get(i);
+            if (n == modalScrollWrap) continue;
+            if (n instanceof javafx.scene.control.ScrollPane sp) {
+                double h = Math.max(sp.getPrefViewportHeight(), sp.getPrefHeight());
+                if (h > bestH) {
+                    bestH = h;
+                    best = sp;
+                }
+            } else if (n instanceof javafx.scene.control.TextArea ta) {
+                double h = ta.getPrefHeight();
+                if (h > bestH) {
+                    bestH = h;
+                    best = ta;
+                }
+            }
+            if (n instanceof javafx.scene.Parent p) queue.addAll(p.getChildrenUnmodifiable());
+        }
+        return best;
+    }
+
     private void fitModalScrollWrap() {
         if (modalScrollWrap == null) return;
         double[] vp = modalViewport();
         double w = modalScrollWrap.getContent() instanceof javafx.scene.layout.Region r ? r.getPrefWidth() : 400;
-        modalScrollWrap.setMaxSize(Math.min(vp[0] - 8, w + 12), Math.max(180, modalContentHeight() - 24));
+        // The scrollbar takes 12px inside the card width; do not widen the wrap past the card.
+        modalScrollWrap.setMaxSize(Math.min(vp[0] - 8, w), Math.max(180, modalContentHeight() - 24));
     }
 
+    // Wrap only when content exceeds the available area; most dialogs keep their layout and shadow.
     private void applyModalScrollIfNeeded(javafx.scene.layout.Region region) {
         if (modalScrollWrap != null || modalContent != region) return;
         double maxH = Math.max(180, modalContentHeight() - 24);
@@ -3564,6 +3907,7 @@ public final class MainWindow {
         double measured = region.getHeight();
         double h = Math.max(Double.isNaN(predicted) ? 0 : predicted, measured);
         if (h <= maxH) return;
+        // Use Ui.scroll for consistent smooth scrolling, keeping only the local overrides.
         double contentMaxWidth = region.getMaxWidth();
         ScrollPane sp = Ui.scroll(region);
         region.setMaxWidth(contentMaxWidth);
@@ -3574,23 +3918,31 @@ public final class MainWindow {
         fitModalScrollWrap();
         modalHost.getChildren().setAll(sp);
         centerModalNode(sp);
+        // Wrapping after layout leaves the enter animation targeting the inner card;
+        // jump to the final state so nothing is clipped during the animation.
         if (modalEnter != null && modalEnter.getStatus() == javafx.animation.Animation.Status.RUNNING) {
             modalEnter.stop();
             sp.setOpacity(1);
             sp.setTranslateY(0);
             if (modalRotate != null) modalRotate.setAngle(0);
         }
+        // Timeline.stop() does not roll back written properties; the inner card may stay
+        // at opacity=0 / translateY=40. With the shown node now a ScrollPane, leaving it
+        // unfinished makes the whole dialog transparent except for the scrollbar.
         region.setOpacity(1);
         region.setTranslateY(0);
     }
 
+    // Recheck the scroll wrap once content is filled after showModal.
     public void refitModalScroll() {
         if (modalContent instanceof javafx.scene.layout.Region region) {
+            shrinkModalInnerScroll(region);
             applyModalScrollIfNeeded(region);
             fitModalScrollWrap();
         }
     }
 
+    // Sub-dialog keeps the main modal; input actions open their own card.
     private StackPane modalSubLayer;
     private Node modalSubCard;
     private boolean modalSubDismissable;
@@ -3604,10 +3956,12 @@ public final class MainWindow {
         r.setMinWidth(Math.min(260, w));
         r.setPrefWidth(w);
         r.setMaxWidth(w);
+        // Same as the main modal: height follows content, StackPane must not stretch the card.
         r.setMaxHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
         r.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
         r.setPrefHeight(javafx.scene.layout.Region.USE_COMPUTED_SIZE);
         adaptFlowRows(r, w);
+        shrinkModalInnerScroll(r);
         applySubModalScrollIfNeeded(r);
         fitSubModalScroll();
     }
@@ -3616,9 +3970,10 @@ public final class MainWindow {
         if (subModalScroll == null) return;
         double[] vp = modalViewport();
         double w = subModalScroll.getContent() instanceof javafx.scene.layout.Region r ? r.getPrefWidth() : 420;
-        subModalScroll.setMaxSize(Math.min(vp[0] - 8, w + 12), Math.max(180, modalContentHeight() - 24));
+        subModalScroll.setMaxSize(Math.min(vp[0] - 8, w), Math.max(180, modalContentHeight() - 24));
     }
 
+    // Wrap only on overflow; input dialogs normally stay a few short rows.
     private void applySubModalScrollIfNeeded(javafx.scene.layout.Region r) {
         if (subModalScroll != null || modalSubCard != r) return;
         double maxH = Math.max(180, modalContentHeight() - 24);
@@ -3693,7 +4048,7 @@ public final class MainWindow {
         if (modalExit != null) modalExit.stop();
         if (modalEnter != null) modalEnter.stop();
         Color target = mask == null ? Theme.modalMask : mask;
-        closeSubModal(); // drop stale sub modal when replacing main modal
+        closeSubModal(); // Drop a leftover input dialog when switching the main modal.
         dropModalFitListeners();
         Color from = maskColor(modalLayer);
         // A replaced dialog must still release waiters
@@ -3708,12 +4063,19 @@ public final class MainWindow {
         modalContent = card;
         modalDismissable = dismissable;
         modalScrollWrap = null;
+        // Exit animation used to leave a Rotate on reused cards, stacking a new one each showModal
+        // and drifting off center; clear it before the entrance.
         card.getTransforms().removeIf(t -> t instanceof Rotate);
         solidifyModal(card); // Dialogs are always fully opaque
         if (card instanceof javafx.scene.layout.Region region) {
+            // Fixed card widths no longer overflow small windows; refit on resize
+            // and wrap in a scroll container only when content really exceeds the area.
             fitModalCard(region);
+            shrinkModalInnerScroll(region);
             keepModalFitted(region, () -> {
                 fitModalCard(region);
+                shrinkModalInnerScroll(region);
+                // Shrinking the window can make previously fitting content overflow; wrap here.
                 applyModalScrollIfNeeded(region);
                 fitModalScrollWrap();
                 centerModalNode(modalScrollWrap == null ? card : modalScrollWrap);
@@ -3743,6 +4105,7 @@ public final class MainWindow {
         modalRotate.pivotYProperty().bind(Bindings.createDoubleBinding(
                 () -> card.getLayoutBounds().getHeight() / 2, card.layoutBoundsProperty()));
         card.getTransforms().add(modalRotate);
+        // Animate the shown node; when wrapped in a ScrollPane, move the whole wrap.
         shown.setOpacity(0);
         shown.setTranslateY(40);
         shown.setScaleX(1);
@@ -3822,6 +4185,8 @@ public final class MainWindow {
     public void closeModal() {
         // Ignore duplicate closes during exit
         if (modalLayer == null || !modalLayer.isVisible() || modalContent == null) return;
+        // A busy sub-dialog blocks every close path for the main modal.
+        // Esc is filtered earlier; this guards other callers so the sub-dialog and callbacks survive.
         if (modalSubCard != null && !modalSubDismissable) {
             data.log("子弹窗忙碌，已阻止关闭主弹窗");
             return;
@@ -3901,6 +4266,7 @@ public final class MainWindow {
 
     private ChangeListener<Number> searchFit;
 
+    // Top inset shrinks with window height; results and resize refit share this value.
     private double searchTopMargin() {
         double[] vp = modalViewport();
         return Math.min(70, Math.max(12, vp[1] * 0.08));
@@ -3926,6 +4292,7 @@ public final class MainWindow {
         searchLayer.getChildren().clear();
         VBox card = new VBox(8);
         card.setMaxWidth(430);
+        // Search layer is a StackPane; without a maxHeight cap the card stretches to the bottom.
         card.setMaxHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
         card.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
         card.setPadding(new Insets(14, 14, 12, 14));
@@ -4001,6 +4368,7 @@ public final class MainWindow {
             card.setMaxWidth(w);
             StackPane.setMargin(card, new Insets(searchTopMargin(), 0, 0, 0));
             adaptFlowRows(card, w);
+            // Rebuild only the result rows so typing is not interrupted.
             filter.accept(field.getText());
         };
         searchLayer.widthProperty().addListener(searchFit);
@@ -4111,6 +4479,8 @@ public final class MainWindow {
             }
         }
         if (!data.getBool("UiHiddenPageSetup", false)) {
+            // Generated index covers every label in all nine setup sections.
+            // String-only data; no UI nodes, just map lookups and comparisons on search open.
             java.util.Set<String> seen = new java.util.HashSet<>();
             for (Object[] e : entries) seen.add((String) e[0]);
             for (String[] term : SetupSearchIndex.TERMS) {
@@ -4126,6 +4496,7 @@ public final class MainWindow {
                     openPage("setup", true);
                 }, Lang.t("设置 - ") + Lang.t(label), sub});
             }
+            // Extra entry so the auto-close master switch is reachable by its colloquial name.
             entries.add(searchEntry("性能模式", "游戏启动后关闭启动器", "cpu",
                     (Runnable) () -> {
                         pendingSetupSection = "launch";
@@ -4184,10 +4555,13 @@ public final class MainWindow {
             langPopup = null;
             return;
         }
+        // Same four items as the settings dropdown: three manual plus follow-system.
+        // Check against Lang.setting (user choice), not Lang.mode (detect() result when following system).
         String[] names = {"简体中文", "English", "繁體中文", "跟随系统"};
         Ui.MenuRow[] rows = new Ui.MenuRow[names.length + 1];
         for (int i = 0; i < names.length; i++) {
             final int mode = i;
+            // Separator takes index 3; follow-system moves to 4, apart from the manual languages.
             int at = i == 3 ? 4 : i;
             rows[at] = Ui.MenuRow.of((Lang.setting == i ? "✓  " : "") + Lang.t(names[i]), null, () -> {
                 if (Lang.setting == mode) return;
@@ -4393,6 +4767,7 @@ public final class MainWindow {
     private volatile Process pendingLaunchProcess;
     private volatile boolean launchWindowReady;
     private volatile boolean launchWindowSignal;
+    // Raw stdout/stderr lines for crash dialog copy/export; capped at 500 lines.
     private final LogRing launchNativeLines = new LogRing(500);
     private boolean pendingRebuild;
 
@@ -4741,6 +5116,8 @@ public final class MainWindow {
                     }
                 }
                 GameLauncher.clearLaunchMarker(ins);
+                // Prepare the renderer component in a visible stage with progress text.
+                // On failure, warn and fall back instead of blocking command building with a 52MB sync download.
                 int globalRenderer = data.getInt("LaunchAdvanceRenderer", 0);
                 int instanceRenderer = data.getInstanceInt("Renderer", RendererSettings.FOLLOW);
                 int renderer = RendererSettings.effective(globalRenderer, instanceRenderer);
@@ -4933,6 +5310,7 @@ public final class MainWindow {
 
     private void onGameLogLine(String line, int token) {
         if (line == null) return;
+        // Keep the raw line first for the crash dialog's native log; no timestamp or rewrite.
         if (!stale(token)) launchNativeLines.add(line);
         if (stale(token) || launchWindowSignal) return;
         // lines emitted after client window exists

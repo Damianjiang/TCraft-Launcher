@@ -185,7 +185,7 @@ public final class MsAuth {
     private static Result authenticate(String msToken, String refreshToken,
                                        Consumer<String> stage) throws Exception {
         if (stage != null) stage.accept("正在验证 Xbox 账户…");
-        // Live Connect 的 RPS ticket 不能加 d= 前缀
+        // Live Connect RPS tickets must not get a d= prefix.
         String rps = LEGACY ? msToken : "d=" + msToken;
         String xblBody = "{\"Properties\":{\"AuthMethod\":\"RPS\",\"SiteName\":\"user.auth.xboxlive.com\","
                 + "\"RpsTicket\":\"" + esc(rps) + "\"},"
@@ -358,7 +358,7 @@ public final class MsAuth {
         account.expiresAt = r.expiresAt;
         if (!r.uuid.isEmpty()) account.uuid = r.uuid;
         if (!r.name.isEmpty()) account.name = r.name;
-        // 新令牌立即落盘
+        // Persist new tokens immediately.
         Data.get().save();
         if (r.skinUrl.isEmpty()) throw new Exception(Lang.t("该账户当前没有皮肤"));
         return Skins.download(account.name, r.skinUrl);
@@ -455,7 +455,7 @@ public final class MsAuth {
             c = (HttpURLConnection) URI.create(url).toURL().openConnection();
             c.setConnectTimeout(timeout);
             c.setReadTimeout(timeout);
-            // 认证请求不跟随重定向 防 POST body/Bearer token 被带到别的 host
+            // Auth requests never follow redirects, so POST body and bearer tokens stay on the host.
             c.setInstanceFollowRedirects(false);
             c.setRequestMethod("POST");
             c.setDoOutput(true);

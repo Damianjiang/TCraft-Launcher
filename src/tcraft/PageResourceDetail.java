@@ -38,6 +38,7 @@ public class PageResourceDetail implements Page {
     private static final Map<String, String> CACHED_FOLDER = new ConcurrentHashMap<>();
     private final Map<String, String[]> depProjects = new ConcurrentHashMap<>();
     private final Map<String, CurseForge.Project> depProjectsCf = new ConcurrentHashMap<>();
+    // Detected dependency install state for the selected instance (depId -> installed).
     private final Map<String, Boolean> depInstalled = new ConcurrentHashMap<>();
     private volatile String instanceSummary = "";
 
@@ -52,38 +53,6 @@ public class PageResourceDetail implements Page {
     public PageResourceDetail(MainWindow win) {
         this.win = win;
         this.info = win.pendingResource != null ? win.pendingResource : new ResourceInfo();
-    }
-
-    @Override
-    public double leftWidth() {
-        return Lang.mode == 1 ? 190 : 160;
-    }
-
-    @Override
-    public Node left() {
-        VBox panel = new VBox(0);
-        panel.setPadding(new Insets(14, 12, 10, 12));
-        panel.setMaxWidth(Double.MAX_VALUE);
-        panel.setMaxHeight(Double.MAX_VALUE);
-        String[][] cats = {
-                {"原版游戏", "box"}, {"Mod", "puzzle"}, {"整合包", "package"}, {"数据包", "file-box"},
-                {"资源包", "image"}, {"光影包", "sun"}, {"世界", "earth"}, {"收藏夹", "heart"}};
-        for (String[] c : cats) {
-            Label group = c[0].equals("Mod") ? Ui.label("社区资源", 12, Theme.text) : null;
-            if (group != null) {
-                group.setOpacity(0.6);
-                VBox.setMargin(group, new Insets(16, 5, 4, 2));
-                panel.getChildren().add(group);
-            }
-            Ui.ListItem item = new Ui.ListItem(Theme.icon(c[1], 17, Theme.text), c[0], null, 34);
-            item.setOnMouseClicked(e -> {
-                data.downloadCategory = c[0];
-                win.openPage("download", true);
-            });
-            VBox.setMargin(item, new Insets(0, 0, 1, 0));
-            panel.getChildren().add(item);
-        }
-        return panel;
     }
 
     @Override
@@ -235,6 +204,7 @@ public class PageResourceDetail implements Page {
             try {
                 List<ResourceVersion> list = new ArrayList<>();
                 if (info.isCurseForge()) {
+                    // Old favorites may store only a slug; oversized numbers must not reach Long.parseLong.
                     if (!pid.matches("\\d{1,18}")) {
                         throw new Exception(Lang.t("该收藏缺少 CurseForge 的数字 id，请取消收藏后重新收藏"));
                     }
@@ -302,9 +272,11 @@ public class PageResourceDetail implements Page {
         return pid == null ? "" : pid;
     }
 
+    // Reset clears this project's version cache so retries cannot reuse stale or failed data.
     private void resetAndReload() {
         String pid = projectKey();
         if (info.isCurseForge()) {
+            // Malformed or oversized ids must not make the reset button throw NumberFormatException.
             if (pid.matches("\\d{1,18}")) {
                 try {
                     CurseForge.clearFilesCache(Long.parseLong(pid));
@@ -322,16 +294,25 @@ public class PageResourceDetail implements Page {
         return t.isEmpty() ? "mod" : t;
     }
 
+    private boolean autoResolveDeps() {
+        return data.getBool("AutoResolveModDependencies", true);
+    }
+
     private void resolveDependencies(List<ResourceVersion> list) {
+        // When off, skip project info and version list fetching; many mods no longer stall here.
+        if (!autoResolveDeps()) return;
         List<String> ids = new ArrayList<>();
         for (ResourceVersion v : list) {
             for (String d : v.rawDependencies) {
                 if (!ids.contains(d)) ids.add(d);
             }
+            for (String d : v.optionalDependencies) {
+                if (!ids.contains(d)) ids.add(d);
+            }
         }
         if (ids.isEmpty()) return;
         if (info.isCurseForge()) {
-            // 8 并发逐查
+            // Eight concurrent lookups.
             java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(ids.size());
             java.util.concurrent.Semaphore gate = new java.util.concurrent.Semaphore(8);
             for (String id : ids) {
@@ -359,26 +340,45 @@ public class PageResourceDetail implements Page {
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();
             }
-            // 拉完再串行填
-            for (String id : ids) {
-                if (depProjectsCf.containsKey(id)) fillDependencies(list, id);
-            }
         } else {
             try {
                 for (Object o : Modrinth.projectsInfo(ids)) {
-                    Map<String, Object> m = Json.obj(o);
-                    String id = Json.str(m, "project_id", "");
-                    if (id.isEmpty()) continue;
-                    depProjects.put(id, new String[]{
-                            Json.str(m, "title", Json.str(m, "slug", id)),
-                            Json.str(m, "slug", ""),
-                            Json.str(m, "description", ""),
-                            Json.str(m, "icon_url", ""),
-                            firstType(m, info.projectType)});
-                    fillDependencies(list, id);
+                    putDepProject(Json.obj(o));
                 }
             } catch (Exception e) {
-                data.log("前置项目信息获取失败：" + Log.describe(e));
+                data.log("前置项目信息批量获取失败：" + Log.describe(e));
+            }
+            // One stale id fails the whole batch; query misses individually so the dependency area stays visible.
+            List<String> missing = new ArrayList<>();
+            for (String id : ids) {
+                if (!depProjects.containsKey(id) && missing.size() < 12) missing.add(id);
+            }
+            if (!missing.isEmpty()) {
+                java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(missing.size());
+                java.util.concurrent.Semaphore gate = new java.util.concurrent.Semaphore(4);
+                for (String id : missing) {
+                    Http.pool().execute(() -> {
+                        try {
+                            gate.acquire();
+                            try {
+                                putDepProject(Modrinth.projectInfo(id));
+                            } finally {
+                                gate.release();
+                            }
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                        } catch (Exception e) {
+                            data.log("未找到 ID " + id + " 的前置信息：" + Log.describe(e));
+                        } finally {
+                            latch.countDown();
+                        }
+                    });
+                }
+                try {
+                    latch.await(15, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                }
             }
             for (String id : ids) {
                 if (!depProjects.containsKey(id)) data.log("未找到 ID " + id + " 的前置信息");
@@ -386,11 +386,33 @@ public class PageResourceDetail implements Page {
         }
     }
 
+    private void putDepProject(Map<String, Object> m) {
+        String id = Json.str(m, "id", Json.str(m, "project_id", ""));
+        if (id.isEmpty()) return;
+        depProjects.put(id, new String[]{
+                Json.str(m, "title", Json.str(m, "slug", id)),
+                Json.str(m, "slug", ""),
+                Json.str(m, "description", ""),
+                depIconUrl(m),
+                firstType(m, info.projectType)});
+    }
+
+    // Mirror icon field names vary; normalize before RemoteImages applies the user's mirror.
+    private static String depIconUrl(Map<String, Object> m) {
+        for (String key : new String[]{"icon_url", "iconUrl", "icon"}) {
+            String v = Json.str(m, key, "").trim();
+            if (!v.isEmpty() && !v.equals("null")) return v;
+        }
+        return "";
+    }
+
+    // The selected instance's mods folder is the single base for show, detect and install.
     private String currentInstanceModsFolder() {
         Data.Instance ins = data.instance();
         return ins == null ? null : Paths.get(folderOf(ins), "mods").toString();
     }
 
+    // Detect each dependency against the mods folder of the currently selected instance.
     private void refreshDependencyStates() {
         depInstalled.clear();
         Data.Instance ins = data.instance();
@@ -403,6 +425,7 @@ public class PageResourceDetail implements Page {
         instanceSummary = ins.name + " · MC " + (ver == null || ver.isEmpty() ? "?" : ver)
                 + (loader.isEmpty() ? "" : " · " + loader);
         String mods = currentInstanceModsFolder();
+        // List the folder once; all dependencies share one filename snapshot.
         java.util.Set<String> names = normalizedModNames(mods);
         if (info.isCurseForge()) {
             for (Map.Entry<String, CurseForge.Project> e : depProjectsCf.entrySet()) {
@@ -432,22 +455,18 @@ public class PageResourceDetail implements Page {
     }
 
     private String dependencySummary(ResourceVersion v) {
-        if (v.dependencies.isEmpty()) return "";
+        int total = v.rawDependencies.size();
+        if (total == 0) return "";
         int installed = 0;
-        for (String d : v.dependencies) if (isDepInstalled(d)) installed++;
-        return " · " + Lang.tf("其中 %d 项已安装", installed);
+        for (String d : v.rawDependencies) if (isDepInstalled(d)) installed++;
+        return " · " + Lang.tf("%d 项前置 · 其中 %d 项已安装", total, installed);
     }
 
-    private void fillDependencies(List<ResourceVersion> list, String depId) {
-        for (ResourceVersion v : list) {
-            if (v.rawDependencies.contains(depId) && !v.dependencies.contains(depId)) {
-                v.dependencies.add(depId);
-            }
-        }
-    }
-
+    // Project.project_type is a string; accept the older array form too.
     private String firstType(Map<String, Object> hit, String fallback) {
-        for (Object c : Json.arr(hit.get("project_type"))) {
+        Object raw = hit.get("project_type");
+        if (raw instanceof String s && !s.isEmpty()) return s;
+        for (Object c : Json.arr(raw)) {
             String t = String.valueOf(c);
             if (!t.isEmpty()) return t;
         }
@@ -653,20 +672,28 @@ public class PageResourceDetail implements Page {
         sorted.sort((a, b) -> b.releaseDate.compareToIgnoreCase(a.releaseDate));
         boolean hasDuplicates = distinctCount(sorted, v -> v.display) != sorted.size();
         List<String> deps = new ArrayList<>();
+        List<String> optional = new ArrayList<>();
         if (!expectedType().equals("modpack")) {
+            // Use the raw dependency id so a missing project still keeps an entry to its own page.
             for (ResourceVersion v : sorted) {
-                for (String d : v.dependencies) {
+                for (String d : v.rawDependencies) {
                     if (!deps.contains(d)) deps.add(d);
+                }
+                for (String d : v.optionalDependencies) {
+                    if (!deps.contains(d) && !optional.contains(d)) optional.add(d);
                 }
             }
         }
         if (!deps.isEmpty()) {
             stack.getChildren().add(sectionLabel("前置资源", new Insets(6, 2, 5, 6)));
             stack.getChildren().add(dependencyOverview(deps));
-            for (String d : deps) {
-                Node item = depRow(d);
-                if (item != null) stack.getChildren().add(item);
-            }
+            for (String d : deps) stack.getChildren().add(depRow(d, false));
+        }
+        if (!optional.isEmpty()) {
+            stack.getChildren().add(sectionLabel("可选前置 · 不会自动下载", new Insets(12, 2, 5, 6)));
+            for (String d : optional) stack.getChildren().add(depRow(d, true));
+        }
+        if (!deps.isEmpty() || !optional.isEmpty()) {
             stack.getChildren().add(sectionLabel("版本列表", new Insets(12, 2, 5, 6)));
         }
         for (ResourceVersion v : sorted) {
@@ -678,6 +705,11 @@ public class PageResourceDetail implements Page {
     }
 
     private Node dependencyOverview(List<String> deps) {
+        if (!autoResolveDeps()) {
+            HBox off = Ui.hint("前置检测已关 · 点条目可自己去看", 0);
+            VBox.setMargin(off, new Insets(0, 2, 8, 2));
+            return off;
+        }
         int total = deps.size(), installed = 0;
         for (String d : deps) if (isDepInstalled(d)) installed++;
         String text = (instanceSummary.isEmpty() ? Lang.t("未选择实例")
@@ -709,18 +741,18 @@ public class PageResourceDetail implements Page {
         return row;
     }
 
-    private Node depRow(String depId) {
+    private Node depRow(String depId, boolean optional) {
         String name, slug = "", desc = "", icon = "", type = info.projectType;
         if (info.isCurseForge()) {
             CurseForge.Project p = depProjectsCf.get(depId);
-            if (p == null) return null;
+            if (p == null) return unresolvedDepRow(depId);
             name = p.name;
             slug = p.slug;
             desc = p.summary;
             icon = p.icon;
         } else {
             String[] d = depProjects.get(depId);
-            if (d == null) return null;
+            if (d == null) return unresolvedDepRow(depId);
             name = d[0];
             slug = d[1];
             desc = d[2];
@@ -729,20 +761,64 @@ public class PageResourceDetail implements Page {
         }
         String fSlug = slug, fName = name, fType = type, fIcon = icon, fDesc = desc;
         boolean installed = isDepInstalled(depId);
-        String state = depStateText(depId);
-        Ui.ListItem row = new Ui.ListItem(iconNode(fIcon, 30), fName,
+        String state = optional ? (installed ? Lang.t("已安装") : Lang.t("可选 · 不自动下载")) : depStateText(depId);
+        Ui.ListItem row = new Ui.ListItem(depIconNode(fIcon, depId, 30), fName,
                 state + (fDesc == null || fDesc.isEmpty() ? "" : " · " + fDesc), 44);
-        row.info.setTextFill(installed ? Color.web("#1f7a45") : Theme.red);
-        row.setOnMouseClicked(e -> {
-            ResourceInfo dep = info.isCurseForge()
-                    ? ResourceInfo.curseforge(Long.parseLong(depId), fSlug, fName, fType)
-                    : ResourceInfo.modrinth(depId, fSlug, fName, fType);
-            dep.targetVersion = info.targetVersion;
-            dep.targetLoader = info.targetLoader;
-            win.pendingResource = dep;
-            win.reloadPage();
-        });
+        row.info.setTextFill(installed ? Color.web("#1f7a45") : optional ? Theme.gray2 : Theme.red);
+        row.setOnMouseClicked(e -> openDependency(depId, fSlug, fName, fType));
+        StackPane web = Ui.iconButton("external-link", 28, 15, "打开项目页",
+                () -> openUrl(depWebsite(depId, fSlug, fType)));
+        web.addEventHandler(MouseEvent.MOUSE_CLICKED, MouseEvent::consume);
+        row.addAction(web);
         return row;
+    }
+
+    // Even without project info, offer its version list or project page instead of an external search.
+    private Node unresolvedDepRow(String depId) {
+        Ui.ListItem row = new Ui.ListItem(Theme.icon("package", 30),
+                depId, "需手动下载 · 点此打开", 44);
+        row.info.setTextFill(Theme.orange);
+        row.setOnMouseClicked(e -> openDependency(depId, "", depId, info.projectType));
+        StackPane web = Ui.iconButton("external-link", 28, 15, "打开项目页",
+                () -> openUrl(depWebsite(depId, "", info.projectType)));
+        web.addEventHandler(MouseEvent.MOUSE_CLICKED, MouseEvent::consume);
+        row.addAction(web);
+        return row;
+    }
+
+    private void openDependency(String depId, String slug, String name, String type) {
+        ResourceInfo dep;
+        if (info.isCurseForge()) {
+            long id;
+            try {
+                id = Long.parseLong(depId);
+            } catch (NumberFormatException e) {
+                openUrl(depWebsite(depId, slug, type));
+                return;
+            }
+            dep = ResourceInfo.curseforge(id, slug, name, type);
+        } else {
+            dep = ResourceInfo.modrinth(depId, slug, name, type);
+        }
+        dep.targetVersion = info.targetVersion;
+        dep.targetLoader = info.targetLoader;
+        win.pendingResource = dep;
+        win.reloadPage();
+    }
+
+    private String depWebsite(String depId, String slug, String type) {
+        String key = slug == null || slug.isEmpty() ? depId : slug;
+        if (info.isCurseForge()) {
+            String kind = switch (type == null ? "mod" : type) {
+                case "world" -> "worlds";
+                case "resourcepack" -> "texture-packs";
+                case "shader" -> "shaders";
+                case "modpack" -> "modpacks";
+                default -> "mc-mods";
+            };
+            return "https://www.curseforge.com/minecraft/" + kind + "/" + key;
+        }
+        return "https://modrinth.com/" + (type == null || type.isEmpty() ? "mod" : type) + "/" + key;
     }
 
     private Node releaseIcon(int type) {
@@ -855,7 +931,7 @@ public class PageResourceDetail implements Page {
             suitable.sort((a, b) -> Long.compare(lastModified(folderOf(b), sub), lastModified(folderOf(a), sub)));
             return Paths.get(folderOf(suitable.get(0)), sub).toString();
         }
-        // 世界存档不依赖游戏版本和加载器；没有实例时也应落到当前游戏目录的 saves
+        // World saves ignore game version and loader; without an instance use the current game dir saves.
         if (type.equals("world")) {
             return Paths.get(data.gameDir, "saves").toString();
         }
@@ -896,7 +972,6 @@ public class PageResourceDetail implements Page {
             });
             return;
         }
-        win.toast("正在查找适合的游戏版本……", info.name, 0);
         Threads.start("TCL-ResourceDetail-Save", () -> {
             try {
                 String defaultFolder = findDefaultFolder(file);
@@ -908,29 +983,37 @@ public class PageResourceDetail implements Page {
                             Platform.runLater(() -> win.toast("当前实例不匹配",
                                     "与实例版本或加载器不匹配。", 2));
                         }
+                        // Detection and display share the selected instance's folder.
                         defaultFolder = mods;
                     }
                 }
                 List<DepDownload> depFiles = new ArrayList<>();
-                List<String> unresolvedNames = new ArrayList<>();
-                if (type.equals("mod") && !file.rawDependencies.isEmpty()) {
+                List<UnresolvedDep> unresolvedNames = new ArrayList<>();
+                boolean resolveFailed = false;
+                if (type.equals("mod") && autoResolveDeps() && !file.rawDependencies.isEmpty()) {
                     try {
                         collectMissingDependencies(file, defaultFolder, new java.util.HashSet<>(),
-                                depFiles, unresolvedNames, 0);
+                                normalizedModNames(defaultFolder), depFiles, unresolvedNames, 0);
                         if (!depFiles.isEmpty() || !unresolvedNames.isEmpty()) {
                             data.log("必需前置检查完成：" + depFiles.size() + " 个可自动下载，"
                                     + unresolvedNames.size() + " 个无法解析");
                         }
                     } catch (Exception e) {
-                        data.log("检查 Mod 必需前置失败，跳过检查：" + Log.describe(e));
+                        // A failed resolve must be visible; otherwise users assume dependencies were handled.
+                        resolveFailed = true;
+                        data.log("检查 Mod 必需前置失败：" + Log.describe(e));
+                        for (String id : file.rawDependencies) {
+                            addUnresolved(unresolvedNames, id, "前置解析失败");
+                        }
                     }
                 }
-                // Mod 文件名里的 ~ 会导致 Mixin 加载失败
+                // A ~ in a mod filename breaks Mixin loading.
                 String rawName = type.equals("mod") ? file.fileName.replace("~", "-") : file.fileName;
                 final String fileName = preferredFileName(file, rawName);
                 final String folder = defaultFolder;
                 final List<DepDownload> deps = depFiles;
-                final List<String> unresolved = unresolvedNames;
+                final List<UnresolvedDep> unresolved = unresolvedNames;
+                final boolean failed = resolveFailed;
                 Platform.runLater(() -> {
                     FileChooser chooser = new FileChooser();
                     chooser.setTitle(Lang.t("选择保存位置"));
@@ -941,12 +1024,13 @@ public class PageResourceDetail implements Page {
                     chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t(desc + "文件"), "*." + extOf(file)));
                     File target = chooser.showSaveDialog(win.stage);
                     if (target == null) return;
-                    if (!deps.isEmpty()) {
+                    if (failed) {
+                        askResolveFailed(unresolved, file, target.toPath());
+                    } else if (!deps.isEmpty()) {
                         askDownloadDeps(deps, unresolved, file, target.toPath());
+                    } else if (!unresolved.isEmpty()) {
+                        askUnresolvedDeps(unresolved, file, target.toPath());
                     } else {
-                        if (!unresolved.isEmpty()) {
-                            win.toast("前置无法自动解析", Lang.t("请手动下载：") + String.join(Lang.t("、"), unresolved), 3);
-                        }
                         startDownloadTask(desc, file, target.toPath(), new ArrayList<>());
                     }
                 });
@@ -957,10 +1041,11 @@ public class PageResourceDetail implements Page {
         });
     }
 
-    private void askDownloadDeps(List<DepDownload> deps, List<String> unresolved, ResourceVersion file, Path target) {
+    private void askDownloadDeps(List<DepDownload> deps, List<UnresolvedDep> unresolved, ResourceVersion file, Path target) {
         VBox card = new VBox(10);
         card.setPadding(new Insets(18, 20, 16, 20));
         card.setPrefWidth(460);
+        card.setMinWidth(0);
         card.setBackground(Ui.fill(Theme.dialogBg, 12));
         card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
         Label title = Ui.bold("发现缺失的前置", 17, Theme.text);
@@ -969,28 +1054,111 @@ public class PageResourceDetail implements Page {
                 + "\n" + Lang.t("缺少以下前置："), 12.5, Theme.gray1);
         body.setWrapText(true);
         VBox depList = new VBox(3);
+        depList.setMaxWidth(Double.MAX_VALUE);
         for (DepDownload d : deps) {
-            depList.getChildren().add(Ui.label("· " + d.name + " · " + Lang.t("缺失 · 可自动下载"),
-                    12.5, Theme.red));
+            // List format: project name, source, file name or version.
+            String line = "· " + d.name + " · " + (info.isCurseForge() ? "CurseForge" : "Modrinth")
+                    + " · " + (d.version.display.isEmpty() ? d.version.fileName : d.version.display);
+            Label lab = Ui.label(line, 12.5, Theme.red);
+            lab.setWrapText(true);
+            lab.setMinWidth(0);
+            depList.getChildren().add(lab);
         }
-        for (String u : unresolved) {
-            depList.getChildren().add(Ui.label("· " + u + " · " + Lang.t("需手动下载"), 12.5, Theme.gray2));
-        }
+        for (UnresolvedDep u : unresolved) depList.getChildren().add(unresolvedRow(u));
         Label ask = Ui.label(Lang.t("是否一并下载这些前置？"), 12.5, Theme.gray1);
-        HBox buttons = new HBox(10);
+        FlowPane buttons = Ui.buttonRow(10);
         buttons.setAlignment(Pos.CENTER_RIGHT);
-        StackPane cancel = Ui.button("取消", Ui.BTN_NORMAL, win::closeModal);
-        StackPane skip = Ui.button("仅下载原资源", Ui.BTN_NORMAL, () -> {
-            win.closeModal();
-            startDownloadTask(ResourceInfo.typeLabel(file.resourceType), file, target, new ArrayList<>());
-        });
-        StackPane ok = Ui.button("一并下载", Ui.BTN_THEME, () -> {
-            win.closeModal();
-            startDownloadTask(ResourceInfo.typeLabel(file.resourceType), file, target, deps);
-        });
-        buttons.getChildren().addAll(cancel, skip, ok);
+        buttons.getChildren().addAll(
+                Ui.button("取消安装", Ui.BTN_NORMAL, win::closeModal),
+                Ui.button("仅下载原资源", Ui.BTN_NORMAL, () -> {
+                    win.closeModal();
+                    startDownloadTask(ResourceInfo.typeLabel(file.resourceType), file, target, new ArrayList<>());
+                }),
+                Ui.button("一并下载", Ui.BTN_THEME, () -> {
+                    win.closeModal();
+                    startDownloadTask(ResourceInfo.typeLabel(file.resourceType), file, target, deps);
+                }));
         card.getChildren().addAll(title, body, depList, ask, buttons);
         win.showModal(card);
+    }
+
+    // Offer an entry to each unresolved dependency instead of an external search.
+    private void askUnresolvedDeps(List<UnresolvedDep> unresolved, ResourceVersion file, Path target) {
+        VBox card = new VBox(10);
+        card.setPadding(new Insets(18, 20, 16, 20));
+        card.setPrefWidth(460);
+        card.setMinWidth(0);
+        card.setBackground(Ui.fill(Theme.dialogBg, 12));
+        card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
+        Label title = Ui.bold("前置无法自动解析", 17, Theme.text);
+        Label body = Ui.label("下面这些前置没能自动下载，点开就能看它的版本列表或项目页。", 12.5, Theme.gray1);
+        body.setWrapText(true);
+        VBox depList = new VBox(3);
+        depList.setMaxWidth(Double.MAX_VALUE);
+        for (UnresolvedDep u : unresolved) depList.getChildren().add(unresolvedRow(u));
+        FlowPane buttons = Ui.buttonRow(10);
+        buttons.setAlignment(Pos.CENTER_RIGHT);
+        buttons.getChildren().addAll(
+                Ui.button("取消安装", Ui.BTN_NORMAL, win::closeModal),
+                Ui.button("仅下载原资源", Ui.BTN_NORMAL, () -> {
+                    win.closeModal();
+                    startDownloadTask(ResourceInfo.typeLabel(file.resourceType), file, target, new ArrayList<>());
+                }));
+        card.getChildren().addAll(title, body, depList, buttons);
+        win.showModal(card);
+    }
+
+    // A failed resolve is reported, never silently skipped.
+    private void askResolveFailed(List<UnresolvedDep> unresolved, ResourceVersion file, Path target) {
+        VBox card = new VBox(10);
+        card.setPadding(new Insets(18, 20, 16, 20));
+        card.setPrefWidth(460);
+        card.setMinWidth(0);
+        card.setBackground(Ui.fill(Theme.dialogBg, 12));
+        card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
+        Label title = Ui.bold("前置解析失败", 17, Theme.text);
+        Label body = Ui.label("读不到前置信息，继续就只装本体", 12.5, Theme.gray1);
+        body.setWrapText(true);
+        VBox depList = new VBox(3);
+        depList.setMaxWidth(Double.MAX_VALUE);
+        for (UnresolvedDep u : unresolved) depList.getChildren().add(unresolvedRow(u));
+        FlowPane buttons = Ui.buttonRow(10);
+        buttons.setAlignment(Pos.CENTER_RIGHT);
+        buttons.getChildren().addAll(
+                Ui.button("取消安装", Ui.BTN_NORMAL, win::closeModal),
+                Ui.button("继续下载", Ui.BTN_THEME, () -> {
+                    win.closeModal();
+                    startDownloadTask(ResourceInfo.typeLabel(file.resourceType), file, target, new ArrayList<>());
+                }));
+        card.getChildren().addAll(title, body, depList, buttons);
+        win.showModal(card);
+    }
+
+    private Node unresolvedRow(UnresolvedDep u) {
+        String name = depDisplayName(u.id);
+        Ui.ListItem row = new Ui.ListItem(Theme.icon("package", 26), name,
+                Lang.t(u.reason) + " · " + Lang.t("需手动下载 · 点此打开"), 36);
+        row.info.setTextFill(Theme.orange);
+        row.setOnMouseClicked(e -> {
+            win.closeModal();
+            openDependency(u.id, depSlug(u.id), name, info.projectType);
+        });
+        StackPane web = Ui.iconButton("external-link", 26, 14, "打开项目页",
+                () -> openUrl(depWebsite(u.id, depSlug(u.id), info.projectType)));
+        web.addEventHandler(MouseEvent.MOUSE_CLICKED, MouseEvent::consume);
+        row.addAction(web);
+        return row;
+    }
+
+    // Carry the reason so the user knows why a dependency cannot be installed.
+    private static final class UnresolvedDep {
+        final String id;
+        final String reason;
+
+        UnresolvedDep(String id, String reason) {
+            this.id = id;
+            this.reason = reason;
+        }
     }
 
     private static class DepDownload {
@@ -1014,7 +1182,7 @@ public class PageResourceDetail implements Page {
         if (hasDeps) task.subs.add(new Tasks.SubTask("下载前置文件"));
         String ext = extOf(file).toLowerCase(java.util.Locale.ROOT);
         boolean worldZip = file.resourceType.equals("world") && ext.equals("zip");
-        // 子任务用引用
+        // Subtasks use references.
         Tasks.SubTask worldSub = worldZip ? new Tasks.SubTask("安装世界存档") : null;
         if (worldSub != null) task.subs.add(worldSub);
         Path[] installedWorld = new Path[1];
@@ -1034,7 +1202,7 @@ public class PageResourceDetail implements Page {
                     int i = 0;
                     for (DepDownload d : deps) {
                         if (task.canceled) throw new java.io.IOException(Lang.t("已取消"));
-                        // fileName 可能带 ../ 归一化后须在目标目录内
+                        // fileName may contain ../; after normalization it must stay in the target dir.
                         Path depTarget = dir.resolve(d.version.fileName.replace("~", "-")).toAbsolutePath().normalize();
                         if (!depTarget.startsWith(dirAbs)) {
                             data.log("前置文件名包含非法路径，已跳过：" + d.version.fileName);
@@ -1122,7 +1290,7 @@ public class PageResourceDetail implements Page {
                 if (++count > maxEntries) throw new java.io.IOException("压缩包条目过多");
                 String entryName = entry.getName().replace('\\', '/');
                 Path out = base.resolve(entryName).normalize();
-                if (!out.startsWith(base)) continue; // 防路径穿越
+                if (!out.startsWith(base)) continue; // Block path traversal
                 if (entry.isDirectory() || entryName.endsWith("/")) {
                     Files.createDirectories(out);
                 } else {
@@ -1232,11 +1400,14 @@ public class PageResourceDetail implements Page {
     }
 
     private void collectMissingDependencies(ResourceVersion version, String targetFolder,
-                                            java.util.Set<String> visited, List<DepDownload> depFiles,
-                                            List<String> unresolvedNames, int depth) {
-        if (depth > 32) return; // 防循环依赖
+                                            java.util.Set<String> visited, java.util.Set<String> installedNames,
+                                            List<DepDownload> depFiles, List<UnresolvedDep> unresolvedNames, int depth) {
         for (String depId : version.rawDependencies) {
             if (depId == null || depId.trim().isEmpty()) continue;
+            if (depth > 32) {
+                addUnresolved(unresolvedNames, depId, "前置层级太深");
+                continue;
+            }
             String key = info.platform + ":" + depId;
             if (!visited.add(key)) continue;
             try {
@@ -1244,23 +1415,23 @@ public class PageResourceDetail implements Page {
                 if (info.isCurseForge()) {
                     CurseForge.Project p = depProjectsCf.get(depId);
                     if (p == null) {
-                        unresolvedNames.add(depId);
+                        addUnresolved(unresolvedNames, depId, "前置项目信息没找到");
                         continue;
                     }
                     depName = p.name;
                 } else {
                     String[] p = depProjects.get(depId);
                     if (p == null) {
-                        unresolvedNames.add(depId);
+                        addUnresolved(unresolvedNames, depId, "前置项目信息没找到");
                         continue;
                     }
                     depName = p[0];
                 }
-                if (isDependencyInstalled(targetFolder, depId, depName)) continue;
+                if (isDependencyInstalled(installedNames, depId, depName)) continue;
                 ResourceVersion depVersion = selectDependencyVersion(depId, version, targetFolder);
                 if (depVersion == null) {
                     data.log("前置 " + depName + " 没有适用于目标的版本，视为无法解析");
-                    unresolvedNames.add(depName);
+                    addUnresolved(unresolvedNames, depId, "没有适配当前版本的前置文件");
                     continue;
                 }
                 boolean exists = false;
@@ -1268,11 +1439,38 @@ public class PageResourceDetail implements Page {
                     if (d.version.id.equals(depVersion.id)) exists = true;
                 }
                 if (!exists) depFiles.add(new DepDownload(depName, depVersion));
-                collectMissingDependencies(depVersion, targetFolder, visited, depFiles, unresolvedNames, depth + 1);
+                collectMissingDependencies(depVersion, targetFolder, visited, installedNames,
+                        depFiles, unresolvedNames, depth + 1);
             } catch (Exception e) {
                 data.log("解析前置失败，已跳过：" + depId + " " + Log.describe(e));
+                addUnresolved(unresolvedNames, depId, "前置解析失败");
             }
         }
+    }
+
+    // Store dependency id and reason; names are resolved when shown so the entry always works.
+    private static void addUnresolved(List<UnresolvedDep> out, String id, String reason) {
+        if (id == null || id.isEmpty()) return;
+        for (UnresolvedDep u : out) if (u.id.equals(id)) return;
+        out.add(new UnresolvedDep(id, reason));
+    }
+
+    private String depDisplayName(String id) {
+        if (info.isCurseForge()) {
+            CurseForge.Project p = depProjectsCf.get(id);
+            return p == null ? id : p.name;
+        }
+        String[] p = depProjects.get(id);
+        return p == null ? id : p[0];
+    }
+
+    private String depSlug(String id) {
+        if (info.isCurseForge()) {
+            CurseForge.Project p = depProjectsCf.get(id);
+            return p == null ? "" : p.slug;
+        }
+        String[] p = depProjects.get(id);
+        return p == null ? "" : p[1];
     }
 
     private static List<String> dependencyKeys(String slug, String depName) {
@@ -1306,7 +1504,7 @@ public class PageResourceDetail implements Page {
         return false;
     }
 
-    private boolean isDependencyInstalled(String folder, String depId, String depName) {
+    private boolean isDependencyInstalled(java.util.Set<String> installedNames, String depId, String depName) {
         try {
             String slug = "";
             if (info.isCurseForge()) {
@@ -1316,7 +1514,7 @@ public class PageResourceDetail implements Page {
                 String[] p = depProjects.get(depId);
                 if (p != null) slug = p[1];
             }
-            return matchesInstalled(dependencyKeys(slug, depName), normalizedModNames(folder));
+            return matchesInstalled(dependencyKeys(slug, depName), installedNames);
         } catch (Exception e) {
             data.log("检查前置是否已安装失败：" + Log.describe(e));
             return false;
@@ -1324,17 +1522,6 @@ public class PageResourceDetail implements Page {
     }
 
     private ResourceVersion selectDependencyVersion(String depId, ResourceVersion mainFile, String targetFolder) throws Exception {
-        List<ResourceVersion> versions = new ArrayList<>();
-        if (info.isCurseForge()) {
-            for (Object o : CurseForge.projectFiles(Long.parseLong(depId))) {
-                ResourceVersion v = ResourceVersion.fromCurseForgeJson(Json.obj(o), expectedType());
-                if (!v.downloadUrls.isEmpty()) versions.add(v);
-            }
-        } else {
-            for (Object o : Modrinth.projectVersions(depId)) {
-                versions.add(ResourceVersion.fromModrinthJson(Json.obj(o), expectedType()));
-            }
-        }
         String instanceVanilla = null;
         String instanceLoader = "";
         if (targetFolder != null && !targetFolder.isEmpty()) {
@@ -1348,22 +1535,48 @@ public class PageResourceDetail implements Page {
                 }
             }
         }
+        List<ResourceVersion> versions = new ArrayList<>();
+        if (info.isCurseForge()) {
+            for (Object o : CurseForge.projectFiles(Long.parseLong(depId))) {
+                ResourceVersion v = ResourceVersion.fromCurseForgeJson(Json.obj(o), expectedType());
+                if (!v.downloadUrls.isEmpty()) versions.add(v);
+            }
+        } else {
+            // Large projects have thousands of versions; use the game_versions filter for the target version.
+            List<String> filter = new ArrayList<>();
+            if (isApiGameVersion(instanceVanilla)) {
+                filter.add(instanceVanilla);
+            } else if (mainFile.gameVersions != null) {
+                // Display labels like "1.21.11 Preview" cannot go into the game_versions filter.
+                for (String gv : mainFile.gameVersions) {
+                    if (isApiGameVersion(gv) && !filter.contains(gv)) filter.add(gv);
+                }
+            }
+            for (Object o : Modrinth.projectVersions(depId, filter)) {
+                versions.add(ResourceVersion.fromModrinthJson(Json.obj(o), expectedType()));
+            }
+        }
         String effectiveLoader = !instanceLoader.isEmpty() ? instanceLoader : mainFile.loaders.isEmpty() ? "" : mainFile.loaders.get(0);
         ResourceVersion best = null;
         for (ResourceVersion v : versions) {
             if (v.downloadUrls.isEmpty()) continue;
             if (!v.loaders.isEmpty() && !effectiveLoader.isEmpty() && !v.loaders.contains(effectiveLoader)) continue;
-            boolean ok;
-            if (instanceVanilla == null) {
-                ok = false;
+            // An instance version requires an exact match; near-by minor versions could install a wrong build.
+            boolean ok = false;
+            if (instanceVanilla != null && !instanceVanilla.isEmpty()) {
                 for (String gv : v.gameVersions) {
-                    if (mainFile.gameVersions.contains(gv)) {
+                    if (instanceVanilla.equals(gv) || ResourceVersion.UNKNOWN_VERSION.equals(gv)) {
                         ok = true;
                         break;
                     }
                 }
             } else {
-                ok = versionCompatible(v.gameVersions, instanceVanilla);
+                for (String gv : v.gameVersions) {
+                    if (ResourceVersion.UNKNOWN_VERSION.equals(gv) || mainFile.gameVersions.contains(gv)) {
+                        ok = true;
+                        break;
+                    }
+                }
             }
             if (!ok) continue;
             if (best == null) {
@@ -1376,6 +1589,11 @@ public class PageResourceDetail implements Page {
             }
         }
         return best;
+    }
+
+    // game_versions accepts only standard version and snapshot ids; drop display-only labels.
+    private static boolean isApiGameVersion(String v) {
+        return v != null && (v.matches("\\d+\\.\\d+(\\.\\d+)?") || v.matches("\\d{2}w\\d{2}[a-z]"));
     }
 
     private void installModpack(ResourceVersion file) {
@@ -1470,6 +1688,19 @@ public class PageResourceDetail implements Page {
 
     private Node iconNode(String url, double size) {
         return RemoteImages.imageNode(url, size, 8);
+    }
+
+    // Icons go through RemoteImages, which picks candidates from the user's mirror before official sources.
+    private Node depIconNode(String icon, String depId, double size) {
+        String u = icon == null ? "" : icon.trim();
+        if (u.isEmpty() || u.equals("null")) {
+            u = "";
+            // Fall back to the official CDN pattern when icon_url is missing; Mirrors.images still rewrites it.
+            if (!info.isCurseForge() && depId != null && !depId.isEmpty()) {
+                u = "https://cdn.modrinth.com/data/" + depId + "/icon.png";
+            }
+        }
+        return RemoteImages.imageNode(u, size, 8);
     }
 
     private void openFolderQuiet(Path dir) {

@@ -32,7 +32,7 @@ final class Performance {
                 return name.startsWith("sw");
             }
         } catch (Throwable ignored) {
-            // 非 Windows 或裁剪运行库时退回配置判断
+            // Fall back to config off Windows or on trimmed runtimes.
         }
         return false;
     }

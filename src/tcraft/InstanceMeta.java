@@ -156,7 +156,7 @@ public final class InstanceMeta {
             Io.writeLinesAtomic(file, out);
             INI_CACHE.remove(file.toAbsolutePath().toString());
         } catch (Exception e) {
-            // brief 可能被再次查表
+            // brief may be looked up again.
             Errors.error(Lang.t("保存实例设置失败：") + ins.name + " / " + key, e);
         }
     }
@@ -203,7 +203,7 @@ public final class InstanceMeta {
             java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(32, 0.75f, true));
     private static final int VERSION_META_LIMIT = 512;
 
-    // 实例名可能被改 以版本 JSON 为准
+    // Instance names can change; the version JSON is authoritative.
     public static String loader(Data.Instance ins) {
         VersionMeta meta = versionMeta(versionDir(ins));
         if (!meta.loader.isEmpty()) return meta.loader;
@@ -223,7 +223,7 @@ public final class InstanceMeta {
         return iconForKind(kind(ins));
     }
 
-    // 整合包会在版本目录里放图标
+    // Modpacks may put an icon in the version dir.
     private static String localLogo(Data.Instance ins) {
         Path dir = versionDir(ins);
         if (dir == null || !Files.isDirectory(dir)) return "";
@@ -375,7 +375,7 @@ public final class InstanceMeta {
                 else if ("release".equals(type)) ownKind = "release";
                 else ownKind = "release";
             }
-            // 愚人节版本在清单里也是 snapshot 图标要用金块
+            // April Fools builds are snapshots in the manifest; use the gold block icon.
             if ("special".equals(kindFromId(Json.str(root, "id", "")))) ownKind = "special";
 
             String inherit = Json.str(root, "inheritsFrom", "").trim();

@@ -55,7 +55,7 @@ ctx.ui().launchButton("一键签到", () -> {
 ```java
 ctx.ui().toolButton("清理插件缓存", () -> {
     ctx.dialogs().confirm("清理", "确定清理本插件缓存吗？", () -> {
-        // 清理逻辑
+        // Cleanup logic
     });
 });
 ```

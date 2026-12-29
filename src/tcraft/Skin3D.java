@@ -66,18 +66,19 @@ public final class Skin3D extends Region {
             }
         }));
         autoTimer.setCycleCount(Timeline.INDEFINITE);
-        sceneProperty().addListener((o, oldScene, newScene) -> applyRunState());
-        autoTimer.play();
+        Ui.watchDisplayed(this, this::applyRunState);
     }
 
     private void applyRunState() {
-        if (getScene() != null && wantRun && !disposed) {
+        if (Ui.isDisplayed(this) && wantRun && !disposed) {
             autoTimer.play();
         } else {
+            // Stop when hidden or off-scene so idle 3D views do not keep pulsing.
             autoTimer.stop();
         }
     }
 
+    // Pauses auto-rotation only; drag rotation and +/- zoom stay available.
     public void setAutoRunning(boolean run) {
         if (disposed) return;
         wantRun = run;
@@ -139,7 +140,7 @@ public final class Skin3D extends Region {
             zoomAnim.getKeyFrames().add(new KeyFrame(
                     Duration.millis(260 * t),
                     e -> {
-                        double k = 1 - Math.pow(1 - t, 3); // ease-out cubic
+                        double k = 1 - Math.pow(1 - t, 3); // Ease-out cubic, same feel as mobile FluentOut3.
                         zoom = clamp(zoomFrom + (zoomTo - zoomFrom) * k, 0.6, 2.2);
                         render();
                     }));
@@ -184,13 +185,13 @@ public final class Skin3D extends Region {
         if (disposed) return;
         double iw = image.getWidth(), ih = image.getHeight();
         boolean valid = !image.isError() && iw >= 64 && iw % 64 == 0 && (ih == iw || ih == iw / 2);
-        // 贴图上限 512x512
+        // Texture cap 512x512.
         if (!valid || (long) iw * (long) ih > 512 * 512) {
             Data.get().log("3D 皮肤预览：贴图 " + (int) iw + "x" + (int) ih + " 不是有效皮肤，已跳过");
             clearSkin();
             return;
         }
-        // 64x32 皮肤补成 64x64
+        // Pad 64x32 skins to 64x64.
         legacySkin = ih < iw;
         if (legacySkin) image = upgradeLegacy(image, (int) iw, (int) ih);
         this.skin = image;
@@ -198,7 +199,7 @@ public final class Skin3D extends Region {
         rebuild();
     }
 
-    // 镜像复制右肢贴图补全左肢
+    // Mirror right-limb textures to fill the left limb.
     private static Image upgradeLegacy(Image src, int w, int h) {
         javafx.scene.image.WritableImage out = new javafx.scene.image.WritableImage(w, w);
         javafx.scene.image.PixelReader in = src.getPixelReader();
@@ -337,12 +338,12 @@ public final class Skin3D extends Region {
                 frontU, frontV, frontU + Ws, frontV + Hs, cx, cy, cz);
         addFace(new double[]{x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0},
                 backU, backV, backU + Ws, backV + Hs, cx, cy, cz);
-        // 右臂 -x 左臂 +x
+        // Right arm -x, left arm +x.
         addFace(new double[]{x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0},
                 rightU, rightV, rightU + Ds, rightV + Hs, cx, cy, cz);
         addFace(new double[]{x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1},
                 leftU, leftV, leftU + Ds, leftV + Hs, cx, cy, cz);
-        // 顶/底条带朝向模型背后
+        // Top/bottom strips face the model's back.
         addFace(new double[]{x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1},
                 topU, topV, topU + Ws, topV + Ds, cx, cy, cz);
         addFace(new double[]{x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1},
@@ -445,7 +446,7 @@ public final class Skin3D extends Region {
             mx /= 4;
             my /= 4;
             mz /= 4;
-            // 法线只旋转不平移
+            // Normals rotate only, no translation.
             double nx, ny, nz;
             {
                 double y1 = f.ny * cp - f.nz * sp;
@@ -494,7 +495,7 @@ public final class Skin3D extends Region {
         int step = (int) Math.ceil(1.0 / Math.max(0.2, pxPerTexel));
         step = Math.max(1, Math.min(4, step));
 
-        // 固定左上前方光源
+        // Fixed front-upper-left light.
         double lx = -0.35, ly = -0.55, lz = 0.78;
         double ln = Math.sqrt(lx * lx + ly * ly + lz * lz);
         double lambert = Math.max(0, (pr.nx * lx + pr.ny * ly + pr.nz * lz) / ln);

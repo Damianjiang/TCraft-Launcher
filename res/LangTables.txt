@@ -870,7 +870,6 @@ Minecraft 启动失败	Minecraft failed to start	Minecraft 啟動失敗
 正在刷新	Refreshing	正在重新整理
 官方清单拉取失败，显示离线数据。	Official list unavailable; showing offline data.	官方清單取得失敗，顯示離線資料。
 联网后点「刷新」即可获取真实清单。	Once online, click Refresh to load the real list.	連網後點「重新整理」即可取得真實清單。
-返回版本列表	Back to version list	返回版本清單
 撤销更改（恢复默认名称）	Undo changes (restore the default name)	復原變更（恢復預設名稱）
 清除选择	Clear selection	清除選擇
 实例名称不能为空	Instance name can't be empty	實例名稱不能為空
@@ -1026,7 +1025,6 @@ Modrinth 整合包文件	Modrinth modpack file	Modrinth 整合包檔案
 没有合适的版本	No suitable version	沒有合適的版本
 当前 MC 文件夹中没有找到适配的游戏版本，已定位到根目录。	No matching game version in this MC folder; switched to the root directory.	目前 MC 資料夾中沒有找到適配的遊戲版本，已定位到根目錄。
 前置无法自动解析	Prerequisites can't be resolved automatically	前置無法自動解析
-请手动下载：	Please download manually:	請手動下載：
 下载：	Download:	下載：
 安装世界存档	Install world	安裝世界存檔
 已复制名称	Name copied	已複製名稱
@@ -2505,8 +2503,6 @@ TCraft Launcher · TCraftLauncher 开发组	TCraft Launcher · TCraftLauncher De
 清理内存	Clean Memory	清理記憶體
 深度清理要管理员权限 / 机械硬盘别用～\n继续？	Deep cleanup needs admin rights / skip on HDDs~\nContinue?	深度清理要管理員權限 / 機械硬碟別用～\n繼續？
 正在深度清理内存…	Deep cleaning memory…	正在深度清理記憶體…
-页面切换弹跳动画（实验）	Page Transition Bounce Animation (Experimental)	頁面切換彈跳動畫（實驗）
-默认关～ 开了切页面组件从上往下弹进来	Off by default~ On makes widgets bounce in from the top	預設關～ 開了切頁面元件從上往下彈進來
 游戏起来后启动器还在～ 想省内存就关掉或藏起来	Launcher stays open after the game starts~ Hide or close it to save RAM	遊戲起來後啟動器還在～ 想省記憶體就關掉或藏起來
 版本清单获取失败	Failed to fetch version list	版本清單取得失敗
 镜像源异常	Mirror source error	鏡像來源異常
@@ -2622,8 +2618,6 @@ Fabric 加载器版本：	Fabric loader version: 	Fabric 載入器版本：
  项前置已安装	 dependencies installed	 項前置已安裝
 未选择实例	No instance selected	未選擇實例
 缺失 · 可自动下载	Missing · can be downloaded automatically	缺失 · 可自動下載
-需手动下载	Manual download required	需手動下載
-其中 %d 项已安装	%d of them installed	其中 %d 項已安裝
 缺少以下前置：	Missing dependencies:	缺少以下前置：
 当前实例不匹配	Current instance incompatible	目前實例不相符
 与实例版本或加载器不匹配。	Does not match this instance.	與實例版本或載入器不符。
@@ -2734,3 +2728,20 @@ releases 页面无可用更新	No release on the page for this channel	releases 
 辅助设置	Assist	輔助設定
 上下滑动速度	Scroll speed	捲動速度
 支持 mp4 / m4v / mov（H.264）。mkv、avi、wmv、webm 等 JavaFX 无法解码，需要先转成 mp4；多个视频循环播放。建议使用 720p 以内的素材，分辨率越高 CPU 占用越大。	Use mp4 / m4v / mov (H.264). JavaFX cannot decode mkv, avi, wmv, webm; convert first. Videos loop; 720p or lower is easier on the CPU.	支援 mp4 / m4v / mov（H.264）。mkv、avi、wmv、webm 等 JavaFX 無法解碼，先轉成 mp4；影片會循環播放，建議 720p 以內，解析度越高越吃 CPU。
+打开项目页	Open project page	開啟專案頁
+需手动下载 · 点此打开	Manual download · click to open	需手動下載 · 點此開啟
+下面这些前置没能自动下载，点开就能看它的版本列表或项目页。	Could not auto-download these dependencies. Click one to see its versions or project page.	這些前置無法自動下載，點開就能看版本列表或專案頁。
+可选前置 · 不会自动下载	Optional · not auto-installed	可選前置 · 不會自動下載
+%d 项前置 · 其中 %d 项已安装	%d deps · %d installed	%d 項前置 · 其中 %d 項已安裝
+可选 · 不自动下载	Optional · not auto-installed	可選 · 不下載
+取消安装	Cancel install	取消安裝
+前置解析失败	Dependency resolve failed	前置解析失敗
+读不到前置信息，继续就只装本体	Could not read dependencies, continuing installs the mod only	讀不到前置資訊，繼續就只裝本體
+继续下载	Download anyway	繼續下載
+前置项目信息没找到	Project info not found	找不到專案資訊
+没有适配当前版本的前置文件	No file for this MC version	沒有適用目前版本的檔案
+前置层级太深	Dependency depth exceeded	前置層級太深
+前置检测	Dependency check	前置檢測
+自动检查前置	Auto-check deps	自動檢查前置
+装得多就关掉，省得卡～	Turn off if too many mods	裝太多就關掉，省得卡～
+前置检测已关 · 点条目可自己去看	Check off · tap a row to open	前置檢測已關 · 點條目自己去看

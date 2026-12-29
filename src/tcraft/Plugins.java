@@ -33,7 +33,7 @@ import java.util.function.Function;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-// 插件管理器 支持目录插件和单 jar
+// Plugin manager for dir plugins and single jars.
 public final class Plugins {
 
     public static final int API_VERSION = PluginContext.API_VERSION;
@@ -137,7 +137,7 @@ public final class Plugins {
         }
     }
 
-    // 插件状态 loaded / disabled / failed
+    // Plugin states: loaded / disabled / failed.
     static final class LoadedPlugin implements PluginHost {
         final Manifest manifest;
         final Path source;
@@ -531,7 +531,7 @@ public final class Plugins {
     }
 
     public synchronized void loadAll() {
-        // 扫描期间给页面留加载态
+        // Keep a loading state on the page during scan.
         loaded = false;
         try {
             loadAllNow();
@@ -784,7 +784,7 @@ public final class Plugins {
         refreshUi();
     }
 
-    // 覆盖前卸载并释放 jar 锁
+    // Unload and release the jar lock before overwriting.
     public void release(String id) {
         LoadedPlugin lp = find(id);
         if (lp == null) return;
@@ -793,7 +793,7 @@ public final class Plugins {
         lp.enabled = enabled;
     }
 
-    // 删除前调用 onUninstall 并释放 jar 锁
+    // Call onUninstall and release the jar lock before delete.
     public boolean prepareRemove(String id) {
         LoadedPlugin lp = find(id);
         if (lp == null) return false;
@@ -825,7 +825,7 @@ public final class Plugins {
         return null;
     }
 
-    // 图标 manifest > icon/logo > 内置
+    // Icon priority: manifest > icon/logo > built-in.
     public Node icon(String pluginId, String iconName, double size, javafx.scene.paint.Color color) {
         LoadedPlugin lp = find(pluginId);
         if (lp != null) {
@@ -847,7 +847,7 @@ public final class Plugins {
         return Theme.icon(name, size, color);
     }
 
-    // 缩略图 thumbnail/preview > 封面
+    // Thumbnail priority: thumbnail/preview > cover.
     public javafx.scene.image.Image thumbnail(String pluginId, double size) {
         LoadedPlugin lp = find(pluginId);
         if (lp == null) return null;
@@ -981,7 +981,7 @@ public final class Plugins {
     }
 
 
-    // 读取包信息 不写磁盘
+    // Read package info without writing to disk.
     public PluginInfo inspect(Path source) throws IOException {
         String lower = source.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
         if (lower.endsWith(".zip") && peekZipApi(source) == Portable.PORTABLE_API) {
@@ -1019,7 +1019,7 @@ public final class Plugins {
         }
     }
 
-    // 后台可调用 解包到 plugins/<id> 不加载
+    // Background-safe: unpack into plugins/<id> without loading.
     public String install(Path source, boolean replace) throws IOException {
         String raw = source.getFileName().toString();
         String lower = raw.toLowerCase(java.util.Locale.ROOT);
@@ -1049,7 +1049,7 @@ public final class Plugins {
         Path target = dir().resolve(m.id).normalize();
         if (!target.startsWith(dir().normalize())) throw new IOException(Lang.t("插件 id 非法：") + m.id);
         if (Files.exists(target) && !replace) throw new IOException(Lang.t("插件 id 已存在：") + m.id);
-        // 先解到临时目录 失败不破坏旧插件
+        // Unpack to a temp dir first so failure keeps the old plugin.
         // Unique staging/backup names: two installs of the same id must not share temp dirs
         String nonce = java.util.UUID.randomUUID().toString().substring(0, 8);
         Path staging = target.resolveSibling("." + m.id + ".installing-" + nonce);
@@ -1126,7 +1126,7 @@ public final class Plugins {
             }
         } catch (IOException | RuntimeException e) {
             Io.deleteTreeOrThrow(staging);
-            // 安装失败时把旧版重新挂上，避免插件一直处于禁用状态
+            // Reattach the old version on install failure so the plugin is not left disabled.
             try {
                 loadAll();
             } catch (Throwable ignored) {
@@ -1144,7 +1144,7 @@ public final class Plugins {
         }
     }
 
-    // 导入后重新扫描并执行 onInstall
+    // Rescan after import and run onInstall.
     public void afterInstall(String id) {
         loadAll();
         LoadedPlugin lp = find(id);

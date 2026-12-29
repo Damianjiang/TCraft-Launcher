@@ -19,7 +19,7 @@ public final class Sources {
     private static final long TTL_MS = 10 * 60 * 1000L;
     private static final int PROBE_BYTES = 128 * 1024;
     private static final long PROBE_READ_CAP = 256 * 1024;
-    // 探测用独立线程池
+    // Probes use a separate thread pool.
     private static final java.util.concurrent.ExecutorService PROBE_POOL =
             java.util.concurrent.Executors.newCachedThreadPool(r -> {
                 Thread t = new Thread(r, "TCL-SourceProbe");
@@ -30,9 +30,9 @@ public final class Sources {
     public static List<String> rank(List<String> urls) {
         if (urls == null || urls.size() < 2) return urls;
         expire();
-        // 镜像源已经排在前面时不再测速重排，保证默认镜像优先
+        // Do not re-rank by speed when mirrors are already first; keep the default priority.
         if (isMirrorHost(host(urls.get(0)))) return urls;
-        // 每个域名取一个样本 URL
+        // One sample URL per domain.
         Map<String, String> sample = new LinkedHashMap<>();
         for (String u : urls) {
             String h = host(u);
@@ -40,7 +40,7 @@ public final class Sources {
         }
         if (sample.size() < 2) return urls;
 
-        // 同一域名只测一次
+        // Test each domain once.
         Map<String, Future<Double>> jobs = new LinkedHashMap<>();
         for (Map.Entry<String, String> e : sample.entrySet()) {
             if (cached(e.getKey()) != null) continue;
@@ -50,7 +50,7 @@ public final class Sources {
                 jobs.put(h, INFLIGHT.computeIfAbsent(h, k -> PROBE_POOL.submit(() -> {
                     try {
                         double kbps = probe(url);
-                        // 失败也缓存
+                        // Cache failures too.
                         SPEED.put(h, new double[]{kbps, System.currentTimeMillis()});
                         return kbps;
                     } finally {
@@ -67,12 +67,12 @@ public final class Sources {
             try {
                 e.getValue().get(left, TimeUnit.MILLISECONDS);
             } catch (Exception ignored) {
-                // 慢源按 -1 排序
+                // Slow sources rank as -1.
             }
         }
 
         List<String> out = new ArrayList<>(urls);
-        // 先取快照 防 TimSort 异常
+        // Take a snapshot first to avoid TimSort errors.
         java.util.Map<String, Double> speeds = new java.util.HashMap<>();
         for (String u : out) speeds.putIfAbsent(host(u), speedOf(u));
         out.sort((a, b) -> Double.compare(speeds.get(host(b)), speeds.get(host(a))));
@@ -105,7 +105,7 @@ public final class Sources {
     private static double probe(String url) {
         long t = System.nanoTime();
         try (Http.Body body = Http.open(url, Duration.ofSeconds(4), 0, PROBE_BYTES - 1)) {
-            // 对端无视 Range 读满即停
+            // If the peer ignores Range, stop once enough is read.
             byte[] data = Fetch.readAll(body.in, 3000, PROBE_READ_CAP);
             long ms = Math.max(1, (System.nanoTime() - t) / 1_000_000);
             if (data.length <= 0) return -1;

@@ -18,7 +18,7 @@ public final class LevelDat {
     private LevelDat() {
     }
 
-    // 世界详情用 只读根复合标签
+    // For world details: read only the root compound tag.
     public static Map<String, Object> read(Path file) throws IOException {
         if (file == null || !Files.isRegularFile(file)) throw new IOException(Lang.t("找不到 level.dat"));
         if (Files.size(file) > 64L * 1024 * 1024) throw new IOException(Lang.t("level.dat 过大"));
@@ -48,7 +48,7 @@ public final class LevelDat {
         return value == null ? def : String.valueOf(value);
     }
 
-    // level.dat 的根下是 Data 复合标签
+    // level.dat has a Data compound under its root.
     @SuppressWarnings("unchecked")
     public static Map<String, Object> data(Map<String, Object> root) {
         Object value = root.get("Data");

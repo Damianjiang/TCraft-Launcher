@@ -5,17 +5,17 @@ public final class Base64Safe {
     private Base64Safe() {
     }
 
-    // 标准字母表 允许省略结尾填充
+    // Standard alphabet; trailing padding may be omitted.
     public static byte[] decode(String text) {
         return decode(text, '+', '/');
     }
 
-    // OAuth state 用 URL 安全字母表
+    // OAuth state uses the URL-safe alphabet.
     public static byte[] decodeUrl(String text) {
         return decode(text, '-', '_');
     }
 
-    // 自实现解码 避开 JDK 在 AVX-512 平台上的 Base64 缺陷
+    // Own decoder avoids the JDK Base64 issue on AVX-512 platforms.
     private static byte[] decode(String text, char c62, char c63) {
         if (text == null) throw new IllegalArgumentException("输入为空");
         int length = text.length();

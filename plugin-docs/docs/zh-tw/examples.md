@@ -152,7 +152,7 @@ public void onLoad(PluginContext ctx) {
         timer.setCycleCount(Animation.INDEFINITE);
         timer.play();
 
-        // 頁面關閉時停止動畫 避免背景一直跑
+        // Stop the animation when the page closes so it does not run in background
         view.root().sceneProperty().addListener((obs, old, scene) -> {
             if (scene == null) timer.stop();
         });

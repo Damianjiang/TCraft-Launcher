@@ -1,6 +1,6 @@
 package tcraft.api;
 
-// 插件入口 回调在 FX 线程 不要阻塞
+// Plugin entry; callbacks run on the FX thread, do not block.
 public interface TcraftPlugin {
 
     default void onLoad(PluginContext ctx) throws Exception {

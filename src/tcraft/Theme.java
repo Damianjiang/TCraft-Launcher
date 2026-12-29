@@ -47,7 +47,7 @@ public final class Theme {
     public static Color fieldBg = Color.web("#ffffff", Math.min(1, (245 * 0.5 + 25) / 255));
     public static Color listHoverBg = Color.web("#e0eafd", 190 * 0.5 / 255);
     public static Color semiTransparent = Color.web("#eaf2fe", 1 / 255.0);
-    // 显式 alpha 避免 RRGGBBAA
+    // Explicit alpha avoids RRGGBBAA.
     public static Color halfWhite = Color.color(1, 1, 1, 0x55 / 255.0);
     public static Color brush7 = Color.web("#e0eafd");
     public static Color redBack = Color.color(251 / 255.0, 221 / 255.0, 221 / 255.0, 0x80 / 255.0);
@@ -80,7 +80,7 @@ public final class Theme {
             "#0e6b7a", "#5d7a3a", "#8a7b2f", "#d97a45", "#a85757", "#a273b8", "#2b5f52", "#55606e", "#c9b52a", "#6f8fb8"
     };
 
-    // 每 99 次启动解锁主题
+    // Unlock a theme every 99 launches.
     public static final int[] HIDDEN_THEMES = {
             6,
             7,
@@ -204,7 +204,6 @@ public final class Theme {
             }
         } catch (Exception ignored) {
         }
-        resetWallpaper();
     }
 
     public static Path fontDir() {
@@ -343,7 +342,7 @@ public final class Theme {
                 stream.filter(Theme::usableWallpaper).limit(100).forEach(images::add);
             }
             if (images.isEmpty()) return false;
-            // 与启动取色同一张图
+            // Same image used for startup color sampling.
             Path pick = pendingWallpaper != null && usableWallpaper(pendingWallpaper)
                     ? pendingWallpaper
                     : images.get((int) (Math.random() * images.size()));
@@ -353,7 +352,7 @@ public final class Theme {
             if (img == null || img.isError()) return false;
             final int gen = wallpaperGen.incrementAndGet();
             final Image loaded = img;
-            // 监听列表仅 FX 可改
+            // Only the FX thread may change the listener list.
             javafx.application.Platform.runLater(() -> img.errorProperty().addListener((o, was, now) -> {
                 if (Boolean.TRUE.equals(now) && wallpaper == loaded) {
                     javafx.application.Platform.runLater(Theme::resetWallpaper);
@@ -361,7 +360,7 @@ public final class Theme {
             }));
             javafx.application.Platform.runLater(() -> {
                 if (wallpaperGen.get() != gen) return;
-                // 解码失败可能早于监听
+                // Decoding may fail before the listener is attached.
                 if (loaded.isError()) {
                     resetWallpaper();
                     return;
@@ -375,7 +374,7 @@ public final class Theme {
         }
     }
 
-    // 按字节预算的 LRU
+    // LRU under a byte budget.
     private static final java.util.Map<String, Image> IMAGE_CACHE =
             java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(64, 0.75f, true));
     private static final long IMAGE_CACHE_BUDGET = 1L * 1024 * 1024;
@@ -392,7 +391,7 @@ public final class Theme {
             if (old != null) imageCacheBytes -= imageBytes(old);
             imageCacheBytes += imageBytes(img);
             var it = IMAGE_CACHE.entrySet().iterator();
-            // 失败图按条数兜底
+            // Cap failed images by count.
             while ((imageCacheBytes > IMAGE_CACHE_BUDGET || IMAGE_CACHE.size() > 32)
                     && IMAGE_CACHE.size() > 1 && it.hasNext()) {
                 var e = it.next();
@@ -419,7 +418,7 @@ public final class Theme {
             if (name.contains("/") || name.contains("\\")) {
                 Path abs = Paths.get(name);
                 String raw = abs.toString();
-                // 拒绝 UNC 网络路径 防止加载图片时泄露系统凭据
+                // Reject UNC paths so loading images cannot leak system credentials.
                 boolean unc = raw.startsWith("\\\\") || raw.startsWith("//");
                 if (abs.isAbsolute() && !unc && Files.isRegularFile(abs)) {
                     return cachedImage(abs, maxWidth, maxHeight);
@@ -464,6 +463,7 @@ public final class Theme {
         return cachedImage(p, 1024, 576);
     }
 
+    // UI font scale, adjustable in personalization; every Theme.font call uses it.
     private static volatile double fontScale = 1.0;
     private static volatile boolean fontScaleLoaded;
 
@@ -618,7 +618,7 @@ public final class Theme {
     }
 
     public static void applyPreset(int index) {
-        if (index == 14) return; // 自定义不覆盖
+        if (index == 14) return; // Keep custom preset untouched
         if (index >= 0 && index < THEME_COLORS.length) {
             Color c = Color.web(THEME_COLORS[index]);
             if (index == 12) {
@@ -632,7 +632,7 @@ public final class Theme {
         }
     }
 
-    // 关闭跟随时固化 accent
+    // Freeze the accent when follow-mode is turned off.
     public static void saveCurrentAsCustom(Data d) {
         Color c = accent;
         double hue = c.getHue();
@@ -657,7 +657,7 @@ public final class Theme {
         titleBar = hsl(hue + delta, sat, Math.max(14, light - 22));
     }
 
-    // 启动用上次取色
+    // Use the last sampled color at startup.
     public static boolean applyCachedAccent() {
         try {
             Data d = Data.get();
@@ -699,7 +699,7 @@ public final class Theme {
         return diff > 0.06;
     }
 
-    // 启动前先定主题色
+    // Set the accent before startup.
     private static volatile Path pendingWallpaper;
     private static boolean skipInitialAccentExtract;
     private static boolean startupPrepared;
@@ -725,7 +725,7 @@ public final class Theme {
                 return;
             }
             if (applyCachedAccent()) {
-                // 沿用上次取色壁纸
+                // Reuse the last sampled wallpaper color.
                 try {
                     String name = d.get("UiAccentCacheWallpaper", "");
                     if (!name.isBlank() && pictures != null) {
@@ -737,7 +737,7 @@ public final class Theme {
                 skipInitialAccentExtract = true;
                 return;
             }
-            // 无缓存用缩图取色
+            // Sample a thumbnail when no cache exists.
             Image small = loadAccentPreview(pictures);
             if (small != null) {
                 Color c = extractAccent(small);
@@ -917,7 +917,7 @@ public final class Theme {
             css = css.replace("#4890f5", hex(accentLight))
                     .replace("#1370f3", hex(accent))
                     .replace("#eaf2fe", hex(accentPale3));
-            // CSS 文件名带代次与进程号
+            // CSS filename carries generation and pid.
             Path out = Paths.get(System.getProperty("java.io.tmpdir"),
                     cssOwnPrefix() + Long.toHexString(System.currentTimeMillis()) + "-" + cssGen++ + ".css");
             Files.writeString(out, css, StandardCharsets.UTF_8);
@@ -954,7 +954,7 @@ public final class Theme {
                 .replace("rgba(52, 61, 74, 0.12)", "rgba(228, 231, 236, 0.12)");
     }
 
-    // 仅留当前代 旧文件延迟清理
+    // Keep only the current generation; old files are cleaned later.
     private static void sweepThemeCss(Path keep) {
         String own = cssOwnPrefix();
         try (var stream = Files.list(Paths.get(System.getProperty("java.io.tmpdir")))) {
@@ -1009,14 +1009,14 @@ public final class Theme {
     }
 
     public static void applyWallpaperTheme() {
-        // 首挂壁纸不重复取色
+        // Do not resample color when the wallpaper is first attached.
         if (skipInitialAccentExtract) {
             skipInitialAccentExtract = false;
             return;
         }
         Image img = wallpaper;
         if (img == null) return;
-        // 取色放后台
+        // Sample colors in the background.
         if (img.getProgress() < 1) {
             javafx.beans.value.ChangeListener<Boolean> onError =
                     new javafx.beans.value.ChangeListener<>() {
@@ -1038,7 +1038,7 @@ public final class Theme {
                         }
                     };
             img.widthProperty().addListener(onWidth);
-            // 加载失败移除监听
+            // Remove the listener on load failure.
             img.errorProperty().addListener(onError);
             return;
         }
@@ -1047,7 +1047,7 @@ public final class Theme {
 
     private static void extractAccentInBackground(Image img) {
         Threads.start("TCL-Accent", () -> {
-            // PixelReader 未就绪则跳过
+            // Skip when PixelReader is not ready.
             if (img.getProgress() < 1) return;
             Color c = extractAccent(img);
             cacheAccent(c);
@@ -1129,7 +1129,7 @@ public final class Theme {
             styleShape(c, color);
             group.getChildren().add(c);
         }
-        // viewBox 支持任意底 null 按默认 24
+        // viewBox accepts any base; null means default 24.
         double vbx = 24;
         if (svg != null) {
             int rootStart = svg.indexOf("<svg");
@@ -1291,12 +1291,12 @@ public final class Theme {
         return head;
     }
 
-    // texel 中心对齐的最近邻采样
+    // Nearest-neighbor sampling aligned to texel centers.
     private static int texelAt(int px, int out, int tex) {
         return Math.min(tex - 1, (int) ((px + 0.5) * tex / out));
     }
 
-    // 帽子层压在面部层上
+    // The hat layer sits above the face layer.
     private static int hatOver(int hat, int face) {
         int ha = (hat >>> 24) & 0xFF;
         if (ha == 0) return face;

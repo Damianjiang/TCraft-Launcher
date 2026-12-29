@@ -95,6 +95,12 @@ public class PageDownload implements Page {
     }
 
     @Override
+    public String subViewTitle() {
+        if (!inSelectPage) return null;
+        return selectVersion == null ? Lang.t("版本选择") : selectVersion.id;
+    }
+
+    @Override
     public Node right() {
         ScrollPane scroll = Ui.scroll(new StackPane());
         contentScroll = scroll;
@@ -315,7 +321,6 @@ public class PageDownload implements Page {
         nameCard.setPadding(new Insets(12, 12, 10, 12));
         nameCard.setMaxWidth(Double.MAX_VALUE);
 
-        StackPane back = Ui.iconButton("arrow-left", 30, 16, "返回版本列表", this::exitSelectPage);
         selectIcon = new StackPane();
         selectIcon.setMinSize(30, 30);
         selectIcon.setPrefSize(30, 30);
@@ -338,7 +343,7 @@ public class PageDownload implements Page {
         renameRow.setAlignment(Pos.CENTER_LEFT);
         VBox nameCol = new VBox(2, selectNameField, renameRow);
         HBox.setHgrow(nameCol, Priority.ALWAYS);
-        HBox nameRow = new HBox(10, back, selectIcon, nameCol);
+        HBox nameRow = new HBox(10, selectIcon, nameCol);
         nameRow.setAlignment(Pos.CENTER_LEFT);
         nameCard.getChildren().add(nameRow);
 
@@ -566,17 +571,20 @@ public class PageDownload implements Page {
                 || Loaders.LEGACYFABRIC.equals(key) || Loaders.LITELOADER.equals(key);
     }
 
+    // One-click reset beside a resource list failure hint.
     private Node resourceError(String detail, Runnable retry) {
         HBox row = new HBox(10);
         row.setAlignment(Pos.CENTER_LEFT);
         Label lab = Ui.label(detail, 12.5, Theme.gray2);
         lab.setWrapText(true);
+        // HBox grows children only within maxWidth; without this, long hints push out the button.
         lab.setMaxWidth(Double.MAX_VALUE);
         HBox.setHgrow(lab, Priority.ALWAYS);
         row.getChildren().addAll(lab, Ui.button("重置", Ui.BTN_NORMAL, retry));
         return row;
     }
 
+    // Retry path: invalidate in-flight requests and clear caches for this list.
     private void resetCard(LoaderCard lc) {
         String mc = selectVersion == null ? "" : selectVersion.id;
         lc.requestSeq++;
@@ -595,6 +603,7 @@ public class PageDownload implements Page {
 
     private Node loaderError(LoaderCard lc) {
         HBox hint = Ui.hint(Lang.t(lc.title) + Lang.t(" 版本列表获取失败：") + Lang.t(lc.error), 2);
+        // Ui.hint's Label has hgrow=ALWAYS; freeing maxWidth lets long errors wrap instead of hiding buttons.
         for (Node n : hint.getChildren()) {
             if (n instanceof Label l) l.setMaxWidth(Double.MAX_VALUE);
         }
@@ -850,6 +859,7 @@ public class PageDownload implements Page {
     private void enterSelectPage() {
         if (inSelectPage) return;
         inSelectPage = true;
+        win.syncSubView();
         vanillaBox.setVisible(true);
         vanillaBox.setManaged(true);
         selectBox.setVisible(true);
@@ -885,9 +895,10 @@ public class PageDownload implements Page {
         showStartButton(true);
     }
 
-    private void exitSelectPage() {
+    void exitSelectPage() {
         if (!inSelectPage) return;
         inSelectPage = false;
+        win.syncSubView();
         sel.clear();
         refreshAll();
         vanillaBox.setVisible(true);
@@ -1095,6 +1106,7 @@ public class PageDownload implements Page {
             if (!vanilla.isEmpty()) versionItems.add(vanilla);
         }
         for (String v : RECOMMENDED_VERSIONS) versionItems.add(v);
+        // Use Ui.combo for theme styling, hover and popup animation; never a raw ComboBox.
         ComboBox<String> versionCombo = Ui.combo(versionItems.toArray(new String[0]), 0);
         versionCombo.setEditable(true);
         versionCombo.setMaxWidth(Double.MAX_VALUE);
@@ -1396,6 +1408,7 @@ public class PageDownload implements Page {
         if (!"download".equals(win.currentKey) || !category.equals(data.downloadCategory)) {
             return;
         }
+        // List retry: clear category cache, lift the CurseForge cooldown and restart from page one.
         Runnable retryFetch = () -> {
             clearResourceCache(category);
             CURSEFORGE_RETRY_AT = 0L;

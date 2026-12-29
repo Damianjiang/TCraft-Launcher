@@ -10,7 +10,7 @@ final class Threads {
     private Threads() {
     }
 
-    // 建线程 命名 + 守护
+    // Create named daemon threads.
     static Thread start(String name, Runnable body) {
         Thread t = new Thread(body, name);
         t.setDaemon(true);

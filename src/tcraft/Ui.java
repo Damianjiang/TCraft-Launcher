@@ -4,7 +4,6 @@ import javafx.animation.AnimationTimer;
 import javafx.animation.Interpolator;
 import javafx.animation.KeyFrame;
 import javafx.animation.KeyValue;
-import javafx.animation.ScaleTransition;
 import javafx.animation.Timeline;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -45,7 +44,7 @@ public final class Ui {
     private Ui() {
     }
 
-    // SPLINE 控制点须在 [0,1]
+    // SPLINE control points must lie in [0,1].
     public static Interpolator fluentOut(final double p) {
         return new Interpolator() {
             @Override
@@ -78,6 +77,53 @@ public final class Ui {
     public static final Interpolator EASE_OUT_FLUENT_STRONG = fluentOut(4);
     public static final Interpolator EASE_OUT_BACK = backOut(2);
     public static final Interpolator EASE_OUT_BACK_MIDDLE = backOut(1.5);
+
+    public static final Interpolator EASE_OUT_FLUENT_EXTRA = fluentOut(5);
+    public static final Interpolator EASE_IN_FLUENT_WEAK = fluentIn(2);
+    public static final Interpolator EASE_IN_FLUENT = fluentIn(3);
+
+    // Sidebar item X (-25 to 0): two additive lanes, 200 ms smooth and 300 ms back-out.
+    public static final Interpolator LEFT_ITEM_ENTER_CURVE = new Interpolator() {
+        @Override
+        protected double curve(double t) {
+            double s = Math.min(1, t * 1.5);
+            return (5 * easeOutP(3, s) + 20 * easeBackP(2, t)) / 25;
+        }
+    };
+
+    // Content item Y (-16 to 0): two additive lanes, 250 ms smooth and 350 ms back-out.
+    public static final Interpolator RIGHT_ITEM_ENTER_CURVE = new Interpolator() {
+        @Override
+        protected double curve(double t) {
+            double s = Math.min(1, t * 1.4);
+            return (5 * easeOutP(3, s) + 11 * easeBackP(1.5, t)) / 16;
+        }
+    };
+
+    // Check bar grow fraction: 40 percent in 200 ms smooth plus 60 percent in 300 ms back-out.
+    public static final Interpolator BAR_GROW_CURVE = new Interpolator() {
+        @Override
+        protected double curve(double t) {
+            double s = Math.min(1, t * 1.5);
+            return 0.4 * easeOutP(2, s) + 0.6 * easeBackP(2, t);
+        }
+    };
+
+    // Floating button show scale (0 to 1) over 500 ms with two additive lanes.
+    public static final Interpolator FLOAT_BTN_SHOW_CURVE = new Interpolator() {
+        @Override
+        protected double curve(double t) {
+            return 0.3 * easeOutP(2, t) + 0.7 * easeBackP(2, t);
+        }
+    };
+
+    static double easeOutP(double p, double t) {
+        return 1 - Math.pow(1 - t, p);
+    }
+
+    static double easeBackP(double p, double t) {
+        return 1 - Math.pow(1 - t, p) * Math.cos(1.5 * Math.PI * t);
+    }
 
     public static Label label(String text, double size, Color color) {
         Label l = new Label(Lang.t(text));
@@ -207,9 +253,7 @@ public final class Ui {
         private final javafx.scene.transform.Rotate chevronRot =
                 new javafx.scene.transform.Rotate(0, 7, 7);
         private Timeline chevronAnim;
-        private final DropShadow glow = new DropShadow(5, 0, 0, Color.web("#343d4a", 0.07));
-        private Timeline glowOn;
-        private Timeline glowOff;
+        private final DropShadow glow = new DropShadow(11, 0, 2, Color.web(Theme.accent.toString(), 0.16));
         private boolean collapsed;
         private boolean collapsible;
         private Timeline toggleAnim;
@@ -223,7 +267,7 @@ public final class Ui {
             setAlignment(Pos.TOP_LEFT);
             setMaxWidth(Double.MAX_VALUE);
             setMinWidth(0);
-            // clip 会裁掉 DropShadow
+            // Clipping cuts off DropShadow.
 
             VBox root = new VBox();
             root.setMaxWidth(Double.MAX_VALUE);
@@ -270,43 +314,20 @@ public final class Ui {
                 });
             }
 
-            // DropShadow 无 opacity 用 alpha；只在悬停时挂效果，避免每张卡常驻渲染面
+            // Fixed shadow on hover; do not animate radius so no per-frame blur re-render.
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_ENTERED, e -> {
                 hovered = true;
                 if (!Performance.lowEnd()) setEffect(glow);
-                animateGlow(true);
                 titleLabel.setTextFill(Theme.accentText());
             });
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_EXITED, e -> {
                 hovered = false;
-                animateGlow(false);
+                setEffect(null);
                 titleLabel.setTextFill(Theme.text);
             });
         }
 
         private boolean hovered;
-
-        private void animateGlow(boolean hover) {
-            double radius = hover ? 11 : 5;
-            Color color = hover ? Color.web(Theme.accent.toString(), 0.16)
-                    : Color.web("#343d4a", 0.07);
-            if (getHeight() > 260) {
-                glow.setRadius(radius);
-                glow.setColor(color);
-                if (!hover) setEffect(null);
-                return;
-            }
-            Timeline anim = hover ? glowOn : glowOff;
-            if (anim == null) {
-                anim = new Timeline(new KeyFrame(Duration.millis(hover ? 150 : 200),
-                        new KeyValue(glow.radiusProperty(), radius, EASE_OUT_FLUENT),
-                        new KeyValue(glow.colorProperty(), color, EASE_OUT_FLUENT)));
-                if (hover) glowOn = anim;
-                else glowOff = anim;
-            }
-            if (!hover) anim.setOnFinished(e -> { if (!hovered) setEffect(null); });
-            anim.playFromStart();
-        }
 
         public void add(Node... nodes) {
             content.getChildren().addAll(nodes);
@@ -348,12 +369,12 @@ public final class Ui {
             if (value) {
                 content.setVisible(false);
                 content.setManaged(false);
-                content.setMaxHeight(Region.USE_COMPUTED_SIZE);
+                resetContentHeight();
             } else {
                 ensureContent();
                 content.setVisible(true);
                 content.setManaged(true);
-                content.setMaxHeight(Region.USE_COMPUTED_SIZE);
+                resetContentHeight();
             }
             updateChevron();
         }
@@ -363,7 +384,7 @@ public final class Ui {
             boolean builtNow = lazyContent != null && !lazyBuilt;
             ensureContent();
             if (builtNow) {
-                // 布局一帧后再动画
+                // Animate after one layout frame.
                 javafx.application.Platform.runLater(this::runToggle);
             } else {
                 runToggle();
@@ -372,6 +393,8 @@ public final class Ui {
 
         private void runToggle() {
             boolean collapse = !collapsed;
+            double liveHeight = content.isManaged() ? content.getHeight() : 0;
+            boolean wasAnimating = toggleAnim != null;
             stopToggleAnimation();
             setEffect(null);
             applyCss();
@@ -379,54 +402,56 @@ public final class Ui {
             // measure against the card width, prefHeight subtracts the content padding
             double available = getWidth() > 1 ? getWidth() : Math.max(120, content.getWidth());
             double full = Math.max(20, content.prefHeight(available));
-            if (collapse && content.getHeight() > full) full = content.getHeight();
+            double startH = wasAnimating ? liveHeight : (collapse ? full : 0);
+            startH = Math.min(Math.max(0, startH), full);
+            content.setVisible(true);
+            content.setManaged(true);
             // a shrinking box does not clip its rows, so bind a clip to its live height
             javafx.scene.shape.Rectangle clip = new javafx.scene.shape.Rectangle();
             clip.widthProperty().bind(content.widthProperty());
             clip.heightProperty().bind(content.heightProperty());
             content.setClip(clip);
 
+            content.setOpacity(1);
+            content.setTranslateY(0);
             int ms = Math.max(1, aniMs(collapse ? 150 : 180));
-            if (collapse) {
-                content.setMaxHeight(full);
-                Timeline t = new Timeline(
-                        new KeyFrame(Duration.ZERO, new KeyValue(content.maxHeightProperty(), full)),
-                        new KeyFrame(Duration.millis(ms), new KeyValue(content.maxHeightProperty(), 0,
-                                Interpolator.EASE_IN)));
-                t.setOnFinished(e -> finishCollapse());
-                toggleAnim = t;
-                t.play();
-            } else {
-                content.setMaxHeight(0);
-                content.setVisible(true);
-                content.setManaged(true);
-                content.setOpacity(1);
-                content.setTranslateY(0);
-                Timeline t = new Timeline(
-                        new KeyFrame(Duration.ZERO, new KeyValue(content.maxHeightProperty(), 0)),
-                        new KeyFrame(Duration.millis(ms),
-                                new KeyValue(content.maxHeightProperty(), full, Interpolator.EASE_OUT)));
-                t.setOnFinished(e -> {
-                    content.setMaxHeight(Region.USE_COMPUTED_SIZE);
+            double endH = collapse ? 0 : full;
+            content.setMinHeight(startH);
+            content.setMaxHeight(startH);
+            Timeline t = new Timeline(
+                    new KeyFrame(Duration.ZERO,
+                            new KeyValue(content.minHeightProperty(), startH),
+                            new KeyValue(content.maxHeightProperty(), startH)),
+                    new KeyFrame(Duration.millis(ms),
+                            new KeyValue(content.minHeightProperty(), endH, collapse ? Interpolator.EASE_IN : Interpolator.EASE_OUT),
+                            new KeyValue(content.maxHeightProperty(), endH, collapse ? Interpolator.EASE_IN : Interpolator.EASE_OUT)));
+            t.setOnFinished(e -> {
+                if (collapse) finishCollapse();
+                else {
+                    resetContentHeight();
                     content.setClip(null);
-                    if (hovered) setEffect(glow);
-                });
-                toggleAnim = t;
-                t.play();
-            }
+                    toggleAnim = null;
+                }
+            });
+            toggleAnim = t;
+            t.play();
             collapsed = collapse;
             updateChevron();
+        }
+
+        private void resetContentHeight() {
+            content.setMinHeight(Region.USE_COMPUTED_SIZE);
+            content.setMaxHeight(Region.USE_COMPUTED_SIZE);
         }
 
         private void finishCollapse() {
             content.setVisible(false);
             content.setManaged(false);
-            content.setMaxHeight(Region.USE_COMPUTED_SIZE);
+            resetContentHeight();
             content.setOpacity(1);
             content.setTranslateY(0);
             content.setCache(false);
             content.setClip(null);
-            if (hovered) setEffect(glow);
             toggleAnim = null;
             collapsed = true;
             updateChevron();
@@ -437,9 +462,9 @@ public final class Ui {
                 toggleAnim.stop();
                 toggleAnim = null;
             }
+            resetContentHeight();
             content.setCache(false);
             content.setClip(null);
-            if (hovered) setEffect(glow);
         }
 
         private void updateChevron() {
@@ -489,6 +514,8 @@ public final class Ui {
         page.getChildren().add(head);
     }
 
+    // FlowPane wraps at the available width, so buttons stay inside narrow dialogs.
+    // Wide windows look like the old right-aligned HBox; short space wraps to the next line.
     public static FlowPane buttonRow(double gap, Node... children) {
         FlowPane row = new FlowPane(gap, gap);
         row.setAlignment(Pos.CENTER_RIGHT);
@@ -608,7 +635,53 @@ public final class Ui {
         animateBg(region, from, to, ms, null);
     }
 
-    // 先停旧动画
+    static boolean isDisplayed(Node n) {
+        if (n == null || !n.isVisible()) return false;
+        javafx.scene.Scene scene = n.getScene();
+        if (scene == null) return false;
+        javafx.stage.Window w = scene.getWindow();
+        if (w != null && (!w.isShowing() || (w instanceof javafx.stage.Stage st && st.isIconified()))) {
+            return false;
+        }
+        for (Node p = n.getParent(); p != null; p = p.getParent()) {
+            if (!p.isVisible()) return false;
+        }
+        return true;
+    }
+
+    // Re-evaluates a runnable whenever this node, an ancestor or its window visibility changes.
+    static void watchDisplayed(Node node, Runnable onChange) {
+        final java.util.Map<Node, javafx.beans.value.ChangeListener<Boolean>> visListeners = new java.util.HashMap<>();
+        final java.util.Map<javafx.stage.Window, javafx.beans.value.ChangeListener<Boolean>> winListeners =
+                new java.util.HashMap<>();
+        Runnable refreshAll = () -> {
+            for (var e : visListeners.entrySet()) e.getKey().visibleProperty().removeListener(e.getValue());
+            visListeners.clear();
+            for (Node p = node; p != null; p = p.getParent()) {
+                javafx.beans.value.ChangeListener<Boolean> l = (o, a, b) -> onChange.run();
+                p.visibleProperty().addListener(l);
+                visListeners.put(p, l);
+            }
+            for (var e : winListeners.entrySet()) {
+                e.getKey().showingProperty().removeListener(e.getValue());
+                if (e.getKey() instanceof javafx.stage.Stage st) st.iconifiedProperty().removeListener(e.getValue());
+            }
+            winListeners.clear();
+            javafx.stage.Window w = node.getScene() == null ? null : node.getScene().getWindow();
+            if (w != null) {
+                javafx.beans.value.ChangeListener<Boolean> l = (o, a, b) -> onChange.run();
+                w.showingProperty().addListener(l);
+                if (w instanceof javafx.stage.Stage st) st.iconifiedProperty().addListener(l);
+                winListeners.put(w, l);
+            }
+            onChange.run();
+        };
+        node.parentProperty().addListener((o, a, b) -> refreshAll.run());
+        node.sceneProperty().addListener((o, a, b) -> refreshAll.run());
+        refreshAll.run();
+    }
+
+    // Stop the old animation first.
     static void startExclusive(Node owner, Object slot, javafx.animation.Animation t) {
         Object old = owner.getProperties().put(slot, t);
         if (old instanceof javafx.animation.Animation running) running.stop();
@@ -660,23 +733,62 @@ public final class Ui {
     }
 
     public static void pressFeedback(Node node, double pressed) {
+        pressFeedback(node, pressed, false);
+    }
+
+    public static void pressFeedback(Node node, double pressed, boolean popRelease) {
         node.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> {
             if (node.isDisabled()) return;
-            ScaleTransition st = new ScaleTransition(Duration.millis(80), node);
-            st.setToX(pressed);
-            st.setToY(pressed);
-            st.setInterpolator(EASE_OUT_FLUENT_STRONG);
-            st.play();
+            node.getProperties().put("uiPressDown", Boolean.TRUE);
+            if (popRelease) {
+                double s0 = node.getScaleX();
+                scaleTween(node, "uiPressScale", 400, 0, f -> s0 + (pressed - s0) * easeOutP(4, f));
+            } else {
+                double s0 = node.getScaleX();
+                scaleTween(node, "uiPressScale", 700, 0,
+                        f -> s0 + (pressed - s0) * easeOutP(5, Math.min(1, f * 700 / 80)) - 0.01 * easeOutP(3, f));
+            }
         });
         node.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_RELEASED, e -> {
             if (node.isDisabled()) return;
-            ScaleTransition st = new ScaleTransition(Duration.millis(300), node);
-            st.setToX(1);
-            st.setToY(1);
-            st.setDelay(Duration.millis(10));
-            st.setInterpolator(EASE_OUT_BACK);
-            st.play();
+            Object down = node.getProperties().remove("uiPressDown");
+            if (!(down instanceof Boolean b && b)) return;
+            double s0 = node.getScaleX();
+            if (popRelease) {
+                scaleTween(node, "uiPressScale", 250, 0,
+                        f -> s0 + (1.05 - s0) * easeBackP(2, f) - 0.05 * easeOutP(4, f));
+            } else {
+                scaleTween(node, "uiPressScale", 300, 10, f -> s0 + (1 - s0) * easeOutP(3, f));
+            }
         });
+        node.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_EXITED, e -> {
+            Object down = node.getProperties().remove("uiPressDown");
+            if (!(down instanceof Boolean b && b)) return;
+            double s0 = node.getScaleX();
+            double p = popRelease ? 3 : 4;
+            scaleTween(node, "uiPressScale", popRelease ? 250 : 800, 0, f -> s0 + (1 - s0) * easeOutP(p, f));
+        });
+    }
+
+    private static void scaleTween(Node node, String slot, int ms, int delayMs,
+                                   java.util.function.DoubleUnaryOperator scaleAt) {
+        if (Data.get().getInt("UiAnimSpeed", 100) <= 0) {
+            node.setScaleX(scaleAt.applyAsDouble(1));
+            node.setScaleY(node.getScaleX());
+            return;
+        }
+        javafx.animation.Transition t = new javafx.animation.Transition() {
+            { setCycleDuration(Duration.millis(Math.max(1, aniMs(ms)))); }
+
+            @Override
+            protected void interpolate(double frac) {
+                double s = scaleAt.applyAsDouble(frac);
+                node.setScaleX(s);
+                node.setScaleY(s);
+            }
+        };
+        if (delayMs > 0) t.setDelay(Duration.millis(aniMs(delayMs)));
+        startExclusive(node, slot, t);
     }
 
     static void tweenTextFill(Node owner, Label lab, Color from, Color to, int ms) {
@@ -757,13 +869,13 @@ public final class Ui {
         return showMenuCard(anchor, card);
     }
 
-    // 投影留白
+    // Room for the shadow.
     private static final double MENU_SHADOW_PAD = 14;
 
     private static VBox menuCardShell(double width) {
         VBox card = new VBox(0);
         card.setPadding(new Insets(8));
-        // 实际宽度在 showMenuCard 回填
+        // Real width is filled in by showMenuCard.
         card.setMinWidth(width);
         card.setBackground(fill(popupBg(), 10));
         card.setBorder(border(Color.color(Theme.text.getRed(), Theme.text.getGreen(), Theme.text.getBlue(), 0.10), 10, 1));
@@ -775,13 +887,13 @@ public final class Ui {
         int pct = Data.get().getInt("UiMenuOpacity", 100);
         pct = Math.max(0, Math.min(100, pct));
         Color base = Theme.cardBg;
-        // 弹层底色 0.85
+        // Overlay base color 0.85.
         double alpha = Math.max(base.getOpacity(), 0.85) * pct / 100.0;
         if (pct > 0) alpha = Math.max(alpha, 0.30);
         return Color.color(base.getRed(), base.getGreen(), base.getBlue(), alpha);
     }
 
-    // 可用区取窗口与屏幕交集
+    // Usable area is the window/screen intersection.
     private static javafx.geometry.Rectangle2D menuArea(javafx.stage.Window owner,
                                                        javafx.geometry.Rectangle2D screen) {
         if (owner instanceof javafx.stage.Stage) {
@@ -805,7 +917,7 @@ public final class Ui {
         double below = area.getMaxY() - ab.getMaxY() - 16;
         double above = ab.getMinY() - area.getMinY() - 16;
         double usable = Math.max(below, above);
-        if (usable < 200) usable = area.getHeight() - 32; // 坐标异常时退化成整块区域可用
+        if (usable < 200) usable = area.getHeight() - 32; // Use the whole area when anchor coordinates are invalid
         return Math.max(160, Math.min(usable - 48, area.getHeight() - 80));
     }
 
@@ -861,7 +973,7 @@ public final class Ui {
         box.visual.setOpacity(0);
         box.visual.getProperties().put("menuAnchor", anchor);
 
-        // 改宽须重开 Popup
+        // Changing width requires reopening the Popup.
         boolean widthChanged = Math.abs(popup.getWidth() - box.vw) > 1;
         popup.getContent().set(0, box.visual);
         popup.setHeight(box.vh);
@@ -884,7 +996,7 @@ public final class Ui {
         in.play();
     }
 
-    // 内容节点与弹窗尺寸
+    // Content node and popup size.
     private static final class MenuBox {
         javafx.scene.layout.Pane visual;
         double w;
@@ -894,7 +1006,7 @@ public final class Ui {
 
     private static MenuBox layoutMenu(VBox card, javafx.geometry.Bounds ab,
                                      javafx.geometry.Rectangle2D area) {
-        // prefWidth 不含 minWidth
+        // prefWidth excludes minWidth.
         card.setMinWidth(Region.USE_COMPUTED_SIZE);
         double naturalMin = card.minWidth(-1);
         double w = Math.max(210, Math.max(naturalMin, card.prefWidth(-1)));
@@ -910,7 +1022,7 @@ public final class Ui {
         box.w = w;
         box.vw = w + MENU_SHADOW_PAD * 2;
         box.vh = panelH + MENU_SHADOW_PAD * 2;
-        // 放得下时不显示滚动条
+        // Hide the scrollbar when everything fits.
         box.visual = scrollShell(card, w, panelH, contentH);
         return box;
     }
@@ -918,7 +1030,7 @@ public final class Ui {
     private static double[] placeMenu(MenuBox box, javafx.geometry.Bounds ab,
                                       javafx.geometry.Rectangle2D area) {
         double pad = MENU_SHADOW_PAD;
-        // 取第一个放得下的位置
+        // Take the first position that fits.
         double xRight = ab.getMaxX() - box.w - pad;
         double xLeft = ab.getMinX() - pad;
         double yBelow = ab.getMaxY() + 2 - pad;
@@ -937,7 +1049,7 @@ public final class Ui {
     }
 
     private static void attachThemeCss(javafx.scene.Node visual) {
-        // Popup 独立 scene 手动挂 CSS
+        // Popup has its own scene; attach CSS manually.
         try {
             if (visual.getScene() != null && Theme.css() != null) {
                 visual.getScene().getStylesheets().setAll(Theme.css().toExternalForm());
@@ -946,7 +1058,7 @@ public final class Ui {
         }
     }
 
-    // 滚动壳自绘 避免 ScrollPane 裁背景
+    // Draw the scroll shell ourselves; ScrollPane clips the background.
     private static javafx.scene.layout.Pane scrollShell(VBox card, double w, double viewH, double contentH) {
         final double pad = MENU_SHADOW_PAD;
         final double vw = w + pad * 2;
@@ -957,7 +1069,7 @@ public final class Ui {
         root.setMinSize(vw, vh);
         root.setPrefSize(vw, vh);
         root.setMaxSize(vw, vh);
-        // 防子节点撑大 bounds
+        // Keep children from stretching bounds.
         root.setClip(new Rectangle(vw, vh));
 
         javafx.scene.layout.Pane view = new javafx.scene.layout.Pane();
@@ -968,7 +1080,7 @@ public final class Ui {
         clip.setArcHeight(20);
         view.setClip(clip);
 
-        // 投影单独垫层
+        // Shadow uses its own backing layer.
         javafx.scene.layout.Region back = new javafx.scene.layout.Region();
         back.setManaged(false);
         back.resizeRelocate(pad, pad, w, viewH);
@@ -981,7 +1093,7 @@ public final class Ui {
         card.setLayoutX(0);
         card.setLayoutY(0);
         card.setPrefHeight(contentH);
-        card.setEffect(null); // 阴影已由底板负责 卡片再画一次会被裁出硬边
+        card.setEffect(null); // Backing plate owns the shadow; drawing it here clips edges
         view.getChildren().add(card);
 
         final double barW = 5;
@@ -1093,7 +1205,7 @@ public final class Ui {
         out.play();
     }
 
-    // 行内按钮不冒泡
+    // Inline buttons do not bubble events.
     public static StackPane listAction(String icon, double size, double iconSize, String tooltip, Runnable action) {
         StackPane pane = iconButton(icon, size, iconSize, tooltip, action);
         pane.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_CLICKED,
@@ -1118,7 +1230,7 @@ public final class Ui {
             pane.setBackground(fill(Color.TRANSPARENT, 1000));
             tweenTint(pane, glyph, Theme.accent, Color.web("#808080"), 150);
         });
-        pressFeedback(pane, 0.9);
+        pressFeedback(pane, 0.9, true);
         if (action != null) pane.setOnMouseClicked(e -> action.run());
         return pane;
     }
@@ -1216,7 +1328,7 @@ public final class Ui {
             t.play();
             tweenTint(pane, glyph, hoverFg, Theme.accentPale3, aniMs(150));
         });
-        pressFeedback(pane, 0.84);
+        pressFeedback(pane, 0.84, true);
         if (action != null) pane.setOnMouseClicked(e -> action.run());
         return pane;
     }
@@ -1243,6 +1355,8 @@ public final class Ui {
         private final List<Node> actions = new java.util.ArrayList<>();
         private boolean selected;
         private boolean hover;
+        private boolean hoverAnimEnabled = true;
+        private double currentBarHeight;
         private Color currentBack = Color.TRANSPARENT;
 
         public ListItem(Node icon, String text, String infoText, double height) {
@@ -1258,10 +1372,12 @@ public final class Ui {
             check.setMinWidth(5);
             check.setPrefWidth(5);
             check.setMaxWidth(5);
-            check.setMaxHeight(Double.MAX_VALUE);
+            check.setMinHeight(0);
+            check.setPrefHeight(0);
+            check.setMaxHeight(0);
+            check.setOpacity(0);
             check.setBackground(fill(Theme.accent, 2.5));
-            check.setVisible(false);
-            HBox.setMargin(check, new Insets(6, 0, 6, -1));
+            HBox.setMargin(check, new Insets(0, 0, 0, -1));
             getChildren().add(check);
             if (icon != null) {
                 HBox iconBox = new HBox(icon);
@@ -1293,23 +1409,38 @@ public final class Ui {
             setPadding(new Insets(0, 4, 0, 1));
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_ENTERED, e -> {
                 hover = true;
-                animateBack(hoverFill(), 120);
-                refreshColor();
+                if (hoverAnimEnabled) {
+                    animateBack(hoverFill(), 120);
+                    scaleTo(1, 144);
+                }
+                refreshActionButtons();
             });
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_EXITED, e -> {
                 hover = false;
-                animateBack(Color.TRANSPARENT, 180);
-                scaleTo(1, 180);
-                refreshColor();
+                if (hoverAnimEnabled) {
+                    animateBack(Color.TRANSPARENT, 180);
+                    scaleTo(1, 540);
+                }
+                refreshActionButtons();
             });
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> {
+                if (!hoverAnimEnabled || selected) return;
                 animateBack(pressFill(), 120);
                 scaleTo(0.98, 108);
             });
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_RELEASED, e -> {
-                animateBack(hoverFill(), 120);
+                if (!hoverAnimEnabled) return;
+                animateBack(hover ? hoverFill() : Color.TRANSPARENT, 120);
                 scaleTo(1, 144);
             });
+        }
+
+        public void setHoverAnimEnabled(boolean value) {
+            hoverAnimEnabled = value;
+            if (value) {
+                if (hover) animateBack(hoverFill(), 120);
+                refreshActionButtons();
+            }
         }
 
         private Color hoverFill() {
@@ -1328,12 +1459,14 @@ public final class Ui {
                 return;
             }
             javafx.animation.Transition t = new javafx.animation.Transition() {
-                { setCycleDuration(javafx.util.Duration.millis(ms)); }
+                { setCycleDuration(Duration.millis(Math.max(1, aniMs(ms)))); }
+
                 @Override protected void interpolate(double f) {
                     setBackground(fill(from.interpolate(to, f), 4));
                 }
             };
-            t.play();
+            t.setInterpolator(EASE_OUT_FLUENT);
+            startExclusive(this, "uiListBack", t);
         }
 
         private void scaleTo(double target, int ms) {
@@ -1342,16 +1475,21 @@ public final class Ui {
                 setScaleY(target);
                 return;
             }
-            javafx.animation.Timeline tl = new javafx.animation.Timeline(
-                    new javafx.animation.KeyFrame(javafx.util.Duration.millis(ms),
-                            new javafx.animation.KeyValue(scaleXProperty(), target, EASE_OUT_FLUENT),
-                            new javafx.animation.KeyValue(scaleYProperty(), target, EASE_OUT_FLUENT)));
+            Timeline tl = new Timeline(
+                    new KeyFrame(Duration.millis(Math.max(1, aniMs(ms))),
+                            new KeyValue(scaleXProperty(), target, EASE_OUT_FLUENT),
+                            new KeyValue(scaleYProperty(), target, EASE_OUT_FLUENT)));
             startExclusive(this, "uiListScale", tl);
         }
 
         public void setSelected(boolean value) {
+            if (selected == value) {
+                applyFgNow();
+                refreshActionButtons();
+                return;
+            }
             selected = value;
-            refreshColor();
+            animateSelection();
         }
 
         public boolean isSelected() {
@@ -1362,18 +1500,84 @@ public final class Ui {
             actions.add(action);
             action.setOpacity(Data.get().getBool("UiListButtonsAlwaysShow", false) ? 1 : 0);
             getChildren().add(action);
-            refreshColor();
+            refreshActionButtons();
         }
 
-        private void refreshColor() {
-            check.setVisible(selected);
+        private void refreshActionButtons() {
+            boolean always = Data.get().getBool("UiListButtonsAlwaysShow", false);
+            boolean show = hover || always;
+            for (Node n : actions) {
+                n.setOpacity(show ? 1 : 0);
+                n.setMouseTransparent(!show);
+            }
+        }
+
+        private void applyFgNow() {
             title.setTextFill(selected ? Theme.accent : Theme.text);
             info.setTextFill(selected ? Theme.accentLight : Theme.gray2);
-            boolean always = Data.get().getBool("UiListButtonsAlwaysShow", false);
-            for (Node n : actions) {
-                n.setOpacity(hover || always ? 1 : 0);
-                n.setMouseTransparent(!(hover || always));
+        }
+
+        private double barTarget() {
+            double h = getHeight() > 1 ? getHeight() : getPrefHeight();
+            return Math.max(0, h - 12);
+        }
+
+        private void animateSelection() {
+            refreshActionButtons();
+            Color fgTarget = selected ? Theme.accent : Theme.text;
+            Color infoTarget = selected ? Theme.accentLight : Theme.gray2;
+            double barTo = selected ? barTarget() : 0;
+            if (getScene() == null || Data.get().getInt("UiAnimSpeed", 100) <= 0 || Performance.lowEnd()) {
+                currentBarHeight = barTo;
+                check.setMinHeight(barTo);
+                check.setMaxHeight(barTo);
+                check.setOpacity(selected ? 1 : 0);
+                applyFgNow();
+                return;
             }
+            double barFrom = currentBarHeight;
+            javafx.animation.Transition barH = new javafx.animation.Transition() {
+                { setCycleDuration(Duration.millis(Math.max(1, aniMs(selected ? 300 : 120)))); }
+
+                @Override
+                protected void interpolate(double f) {
+                    double v = selected
+                            ? barFrom + (barTo - barFrom) * (0.4 * easeOutP(2, Math.min(1, f * 1.5)) + 0.6 * easeBackP(2, f))
+                            : barFrom + (barTo - barFrom) * Math.pow(f, 2);
+                    currentBarHeight = v;
+                    check.setMinHeight(v);
+                    check.setMaxHeight(v);
+                }
+            };
+            startExclusive(this, "listCheckH", barH);
+
+            Timeline barOp = new Timeline();
+            if (selected) {
+                barOp.getKeyFrames().addAll(
+                        new KeyFrame(Duration.ZERO, new KeyValue(check.opacityProperty(), check.getOpacity())),
+                        new KeyFrame(Duration.millis(Math.max(1, aniMs(30))),
+                                new KeyValue(check.opacityProperty(), 1, Interpolator.LINEAR)));
+            } else {
+                barOp.getKeyFrames().addAll(
+                        new KeyFrame(Duration.ZERO, new KeyValue(check.opacityProperty(), check.getOpacity())),
+                        new KeyFrame(Duration.millis(aniMs(40)), new KeyValue(check.opacityProperty(), check.getOpacity())),
+                        new KeyFrame(Duration.millis(Math.max(1, aniMs(110))),
+                                new KeyValue(check.opacityProperty(), 0, Interpolator.LINEAR)));
+            }
+            startExclusive(this, "listCheckOp", barOp);
+
+            Color fgFrom = title.getTextFill() instanceof Color c ? c : Theme.text;
+            Color infoFrom = info.getTextFill() instanceof Color c ? c : Theme.gray2;
+            javafx.animation.Transition fg = new javafx.animation.Transition() {
+                { setCycleDuration(Duration.millis(Math.max(1, aniMs(selected ? 200 : 120)))); }
+
+                @Override
+                protected void interpolate(double f) {
+                    title.setTextFill(fgFrom.interpolate(fgTarget, f));
+                    info.setTextFill(infoFrom.interpolate(infoTarget, f));
+                }
+            };
+            startExclusive(this, "listFg", fg);
         }
     }
 
@@ -1590,7 +1794,7 @@ public final class Ui {
         private boolean pressed;
         private Color textColor = Theme.text;
         private Runnable onAction;
-        // 先停旧动画
+        // Stop the old animation first.
         private javafx.animation.Animation checkAnim;
         private javafx.animation.Animation boxAnim;
 
@@ -1865,7 +2069,7 @@ public final class Ui {
             back.setMouseTransparent(true);
             fore.setMouseTransparent(true);
             dot.setMouseTransparent(true);
-            // 滑条自行定位
+            // The slider positions itself.
             back.setManaged(false);
             fore.setManaged(false);
             dot.setManaged(false);
@@ -2017,6 +2221,9 @@ public final class Ui {
             field = new TextField();
             field.setPromptText(Lang.t(hint));
             field.setFont(Theme.font(13.5));
+            // Outer padding comes from leftPad, magnifier, rightPad and clear button.
+            // Extra 12+32 padding here would clip the prompt text on narrow windows.
+            // Theme.font handles UI font scaling; no fixed font size in CSS.
             field.setStyle("-fx-background-color: transparent;"
                     + "-fx-text-fill: " + web(Theme.text) + ";"
                     + "-fx-prompt-text-fill: " + web(Theme.gray4) + ";"
@@ -2090,7 +2297,7 @@ public final class Ui {
         return scroll(content, SmoothScroll.DEFAULT_WHEEL_SPEED);
     }
 
-    // 小框滚轮放慢
+    // Slow the wheel for small boxes.
     public static ScrollPane scroll(Node content, double wheelSpeed) {
         if (content instanceof Region region) region.setMaxWidth(Double.MAX_VALUE);
         ScrollPane sp = new ScrollPane(content);
@@ -2185,7 +2392,7 @@ public final class Ui {
             glyph.setStroke(Theme.accent);
             javafx.geometry.Bounds b = glyph.getLayoutBounds();
             double gs = 35.0 / b.getHeight();
-            glyph.setStrokeWidth(2 / gs); // 原始路径 963×948 缩放后补回 2px 线宽
+            glyph.setStrokeWidth(2 / gs); // Scale-compensate stroke width for the 963x948 path
             double gw = b.getWidth() * gs;
             glyph.setScaleX(gs);
             glyph.setScaleY(gs);
@@ -2265,6 +2472,7 @@ public final class Ui {
                             new KeyValue(left.translateXProperty(), 0), new KeyValue(left.translateYProperty(), 0),
                             new KeyValue(right.translateXProperty(), 0), new KeyValue(right.translateYProperty(), 0)));
             debrisFly.setCycleCount(Timeline.INDEFINITE);
+            watchDisplayed(this, this::applyRunState);
         }
 
         private static javafx.scene.shape.SVGPath spark(double angle) {
@@ -2277,11 +2485,6 @@ public final class Ui {
 
         private boolean wantRun;
 
-        {
-            // 离开场景即停表
-            sceneProperty().addListener((o, oldScene, newScene) -> applyRunState());
-        }
-
         public void start() {
             wantRun = true;
             applyRunState();
@@ -2293,7 +2496,7 @@ public final class Ui {
         }
 
         private void applyRunState() {
-            boolean run = wantRun && getScene() != null;
+            boolean run = wantRun && isDisplayed(this);
             if (run) {
                 glyph.setStroke(Theme.accent);
                 bar.setFill(Theme.accent);
@@ -2379,12 +2582,7 @@ public final class Ui {
             VBox box = new VBox(9, head, bar, foot);
             box.setFillWidth(true);
             getChildren().add(box);
-            // 脱离场景即停表
-            sceneProperty().addListener((o, oldScene, newScene) -> {
-                if (newScene == null) stopLoop();
-                else if (indeterminate) startLoop();
-            });
-            startLoop();
+            watchDisplayed(this, this::refreshLoop);
         }
 
         public void setStage(String text) {
@@ -2396,12 +2594,12 @@ public final class Ui {
                 indeterminate = true;
                 bar.setVisible(false);
                 bar.setManaged(false);
-                stopLoop();
+                refreshLoop();
                 pctLabel.setText("");
                 return;
             }
             indeterminate = false;
-            stopLoop();
+            refreshLoop();
             bar.setVisible(true);
             bar.setManaged(true);
             double v = Math.max(0, Math.min(1, value));
@@ -2410,11 +2608,10 @@ public final class Ui {
             pctLabel.setText(Math.round(v * 100) + "%");
         }
 
-        private void startLoop() {
+        private void refreshLoop() {
             stopLoop();
-            indeterminate = true;
+            if (!indeterminate || !bar.isVisible() || !isDisplayed(this)) return;
             fill.setWidth(70);
-            if (!bar.isVisible()) return;
             Timeline t = new Timeline(
                     new KeyFrame(Duration.ZERO, new KeyValue(fill.translateXProperty(), -70)),
                     new KeyFrame(Duration.millis(1100), new KeyValue(fill.translateXProperty(), BAR_W,
@@ -2526,8 +2723,7 @@ public final class Ui {
                     tick(now);
                 }
             };
-            sceneProperty().addListener((o, a, b) -> syncTimer());
-            visibleProperty().addListener((o, a, b) -> syncTimer());
+            watchDisplayed(this, this::syncTimer);
         }
 
         public void setFill(Color front, Color back) {
@@ -2558,7 +2754,7 @@ public final class Ui {
         }
 
         private void syncTimer() {
-            boolean run = active && getScene() != null && branchVisible();
+            boolean run = active && isDisplayed(this) && branchVisible();
             if (run) {
                 if (lastNanos == 0) lastNanos = System.nanoTime();
                 timer.start();
@@ -2576,7 +2772,7 @@ public final class Ui {
         }
 
         private void tick(long now) {
-            if (!active || !branchVisible()) {
+            if (!active || !isDisplayed(this) || !branchVisible()) {
                 stopTimerOnly();
                 return;
             }

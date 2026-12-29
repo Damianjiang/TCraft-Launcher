@@ -20,7 +20,7 @@ public final class Fetch {
     private static final long[] BACKOFF_MS = {200, 500, 1000, 2000, 3000};
     private static final long IDLE_TIMEOUT_MS = 20_000;
 
-    // 与 Downloader 共写 .part 锁须共用
+    // Downloader shares .part writes; the lock must be shared too.
     static final java.util.concurrent.ConcurrentHashMap<String, Object> PART_LOCKS =
             new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -29,13 +29,13 @@ public final class Fetch {
         file(task, url, target, sha1, from, to, true);
     }
 
-    // 并发下载时进度由调用方汇总 单文件不再抢写
+    // With concurrent downloads the caller aggregates progress.
     static void file(Tasks.Task task, String url, Path target, String sha1,
                      double from, double to, boolean report) throws IOException {
         fileCandidates(task, java.util.List.of(url), target, sha1, from, to, report);
     }
 
-    // 候选源逐个试 单源少量重试 失败立刻换下一个
+    // Try sources in order with few retries each; switch on failure.
     static void fileCandidates(Tasks.Task task, java.util.List<String> urls, Path target, String sha1,
                                double from, double to, boolean report) throws IOException {
         java.util.List<String> candidates = urls == null ? java.util.List.of()
@@ -64,7 +64,7 @@ public final class Fetch {
             long done = 0;
             if (Files.isRegularFile(part)) {
                 done = Files.size(part);
-                // 续算摘要
+                // Resume the digest.
                 if (digest != null && done > 0) replay(part, digest);
             }
             long segTotal = Segments.probeTotal(candidates.get(0));
@@ -72,11 +72,11 @@ public final class Fetch {
 
             candidateLoop:
             for (String url : candidates) {
-                // 多源时每个源快速失败 单源保留原有耐心
+                // Fail fast per source with several sources; keep patience with one.
                 int retries = candidates.size() > 1 ? 2 : DEFAULT_RETRY;
                 for (int attempt = 0; attempt <= retries; attempt++) {
                     if (attempt > 0) {
-                        // 分段退避 可取消
+                        // Cancellable stepped backoff.
                         long left = BACKOFF_MS[Math.min(attempt - 1, BACKOFF_MS.length - 1)];
                         while (left > 0) {
                             if (task != null && task.canceled) throw new IOException(Lang.t("已取消"));
@@ -99,11 +99,11 @@ public final class Fetch {
                                 done = 0;
                                 String algorithm = hashAlgorithm(expect);
                                 last = new IOException(Lang.tf("文件校验失败（%s 不匹配）", algorithm));
-                                // 内容不对 换源比原地重试有效
+                                // On bad content, switching sources beats retrying the same one.
                                 continue candidateLoop;
                             }
                         }
-                        // 无哈希只认 zip 魔数
+                        // Without a hash, accept only the zip magic.
                         if (expect == null && !Downloader.jarLooksValid(part, target)) {
                             Files.deleteIfExists(part);
                             done = 0;
@@ -112,7 +112,7 @@ public final class Fetch {
                         }
                     } catch (IOException e) {
                         if (task != null && task.canceled) {
-                            // 取消后不留下半截文件，避免下次复用时反复校验失败
+                            // Cancel leaves no partial file, so reuse does not keep failing validation.
                             try {
                                 Files.deleteIfExists(part);
                             } catch (IOException ignored) {
@@ -141,7 +141,7 @@ public final class Fetch {
                         }
                         continue;
                     }
-                    // 占用类错误不重试
+                    // Do not retry lock/occupancy errors.
                     try {
                         Files.move(part, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                     } catch (java.nio.file.FileSystemException e) {
@@ -196,7 +196,7 @@ public final class Fetch {
                     long now = System.currentTimeMillis();
                     if (report && task != null && now - lastTick > 400) {
                         task.speed = speed((written - lastBytes) * 1000 / Math.max(1, now - lastTick));
-                        // from==to 时调用方自管进度
+                        // When from==to the caller owns progress.
                         if (total > 0 && to > from) {
                             task.progress = from + (to - from) * Math.min(1.0, (done + written) / (double) total);
                         }
@@ -207,11 +207,11 @@ public final class Fetch {
             } finally {
                 out.close();
             }
-            // 长度不符交给外层重试
+            // A length mismatch is retried by the outer loop.
             if (body.length >= 0 && written != body.length) {
                 throw new IOException(Lang.t("下载不完整：") + written + " / " + body.length);
             }
-            // 空响应不能当成功，否则会落盘 0 字节文件
+            // An empty response is not success; it would write a 0-byte file.
             if (written == 0) {
                 throw new IOException(Lang.t("响应为空：") + url);
             }
@@ -236,7 +236,7 @@ public final class Fetch {
                 int take = (int) Math.min(n, maxBytes - out.size());
                 if (take > 0) out.write(buffer, 0, take);
                 if (out.size() >= maxBytes) {
-                    // 超限报错 不给半截
+                    // Error on overflow; never keep a partial file.
                     if (in.read() != -1) throw new java.io.IOException(Lang.t("响应超过大小上限"));
                     break;
                 }
@@ -296,7 +296,7 @@ public final class Fetch {
             int n;
             while ((n = in.read(buffer)) >= 0) digest.update(buffer, 0, n);
         } catch (Exception e) {
-            // 重放失败重置摘要
+            // Reset the digest when replay fails.
             digest.reset();
         }
     }

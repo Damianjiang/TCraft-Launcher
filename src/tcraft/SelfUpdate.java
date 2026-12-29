@@ -14,13 +14,13 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-// 自更新链识别外壳头再拉起新本体 更新包是跨平台 jar 按后缀注入头
+// Self-update detects the shell header and relaunches; the cross-platform jar gets a header by suffix.
 public final class SelfUpdate {
 
     private static final String WIN_STUB = "res/launcher/win.exe";
     private static final String SH_HEADER = "res/launcher/linux.sh";
 
-    // 只还原文件名版本号
+    // Restore only the version in the filename.
     private static final Pattern VERSIONED = Pattern.compile(
             "^(TCraftLauncher-)(\\d+(?:\\.\\d+)*)(-win\\.exe|\\.exe|\\.bat|\\.cmd|\\.jar|\\.sh"
                     + "|-linux\\.sh)$",
@@ -32,7 +32,7 @@ public final class SelfUpdate {
     private SelfUpdate() {
     }
 
-    // 更新进程自身位置
+    // Where the updater process lives.
     private static Path currentLocation() throws IOException {
         try {
             return Paths.get(SelfUpdate.class.getProtectionDomain().getCodeSource().getLocation().toURI())
@@ -42,7 +42,7 @@ public final class SelfUpdate {
         }
     }
 
-    // 待替换本体 null 表示定位失败
+    // Body to replace; null means locating it failed.
     public static Path target() {
         try {
             Path self = currentLocation();
@@ -52,7 +52,7 @@ public final class SelfUpdate {
         }
     }
 
-    // Boot --apply-to 复制带目标后缀外壳的新 jar 改名后用 java -jar 拉起
+    // Boot --apply-to copies the jar with the target shell suffix, renames it and starts via java -jar.
     public static void applyUpdate(Path oldFile) throws IOException {
         Path self = currentLocation();
         if (!Files.isRegularFile(self)) throw new IOException("定位自身 jar 失败");
@@ -62,26 +62,26 @@ public final class SelfUpdate {
         Optional<Path> renamed = tryRename(oldFile);
         if (renamed.isPresent()) {
             try {
-                // 单文件版旧进程退出稍慢 等文件句柄释放再改名
+                // The single-file old process exits slowly; wait for handle release before rename.
                 moveWhenFree(oldFile, renamed.get());
                 target = renamed.get();
             } catch (IOException e) {
-                // 目标名已存在时保留原名
+                // Keep the original name when the target name exists.
                 Log.info("更新后改名失败 " + Log.describe(e));
             }
         }
-        // 复制和改名都完成 才允许新本体展示升级完成
+        // Only show upgrade done after both copy and rename succeed.
         installed = target;
         UpgradeState.applied();
         startJavaAfterUpdate(target);
     }
 
-    // 更新后本体路径已变 不能把旧 -Dtcraft.exe 传给新进程
+    // The body path changed; do not pass the old -Dtcraft.exe to the new process.
     private static void startJavaAfterUpdate(Path file) throws IOException {
         startAny(file);
     }
 
-    // 按后缀选启动方式：exe 直接跑，sh/command 交给 /bin/sh，其余当 jar
+    // Pick launch by suffix: run exe, hand sh/command to /bin/sh, treat the rest as jar.
     static void startAny(Path file, String... appArgs) throws IOException {
         String name = file.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
         if (name.endsWith(".exe")) {
@@ -140,7 +140,7 @@ public final class SelfUpdate {
         }
     }
 
-    // 只按已知外壳字节判断源文件头长度
+    // Header length comes only from known shell bytes.
     private static int detectHeaderLength(ZipFile zip, FileChannel channel) throws IOException {
         long size = channel.size();
         int limit = (int) Math.min(size, 8L * 1024 * 1024);
@@ -189,7 +189,7 @@ public final class SelfUpdate {
             byte[] header = new byte[0];
             if (suffix.isPresent() && headerLocation(suffix.get()).isPresent()) {
                 Optional<byte[]> found = readHeader(zip, suffix.get());
-                // 缺头时不能截断本体 直接报错
+                // A missing header must not truncate the body; error out.
                 if (found.isEmpty()) {
                     throw new IOException("更新包缺少 " + headerLocation(suffix.get()).orElse(""));
                 }
@@ -202,7 +202,7 @@ public final class SelfUpdate {
                     ByteBuffer hb = ByteBuffer.wrap(header);
                     while (hb.hasRemaining()) out.write(hb);
                 }
-                // transferTo 在部分文件系统/平台会提前返回，不能假设一次写完
+                // transferTo can return early on some filesystems; never assume one call writes everything.
                 long pos = detectHeaderLength(zip, in);
                 in.position(pos);
                 ByteBuffer buf = ByteBuffer.allocate(64 * 1024);
@@ -268,18 +268,18 @@ public final class SelfUpdate {
         throw last;
     }
 
-    // 复制 -D/-X 后 java -jar 目标文件
+    // Copy -D/-X flags, then java -jar the target.
     static void startJava(Path file, String... appArgs) throws IOException {
         spawn(buildCommand(file, appArgs));
     }
 
-    // 跨平台重启：外壳（exe / sh / command）自己会找回内嵌 jar，纯 jar 才用 java -jar
+    // Cross-platform restart: shells find their embedded jar; only a plain jar uses java -jar.
     static void restartSelf() throws IOException {
         Path self = launchTarget();
         String name = self.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
         java.util.List<String> cmd = new java.util.ArrayList<>();
         if (name.endsWith(".exe")) {
-            // Windows 单文件：直接执行外壳，参数交接交给导入标记文件
+            // Windows single-file: run the shell; the import marker hands over args.
             cmd.add(self.toAbsolutePath().toString());
         } else if (name.endsWith(".bat") || name.endsWith(".cmd")) {
             if (!Shell.windows()) return;
@@ -297,7 +297,7 @@ public final class SelfUpdate {
         spawn(cmd);
     }
 
-    // 优先当前外壳路径，退回 jar 本体
+    // Prefer the current shell path, fall back to the jar body.
     private static Path launchTarget() throws IOException {
         String self = System.getProperty("tcraft.exe", "");
         if (!self.isEmpty()) {
@@ -309,6 +309,8 @@ public final class SelfUpdate {
         throw new IOException("无法定位启动器本体");
     }
 
+    // Keep the checked-exception signature: callers catch IOException/InterruptedException.
+    // Removing it makes those catches unreachable; suppress only the ecj unusedThrown style warning.
     @SuppressWarnings("unused")
     static java.util.List<String> buildCommand(Path file, String... appArgs) throws IOException {
         java.util.List<String> cmd = new java.util.ArrayList<>();
@@ -321,7 +323,7 @@ public final class SelfUpdate {
                         && !arg.startsWith("-Dtcl.webpRetry=")) cmd.add(arg);
             }
         } catch (Throwable ignored) {
-            // ManagementFactory 不可用时退回自身属性
+            // Fall back to own properties when ManagementFactory is unavailable.
             for (java.util.Map.Entry<Object, Object> entry : System.getProperties().entrySet()) {
                 if (entry.getKey() instanceof String key && key.startsWith("tcraft.")) {
                     cmd.add("-D" + key + "=" + entry.getValue());
@@ -335,7 +337,7 @@ public final class SelfUpdate {
     }
 
     static Process spawn(java.util.List<String> cmd) throws IOException {
-        // 用当前工作目录 不切到目标文件父目录
+        // Use the current working dir, not the target file parent.
         return new ProcessBuilder(cmd)
                 .directory(Paths.get("").toAbsolutePath().toFile())
                 .inheritIO()

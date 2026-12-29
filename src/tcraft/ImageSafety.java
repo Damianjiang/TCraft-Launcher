@@ -1,6 +1,6 @@
 package tcraft;
 
-// 解码前预检尺寸 小字节流也能解出大位图把内存打满
+// Check dimensions before decoding; a tiny stream can expand into a huge bitmap.
 final class ImageSafety {
 
     private static final int MAX_DIM = 8192;
@@ -12,7 +12,7 @@ final class ImageSafety {
     static boolean tooLarge(byte[] data) {
         long[] size = sizeOf(data);
         if (size == null) return false;
-        // 宽高伪造为 0xFFFFFFFF 时不能靠 int 溢出绕过
+        // Forged 0xFFFFFFFF dimensions must not slip through int overflow.
         if (size[0] <= 0 || size[1] <= 0) return true;
         long pixels = size[0] * size[1];
         return size[0] > MAX_DIM || size[1] > MAX_DIM || pixels > MAX_PIXELS;

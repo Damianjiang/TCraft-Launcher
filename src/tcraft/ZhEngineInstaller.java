@@ -127,7 +127,7 @@ public final class ZhEngineInstaller {
             Http.pool().execute(() -> {
                 try {
                     Manifest m = fetchOne(base);
-                    // 不是“谁先返回”，而是把全部镜像测一遍，选响应最快的那个。
+                    // Not first-response: measure every mirror and pick the fastest.
                     found.updateAndGet(old -> old == null || m.latencyMs < old.latencyMs ? m : old);
                 } catch (IOException e) {
                     last.compareAndSet(null, e);
@@ -454,7 +454,7 @@ public final class ZhEngineInstaller {
                     }
                 }
                 if (last != null) throw last;
-                // 先关弹窗，词库索引放到后台建，避免“已就绪”提示后整窗卡住
+                // Close the dialog first, build the index in background so "ready" does not freeze the window.
                 Platform.runLater(() -> {
                     busy = false;
                     win.setModalCloseHook(null);
@@ -531,7 +531,7 @@ public final class ZhEngineInstaller {
                         best.set(base);
                     }
                 } catch (IOException ignored) {
-                    // 单个源测速失败不阻断，继续等其他源
+                    // One failed speedtest does not abort; keep waiting for other sources.
                 } finally {
                     latch.countDown();
                 }

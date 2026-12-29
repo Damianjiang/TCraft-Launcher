@@ -13,7 +13,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 
-// 有界读取 防压缩包单条目撑爆内存或磁盘
+// Bounded reads stop one zip entry from exhausting memory or disk.
 final class Io {
 
     private Io() {

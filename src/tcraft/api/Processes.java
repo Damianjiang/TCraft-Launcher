@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit;
 public final class Processes {
 
     private static final long OUTPUT_LIMIT = 1024L * 1024;
-    // Windows 的 cmd 子进程按宿主代码页输出，不能固定按 UTF-8 解码
+    // Windows cmd children use the host code page; do not always decode as UTF-8.
     private static final java.nio.charset.Charset OUTPUT_CHARSET = outputCharset();
 
     private final List<Process> running = new CopyOnWriteArrayList<>();

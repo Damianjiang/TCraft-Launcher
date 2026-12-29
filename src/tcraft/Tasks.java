@@ -60,7 +60,7 @@ public final class Tasks {
         trim();
     }
 
-    // 失败/取消也算结束 最多 40 条
+    // Failed and canceled count as finished; keep at most 40.
     private static final int MAX_FINISHED = 40;
 
     private void trim() {
@@ -107,7 +107,7 @@ public final class Tasks {
         }
         if (active > 0) return sum / active;
         if (done && !failed) return 1;
-        // 空任务按 100 % 显示
+        // An empty task shows 100%.
         return list.isEmpty() ? 1 : 0;
     }
 

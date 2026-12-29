@@ -53,7 +53,7 @@ public final class Resources {
         return logDir().resolve("errors.log");
     }
 
-    // 只清旧临时输出 日志保留
+    // Clear old temp output only; keep logs.
     public static void cleanupNoiseLogs() {
         try {
             Path dir = logDir();
@@ -73,14 +73,14 @@ public final class Resources {
             Path dst = logDir.resolve(name);
             if (!Files.isRegularFile(src)) continue;
             try {
-                // 新日志已开写时删旧
+                // Delete the old log once the new one is being written.
                 if (Files.exists(dst)) {
                     Files.deleteIfExists(src);
                     continue;
                 }
                 Files.move(src, dst, StandardCopyOption.REPLACE_EXISTING);
             } catch (Exception ignored) {
-                // stub 占用时下次再搬
+                // Retry migration next time when the stub holds the file.
             }
         }
     }
@@ -96,13 +96,13 @@ public final class Resources {
                 return dir;
             }
         }
-        // 单 jar 与带壳版都优先使用启动器旁的 .tcl；程序目录只读时才用用户目录
+        // Both builds prefer .tcl beside the launcher; use the user dir only when the program dir is read-only.
         Path portable = portableHome();
         if (portable != null) {
             migrateLegacy(legacy, portable);
             return portable;
         }
-        // 不再退回旧目录；用户目录下也只使用同名的 .tcl
+        // No fallback to old dirs; the user dir uses the same .tcl name.
         Path fallback = Paths.get(System.getProperty("user.home"), ".tcl").toAbsolutePath().normalize();
         if (usableHome(fallback)) {
             migrateLegacy(legacy, fallback);
@@ -139,7 +139,7 @@ public final class Resources {
         Path done = target.resolve(".tcl-ready");
         try {
             Files.createDirectories(target);
-            // 已完整迁移过 不再读取旧目录
+            // After a full migration, never read the old dir.
             if (Files.isRegularFile(done)) return;
             boolean complete = true;
             try (java.nio.file.DirectoryStream<Path> list = Files.newDirectoryStream(legacy)) {
@@ -152,7 +152,7 @@ public final class Resources {
                         copyDir(src, dst);
                         complete &= Files.isDirectory(dst);
                     } else if (Files.isRegularFile(src)) {
-                        // 新目录已有配置时 旧配置不得覆盖
+                        // Old config must not overwrite an existing new config.
                         if ("config.properties".equals(name) && Files.exists(dst)) {
                             complete &= Files.isRegularFile(dst);
                             continue;
@@ -174,7 +174,7 @@ public final class Resources {
         try (java.util.stream.Stream<Path> walk = Files.walk(src)) {
             walk.forEach(p -> {
                 try {
-                    // 不跟符号链接 防把用户目录外的文件复制进数据目录
+                    // Do not follow symlinks; outside files must not be copied into the data dir.
                     if (Files.isSymbolicLink(p)) return;
                     Path out = base.resolve(src.relativize(p).toString()).normalize();
                     if (!out.startsWith(base)) return;
@@ -254,7 +254,7 @@ public final class Resources {
     }
 
     private static final String WEBP_JAR = "webp-0.2.0.jar";
-    // 下载后先校验哈希 防镜像投毒
+    // Verify the hash after download to guard against poisoned mirrors.
     private static final String WEBP_SHA256 = "3f644c53bec98c7129e3461b947ca918525ea888f151bd226785fb98db75c8d9";
 
     public static Path webpJar() {
@@ -380,7 +380,7 @@ public final class Resources {
             Path p = dir.resolve(n);
             if (Files.isRegularFile(p)) return p;
         }
-        // 发布包文件名带版本号；短名不存在时按平台找最新的带版本外壳
+        // Release names carry a version; when the short name is absent, find the newest versioned shell for the platform.
         try (java.nio.file.DirectoryStream<Path> stream =
                      Files.newDirectoryStream(dir, "TCraftLauncher*")) {
             java.util.List<Path> candidates = new ArrayList<>();
@@ -482,20 +482,23 @@ public final class Resources {
             cmd.add("-XX:ReservedCodeCacheSize=20m");
             cmd.add("-XX:MaxDirectMemorySize=32m");
         }
-        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
-        // C2 inlines more code per frame; keep enough stack for deep layouts
-        cmd.add(os.contains("windows") ? "-Xss512k" : "-Xss640k");
+        cmd.add("-Xss640k");
+        cmd.addAll(java.util.Arrays.asList(
+                "-XX:MetaspaceSize=10m",
+                "-XX:MinMetaspaceFreeRatio=5",
+                "-XX:MaxMetaspaceFreeRatio=20",
+                // Cap per-thread cached temporary direct buffers (defaults to Long.MAX_VALUE in sun.nio.ch.Util).
+                "-Djdk.nio.maxCachedBufferSize=65536",
+                "-Djdk.httpclient.keepalive.timeout=45",
+                // Bound cached offscreen textures; targetVram/maxVram apply to D3D, ES2, SW and J2D pools alike.
+                "-Dprism.targetvram=32m",
+                "-Dprism.maxvram=128m"));
         if (softwareRender) {
             cmd.addAll(java.util.Arrays.asList(SOFTWARE_RENDER_JVM_OPTIONS));
         }
     }
 
-    // Heap cap, not a reservation: with -Xms8m and MaxHeapFreeRatio=10 the committed heap
-    // tracks actual live data and is returned to the OS after an idle full GC.
-    // The old 160/192/256m caps made the launcher sit on hundreds of MB while doing nothing.
-    // Peak consumers (modpack JSON, version manifests, decoded thumbnails) are all bounded
-    // by their own caches, so a small cap does not remove any feature — it only bounds burst room.
-    // -Dtcl.launcherHeapMb=N lets users raise it again for very large packs.
+    // Heap ceiling, not pre-committed; -Dtcl.launcherHeapMb=N overrides the cap.
     private static int launcherHeapMb() {
         String override = System.getProperty("tcl.launcherHeapMb", "").trim();
         if (!override.isEmpty()) {
@@ -505,15 +508,14 @@ public final class Resources {
             } catch (NumberFormatException ignored) {
             }
         }
-        // Peak headroom for version manifests, modpack JSON and thumbnail bursts stays generous
-        // (96m is the size the codebase's own bounded caches were designed for), while -Xms8m
+        // 96m ceiling covers bounded caches and version/manifest bursts; -Xms8m
         // plus -XX:-ShrinkHeapInSteps makes the *idle* committed heap fall back to a few MB.
         // Cutting the cap to 16/32m would OOM on a single 24MB burst, so cap != idle footprint.
         if (lowMemory()) return 64;
         long ram = totalRamMb();
-        if (ram >= 8L * 1024) return 128;
-        if (ram >= 4L * 1024) return 112;
-        return 96;
+        if (ram >= 8L * 1024) return 96;
+        if (ram >= 4L * 1024) return 88;
+        return 80;
     }
 
     private static long totalRamMb() {
@@ -547,9 +549,7 @@ public final class Resources {
         if (os.contains("mac") || os.contains("darwin")) addMacDockOptions(cmd);
         String plat = platform();
         Path deps = home().resolve("dependencies").resolve(plat).resolve("openjfx");
-        boolean builtinFx = fxPresent()
-                && ModuleLayer.boot().findModule("javafx.controls").isPresent();
-        // .ready 不可信 缺 jar 或原生库时走 bootstrap
+        // .ready is not trusted; bootstrap when a jar or native is missing.
         boolean depsReady = Files.isRegularFile(deps.resolve(".ready"));
         if (depsReady) {
             for (String module : JFX_MODULES) {
@@ -566,11 +566,14 @@ public final class Resources {
                 depsReady = false;
             }
         }
+        // Only probe the current JVM for JavaFX when the deployed runtime is not usable.
+        boolean builtinFx = !depsReady && fxPresent()
+                && ModuleLayer.boot().findModule("javafx.controls").isPresent();
         String cp = Files.isRegularFile(webpJar())
                 ? app + File.pathSeparator + webpJar()
                 : app.toString();
         if (depsReady) {
-            // 用 .tcl 内运行库 当前 JVM 从外部 module-path 启动也不能省
+            // Use the .tcl runtime even when this JVM started from an external module-path.
             cmd.add("-Djava.library.path=" + deps);
             cmd.add("--module-path=" + modulePath(deps, plat));
             cmd.add("--add-modules=" + MODULES);
@@ -610,7 +613,7 @@ public final class Resources {
             }
             cmd.add("tcraft.Boot");
         } else {
-            // 运行库未就绪 交给 bootstrap 引导
+            // Hand off to bootstrap when the runtime is not ready.
             cmd.add("-jar");
             cmd.add(app.toAbsolutePath().toString());
         }
@@ -641,9 +644,9 @@ public final class Resources {
         Files.createDirectories(dir);
         String marker = version + "-" + classifier;
         Path ready = dir.resolve(".ready");
-        // 同名模块多版本会让启动失败
+        // Multiple versions of one module break startup.
         removeStaleJfxJars(dir, classifier, version);
-        // 按 javafx.properties 校验
+        // Validate against javafx.properties.
         boolean jarsPresent = true;
         for (String module : JFX_MODULES) {
             if (!Files.isRegularFile(dir.resolve(jarName(module, classifier, version)))) {
@@ -663,7 +666,7 @@ public final class Resources {
             }
             return dir;
         }
-        // 17 和 21 混用起不来
+        // Mixing 17 and 21 fails to start.
         for (String module : JFX_MODULES) {
             Files.deleteIfExists(dir.resolve(jarName(module, classifier, version)));
         }
@@ -713,11 +716,11 @@ public final class Resources {
             names.addAll(extractNatives(dir.resolve(jarName(module, classifier, version)), dir));
         }
         if (names.isEmpty()) throw new IOException(Lang.t("JavaFX 包中没有找到原生库"));
-        // marker 记文件名 后续只查存在性 不再扫 4 个 jar
+        // The marker lists filenames; later only existence is checked, no 4-jar scan.
         writeNativeManifest(dir.resolve(".natives"), expected, names);
     }
 
-    // .natives 只证明解压过 缺文件会在启动后报 UnsatisfiedLinkError 启动前补
+    // .natives only means unpacked; missing files cause UnsatisfiedLinkError after launch, so top up before launch.
     private static boolean nativesPresent(Path dir, String classifier, String version) throws IOException {
         String expected = version + "-" + classifier;
         java.util.List<String> manifest = readNativeManifest(dir, expected);
@@ -728,7 +731,7 @@ public final class Resources {
             }
             return true;
         }
-        // 旧 marker 只有版本串或缺失 扫一次并补写名单
+        // Old markers hold only a version or nothing; scan once and write the list.
         java.util.List<String> names = nativeNamesFromJars(dir, classifier, version);
         for (String name : names) {
             if (!Files.isRegularFile(dir.resolve(name), java.nio.file.LinkOption.NOFOLLOW_LINKS)) return false;
@@ -741,13 +744,13 @@ public final class Resources {
 
     private static void writeNativeManifest(Path marker, String expected, java.util.Collection<String> names)
             throws IOException {
-        // marker 可能是符号链接 先删再写 防落到缓存目录外
+        // A marker may be a symlink; delete before writing so it cannot land outside the cache.
         Files.deleteIfExists(marker);
         Files.write(marker, java.util.List.of(expected, String.join("\n", names)),
                 java.nio.charset.StandardCharsets.UTF_8);
     }
 
-    // marker 首行是版本-平台 其余是原生库 无名单返回 null 走扫描
+    // First line is version-platform, the rest are natives; no list means null and a scan.
     private static java.util.List<String> readNativeManifest(Path dir, String expected) {
         try {
             Path marker = dir.resolve(".natives");
@@ -927,7 +930,7 @@ public final class Resources {
                 }
             }
             String expected = sum.get(15, java.util.concurrent.TimeUnit.SECONDS);
-            // 无 .sha1 视为坏源换仓 无校验不落盘
+            // No .sha1 means a bad source: switch; never write without verification.
             if (expected == null) throw new IOException(Lang.t("拿不到 .sha1 校验值：") + url);
             String actual = sha1(tmp);
             if (!actual.equalsIgnoreCase(expected)) {
@@ -980,14 +983,18 @@ public final class Resources {
             while (entries.hasMoreElements()) {
                 JarEntry en = entries.nextElement();
                 String name = en.getName();
-                // Windows 把 \ 当分隔符 只查 / 会让 ..\evil.dll 逃出缓存
+                // Windows treats \ as a separator; checking only / lets ..\evil.dll escape the cache.
                 if (en.isDirectory() || !validNativeName(name)) continue;
                 Path out = base.resolve(name).normalize();
                 if (!base.equals(out.getParent())) continue;
-                // 先删符号链接 防覆盖到缓存外的目标
+                // Remove symlinks first so nothing outside the cache is overwritten.
                 if (Files.isSymbolicLink(out)) Files.deleteIfExists(out);
                 try (InputStream in = jf.getInputStream(en)) {
                     Files.copy(in, out, StandardCopyOption.REPLACE_EXISTING);
+                }
+                if (!System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("windows")) {
+                    out.toFile().setReadable(true);
+                    out.toFile().setExecutable(true);
                 }
                 written.add(name);
             }
@@ -1029,7 +1036,7 @@ public final class Resources {
         cmd.add("-Djava.library.path=" + rt);
         cmd.add("--module-path=" + modulePath(rt, plat));
         cmd.add("--add-modules=" + MODULES);
-        // 反射需开放 com.sun.prism
+        // Reflection needs com.sun.prism opened.
         cmd.add("--add-exports=javafx.graphics/com.sun.prism=ALL-UNNAMED");
         cmd.add("-cp");
         Path webp = webpJar();
@@ -1051,21 +1058,19 @@ public final class Resources {
         Path log = logDir().resolve("launch.log");
         Path ready = logDir().resolve(".window-ready");
         Files.deleteIfExists(ready);
-        // 新 JVM 取锁前须释放旧进程
+        // Release the old process before the new JVM takes the lock.
         Boot.releaseInstanceLock();
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.redirectErrorStream(true);
-        pb.redirectInput(ProcessBuilder.Redirect.from(
-                new File(System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("windows")
-                        ? "NUL" : "/dev/null")));
-        // 诊断输出追加
+        pb.redirectInput(ProcessBuilder.Redirect.PIPE);
         pb.redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
-        pb.start();
+        pb.start().getOutputStream().close();
+        // Stay alive until the main window appears; short polling lets the bootstrap JVM exit early.
         long until = System.currentTimeMillis() + 8000;
         while (System.currentTimeMillis() < until) {
             if (Files.isRegularFile(ready)) break;
             try {
-                Thread.sleep(50);
+                Thread.sleep(20);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 break;

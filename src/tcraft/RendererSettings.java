@@ -1,17 +1,21 @@
 package tcraft;
 
+// Renderer defaults and per-instance overrides; pure decisions with no IO or JavaFX.
+// Renderer agents apply on Windows only (Win10+ for d3d12/zink, software on older Windows).
 public final class RendererSettings {
 
     public static final int DEFAULT = 0;
     public static final int LLVMPIPE = 1;
     public static final int D3D12 = 2;
     public static final int ZINK = 3;
+    // Instance value: inherit the global setting.
     public static final int FOLLOW = -1;
 
     public static final int PLATFORM_UNSUPPORTED = 0;
     public static final int PLATFORM_MODERN = 1;
     public static final int PLATFORM_LEGACY = 2;
 
+    // Chinese source text; Ui.combo translates it through Lang.t.
     public static final String[] ITEMS = {
             "默认（游戏自带渲染器）", "软件渲染（llvmpipe）", "DirectX 12（d3d12）", "Vulkan（zink）"};
 
@@ -25,14 +29,17 @@ public final class RendererSettings {
     private RendererSettings() {
     }
 
+    // Out-of-range config falls back to default so no empty -javaagent argument is written.
     public static int valid(int v) {
         return v >= 0 && v < ITEMS.length ? v : DEFAULT;
     }
 
+    // Only FOLLOW and 0..3 are valid instance values.
     public static int validInstance(int v) {
         return v == FOLLOW || (v >= 0 && v < ITEMS.length) ? v : FOLLOW;
     }
 
+    // Instance override wins, otherwise inherit global. Matches GameLauncher's read order.
     public static int effective(int global, int instance) {
         return instance == FOLLOW ? valid(global) : valid(instance);
     }
@@ -53,23 +60,28 @@ public final class RendererSettings {
         return ITEMS.clone();
     }
 
+    // First instance item follows global and shows the current global choice.
     public static String[] instanceItems(int global) {
         String[] out = new String[ITEMS.length + 1];
+        // Dynamic text is already localized; Ui.combo's Lang.t will not match it again.
         out[0] = Lang.tf("跟随全局渲染器（%s）", item(global));
         System.arraycopy(ITEMS, 0, out, 1, ITEMS.length);
         return out;
     }
 
+    // Instance combo index -> stored value; out of range becomes FOLLOW.
     public static int instanceValue(int index) {
         int v = index - 1;
         return validInstance(v);
     }
 
+    // Stored value -> instance combo index.
     public static int instanceIndex(int v) {
         int n = validInstance(v);
         return n == FOLLOW ? 0 : n + 1;
     }
 
+    // Windows os.version is 10.0 / 6.3 / 6.2 / 6.1; parse failure returns {-1,-1}.
     private static int[] windowsVersion() {
         String raw = System.getProperty("os.version", "");
         int dot = raw.indexOf('.');
@@ -103,6 +115,7 @@ public final class RendererSettings {
         return platformState() == PLATFORM_LEGACY;
     }
 
+    // Default is always supported because it never loads an agent.
     public static boolean supported(int v) {
         int r = valid(v);
         if (r == DEFAULT) return true;
@@ -112,6 +125,7 @@ public final class RendererSettings {
         return false;
     }
 
+    // Whether the launch command really needs -javaagent.
     public static boolean applies(int v) {
         return valid(v) != DEFAULT && supported(v);
     }

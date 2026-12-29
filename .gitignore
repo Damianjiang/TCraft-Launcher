@@ -1,4 +1,4 @@
-# 构建产物
+# Build artifacts.
 build/
 dist/
 out/
@@ -8,7 +8,7 @@ javac.*.args
 *.apk
 *.aab
 
-# 编译中间产物
+# Compiler intermediates.
 *.class
 *.o
 *.obj
@@ -26,7 +26,7 @@ obj/
 *.orig
 *.rej
 
-# 运行与日志
+# Runtime and logs.
 *.log
 hs_err_pid*
 *.mdmp
@@ -38,7 +38,7 @@ config.properties
 launcher.lock
 local.properties
 
-# 密钥/本地环境
+# Secrets and local env.
 .env
 .env.*
 *.key
@@ -48,19 +48,19 @@ local.properties
 *.jks
 *.keystore
 
-# 系统杂项
+# OS junk.
 .DS_Store
 Thumbs.db
 .idea/
 .vscode/
 *.iml
 
-# 本地构建脚本与工具
+# Local build scripts and tools.
 build.ps1
 tools/set-icon.ps1
 tools/tcc/
 
-# 文档站
+# Docs site.
 plugin-docs/node_modules/
 plugin-docs/docs/.vitepress/cache/
 plugin-docs/docs/.vitepress/dist/

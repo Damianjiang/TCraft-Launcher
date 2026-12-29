@@ -5,7 +5,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
 
-// 插件命令注册表 建议用 插件id.动作 命名
+// Plugin command registry; name them pluginid.action.
 public final class Commands {
 
     private final PluginHost host;

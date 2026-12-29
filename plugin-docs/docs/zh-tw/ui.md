@@ -61,7 +61,7 @@ ctx.ui().launchButton("一鍵簽到", () -> {
 ```java
 ctx.ui().toolButton("清理外掛快取", () -> {
     ctx.dialogs().confirm("清理", "確定清理本外掛快取嗎？", () -> {
-        // 清理邏輯
+        // Cleanup logic
     });
 });
 ```

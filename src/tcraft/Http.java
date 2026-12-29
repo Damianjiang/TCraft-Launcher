@@ -35,18 +35,21 @@ public final class Http {
 
     private static final ExecutorService POOL = Threads.idlePool(6, "TCL-Net");
 
-    // 异步回调只做轻量收尾，固定少量线程即可，避免默认 64 线程常驻。
+    // Async callbacks do light cleanup; a small fixed pool avoids the default 64 resident threads.
     private static final ExecutorService ASYNC = Threads.idlePool(6, "TCL-Http");
 
     private static final HttpClient.Version PREFERRED_VERSION = HttpClient.Version.HTTP_2;
 
-    // SteamTools/Watt Toolkit 等 GitHub 加速器会把根证书装进 Windows-ROOT，
-    // Java 默认只读 JDK cacerts，不合并系统证书会在这些机器上直接 PKIX 失败。
+    // GitHub accelerators like SteamTools/Watt Toolkit install root certs into Windows-ROOT.
+    // Java reads only JDK cacerts by default; without system certs PKIX fails on those machines.
     private static final SSLContext SSL = systemSslContext();
 
-    private static volatile HttpClient client = build(HttpClient.Redirect.NORMAL, PREFERRED_VERSION);
-    private static volatile HttpClient clientRange = build(HttpClient.Redirect.NORMAL, HttpClient.Version.HTTP_1_1);
-    private static volatile HttpClient clientNoRedirect = build(HttpClient.Redirect.NEVER, PREFERRED_VERSION);
+    private static volatile HttpClient client;
+    private static volatile HttpClient clientRange;
+    private static volatile HttpClient clientNoRedirect;
+    private static volatile String proxyAuthUser = "";
+    private static volatile String proxyAuthPass = "";
+    private static volatile String proxySig = "";
 
     private static SSLContext systemSslContext() {
         try {
@@ -61,7 +64,7 @@ public final class Http {
                 system.init(windows);
                 collectTrustManagers(system.getTrustManagers(), managers);
             } catch (Throwable ignored) {
-                // 非 Windows 或系统证书库不可用时保持 JDK 默认信任链
+                // Keep the JDK trust chain off Windows or when the system store is unavailable.
             }
             if (managers.isEmpty()) return null;
             SSLContext context = SSLContext.getInstance("TLS");
@@ -133,7 +136,7 @@ public final class Http {
 
     private static HttpClient build(HttpClient.Redirect redirects, HttpClient.Version version) {
         HttpClient.Builder b = HttpClient.newBuilder()
-                // 跨洋握手 6s
+                // 6s handshake timeout for cross-ocean links.
                 .connectTimeout(Duration.ofSeconds(6))
                 .followRedirects(redirects)
                 .version(version)
@@ -149,9 +152,9 @@ public final class Http {
             }
         }
         try {
-            // 代理认证显式挂 authenticator
-            final String user = Data.get().get("SystemProxyUser", "");
-            final String pass = Data.get().get("SystemProxyPass", "");
+            // Credentials are pushed by Data.applyProxy so Http never calls Data.get() back.
+            final String user = proxyAuthUser;
+            final String pass = proxyAuthPass;
             if (!user.isEmpty() || !pass.isEmpty()) {
                 b.authenticator(new java.net.Authenticator() {
                     @Override
@@ -166,14 +169,74 @@ public final class Http {
         return b.build();
     }
 
-    public static void rebuild() {
-        // 建好再落 volatile
-        HttpClient redirect = build();
-        HttpClient range = build(HttpClient.Redirect.NORMAL, HttpClient.Version.HTTP_1_1);
-        HttpClient noRedirect = build(HttpClient.Redirect.NEVER);
-        clientNoRedirect = noRedirect;
-        clientRange = range;
-        client = redirect;
+    static void setProxyAuth(String user, String pass) {
+        proxyAuthUser = user == null ? "" : user;
+        proxyAuthPass = pass == null ? "" : pass;
+    }
+
+    private static String proxySignature() {
+        return proxyAuthUser + ':' + proxyAuthPass + '|'
+                + System.getProperty("http.proxyHost", "") + ':' + System.getProperty("http.proxyPort", "") + '|'
+                + System.getProperty("https.proxyHost", "") + ':' + System.getProperty("https.proxyPort", "") + '|'
+                + System.getProperty("socksProxyHost", "") + ':' + System.getProperty("socksProxyPort", "") + '|'
+                + System.getProperty("java.net.useSystemProxies", "");
+    }
+
+    public static synchronized void rebuild() {
+        String sig = proxySignature();
+        if (client != null && sig.equals(proxySig)) return;
+        HttpClient oldDefault = client;
+        HttpClient oldRange = clientRange;
+        HttpClient oldNoRedirect = clientNoRedirect;
+        client = build();
+        clientRange = null;
+        clientNoRedirect = null;
+        proxySig = sig;
+        closeQuietly(oldDefault);
+        closeQuietly(oldRange);
+        closeQuietly(oldNoRedirect);
+    }
+
+    private static void closeQuietly(HttpClient c) {
+        if (c == null || Runtime.version().feature() < 21) return;
+        try {
+            HttpClient.class.getMethod("close").invoke(c);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static HttpClient defaultClient() {
+        HttpClient c = client;
+        if (c != null) return c;
+        synchronized (Http.class) {
+            if (client == null) {
+                proxySig = proxySignature();
+                client = build();
+            }
+            return client;
+        }
+    }
+
+    private static HttpClient rangeClient() {
+        HttpClient c = clientRange;
+        if (c != null) return c;
+        synchronized (Http.class) {
+            if (clientRange == null) {
+                clientRange = build(HttpClient.Redirect.NORMAL, HttpClient.Version.HTTP_1_1);
+            }
+            return clientRange;
+        }
+    }
+
+    private static HttpClient neverRedirectClient() {
+        HttpClient c = clientNoRedirect;
+        if (c != null) return c;
+        synchronized (Http.class) {
+            if (clientNoRedirect == null) {
+                clientNoRedirect = build(HttpClient.Redirect.NEVER, PREFERRED_VERSION);
+            }
+            return clientNoRedirect;
+        }
     }
 
     private static ProxySelector proxySelector() {
@@ -222,12 +285,12 @@ public final class Http {
     }
 
     public static HttpClient client() {
-        return client;
+        return defaultClient();
     }
 
-    // 认证/带密码请求不跟随重定向 Location 交给调用方
+    // Do not follow redirects on auth/credentialed requests; hand Location to the caller.
     static HttpClient noRedirectClient() {
-        return clientNoRedirect;
+        return neverRedirectClient();
     }
 
     public static ExecutorService pool() {
@@ -238,7 +301,7 @@ public final class Http {
         return get(url, Map.of());
     }
 
-    // 单次请求 候选按序切换
+    // One request per attempt; candidates in order.
     public static String getOnce(String url, int timeoutSec) throws IOException {
         return getOnce(url, Map.of(), timeoutSec);
     }
@@ -258,7 +321,7 @@ public final class Http {
 
     public static String get(String url, Map<String, String> headers) throws IOException {
         if (hasCredentialHeader(headers)) {
-            // 手动重定向 跨域剥凭证
+            // Manual redirect strips credentials across domains.
             return sendRedirectAware("GET", url, null, Duration.ofSeconds(20), headers, null, true);
         }
         HttpRequest.Builder b = HttpRequest.newBuilder(httpUri(url))
@@ -403,7 +466,7 @@ public final class Http {
         String m = method;
         String b = body;
         for (int hop = 0; hop < 5; hop++) {
-            HttpResponse<InputStream> resp = clientNoRedirect.send(
+            HttpResponse<InputStream> resp = neverRedirectClient().send(
                     newRequest(m, current, b, timeout, hdrs, contentType, gzip),
                     HttpResponse.BodyHandlers.ofInputStream());
             int code = resp.statusCode();
@@ -426,7 +489,7 @@ public final class Http {
                 } catch (IOException e) {
                     throw new IOException("重定向目标不是 HTTP/HTTPS：" + next, e);
                 }
-                // 禁止 HTTPS 降到 HTTP 防凭据和内容走明文
+                // Never downgrade HTTPS to HTTP; credentials and content would go plaintext.
                 if ("https".equalsIgnoreCase(URI.create(current).getScheme())
                         && !"https".equalsIgnoreCase(nextUri.getScheme())) {
                     throw new IOException("拒绝 HTTPS 降级重定向：" + next);
@@ -435,7 +498,7 @@ public final class Http {
                     hdrs = stripCredentials(hdrs);
                 }
                 if ("POST".equals(m) && code <= 303) {
-                    // 301/302/303 转 GET
+                    // 301/302/303 become GET.
                     m = "GET";
                     b = null;
                 }
@@ -443,7 +506,7 @@ public final class Http {
                 continue;
             }
             if (code < 200 || code >= 300) {
-                // 先关响应体
+                // Close the response body first.
                 try {
                     resp.body().close();
                 } catch (IOException ignored) {
@@ -465,7 +528,7 @@ public final class Http {
             if (attempt > 0) Threads.sleep(nextDelay);
             HttpResponse<InputStream> resp;
             try {
-                resp = client.send(req, HttpResponse.BodyHandlers.ofInputStream());
+                resp = defaultClient().send(req, HttpResponse.BodyHandlers.ofInputStream());
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IOException(Lang.t("请求被中断"), e);
@@ -481,10 +544,10 @@ public final class Http {
                     resp.body().close();
                 } catch (IOException ignored) {
                 }
-                // 4xx 仅 408/429 重试
+                // Only 408/429 among 4xx are retried.
                 if (!retryable(code)) throw new IOException("HTTP " + code);
                 last = new IOException("HTTP " + code);
-                // Retry-After 最多 10s
+                // Retry-After capped at 10s.
                 nextDelay = retryAfter > 0 ? Math.min(retryAfter, 10_000)
                         : BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)];
                 continue;
@@ -502,6 +565,9 @@ public final class Http {
         throw last == null ? new IOException(Lang.t("请求失败：") + url) : last;
     }
 
+    // Under -Xmx96m, a text response cannot be buffered at tens of MB: byte[] + String + Json
+    // can peak at 5x the response size. Filtered and paged responses stay well below this.
+    // 4MB leaves room for an unfiltered detail-page version list without inviting OOM.
     static final long TEXT_MAX_BYTES = 4L * 1024 * 1024;
 
     private static final class TooLargeException extends IOException {
@@ -524,12 +590,12 @@ public final class Http {
         String encoding = resp.headers().firstValue("content-encoding").orElse("");
         byte[] bytes;
         if (encoding.toLowerCase(java.util.Locale.ROOT).contains("gzip")) {
-            // gzip 流要显式关 释放 inflater 的本地内存
+            // Close gzip streams explicitly to free the inflater's native memory.
             try (InputStream in = new java.util.zip.GZIPInputStream(raw)) {
                 bytes = Fetch.readAll(in, 20_000, maxBytes);
             }
         } else {
-            // 20s 无数据断开
+            // Disconnect after 20s without data.
             bytes = Fetch.readAll(raw, 20_000, maxBytes);
         }
         String type = resp.headers().firstValue("content-type").orElse("");
@@ -556,7 +622,7 @@ public final class Http {
                     .build();
             HttpResponse<InputStream> resp;
             try {
-                resp = client.send(req, HttpResponse.BodyHandlers.ofInputStream());
+                resp = defaultClient().send(req, HttpResponse.BodyHandlers.ofInputStream());
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IOException(Lang.t("请求被中断"), e);
@@ -566,7 +632,7 @@ public final class Http {
             }
             int code = resp.statusCode();
             if (code >= 200 && code < 300) {
-                // 二进制上限 8MB
+                // 8MB binary limit.
                 try (InputStream body = resp.body()) {
                     return Fetch.readAll(body, 20_000, 8L * 1024 * 1024);
                 }
@@ -592,7 +658,7 @@ public final class Http {
         } catch (IOException e) {
             return CompletableFuture.failedFuture(e);
         }
-        return client.sendAsync(req, HttpResponse.BodyHandlers.ofInputStream())
+        return defaultClient().sendAsync(req, HttpResponse.BodyHandlers.ofInputStream())
                 .thenApply(resp -> {
                     int code = resp.statusCode();
                     try (java.io.InputStream body = resp.body()) {
@@ -656,7 +722,7 @@ public final class Http {
         return openAttempt(url, timeout, rangeStart, rangeEnd, MAX_ATTEMPTS);
     }
 
-    // 单次连接 由 Fetch 的候选源循环负责重试 避免内外层叠加
+    // One connection per attempt; Fetch owns retries to avoid nested retry loops.
     static Body openOnce(String url, Duration timeout, long rangeStart, long rangeEnd) throws IOException {
         return openAttempt(url, timeout, rangeStart, rangeEnd, 1);
     }
@@ -685,7 +751,7 @@ public final class Http {
             }
             HttpResponse<InputStream> resp;
             try {
-                HttpClient http = rangeStart > 0 || rangeEnd >= 0 ? clientRange : client;
+                HttpClient http = rangeStart > 0 || rangeEnd >= 0 ? rangeClient() : defaultClient();
                 resp = http.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -719,7 +785,7 @@ public final class Http {
                 resp.body().close();
             } catch (IOException ignored) {
             }
-            // Fetch 按类型识别 416
+            // Fetch recognizes 416 by content type.
             if (!retryable(code)) throw new StatusException(code, 0, url);
             last = new IOException("HTTP " + code);
         }
@@ -735,7 +801,7 @@ public final class Http {
                             .header("User-Agent", UA)
                             .method("HEAD", HttpRequest.BodyPublishers.noBody())
                             .build();
-                    client.send(req, HttpResponse.BodyHandlers.discarding());
+                    defaultClient().send(req, HttpResponse.BodyHandlers.discarding());
                 } catch (Exception ignored) {
                 }
             }

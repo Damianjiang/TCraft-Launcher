@@ -28,10 +28,10 @@ description: TCraft Launcher 外掛的生命週期、類別載入、執行緒、
 生命週期回呼、頁面構建、按鈕與指令回呼都在 **JavaFX Application Thread** 執行。
 
 ```java
-// 錯誤：在 UI 執行緒裡同步下載，介面會卡住
+// Wrong: a sync download on the UI thread freezes the window
 String json = ctx.network().get(url);
 
-// 正確：背景任務做 IO，回到 UI 執行緒更新控制項
+// Right: IO in a background task, update widgets on the UI thread
 ctx.scheduler().async(() -> {
     try {
         String json = ctx.network().get(url);

@@ -94,7 +94,7 @@ public final class RemoteImages {
         return iv;
     }
 
-    // 切源后清失败记录
+    // Clear failure records after switching sources.
     public static void clearFailures() {
         FAILED.clear();
     }
@@ -127,7 +127,7 @@ public final class RemoteImages {
         // page rebuild may retry, but permanent failures (404) do not
         Long failedUntil = FAILED.get(url);
         if (failedUntil != null && failedUntil != Long.MAX_VALUE) FAILED.remove(url);
-        // compute 保证原子
+        // compute keeps it atomic.
         List<Consumer<Image>> waiters = WAITERS.compute(k, (kk, list) -> {
             if (list == null) list = new CopyOnWriteArrayList<>();
             list.add(callback);
@@ -181,26 +181,26 @@ public final class RemoteImages {
                     }
                     if (img == null) {
                         if (fromDisk) {
-                            // 坏图留在缓存不会恢复
+                            // A bad image cached forever never recovers.
                             try {
                                 Files.deleteIfExists(fileOf(url));
                             } catch (Exception ignored) {
                             }
                         }
-                        // 缺库直接占位
+                        // Show a placeholder when a library is missing.
                         boolean noDecoder = bytes != null && isWebp(bytes) && webpUnavailable;
                         boolean permanent = Http.isPermanentFailure(err)
                                 || (bytes == null && err == null);
                         if (noDecoder) {
                             FAILED.put(url, System.currentTimeMillis() + RETRY_AFTER_MS);
                         } else if (!permanent && attempt < MAX_RETRY) {
-                            // 网络抖动先自动重试
+                            // Retry once automatically on network jitter.
                             long delay = 600L * (attempt + 1) * (attempt + 1);
                             CompletableFuture.delayedExecutor(delay, java.util.concurrent.TimeUnit.MILLISECONDS)
                                     .execute(() -> attemptLoad(url, key, px, attempt + 1));
                             return;
                         }
-                        // 4xx 永久失败 其余冷却 30s
+                        // 4xx is permanent; others cool down for 30s.
                         FAILED.put(url, permanent ? Long.MAX_VALUE
                                 : System.currentTimeMillis() + RETRY_AFTER_MS);
                     } else {
@@ -319,7 +319,7 @@ public final class RemoteImages {
             Files.write(tmp, bytes);
             Io.moveAtomic(tmp, f);
         } catch (Exception ignored) {
-            // 缓存写失败不影响显示
+            // A cache write failure does not affect display.
         } finally {
             if (tmp != null) {
                 try {
@@ -337,7 +337,7 @@ public final class RemoteImages {
         try {
             IMAGE_POOL.execute(() -> {
                 try {
-                    // 无标记目录拒绝删除
+                    // Refuse to delete a dir without a marker.
                     if (!Data.hasCacheMarker(d.getParent())) return;
                     try (Stream<Path> s = Files.list(d)) {
                         List<Path> files = s.filter(Files::isRegularFile)
@@ -380,7 +380,7 @@ public final class RemoteImages {
     private static Image decode(byte[] bytes, int px) {
         try {
             if (ImageSafety.tooLarge(bytes)) return null;
-            // 缺 WebP 库时静默降级
+            // Degrade silently when the WebP library is missing.
             if (isWebp(bytes)) return decodeWebp(bytes, px);
             Image img = new Image(new ByteArrayInputStream(bytes), px, px, true, true);
             return img.isError() ? null : img;
@@ -389,7 +389,7 @@ public final class RemoteImages {
         }
     }
 
-    // 本地字节流复用 PNG/WebP 解码
+    // Reuse PNG/WebP decoding for local byte streams.
     public static Image decodeBytes(byte[] bytes, double size) {
         if (bytes == null || bytes.length == 0) return null;
         return decode(bytes, decodePx(size));
@@ -415,7 +415,7 @@ public final class RemoteImages {
                         .getConstructor(imageClass);
                 return true;
             } catch (Throwable t) {
-                // 仅解码器加载失败才全局降级 单张坏图不影响后续 WebP
+                // Only a decoder load failure degrades globally; one bad image does not disable later WebP.
                 webpUnavailable = true;
                 return false;
             }

@@ -35,7 +35,7 @@ public final class Updates {
 
     public static final String RELEASES_URL =
             "https://github.com/Damianjiang/TCraft-Launcher/releases";
-    // 下载走官网 弹窗内选节点
+    // Download from the site; pick a node in the dialog.
     public static final String DOWNLOAD_URL =
             "https://damianjiang.github.io/TCraft-Launcher/?download=mirror#download";
 
@@ -59,7 +59,7 @@ public final class Updates {
         return url + "/";
     }
 
-    // 0 官方 / 1 测速 / 2..6 节点 / 7 自定义
+    // 0 official / 1 speedtest / 2..6 nodes / 7 custom.
     private static java.util.List<String> apiBases() {
         java.util.List<String> out = new java.util.ArrayList<>();
         int mode = Data.get().getInt("SystemUpdateMirrorMode", 1);
@@ -86,7 +86,7 @@ public final class Updates {
     }
 
     public static void checkOnStartup(MainWindow win) {
-        // apply 失败标记先告知用户
+        // Tell the user first when apply leaves a failure marker.
         try {
             Path marker = Resources.home().resolve("update").resolve("last-apply-error.txt");
             if (Files.isRegularFile(marker)) {
@@ -104,7 +104,7 @@ public final class Updates {
         UpgradeState.Notice notice = UpgradeState.readAndClear();
         if (notice != null) {
             showUpgradeNotice(win, notice);
-            // 先展示升级结果 更新检查留给下载页 避免弹窗叠加
+            // Show the upgrade result first; leave update checks to the download page to avoid stacked dialogs.
             return;
         }
     }
@@ -173,7 +173,7 @@ public final class Updates {
                 pendingGen = generation;
             }, "TCL-Update");
         } catch (Throwable t) {
-            // 线程创建失败须复位
+            // Reset state when thread creation fails.
             checking = false;
             throw t;
         }
@@ -439,7 +439,7 @@ public final class Updates {
 
     private static void showUpdate(MainWindow win, Release release) {
         if (win.hasOpenModal()) {
-            // 有弹窗时延后更新提示
+            // Delay the update prompt while a dialog is open.
             Data.get().log("发现更新但当前有弹窗，跳过提示");
             return;
         }
@@ -486,7 +486,7 @@ public final class Updates {
                         }
                     }));
         } else {
-            // 旧外壳定位不到本体 只能手动下载
+            // When an old shell cannot locate the body, only manual download works.
             body.getChildren().add(Ui.label(
                     Lang.t("此安装方式需手动替换一次，之后可一键更新。"), 12, Theme.gray2));
             actions.getChildren().addAll(
@@ -511,7 +511,7 @@ public final class Updates {
 
     private static volatile boolean updating;
 
-    // tag 只留安全字符
+    // Keep only safe chars in the tag.
     private static String safeTag(String tag) {
         return (tag == null ? "" : tag.trim()).replaceAll("[^A-Za-z0-9._+-]", "");
     }
@@ -541,7 +541,7 @@ public final class Updates {
 
         Tasks.Task task = new Tasks.Task("下载更新 v" + ver);
 
-        // 进度由 task.progress 驱动
+        // Progress comes from task.progress.
         Timeline poller = new Timeline(new KeyFrame(Duration.millis(120), e -> {
             bar.setProgress(Math.max(0, Math.min(1, task.progress)));
             pct.setText((int) Math.round(task.progress * 100) + "%"
@@ -565,7 +565,7 @@ public final class Updates {
             try {
                 Path target = SelfUpdate.target();
                 if (target == null) throw new IOException(Lang.t("定位启动器本体失败，请手动下载更新。"));
-                // 清掉上次更新残留的安装包
+                // Remove leftover packages from the last update.
                 try {
                     Path updateDir = Resources.home().resolve("update");
                     if (Files.isDirectory(updateDir)) {
@@ -617,7 +617,7 @@ public final class Updates {
                 if (task.canceled) return;
                 UpgradeState.pending(Build.VERSION, ver, release.versions, release.changelog);
                 task.state = Tasks.State.DONE;
-                // 窗口关闭时在 worker 安装
+                // Install from a worker while the window closes.
                 if (!windowAlive(win)) {
                     Data.get().flushSave();
                     // Spawn the installer first so a spawn failure keeps the instance lock
@@ -633,7 +633,7 @@ public final class Updates {
                         poller.stop();
                         win.closeModal();
                         Data.get().flushSave();
-                        // 先构建命令再拉起进程 都成功后才放锁
+                        // Build the command before starting the process; release the lock only after both succeed.
                         java.util.List<String> installCmd;
                         try {
                             installCmd = SelfUpdate.buildCommand(file,
@@ -649,7 +649,7 @@ public final class Updates {
                             // Release only after the installer started; otherwise keep running locked
                             Boot.releaseInstanceLock();
                             Data.get().log("已下载 v" + ver + "，正在安装更新并重启");
-                            // 留 teardown 时间再退出
+                            // Leave time for teardown before exit.
                             javafx.application.Platform.exit();
                             Thread killer = new Thread(() -> {
                                 try {
@@ -666,7 +666,7 @@ public final class Updates {
                             win.toast("更新失败", Lang.t("无法启动安装进程，请前往下载手动更新。"), 3);
                         }
                     } catch (Throwable t) {
-                        // 兜底复位 updating
+                        // Fallback resets the updating flag.
                         updating = false;
                         Data.get().log("安装收尾失败：" + Log.describe(t));
                     }
@@ -683,7 +683,7 @@ public final class Updates {
                     task.state = Tasks.State.FAILED;
                     task.error = e.getMessage() == null ? Log.describe(e) : e.getMessage();
                     Data.get().log("更新下载失败：" + Log.describe(e));
-                    // 窗口已被用户关掉时不弹失败框 日志里留痕
+                    // No failure dialog when the user closed the window; leave a log trace.
                     if (windowAlive(win)) {
                         showFailure(win, Lang.t("更新包下载失败：") + Log.describe(e));
                     }
@@ -694,7 +694,7 @@ public final class Updates {
         worker.start();
     }
 
-    // 跟随当前更新源 换源后以当前设置为准
+    // Follow the current update source; switching sources uses the current setting.
     static List<String> downloadBases(String source) {
         List<String> out = new ArrayList<>();
         int mode = Data.get().getInt("SystemUpdateMirrorMode", 1);
@@ -725,7 +725,7 @@ public final class Updates {
                     String text = fetch(base + RELEASES_URL + "/download/" + tag
                             + "/TCraftLauncher-" + ver + ".jar.sha256", "text/plain");
                     String candidate = text.trim().split("\\s+")[0].toLowerCase(java.util.Locale.ROOT);
-                    // 非 64 位 hex 视为源失败
+                    // A non-64-char hex counts as a source failure.
                     if (candidate.matches("[0-9a-f]{64}")) {
                         expect = candidate;
                         break;
@@ -734,7 +734,7 @@ public final class Updates {
                 }
             }
         }
-        // 无校验值则放弃更新
+        // Abort the update without a checksum.
         if (expect.isEmpty() || !expect.matches("[0-9a-f]{64}")) {
             Files.deleteIfExists(file);
             throw new IOException(Lang.t("未获取到更新包校验值，请到下载页手动更新。"));
@@ -747,7 +747,7 @@ public final class Updates {
         }
     }
 
-    // 检查更新跟随选中源
+    // Update checks follow the selected source.
     static Release fetchLatest() throws Exception {
         int mode = Data.get().getInt("SystemUpdateMirrorMode", 1);
         if (mode == 1) return fetchFastest();
@@ -785,7 +785,7 @@ public final class Updates {
         List<String> bases = new ArrayList<>();
         bases.add("");
         bases.addAll(java.util.Arrays.asList(MIRRORS));
-        // 竞速用临时池
+        // Racing uses a temporary pool.
         java.util.concurrent.ExecutorService race = java.util.concurrent.Executors.newFixedThreadPool(
                 bases.size(), r -> {
                     Thread t = new Thread(r, "TCL-Update-Race");
@@ -798,7 +798,7 @@ public final class Updates {
                 race.execute(() -> {
                     try {
                         Release r = fetchApi(base);
-                        // complete 只成功一次 谁先到谁赢
+                        // complete succeeds once; the first arrival wins.
                         winner.complete(r);
                     } catch (Exception ignored) {
                     }
@@ -824,7 +824,7 @@ public final class Updates {
         if (xml == null) throw new IOException("Atom 内容为空");
         if (xml.length() > 8 * 1024 * 1024) throw new IOException("Atom 内容过大");
         if (!xml.isEmpty() && xml.charAt(0) == '\uFEFF') {
-            xml = xml.substring(1); // 有的源带 BOM String 解析会报 prolog 错误
+            xml = xml.substring(1); // Strip BOM from mirrors before XML String parsing
         }
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(false);
@@ -923,7 +923,7 @@ public final class Updates {
                 .build();
         HttpResponse<java.io.InputStream> response;
         try {
-            // orTimeout 自带定时器 DNS 卡住也能断
+            // orTimeout has its own timer, so a stuck DNS still times out.
             response = Http.client().sendAsync(request,
                             HttpResponse.BodyHandlers.ofInputStream())
                     .orTimeout(6, java.util.concurrent.TimeUnit.SECONDS)
@@ -998,7 +998,7 @@ public final class Updates {
         final String changelog;
         final int versions;
         final String sha256;
-        // 源前缀跟随更新源
+        // Source prefix follows the update source.
         final String source;
         final boolean prerelease;
 

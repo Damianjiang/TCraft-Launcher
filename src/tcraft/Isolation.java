@@ -29,7 +29,7 @@ public final class Isolation {
         return run;
     }
 
-    // 删除实例时可以清理的目录：只有版本隔离真正把数据落在独立目录里才返回，共享游戏目录一律不动
+    // Dirs safe to clean on instance delete; only return when isolation actually owns them, never the shared game dir.
     public static Path deletableDir(Data.Instance ins) {
         if (ins == null || !on(ins)) return null;
         Path base = base(ins).toAbsolutePath().normalize();

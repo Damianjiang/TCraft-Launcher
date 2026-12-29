@@ -60,7 +60,6 @@ public final class SetupSearchIndex {
         {"ui", "界面细节"},
         {"ui", "窗口圆角"},
         {"ui", "动画速度"},
-        {"ui", "页面切换弹跳动画（实验）"},
         {"ui", "在标题栏显示账户头像与名字"},
         {"ui", "标题栏高度"},
         {"ui", "标题栏 Logo"},
@@ -138,6 +137,8 @@ public final class SetupSearchIndex {
         {"cache", "临时文件（.tmp / .part）"},
         {"cache", "操作"},
         {"network", "网络"},
+        {"network", "前置检测"},
+        {"network", "自动检查前置"},
         {"network", "代理"},
         {"network", "代理模式"},
         {"network", "主机"},
@@ -163,7 +164,7 @@ public final class SetupSearchIndex {
         {"more", "数据备份"}
     };
 
-    // section key -> Chinese label
+    // Section key -> Chinese label.
     public static final String[][] SECTIONS = {
         {"launch", "启动"},
         {"link", "联机"},
@@ -176,7 +177,7 @@ public final class SetupSearchIndex {
         {"more", "更多"}
     };
 
-    // match source text or current translation
+    // Match source text or current translation.
     public static boolean matches(String zh, String rawQuery) {
         String q = rawQuery == null ? "" : rawQuery.trim().toLowerCase(Locale.ROOT);
         if (q.isEmpty()) return true;
@@ -185,7 +186,7 @@ public final class SetupSearchIndex {
         return translated != null && translated.toLowerCase(Locale.ROOT).contains(q);
     }
 
-    // sorted, deduped matches
+    // Sorted, deduped matches.
     public static List<String[]> matchingTerms(String query) {
         List<String[]> out = new ArrayList<>();
         for (String[] term : TERMS) {
@@ -194,7 +195,7 @@ public final class SetupSearchIndex {
         return out;
     }
 
-    // first match in section, or null
+    // First match in section, or null.
     public static String firstMatch(String section, String query) {
         for (String[] term : TERMS) {
             if (term[0].equals(section) && matches(term[1], query)) return term[1];
@@ -202,7 +203,7 @@ public final class SetupSearchIndex {
         return null;
     }
 
-    // section key -> Chinese label, or ""
+    // Section key -> Chinese label, or "".
     public static String sectionName(String key) {
         for (String[] s : SECTIONS) {
             if (s[0].equals(key)) return s[1];
