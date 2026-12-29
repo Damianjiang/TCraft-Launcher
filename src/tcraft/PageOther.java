@@ -627,21 +627,11 @@ public class PageOther implements Page {
         return btn;
     }
 
-    // Memory clean: pure Java heap GC on macOS/Linux, system cache cleanup on Windows
+    // Memory clean uses pure Java on every platform without admin rights or shell scripts.
     private void freeMemory() {
-        if (Shell.windows() && !Memory.isAdmin()) {
-            Dialogs.confirm(win, "清理内存",
-                    "深度清理要管理员权限 / 机械硬盘别用～\n继续？",
-                    () -> runMemoryClean(true), false);
-            return;
-        }
-        runMemoryClean(false);
-    }
-
-    private void runMemoryClean(boolean elevated) {
         win.toast("清理内存", "正在深度清理内存…", 0);
         Threads.start("memory-release", () -> {
-            Memory.Result result = elevated ? Memory.deepCleanElevated() : Memory.deepClean();
+            Memory.Result result = Memory.deepClean();
             javafx.application.Platform.runLater(() -> win.toast("清理内存", result.describe(), 1));
         });
     }

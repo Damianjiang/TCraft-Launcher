@@ -196,6 +196,32 @@ public final class Theme {
         return resStream("images/" + name);
     }
 
+    // Drop cached decodes for one user image so overwriting it on disk shows immediately.
+    public static void evictImage(String name) {
+        if (name == null || name.isEmpty()) return;
+        Path base = skinDir().toAbsolutePath().normalize();
+        Path p;
+        if (name.startsWith("Skins/")) {
+            p = base.resolve(name.substring(6)).normalize();
+        } else if (name.startsWith("Icons/")) {
+            base = iconDir().toAbsolutePath().normalize();
+            p = base.resolve(name.substring(6)).normalize();
+        } else {
+            p = base.resolve(name).normalize();
+        }
+        String prefix = p.toString() + "|";
+        synchronized (IMAGE_CACHE) {
+            var it = IMAGE_CACHE.entrySet().iterator();
+            while (it.hasNext()) {
+                var e = it.next();
+                if (!e.getKey().startsWith(prefix)) continue;
+                imageCacheBytes -= imageBytes(e.getValue());
+                it.remove();
+            }
+            if (imageCacheBytes < 0) imageCacheBytes = 0;
+        }
+    }
+
     public static void init() {
         try (java.io.InputStream in = resStream("Font.ttf")) {
             if (in != null) {

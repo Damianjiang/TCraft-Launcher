@@ -38,6 +38,7 @@ public class PageResourceDetail implements Page {
     private static final Map<String, String> CACHED_FOLDER = new ConcurrentHashMap<>();
     private final Map<String, String[]> depProjects = new ConcurrentHashMap<>();
     private final Map<String, CurseForge.Project> depProjectsCf = new ConcurrentHashMap<>();
+    private final java.util.Set<String> preparingSaves = ConcurrentHashMap.newKeySet();
     // Detected dependency install state for the selected instance (depId -> installed).
     private final Map<String, Boolean> depInstalled = new ConcurrentHashMap<>();
     private volatile String instanceSummary = "";
@@ -960,15 +961,26 @@ public class PageResourceDetail implements Page {
     private void save(ResourceVersion file) {
         String type = file.resourceType;
         String desc = ResourceInfo.typeLabel(type);
+        String saveKey = String.valueOf(file.id) + "|" + file.fileName;
+        // Dependency scanning is async; ignore rapid repeat clicks until the save dialog is handled.
+        if (!preparingSaves.add(saveKey)) return;
+        win.toast("正在准备下载", info.name, 0);
         if (type.equals("modpack")) {
             Platform.runLater(() -> {
-                FileChooser chooser = new FileChooser();
-                chooser.setTitle(Lang.t("选择保存位置"));
-                chooser.setInitialFileName(file.fileName);
-                chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t(desc + "文件"), "*." + extOf(file)));
-                File target = chooser.showSaveDialog(win.stage);
-                if (target == null) return;
-                startDownloadTask(desc, file, target.toPath(), new ArrayList<>());
+                try {
+                    FileChooser chooser = new FileChooser();
+                    chooser.setTitle(Lang.t("选择保存位置"));
+                    chooser.setInitialFileName(file.fileName);
+                    chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t(desc + "文件"), "*." + extOf(file)));
+                    File target = chooser.showSaveDialog(win.stage);
+                    if (target == null) return;
+                    startDownloadTask(desc, file, target.toPath(), new ArrayList<>());
+                } catch (Exception ex) {
+                    data.log("保存整合包失败：" + Log.describe(ex));
+                    win.toast("保存失败", ex.getMessage() == null ? "未知错误" : ex.getMessage(), 3);
+                } finally {
+                    preparingSaves.remove(saveKey);
+                }
             });
             return;
         }
@@ -1015,26 +1027,34 @@ public class PageResourceDetail implements Page {
                 final List<UnresolvedDep> unresolved = unresolvedNames;
                 final boolean failed = resolveFailed;
                 Platform.runLater(() -> {
-                    FileChooser chooser = new FileChooser();
-                    chooser.setTitle(Lang.t("选择保存位置"));
-                    File init = new File(folder);
-                    if (!init.isDirectory()) init.mkdirs();
-                    if (init.isDirectory()) chooser.setInitialDirectory(init);
-                    chooser.setInitialFileName(fileName);
-                    chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t(desc + "文件"), "*." + extOf(file)));
-                    File target = chooser.showSaveDialog(win.stage);
-                    if (target == null) return;
-                    if (failed) {
-                        askResolveFailed(unresolved, file, target.toPath());
-                    } else if (!deps.isEmpty()) {
-                        askDownloadDeps(deps, unresolved, file, target.toPath());
-                    } else if (!unresolved.isEmpty()) {
-                        askUnresolvedDeps(unresolved, file, target.toPath());
-                    } else {
-                        startDownloadTask(desc, file, target.toPath(), new ArrayList<>());
+                    try {
+                        FileChooser chooser = new FileChooser();
+                        chooser.setTitle(Lang.t("选择保存位置"));
+                        File init = new File(folder);
+                        if (!init.isDirectory()) init.mkdirs();
+                        if (init.isDirectory()) chooser.setInitialDirectory(init);
+                        chooser.setInitialFileName(fileName);
+                        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t(desc + "文件"), "*." + extOf(file)));
+                        File target = chooser.showSaveDialog(win.stage);
+                        if (target == null) return;
+                        if (failed) {
+                            askResolveFailed(unresolved, file, target.toPath());
+                        } else if (!deps.isEmpty()) {
+                            askDownloadDeps(deps, unresolved, file, target.toPath());
+                        } else if (!unresolved.isEmpty()) {
+                            askUnresolvedDeps(unresolved, file, target.toPath());
+                        } else {
+                            startDownloadTask(desc, file, target.toPath(), new ArrayList<>());
+                        }
+                    } catch (Exception ex) {
+                        data.log("打开保存对话框失败：" + Log.describe(ex));
+                        win.toast("保存失败", ex.getMessage() == null ? "未知错误" : ex.getMessage(), 3);
+                    } finally {
+                        preparingSaves.remove(saveKey);
                     }
                 });
             } catch (Exception e) {
+                preparingSaves.remove(saveKey);
                 data.log("保存资源文件失败：" + Log.describe(e));
                 Platform.runLater(() -> win.toast("保存失败", e.getMessage() == null ? "未知错误" : e.getMessage(), 3));
             }

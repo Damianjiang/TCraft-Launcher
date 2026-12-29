@@ -9,7 +9,6 @@ import javafx.scene.control.ScrollPane;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.layout.*;
-import javafx.stage.FileChooser;
 
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -242,7 +241,8 @@ public class PageAccountManager implements Page {
         buttons.setPadding(new Insets(0, 10, 0, 0));
         List<Node> actions = new ArrayList<>();
         if (a.online) {
-            actions.add(Ui.iconButton("scan-face", 28, 15, "3D 查看该账户的皮肤", () -> Dialogs.skinPicker(win, a)));
+            String previewTip = "msa".equals(a.userType) ? "编辑该账户的皮肤" : "3D 查看该账户的皮肤";
+            actions.add(Ui.iconButton("scan-face", 28, 15, previewTip, () -> Dialogs.skinPicker(win, a)));
             if ("msa".equals(a.userType)) {
                 actions.add(Ui.iconButton("shirt", 28, 15, "在官网管理该账户的皮肤",
                         () -> openWebsite("https://www.minecraft.net/profile")));
@@ -408,11 +408,14 @@ public class PageAccountManager implements Page {
 
     private void saveSkinFile(Data.Account a) {
         String skinName = a.skin == null ? "Steve.png" : a.skin;
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle(Lang.t("保存皮肤文件"));
-        chooser.setInitialFileName(a.name + ".png");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("PNG 图片"), "*.png"));
-        java.io.File target = chooser.showSaveDialog(win.stage);
+        java.io.File target;
+        try {
+            target = FileDialogs.savePng(win, "保存皮肤文件", a.name + ".png");
+        } catch (Exception e) {
+            Data.get().log("打开皮肤保存窗口失败：" + Log.describe(e));
+            win.toast("保存失败", e.getMessage() == null ? "未知错误" : e.getMessage(), 2);
+            return;
+        }
         if (target == null) return;
         try (java.io.InputStream in = Theme.imageStream(skinName)) {
             if (in == null) {

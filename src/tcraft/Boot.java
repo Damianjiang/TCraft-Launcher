@@ -52,6 +52,7 @@ public final class Boot {
                 }
                 System.exit(1);
             }
+            System.exit(0);
             return;
         }
         // Land the imported data first, then start with the imported config.
@@ -110,8 +111,7 @@ public final class Boot {
                     + Lang.t("请安装 64 位 Java 17 后重新运行。"), null);
             return;
         }
-        if (relaunchTuned(args)) return;
-        // Prepare JavaFX first so every UI path runs in a JavaFX-capable JVM
+        // Prepare JavaFX first so bootstrap does not cause an extra double relaunch.
         if (!hasFx()) {
             try {
                 Resources.bootstrap(args);
@@ -128,6 +128,10 @@ public final class Boot {
                         + Resources.home().resolve("dependencies") + Lang.t(" 再运行。"), null);
                 return;
             }
+        }
+        if (relaunchTuned(args)) {
+            System.exit(0);
+            return;
         }
         if (!acquireInstanceLock()) {
             System.err.println("[TCL] 已有实例在运行，本次启动退出");

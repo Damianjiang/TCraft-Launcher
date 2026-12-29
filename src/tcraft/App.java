@@ -48,7 +48,6 @@ public class App extends Application {
                 Errors.uncaught(thread, throwable, false));
         Thread.currentThread().setUncaughtExceptionHandler((thread, throwable) ->
                 Errors.uncaught(thread, throwable, true));
-        Theme.init();
         // Load config/data and the language table in parallel with FX toolkit and splash startup.
         Threads.start("TCL-Data-Warm", () -> {
             Lang.t("");
@@ -57,6 +56,8 @@ public class App extends Application {
     }
 
     private void prepareRuntime() {
+        // Font loading runs on the FX thread after toolkit startup.
+        Theme.init();
         Theme.applyComponentOpacity();
         applyInitialTheme();
         // Rebuild the proxy-aware client once Data is ready.
@@ -152,19 +153,15 @@ public class App extends Application {
             PauseTransition introIdle = new PauseTransition(Duration.millis(500));
             introIdle.setOnFinished(e -> {
                 if (!Data.get().getBool("SystemDebugMode", false)) {
-                    // Redirect to a discard stream and close the file streams behind java-error.log.
+                    // Redirect Java stdout/stderr without closing OS fds 1/2 (closing them risks fd reuse).
                     try {
-                        java.io.PrintStream oldOut = System.out;
-                        java.io.PrintStream oldErr = System.err;
                         java.io.PrintStream quiet = new java.io.PrintStream(java.io.OutputStream.nullOutputStream());
                         System.setOut(quiet);
                         System.setErr(quiet);
-                        oldOut.close();
-                        oldErr.close();
                     } catch (Exception ignored) {
                     }
                 }
-                // One cleanup after closing the file streams covers noise logs.
+                // One cleanup after redirecting output covers noise logs.
                 Resources.cleanupNoiseLogs();
                 Data.get().log("启动完成，用时 " + startupMs + " ms");
             });

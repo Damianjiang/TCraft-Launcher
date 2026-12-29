@@ -183,20 +183,41 @@ public final class Skin3D extends Region {
 
     private void applySkin(Image image) {
         if (disposed) return;
-        double iw = image.getWidth(), ih = image.getHeight();
-        boolean valid = !image.isError() && iw >= 64 && iw % 64 == 0 && (ih == iw || ih == iw / 2);
-        // Texture cap 512x512.
-        if (!valid || (long) iw * (long) ih > 512 * 512) {
-            Data.get().log("3D 皮肤预览：贴图 " + (int) iw + "x" + (int) ih + " 不是有效皮肤，已跳过");
+        int w = (int) Math.round(image.getWidth()), h = (int) Math.round(image.getHeight());
+        boolean valid = !image.isError() && w >= 64 && w % 64 == 0
+                && (h == w || h == w / 2) && (long) w * h <= 2048L * 2048L;
+        if (!valid) {
+            Data.get().log("3D 皮肤预览：贴图 " + w + "x" + h + " 不是有效皮肤，已跳过");
             clearSkin();
             return;
         }
-        // Pad 64x32 skins to 64x64.
-        legacySkin = ih < iw;
-        if (legacySkin) image = upgradeLegacy(image, (int) iw, (int) ih);
+        // Downsample large HD textures for preview only so UV scale and file bytes stay intact.
+        if ((long) w * h > 512L * 512L) {
+            int units = w / 64;
+            int step = 1;
+            for (int s = 1; s <= units; s++) {
+                if (units % s == 0 && ((long) (w / s) * (h / s)) <= 512L * 512L) {
+                    step = s;
+                    break;
+                }
+            }
+            image = subsample(image, w / step, h / step, step);
+        }
+        legacySkin = h < w;
+        if (legacySkin) image = upgradeLegacy(image, (int) Math.round(image.getWidth()), (int) Math.round(image.getHeight()));
         this.skin = image;
         readPixels();
         rebuild();
+    }
+
+    private static Image subsample(Image src, int tw, int th, int step) {
+        javafx.scene.image.WritableImage out = new javafx.scene.image.WritableImage(tw, th);
+        javafx.scene.image.PixelReader pr = src.getPixelReader();
+        javafx.scene.image.PixelWriter pw = out.getPixelWriter();
+        for (int y = 0; y < th; y++) {
+            for (int x = 0; x < tw; x++) pw.setArgb(x, y, pr.getArgb(x * step, y * step));
+        }
+        return out;
     }
 
     // Mirror right-limb textures to fill the left limb.
@@ -250,6 +271,9 @@ public final class Skin3D extends Region {
         if (disposed) return;
         try {
             Image img = Theme.loadImage(resName);
+            if ((img == null || img.isError()) && resName != null && !resName.contains(".")) {
+                img = Theme.loadImage(resName + ".png");
+            }
             if (img == null || img.isError()) {
                 clearSkin();
                 return;

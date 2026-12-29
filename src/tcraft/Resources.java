@@ -482,7 +482,8 @@ public final class Resources {
             cmd.add("-XX:ReservedCodeCacheSize=20m");
             cmd.add("-XX:MaxDirectMemorySize=32m");
         }
-        cmd.add("-Xss640k");
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        cmd.add(os.contains("windows") ? "-Xss512k" : "-Xss640k");
         cmd.addAll(java.util.Arrays.asList(
                 "-XX:MetaspaceSize=10m",
                 "-XX:MinMetaspaceFreeRatio=5",
@@ -508,14 +509,13 @@ public final class Resources {
             } catch (NumberFormatException ignored) {
             }
         }
-        // 96m ceiling covers bounded caches and version/manifest bursts; -Xms8m
-        // plus -XX:-ShrinkHeapInSteps makes the *idle* committed heap fall back to a few MB.
-        // Cutting the cap to 16/32m would OOM on a single 24MB burst, so cap != idle footprint.
+        // -Xmx is a ceiling, not pre-committed memory; -Xms8m with MaxHeapFreeRatio keeps idle heap tiny
+        // while leaving headroom for version manifests and image bursts.
         if (lowMemory()) return 64;
         long ram = totalRamMb();
-        if (ram >= 8L * 1024) return 96;
-        if (ram >= 4L * 1024) return 88;
-        return 80;
+        if (ram >= 8L * 1024) return 128;
+        if (ram >= 4L * 1024) return 112;
+        return 96;
     }
 
     private static long totalRamMb() {

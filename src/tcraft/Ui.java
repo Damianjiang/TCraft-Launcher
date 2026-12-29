@@ -430,6 +430,7 @@ public final class Ui {
                 else {
                     resetContentHeight();
                     content.setClip(null);
+                    if (hovered && !Performance.lowEnd()) setEffect(glow);
                     toggleAnim = null;
                 }
             });
@@ -465,6 +466,7 @@ public final class Ui {
             resetContentHeight();
             content.setCache(false);
             content.setClip(null);
+            if (hovered && !Performance.lowEnd()) setEffect(glow);
         }
 
         private void updateChevron() {
@@ -651,44 +653,78 @@ public final class Ui {
 
     // Re-evaluates a runnable whenever this node, an ancestor or its window visibility changes.
     static void watchDisplayed(Node node, Runnable onChange) {
-        final java.util.Map<Node, javafx.beans.value.ChangeListener<Boolean>> visListeners = new java.util.HashMap<>();
-        final java.util.Map<javafx.stage.Window, javafx.beans.value.ChangeListener<Boolean>> winListeners =
+        new DisplayWatch(node, onChange);
+    }
+
+    private static final class DisplayWatch {
+        final Node node;
+        final Runnable onChange;
+        final java.util.Map<Node, javafx.beans.value.ChangeListener<Boolean>> vis = new java.util.HashMap<>();
+        final java.util.Map<Node, javafx.beans.value.ChangeListener<javafx.scene.Parent>> ancestors =
                 new java.util.HashMap<>();
-        Runnable refreshAll = () -> {
-            for (var e : visListeners.entrySet()) e.getKey().visibleProperty().removeListener(e.getValue());
-            visListeners.clear();
-            for (Node p = node; p != null; p = p.getParent()) {
-                javafx.beans.value.ChangeListener<Boolean> l = (o, a, b) -> onChange.run();
-                p.visibleProperty().addListener(l);
-                visListeners.put(p, l);
-            }
-            for (var e : winListeners.entrySet()) {
-                e.getKey().showingProperty().removeListener(e.getValue());
-                if (e.getKey() instanceof javafx.stage.Stage st) st.iconifiedProperty().removeListener(e.getValue());
-            }
-            winListeners.clear();
-            javafx.stage.Window w = node.getScene() == null ? null : node.getScene().getWindow();
-            if (w != null) {
-                javafx.beans.value.ChangeListener<Boolean> l = (o, a, b) -> onChange.run();
-                w.showingProperty().addListener(l);
-                if (w instanceof javafx.stage.Stage st) st.iconifiedProperty().addListener(l);
-                winListeners.put(w, l);
+        final java.util.Map<javafx.stage.Window, javafx.beans.value.ChangeListener<Boolean>> wins =
+                new java.util.HashMap<>();
+        boolean refreshing;
+
+        DisplayWatch(Node node, Runnable onChange) {
+            this.node = node;
+            this.onChange = onChange;
+            node.parentProperty().addListener((o, a, b) -> refresh());
+            node.sceneProperty().addListener((o, a, b) -> refresh());
+            refresh();
+        }
+
+        void refresh() {
+            if (refreshing) return;
+            refreshing = true;
+            try {
+                for (var e : vis.entrySet()) e.getKey().visibleProperty().removeListener(e.getValue());
+                vis.clear();
+                for (var e : ancestors.entrySet()) e.getKey().parentProperty().removeListener(e.getValue());
+                ancestors.clear();
+                for (var e : wins.entrySet()) {
+                    e.getKey().showingProperty().removeListener(e.getValue());
+                    if (e.getKey() instanceof javafx.stage.Stage st) st.iconifiedProperty().removeListener(e.getValue());
+                }
+                wins.clear();
+                for (Node p = node; p != null; p = p.getParent()) {
+                    javafx.beans.value.ChangeListener<Boolean> vl = (o, a, b) -> onChange.run();
+                    p.visibleProperty().addListener(vl);
+                    vis.put(p, vl);
+                    if (p != node) {
+                        javafx.beans.value.ChangeListener<javafx.scene.Parent> pl = (o, a, b) -> refresh();
+                        p.parentProperty().addListener(pl);
+                        ancestors.put(p, pl);
+                    }
+                }
+                // Detached nodes drop all external listeners; scene reattachment rebinds everything.
+                javafx.stage.Window w = node.getScene() == null ? null : node.getScene().getWindow();
+                if (w != null) {
+                    javafx.beans.value.ChangeListener<Boolean> wl = (o, a, b) -> onChange.run();
+                    w.showingProperty().addListener(wl);
+                    if (w instanceof javafx.stage.Stage st) st.iconifiedProperty().addListener(wl);
+                    wins.put(w, wl);
+                }
+            } finally {
+                refreshing = false;
             }
             onChange.run();
-        };
-        node.parentProperty().addListener((o, a, b) -> refreshAll.run());
-        node.sceneProperty().addListener((o, a, b) -> refreshAll.run());
-        refreshAll.run();
+        }
     }
 
     // Stop the old animation first.
     static void startExclusive(Node owner, Object slot, javafx.animation.Animation t) {
-        Object old = owner.getProperties().put(slot, t);
-        if (old instanceof javafx.animation.Animation running) running.stop();
+        stopExclusive(owner, slot);
+        owner.getProperties().put(slot, t);
         t.setOnFinished(e -> {
             if (owner.getProperties().get(slot) == t) owner.getProperties().remove(slot);
         });
         t.play();
+    }
+
+    private static void stopExclusive(Node owner, Object slot) {
+        Object old = owner.getProperties().remove(slot);
+        if (old instanceof javafx.animation.Animation running) running.stop();
     }
 
     public static void animateBg(Region region, Color from, Color to, int ms, Interpolator ease) {
@@ -740,41 +776,55 @@ public final class Ui {
         node.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> {
             if (node.isDisabled()) return;
             node.getProperties().put("uiPressDown", Boolean.TRUE);
+            double s0 = node.getScaleX();
             if (popRelease) {
-                double s0 = node.getScaleX();
-                scaleTween(node, "uiPressScale", 400, 0, f -> s0 + (pressed - s0) * easeOutP(4, f));
+                scaleTween(node, "uiPressScale", pressed, 400, 0, f -> s0 + (pressed - s0) * easeOutP(4, f));
             } else {
-                double s0 = node.getScaleX();
-                scaleTween(node, "uiPressScale", 700, 0,
+                scaleTween(node, "uiPressScale", pressed - 0.01, 700, 0,
                         f -> s0 + (pressed - s0) * easeOutP(5, Math.min(1, f * 700 / 80)) - 0.01 * easeOutP(3, f));
             }
         });
         node.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_RELEASED, e -> {
-            if (node.isDisabled()) return;
             Object down = node.getProperties().remove("uiPressDown");
             if (!(down instanceof Boolean b && b)) return;
-            double s0 = node.getScaleX();
-            if (popRelease) {
-                scaleTween(node, "uiPressScale", 250, 0,
-                        f -> s0 + (1.05 - s0) * easeBackP(2, f) - 0.05 * easeOutP(4, f));
-            } else {
-                scaleTween(node, "uiPressScale", 300, 10, f -> s0 + (1 - s0) * easeOutP(3, f));
-            }
+            releasePressScale(node, popRelease);
         });
         node.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_EXITED, e -> {
             Object down = node.getProperties().remove("uiPressDown");
             if (!(down instanceof Boolean b && b)) return;
             double s0 = node.getScaleX();
             double p = popRelease ? 3 : 4;
-            scaleTween(node, "uiPressScale", popRelease ? 250 : 800, 0, f -> s0 + (1 - s0) * easeOutP(p, f));
+            scaleTween(node, "uiPressScale", 1, popRelease ? 250 : 800, 0, f -> s0 + (1 - s0) * easeOutP(p, f));
+        });
+        // Buttons often disable immediately on click; never leave them shrunk or stuck in pressed state.
+        node.disabledProperty().addListener((o, a, disabled) -> {
+            if (!disabled) return;
+            Object down = node.getProperties().remove("uiPressDown");
+            if (down instanceof Boolean b && b) releasePressScale(node, popRelease);
+        });
+        node.visibleProperty().addListener((o, a, visible) -> {
+            if (visible) return;
+            node.getProperties().remove("uiPressDown");
+            scaleTween(node, "uiPressScale", 1, 1, 0, f -> 1);
         });
     }
 
-    private static void scaleTween(Node node, String slot, int ms, int delayMs,
+    private static void releasePressScale(Node node, boolean popRelease) {
+        double s0 = node.getScaleX();
+        if (popRelease) {
+            scaleTween(node, "uiPressScale", 1, 250, 0,
+                    f -> s0 + (1.05 - s0) * easeBackP(2, f) - 0.05 * easeOutP(4, f));
+        } else {
+            scaleTween(node, "uiPressScale", 1, 300, 10, f -> s0 + (1 - s0) * easeOutP(3, f));
+        }
+    }
+
+    private static void scaleTween(Node node, String slot, double endScale, int ms, int delayMs,
                                    java.util.function.DoubleUnaryOperator scaleAt) {
-        if (Data.get().getInt("UiAnimSpeed", 100) <= 0) {
-            node.setScaleX(scaleAt.applyAsDouble(1));
-            node.setScaleY(node.getScaleX());
+        if (Data.get().getInt("UiAnimSpeed", 100) <= 0 || node.getScene() == null) {
+            stopExclusive(node, slot);
+            node.setScaleX(endScale);
+            node.setScaleY(endScale);
             return;
         }
         javafx.animation.Transition t = new javafx.animation.Transition() {

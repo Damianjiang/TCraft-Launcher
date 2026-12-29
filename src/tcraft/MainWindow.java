@@ -1366,7 +1366,7 @@ public final class MainWindow {
         overlayLayer.widthProperty().addListener((o, a, b) -> overlayClip.setWidth(b.doubleValue()));
         overlayLayer.heightProperty().addListener((o, a, b) -> overlayClip.setHeight(b.doubleValue()));
         overlayLayer.setClip(overlayClip);
-        frame.getChildren().addAll(frameBox, overlayLayer);
+        frame.getChildren().addAll(frameBox, overlayLayer, toastLayer);
         root.getChildren().add(0, frame);
         applyWindowOpacity();
     }
@@ -1998,6 +1998,8 @@ public final class MainWindow {
 
         toastLayer = new StackPane();
         toastLayer.setAlignment(Pos.BOTTOM_RIGHT);
+        toastLayer.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
+        StackPane.setAlignment(toastLayer, Pos.BOTTOM_RIGHT);
         toastLayer.setPickOnBounds(false);
         toastList = new VBox(8);
         toastList.setAlignment(Pos.BOTTOM_RIGHT);
@@ -2006,7 +2008,6 @@ public final class MainWindow {
         StackPane.setAlignment(toastList, Pos.BOTTOM_RIGHT);
         StackPane.setMargin(toastList, new Insets(0, 20, 20, 0));
         toastLayer.getChildren().add(toastList);
-        b.getChildren().add(toastLayer);
 
         extraLayer = new StackPane();
         extraLayer.setAlignment(Pos.BOTTOM_RIGHT);
@@ -2275,7 +2276,7 @@ public final class MainWindow {
                 rightRefreshAnim = null;
                 setOpacitySafe(right, 1);
                 rightHost.setMouseTransparent(false);
-                int span = enterRight(right, pageAnimOn() && !Performance.struggling());
+                int span = enterRight(right, pageAnimOn() && !Performance.struggling() && data.getBool("UiPageBounce", true));
                 settleEnter(null, right, span);
             }));
             rightRefreshAnim = enter;
@@ -2666,7 +2667,8 @@ public final class MainWindow {
             enterSettle.stop();
             enterSettle = null;
         }
-        boolean on = animate && pageAnimOn() && !Performance.struggling();
+        boolean on = animate && pageAnimOn() && !Performance.struggling()
+                && data.getBool("UiPageBounce", true);
         Node left = curLeft;
         Node right = curRight;
         resetBlocks(left);
@@ -2727,11 +2729,12 @@ public final class MainWindow {
         left.setScaleY(1);
         left.setCache(false);
         List<Node> items = sidebarAnimItems(left);
+        if (!animate) {
+            setOpacitySafe(left, 1);
+            resetBlocks(left);
+            return 0;
+        }
         if (items.isEmpty()) {
-            if (!animate) {
-                setOpacitySafe(left, 1);
-                return 0;
-            }
             setOpacitySafe(left, 0);
             left.setScaleX(0.96);
             left.setScaleY(0.96);
@@ -3386,6 +3389,11 @@ public final class MainWindow {
             data.log(title + (message.isEmpty() ? "" : "：" + message));
             return;
         }
+        if (toastLayer != null && toastLayer.getParent() instanceof javafx.scene.layout.Pane pane
+                && !pane.getChildren().isEmpty()
+                && pane.getChildren().get(pane.getChildren().size() - 1) != toastLayer) {
+            toastLayer.toFront();
+        }
         for (javafx.scene.Node n : toastList.getChildren()) {
             ActiveToast at = (ActiveToast) n.getProperties().get("toast");
             if (at != null && !at.dismissed && at.title.equals(title) && at.message.equals(message == null ? "" : message)) {
@@ -3895,8 +3903,12 @@ public final class MainWindow {
         if (modalScrollWrap == null) return;
         double[] vp = modalViewport();
         double w = modalScrollWrap.getContent() instanceof javafx.scene.layout.Region r ? r.getPrefWidth() : 400;
-        // The scrollbar takes 12px inside the card width; do not widen the wrap past the card.
-        modalScrollWrap.setMaxSize(Math.min(vp[0] - 8, w), Math.max(180, modalContentHeight() - 24));
+        // Keep the wrap width identical to the card width so the scrollbar stays inside the card.
+        double ww = Math.min(vp[0] - 8, w);
+        modalScrollWrap.setMinWidth(ww);
+        modalScrollWrap.setPrefWidth(ww);
+        modalScrollWrap.setMaxWidth(ww);
+        modalScrollWrap.setMaxHeight(Math.max(180, modalContentHeight() - 24));
     }
 
     // Wrap only when content exceeds the available area; most dialogs keep their layout and shadow.
@@ -3906,7 +3918,7 @@ public final class MainWindow {
         double predicted = region.prefHeight(region.getPrefWidth());
         double measured = region.getHeight();
         double h = Math.max(Double.isNaN(predicted) ? 0 : predicted, measured);
-        if (h <= maxH) return;
+        if (h <= maxH + 48) return;
         // Use Ui.scroll for consistent smooth scrolling, keeping only the local overrides.
         double contentMaxWidth = region.getMaxWidth();
         ScrollPane sp = Ui.scroll(region);
@@ -3996,6 +4008,8 @@ public final class MainWindow {
         showSubModal(card, true);
     }
 
+    private Timeline subModalEnter;
+
     public void showSubModal(Node card, boolean dismissable) {
         if (modalSubLayer == null) return;
         closeSubModal();
@@ -4009,6 +4023,23 @@ public final class MainWindow {
         centerModalNode(shown);
         LangFx.localize(card);
         modalSubLayer.setVisible(true);
+        if (subModalEnter != null) subModalEnter.stop();
+        if (Ui.aniMs(300) > 0) {
+            shown.setOpacity(0);
+            shown.setTranslateY(22);
+            subModalEnter = new Timeline(
+                    new KeyFrame(Duration.ZERO,
+                            new KeyValue(shown.opacityProperty(), 0),
+                            new KeyValue(shown.translateYProperty(), 22)),
+                    new KeyFrame(Duration.millis(Math.max(1, Ui.aniMs(110))),
+                            new KeyValue(shown.opacityProperty(), 1, Interpolator.LINEAR)),
+                    new KeyFrame(Duration.millis(Math.max(1, Ui.aniMs(320))),
+                            new KeyValue(shown.translateYProperty(), 0, Ui.EASE_OUT_BACK)));
+            subModalEnter.play();
+        } else {
+            shown.setOpacity(1);
+            shown.setTranslateY(0);
+        }
         Platform.runLater(() -> {
             if (modalSubCard == card) fitSubModal();
         });
@@ -4020,6 +4051,10 @@ public final class MainWindow {
     }
 
     public void closeSubModal() {
+        if (subModalEnter != null) {
+            subModalEnter.stop();
+            subModalEnter = null;
+        }
         if (modalSubFit != null) {
             modalLayer.widthProperty().removeListener(modalSubFit);
             modalLayer.heightProperty().removeListener(modalSubFit);

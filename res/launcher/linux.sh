@@ -46,7 +46,20 @@ if [ -z "$J" ]; then
     exit 1
 fi
 W="$D/dependencies/libs/webp-0.2.0.jar"
-JVM="-Xms8m -Xmx96m -Xss640k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:CICompilerCount=2 -XX:ActiveProcessorCount=2 -XX:MaxHeapFreeRatio=10 -XX:MinHeapFreeRatio=5 -XX:-ShrinkHeapInSteps -XX:-UsePerfData -XX:MetaspaceSize=10m -XX:MinMetaspaceFreeRatio=5 -XX:MaxMetaspaceFreeRatio=20 -XX:MaxMetaspaceSize=48m -XX:ReservedCodeCacheSize=20m -XX:MaxDirectMemorySize=32m -Djava.net.preferIPv4Stack=true -Djdk.nio.maxCachedBufferSize=65536 -Djdk.httpclient.keepalive.timeout=45 -Dprism.targetvram=32m -Dprism.maxvram=128m -Dtcl.jvmTuned=true"
+RAM_MB=0
+if [ "$(uname -s)" = "Darwin" ]; then
+    BYTES="$(sysctl -n hw.memsize 2>/dev/null || echo 0)"
+    case "$BYTES" in ''|*[!0-9]*) BYTES=0 ;; esac
+    RAM_MB=$((BYTES / 1048576))
+elif [ -r /proc/meminfo ]; then
+    RAM_MB="$(awk '/^MemTotal:/ {print int($2/1024); exit}' /proc/meminfo 2>/dev/null || echo 0)"
+fi
+case "$RAM_MB" in ''|*[!0-9]*) RAM_MB=0 ;; esac
+XMX=96m
+if [ "$RAM_MB" -ge 8192 ]; then XMX=128m
+elif [ "$RAM_MB" -ge 4096 ]; then XMX=112m
+fi
+JVM="-Xms8m -Xmx$XMX -Xss640k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:CICompilerCount=2 -XX:ActiveProcessorCount=2 -XX:MaxHeapFreeRatio=10 -XX:MinHeapFreeRatio=5 -XX:-ShrinkHeapInSteps -XX:-UsePerfData -XX:MetaspaceSize=10m -XX:MinMetaspaceFreeRatio=5 -XX:MaxMetaspaceFreeRatio=20 -XX:MaxMetaspaceSize=48m -XX:ReservedCodeCacheSize=20m -XX:MaxDirectMemorySize=32m -Djava.net.preferIPv4Stack=true -Djdk.nio.maxCachedBufferSize=65536 -Djdk.httpclient.keepalive.timeout=45 -Dprism.targetvram=32m -Dprism.maxvram=128m -Dtcl.jvmTuned=true"
 run_java() {
     if [ "$(uname -s)" = "Darwin" ]; then
         ICON="$D/icon-256.png"

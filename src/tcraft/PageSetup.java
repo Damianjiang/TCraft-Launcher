@@ -176,6 +176,7 @@ public class PageSetup implements Page {
                 data.set("UiMenuAnimation", true);
                 data.set("UiListButtonsAlwaysShow", false);
                 data.set("UiAnimSpeed", 100);
+                data.set("UiPageBounce", true);
                 data.set("UiTitleAccountBadge", true);
                 data.set("UiRememberWindowPos", false);
                 data.set("UiBackgroundType", 0);
@@ -843,6 +844,11 @@ public class PageSetup implements Page {
         sliderRow(detail, "动画速度", 0, 200, data.getInt("UiAnimSpeed", 100), v -> {
             data.set("UiAnimSpeed", v.intValue());
         }, "%");
+        Ui.Check pageBounce = Ui.checkBox("页面切换弹跳动画", false);
+        pageBounce.setSelected(data.getBool("UiPageBounce", true));
+        pageBounce.setOnAction(() -> data.set("UiPageBounce", pageBounce.isSelected()));
+        detail.add(pageBounce);
+        detail.add(Ui.label("关闭后切换页面仅快速淡入，不播放逐项弹跳。", 12, Theme.gray3));
         Ui.Check badge = Ui.checkBox("在标题栏显示账户头像与名字", false);
         badge.setSelected(data.getBool("UiTitleAccountBadge", true));
         badge.setOnAction(() -> {

@@ -1476,6 +1476,7 @@ public final class Data {
                 props.setProperty("UiLauncherTransparent", "600");
                 props.setProperty("UiWindowRadius", "6");
                 props.setProperty("UiAnimSpeed", "100");
+                props.setProperty("UiPageBounce", "true");
                 props.setProperty("UiMenuAnimation", "true");
                 props.setProperty("UiListButtonsAlwaysShow", "false");
                 props.setProperty("UiTitleAccountBadge", "true");
@@ -1520,6 +1521,11 @@ public final class Data {
                     props.setProperty("SystemMirrorMode", "1");
                 }
                 props.setProperty("MirrorDefaultMigrated", "true");
+            }
+            // Legacy default wrote false for the old experiment switch; enable once for existing users.
+            if (!getBool("UiPageBounceMigrated", false)) {
+                props.setProperty("UiPageBounce", "true");
+                props.setProperty("UiPageBounceMigrated", "true");
             }
             if (!getBool("LaunchVisibilityMigrated", false)) {
                 int old = getInt("LaunchVisibility", -1);

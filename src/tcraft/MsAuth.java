@@ -34,6 +34,8 @@ public final class MsAuth {
             "https://api.minecraftservices.com/entitlements/license";
     private static final String MC_PROFILE_URL =
             "https://api.minecraftservices.com/minecraft/profile";
+    private static final String MC_SKIN_URL =
+            "https://api.minecraftservices.com/minecraft/profile/skins";
 
     private MsAuth() {
     }
@@ -349,6 +351,15 @@ public final class MsAuth {
     }
 
     private static String refreshSkinWithToken(Data.Account account) throws Exception {
+        Result r = ensureToken(account, true);
+        if (r == null || r.skinUrl.isEmpty()) throw new Exception(Lang.t("该账户当前没有皮肤"));
+        return Skins.download(account.name, r.skinUrl);
+    }
+
+    // Caller holds account lock; returns the refreshed Result or null when the cached token is still valid.
+    private static Result ensureToken(Data.Account account, boolean force) throws Exception {
+        String token = account.accessToken == null ? "" : account.accessToken;
+        if (!force && !token.isEmpty() && account.expiresAt > System.currentTimeMillis() + 5000L) return null;
         Result r = refresh(account.refreshToken, rotated -> {
             account.refreshToken = rotated;
             Data.get().save();
@@ -358,10 +369,74 @@ public final class MsAuth {
         account.expiresAt = r.expiresAt;
         if (!r.uuid.isEmpty()) account.uuid = r.uuid;
         if (!r.name.isEmpty()) account.name = r.name;
-        // Persist new tokens immediately.
         Data.get().save();
-        if (r.skinUrl.isEmpty()) throw new Exception(Lang.t("该账户当前没有皮肤"));
-        return Skins.download(account.name, r.skinUrl);
+        return r;
+    }
+
+    // Uploads PNG bytes via Mojang multipart endpoint and caches the new active skin locally.
+    public static String uploadSkin(Data.Account account, byte[] png, boolean slim) throws Exception {
+        if (account == null || !"msa".equals(account.userType)) {
+            throw new Exception(Lang.t("该账户不支持直接上传更换皮肤"));
+        }
+        Skins.validatePng(png, true);
+        synchronized (account) {
+            ensureToken(account, false);
+            Resp r = postSkinMultipart(account.accessToken, slim, png);
+            if (r.code == 401 || r.code == 403) {
+                ensureToken(account, true);
+                r = postSkinMultipart(account.accessToken, slim, png);
+            }
+            if (r.code != 200) {
+                throw new Exception(Lang.tf("更换正版皮肤失败：%s", errorText(r)));
+            }
+            String url = activeSkinUrl(parse(r.body));
+            if (!url.isEmpty()) {
+                try {
+                    return Skins.download(account.name, url);
+                } catch (Exception ignored) {
+                }
+            }
+            return Skins.save(account.name, png);
+        }
+    }
+
+    private static Resp postSkinMultipart(String bearer, boolean slim, byte[] png) throws Exception {
+        String boundary = "----TCraftSkin" + Long.toHexString(System.nanoTime())
+                + Long.toHexString(Double.doubleToLongBits(Math.random()));
+        String head1 = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"variant\"\r\n\r\n"
+                + (slim ? "slim" : "classic") + "\r\n";
+        String head2 = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"skin.png\"\r\n"
+                + "Content-Type: image/png\r\n\r\n";
+        String tail = "\r\n--" + boundary + "--\r\n";
+        java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream(png.length + 512);
+        buf.write(head1.getBytes(StandardCharsets.UTF_8));
+        buf.write(head2.getBytes(StandardCharsets.UTF_8));
+        buf.write(png, 0, png.length);
+        buf.write(tail.getBytes(StandardCharsets.UTF_8));
+        byte[] body = buf.toByteArray();
+
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) URI.create(MC_SKIN_URL).toURL().openConnection();
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(45000);
+            c.setInstanceFollowRedirects(false);
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            // Fixed length avoids proxy/WAF chunked-body rejections on multipart uploads.
+            c.setFixedLengthStreamingMode(body.length);
+            c.setRequestProperty("Accept", "application/json");
+            c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+            c.setRequestProperty("Authorization", "Bearer " + bearer);
+            c.setRequestProperty("User-Agent", AGENT);
+            try (OutputStream out = c.getOutputStream()) {
+                out.write(body);
+            }
+            int code = c.getResponseCode();
+            return new Resp(code, readAll(code >= 400 ? c.getErrorStream() : c.getInputStream()));
+        } finally {
+            if (c != null) c.disconnect();
+        }
     }
 
     private static boolean sleep(long ms, Cancel cancel) {
@@ -422,8 +497,10 @@ public final class MsAuth {
         String why = Json.str(m, "error_description", "");
         if (why.isEmpty()) why = Json.str(m, "Message", "");
         if (why.isEmpty()) why = Json.str(m, "errorMessage", "");
+        if (why.isEmpty()) why = Json.str(m, "error", "");
         if (!why.isEmpty()) return why;
         String body = r.body == null ? "" : r.body.trim();
+        if (body.startsWith("<") || body.startsWith("{")) return "HTTP " + r.code;
         if (!body.isEmpty()) {
             return body.length() > 160 ? body.substring(0, 160) : body;
         }

@@ -97,11 +97,13 @@ final class TaskSection {
             if (Ui.isDisplayed(page)) refresh();
         }));
         timer.setCycleCount(Timeline.INDEFINITE);
-        page.sceneProperty().addListener((o, oldScene, newScene) -> {
-            if (newScene == null) timer.stop();
-            else timer.play();
+        // Keep the 320ms pulse stopped whenever the section is collapsed, hidden or off-scene.
+        Ui.watchDisplayed(page, () -> {
+            boolean run = Ui.isDisplayed(page);
+            boolean running = timer.getStatus() == javafx.animation.Animation.Status.RUNNING;
+            if (run && !running) timer.play();
+            else if (!run && running) timer.stop();
         });
-        timer.play();
     }
 
     static TaskSection build(MainWindow win, VBox page) {

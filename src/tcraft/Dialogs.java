@@ -839,303 +839,528 @@ public final class Dialogs {
         return s.trim().replaceAll("[^A-Za-z0-9._-]", "");
     }
 
-    private static String importLocalSkin(String playerName, java.nio.file.Path source) throws Exception {
-        if (!java.nio.file.Files.isRegularFile(source)) throw new Exception(Lang.t("皮肤文件不存在"));
-        if (java.nio.file.Files.size(source) > 8L * 1024 * 1024) throw new Exception(Lang.t("皮肤文件过大"));
-        return Skins.save(playerName, java.nio.file.Files.readAllBytes(source));
-    }
-
     private static Node headPreview(String skinName) {
         javafx.scene.image.Image img = Theme.loadImage(skinName + ".png");
         return img == null ? Theme.icon("user", 17, Theme.text) : Theme.headImage(img, 20);
     }
 
     public static void skinPicker(MainWindow win, Data.Account account) {
-        boolean readonly = account.online;
-        VBox card = msgCard(Lang.t(readonly ? "查看皮肤" : "编辑皮肤") + " - " + account.name);
-        card.setPrefWidth(580);
-        // No fixed minWidth; showModal's fitModalCard shrinks it to the window.
-        card.setMinWidth(0);
-        VBox body = new VBox(10);
-        body.setPadding(new Insets(15, 7, 0, 7));
-        body.setMinWidth(0);
+        new SkinEditor(win, account).show();
+    }
 
-        final int[] type = {0};
-        final String[] skinRes = {account.skin == null ? "" : account.skin};
-        final int[] ticket = {0};
-
-        Skin3D viewer = new Skin3D(196, 240);
-        if (!skinRes[0].isEmpty()) viewer.setSkinFile(skinRes[0]);
-        if (!viewer.hasSkin()) {
-            // A missing or stale cached file must not leave the 3D canvas blank
-            viewer.setSkinFile(defaultGender(account.uuid));
-            if (!viewer.hasSkin()) viewer.setSkinFile("Steve");
-        }
-        StackPane previewBack = new StackPane(viewer);
-        previewBack.setAlignment(Pos.CENTER);
-        previewBack.setPrefSize(216, 240);
-        previewBack.setMinSize(216, 240);
-        previewBack.setMaxSize(216, 240);
-        previewBack.setBackground(Ui.fill(Theme.brush7, 5));
-        previewBack.setPadding(new Insets(0, 0, 0, 0));
-        // Overlay containers use pickOnBounds(false) so only the 26x26 controls intercept viewer drags.
-        StackPane zoomLayer = new StackPane();
-        zoomLayer.setPickOnBounds(false);
-        zoomLayer.setPadding(new Insets(6));
-        HBox zoomBar = new HBox(6);
-        zoomBar.setAlignment(Pos.CENTER_LEFT);
-        zoomBar.setPickOnBounds(false);
-        zoomBar.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        StackPane.setAlignment(zoomBar, Pos.BOTTOM_LEFT);
-        zoomBar.getChildren().addAll(
-                Ui.iconButton("plus", 26, 14, "放大", () -> viewer.zoomBy(0.2)),
-                Ui.iconButton("minus", 26, 14, "缩小", () -> viewer.zoomBy(-0.2)));
-        final StackPane[] rotateBtns = new StackPane[2];
-        rotateBtns[0] = Ui.iconButton("pause", 26, 14, "暂停动画", () -> {
-            viewer.setAutoRunning(false);
-            rotateBtns[0].setVisible(false);
-            rotateBtns[0].setManaged(false);
-            rotateBtns[1].setVisible(true);
-            rotateBtns[1].setManaged(true);
-        });
-        rotateBtns[1] = Ui.iconButton("play", 26, 14, "播放动画", () -> {
-            viewer.setAutoRunning(true);
-            rotateBtns[1].setVisible(false);
-            rotateBtns[1].setManaged(false);
-            rotateBtns[0].setVisible(true);
-            rotateBtns[0].setManaged(true);
-        });
-        rotateBtns[1].setVisible(false);
-        rotateBtns[1].setManaged(false);
-        StackPane rotateHost = new StackPane(rotateBtns[0], rotateBtns[1]);
-        rotateHost.setPickOnBounds(false);
-        rotateHost.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        StackPane.setAlignment(rotateHost, Pos.BOTTOM_RIGHT);
-        zoomLayer.getChildren().addAll(zoomBar, rotateHost);
-        previewBack.getChildren().add(zoomLayer);
-
-        Runnable dismiss = () -> {
-            ticket[0]++;
-            viewer.dispose();
-            win.closeModal();
-        };
-
-        Node[] srcIcon = {
-                headPreview(defaultGender(account.uuid)), headPreview("Steve"), headPreview("Alex"),
-                Theme.icon("globe", 17, Theme.text), Theme.icon("image", 17, Theme.text),
-                Theme.icon("cloud-download", 17, Theme.text), Theme.icon("server", 17, Theme.text)};
-        String[] srcTitle = {"默认", "Steve", "Alex", "正版玩家皮肤", "本地皮肤图片文件", "LittleSkin 皮肤站", "自定义皮肤站"};
-        String[] srcInfo = {
+    private static final class SkinEditor {
+        static final String[] TITLES = {"默认", "Steve", "Alex", "正版玩家皮肤", "本地皮肤图片文件", "LittleSkin 皮肤站", "自定义皮肤站"};
+        static final String[] INFOS = {
                 "根据玩家名自动选择默认皮肤", "经典 Steve 皮肤", "细手臂 Alex 皮肤",
                 "输入一个正版 ID，套用它当前使用的皮肤", "从电脑中选择一张 64×32 或 64×64 的皮肤图片",
                 "输入 LittleSkin 上的角色名，直接拉取该角色皮肤", "填写 Blessing Skin 等站点的 CSL 地址与角色名"};
-        Ui.ListItem[] items = new Ui.ListItem[srcTitle.length];
-        VBox list = new VBox(0);
-        list.setMinWidth(0);
-        list.setMaxWidth(Double.MAX_VALUE);
-        for (int i = 0; i < items.length; i++) {
-            final int t = i;
-            items[i] = new Ui.ListItem(srcIcon[t], srcTitle[t], srcInfo[t], 36);
-            items[i].setOnMouseClicked(e ->
-                    selectSource(win, t, type, items, srcTitle, srcInfo, skinRes, ticket, viewer, account, readonly));
-            list.getChildren().add(items[i]);
-        }
-        // Fixed preview on the left, scrollable source list on the right, matching the mobile layout.
-        ScrollPane srcScroll = Ui.scroll(list);
-        srcScroll.setPrefViewportHeight(252);
-        srcScroll.setMinHeight(0);
-        srcScroll.setMaxHeight(Double.MAX_VALUE);
-        VBox.setVgrow(srcScroll, Priority.ALWAYS);
-        VBox right = new VBox(8);
-        right.setMinWidth(0);
-        right.setMaxWidth(Double.MAX_VALUE);
-        right.getChildren().add(srcScroll);
 
-        HBox side = new HBox(12);
-        side.setAlignment(Pos.TOP_LEFT);
-        side.setMinWidth(0);
-        side.setMaxWidth(Double.MAX_VALUE);
-        HBox.setHgrow(right, Priority.ALWAYS);
-        side.getChildren().addAll(previewBack, right);
-        // Switch to vertical layout on narrow windows (sideBySide threshold on mobile is 380dp).
-        VBox stacked = new VBox(12);
-        stacked.setMinWidth(0);
-        stacked.setMaxWidth(Double.MAX_VALUE);
-        VBox.setVgrow(right, Priority.ALWAYS);
-        StackPane mainHost = new StackPane();
-        mainHost.setMinWidth(0);
-        mainHost.setMaxWidth(Double.MAX_VALUE);
-        VBox.setVgrow(mainHost, Priority.ALWAYS);
+        final MainWindow win;
+        final Data.Account account;
+        // Microsoft accounts can upload skins to Mojang; third-party Yggdrasil skins stay site-managed.
+        final boolean msAccount;
+        final boolean readOnly;
+        final int[] type = {0};
+        final String[] skinRes;
+        final int[] ticket = {0};
+        final boolean[] slim;
+        final byte[][] pendingLocal = {null};
+        final Skin3D viewer;
+        final Ui.ListItem[] items = new Ui.ListItem[TITLES.length];
+        Ui.Check slimCheck;
+        StackPane cancelBtn;
+        StackPane confirmBtn;
+        boolean uploading;
+        boolean closed;
 
-        Label hint = Ui.label(readonly
-                ? "拖着转～ 这里只预览 不改皮肤"
-                : "拖动模型可旋转查看，选好来源后点「确定」生效。", 13, Theme.gray2);
-        hint.setWrapText(true);
-        hint.setMinWidth(0);
-        hint.setMaxWidth(Double.MAX_VALUE);
-        // Tip and buttons share a FlowPane; buttons wrap to the next line on narrow windows
-        // instead of being pushed out of the card by an HBox.
-        FlowPane bottom = new FlowPane(12, 8);
-        bottom.setAlignment(Pos.CENTER_RIGHT);
-        bottom.setMinWidth(0);
-        bottom.setMaxWidth(Double.MAX_VALUE);
-        // Tip width tracks 55% of available width (140..360) so it can wrap on narrow windows.
-        hint.prefWidthProperty().bind(Bindings.createDoubleBinding(
-                () -> Math.max(140, Math.min(360, bottom.getWidth() * 0.55)), bottom.widthProperty()));
-        bottom.getChildren().add(hint);
-        if (readonly) {
-            if ("legacy".equals(account.userType)) {
-                bottom.getChildren().add(Ui.button("打开平台", Ui.BTN_THEME,
-                        () -> openPlatform(win, account.server)));
+        SkinEditor(MainWindow win, Data.Account account) {
+            this.win = win;
+            this.account = account;
+            this.msAccount = account.online && "msa".equals(account.userType);
+            this.readOnly = account.online && !msAccount;
+            this.skinRes = new String[]{account.skin == null ? "" : account.skin};
+            boolean s = "Alex".equals(defaultGender(account.uuid));
+            try (java.io.InputStream in = Theme.imageStream(this.skinRes[0])) {
+                if (in != null) s = Skins.detectSlim(Io.read(in, Skins.MAX_PNG_BYTES));
+            } catch (Exception ignored) {
             }
-            bottom.getChildren().add(Ui.button("关闭", Ui.BTN_NORMAL, dismiss));
-        } else {
-            bottom.getChildren().add(Ui.button("取消", Ui.BTN_NORMAL, dismiss));
-            bottom.getChildren().add(Ui.button("确定", Ui.BTN_HIGHLIGHT, () -> {
-                if (skinRes[0].isEmpty()) {
-                    Errors.error("还没有可用的皮肤预览",
-                            new IllegalStateException(Lang.t("先选择一个来源并获取成功后，再点「确定」。")),
-                            Errors.Behavior.ALERT);
-                    return;
+            this.slim = new boolean[]{s};
+            this.viewer = new Skin3D(196, 240);
+        }
+
+        void show() {
+            VBox card = msgCard(Lang.t(readOnly ? "查看皮肤" : "编辑皮肤") + " - " + account.name);
+            card.setPrefWidth(580);
+            card.setMinWidth(0);
+            VBox body = new VBox(10);
+            body.setPadding(new Insets(15, 7, 0, 7));
+            body.setMinWidth(0);
+
+            if (!skinRes[0].isEmpty()) viewer.setSkinFile(skinRes[0]);
+            if (!viewer.hasSkin()) {
+                javafx.scene.image.Image defImg = builtinImage(defaultGender(account.uuid) + ".png");
+                if (defImg != null) viewer.setSkin(defImg);
+                if (!viewer.hasSkin()) {
+                    javafx.scene.image.Image steveImg = builtinImage("Steve.png");
+                    if (steveImg != null) viewer.setSkin(steveImg);
                 }
-                account.skin = skinRes[0];
-                Data.get().save();
-                win.refreshAccountBadge();
+            }
+            StackPane previewBack = new StackPane(viewer);
+            previewBack.setAlignment(Pos.CENTER);
+            previewBack.setPrefSize(216, 240);
+            previewBack.setMinSize(216, 240);
+            previewBack.setMaxSize(216, 240);
+            previewBack.setBackground(Ui.fill(Theme.brush7, 5));
+
+            StackPane zoomLayer = new StackPane();
+            zoomLayer.setPickOnBounds(false);
+            zoomLayer.setPadding(new Insets(6));
+            HBox zoomBar = new HBox(6);
+            zoomBar.setAlignment(Pos.CENTER_LEFT);
+            zoomBar.setPickOnBounds(false);
+            zoomBar.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+            StackPane.setAlignment(zoomBar, Pos.BOTTOM_LEFT);
+            zoomBar.getChildren().addAll(
+                    Ui.iconButton("plus", 26, 14, "放大", () -> viewer.zoomBy(0.2)),
+                    Ui.iconButton("minus", 26, 14, "缩小", () -> viewer.zoomBy(-0.2)));
+            if (!readOnly) {
+                zoomBar.getChildren().add(
+                        Ui.iconButton("image", 26, 14, "选择本地皮肤图片", this::pickLocalSkin));
+            }
+            final StackPane[] rotateBtns = new StackPane[2];
+            rotateBtns[0] = Ui.iconButton("pause", 26, 14, "暂停动画", () -> {
+                viewer.setAutoRunning(false);
+                rotateBtns[0].setVisible(false);
+                rotateBtns[0].setManaged(false);
+                rotateBtns[1].setVisible(true);
+                rotateBtns[1].setManaged(true);
+            });
+            rotateBtns[1] = Ui.iconButton("play", 26, 14, "播放动画", () -> {
+                viewer.setAutoRunning(true);
+                rotateBtns[1].setVisible(false);
+                rotateBtns[1].setManaged(false);
+                rotateBtns[0].setVisible(true);
+                rotateBtns[0].setManaged(true);
+            });
+            rotateBtns[1].setVisible(false);
+            rotateBtns[1].setManaged(false);
+            StackPane rotateHost = new StackPane(rotateBtns[0], rotateBtns[1]);
+            rotateHost.setPickOnBounds(false);
+            rotateHost.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+            StackPane.setAlignment(rotateHost, Pos.BOTTOM_RIGHT);
+            zoomLayer.getChildren().addAll(zoomBar, rotateHost);
+            previewBack.getChildren().add(zoomLayer);
+
+            Node[] srcIcon = {
+                    headPreview(defaultGender(account.uuid)), headPreview("Steve"), headPreview("Alex"),
+                    Theme.icon("globe", 17, Theme.text), Theme.icon("image", 17, Theme.text),
+                    Theme.icon("cloud-download", 17, Theme.text), Theme.icon("server", 17, Theme.text)};
+            VBox list = new VBox(0);
+            list.setMinWidth(0);
+            list.setMaxWidth(Double.MAX_VALUE);
+            for (int i = 0; i < items.length; i++) {
+                final int t = i;
+                items[i] = new Ui.ListItem(srcIcon[t], TITLES[t], INFOS[t], 36);
+                items[i].setOnMouseClicked(e -> select(t));
+                list.getChildren().add(items[i]);
+            }
+            ScrollPane srcScroll = Ui.scroll(list);
+            srcScroll.setPrefViewportHeight(272);
+            srcScroll.setMinHeight(0);
+            srcScroll.setMaxHeight(Double.MAX_VALUE);
+            VBox.setVgrow(srcScroll, Priority.ALWAYS);
+            VBox right = new VBox(8);
+            right.setMinWidth(0);
+            right.setMaxWidth(Double.MAX_VALUE);
+            right.getChildren().add(srcScroll);
+
+            HBox side = new HBox(12);
+            side.setAlignment(Pos.TOP_LEFT);
+            side.setMinWidth(0);
+            side.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(previewBack, Priority.NEVER);
+            HBox.setHgrow(right, Priority.ALWAYS);
+            side.getChildren().addAll(previewBack, right);
+            String hintKey = readOnly ? "拖动模型可旋转查看；第三方皮肤站账户请到皮肤站网页更换皮肤。"
+                    : msAccount ? "拖动模型可旋转查看；选好来源后点「确定」上传到正版账户。"
+                    : "拖动模型可旋转查看，选好来源后点「确定」生效。";
+            Label hint = Ui.label(hintKey, 13, Theme.gray2);
+            hint.setWrapText(true);
+            hint.setMinWidth(0);
+            hint.setMaxWidth(Double.MAX_VALUE);
+            FlowPane bottom = new FlowPane(12, 8);
+            bottom.setAlignment(Pos.CENTER_RIGHT);
+            bottom.setMinWidth(0);
+            bottom.setMaxWidth(Double.MAX_VALUE);
+            hint.prefWidthProperty().bind(Bindings.createDoubleBinding(
+                    () -> Math.max(140, Math.min(360, bottom.getWidth() * 0.55)), bottom.widthProperty()));
+            bottom.getChildren().add(hint);
+            if (msAccount) {
+                slimCheck = Ui.checkBox("细手臂（Alex）", slim[0]);
+                slimCheck.setOnAction(() -> slim[0] = slimCheck.isSelected());
+                bottom.getChildren().add(slimCheck);
+            }
+            if (readOnly) {
+                if ("legacy".equals(account.userType)) {
+                    bottom.getChildren().add(Ui.button("打开平台", Ui.BTN_THEME,
+                            () -> openPlatform(win, account.server)));
+                }
+                bottom.getChildren().add(Ui.button("关闭", Ui.BTN_NORMAL, this::close));
+            } else {
+                cancelBtn = Ui.button("取消", Ui.BTN_NORMAL, this::close);
+                confirmBtn = Ui.button("确定", Ui.BTN_HIGHLIGHT, this::confirm);
+                bottom.getChildren().addAll(cancelBtn, confirmBtn);
+            }
+
+            body.getChildren().addAll(side, bottom);
+            card.getChildren().add(body);
+
+            type[0] = sourceOf(account);
+            refreshSelection();
+
+            win.showModal(card);
+            win.setModalCloseHook(() -> {
+                closed = true;
                 ticket[0]++;
                 viewer.dispose();
-                win.closeModal();
-                win.openPage(win.currentKey, false);
-                win.toast("皮肤已更换", account.name + " · " + account.skin, 1);
-            }));
+            });
         }
 
-        body.getChildren().addAll(mainHost, bottom);
-        card.getChildren().add(body);
-
-        type[0] = sourceOf(account);
-        for (int i = 0; i < items.length; i++) items[i].setSelected(i == type[0]);
-
-        win.showModal(card);
-        // Right scroll area tracks window height; narrow windows switch to vertical layout
-        // so bottom tips and buttons stay inside the dialog.
-        final int[] layout = {-1}; // -1 unlaid, 0 vertical, 1 side by side
-        win.keepModalFitted(card, () -> {
-            double[] vp = win.modalViewport();
-            int want = vp[0] >= 560 ? 1 : 0;
-            srcScroll.setPrefViewportHeight(Math.max(160, Math.min(want == 1 ? 320 : 200, vp[1] - 230)));
-            // Content is filled after showModal and its height follows the window; each refit uses the final height.
-            win.refitModalScroll();
-            if (want == layout[0]) return;
-            layout[0] = want;
-            boolean wide = want == 1;
-            if (wide) {
-                side.getChildren().setAll(previewBack, right);
-                mainHost.getChildren().setAll(side);
-            } else {
-                stacked.getChildren().setAll(previewBack, right);
-                mainHost.getChildren().setAll(stacked);
-            }
-        });
-        // Stop the auto-rotation hook once the modal is dismissed; invalidate pending fetches
-        win.setModalCloseHook(() -> {
+        void close() {
+            if (uploading) return;
+            closed = true;
             ticket[0]++;
             viewer.dispose();
-        });
-    }
+            win.closeModal();
+        }
 
-    // Text-input sources use a separate dialog instead of putting the field in the main card.
-    private static void skinFetchDialog(MainWindow win, int t, String[] srcTitle, String[] srcInfo,
-                                        int[] ticket, String[] skinRes, Skin3D viewer,
-                                        Data.Account account) {
-        VBox card = msgCard(srcTitle[t]);
-        card.setPrefWidth(420);
-        card.setMinWidth(0);
-        Label info = Ui.label(srcInfo[t], 12.5, Theme.gray2);
-        info.setWrapText(true);
-        info.setMinWidth(0);
-        info.setMaxWidth(Double.MAX_VALUE);
-        TextField nameField = Ui.field("玩家名 / 角色名");
-        nameField.setMaxWidth(Double.MAX_VALUE);
-        TextField apiField = Ui.field("皮肤站地址，例如 https://littleskin.cn/csl");
-        apiField.setMaxWidth(Double.MAX_VALUE);
+        void refreshSelection() {
+            for (int i = 0; i < items.length; i++) items[i].setSelected(i == type[0]);
+        }
 
-        final boolean[] busy = {false};
-        StackPane cancel = Ui.button("取消", Ui.BTN_NORMAL, () -> {
-            if (!busy[0]) win.closeSubModal();
-        });
-        StackPane fetch = Ui.button("获取皮肤", Ui.BTN_THEME, null);
-        Label fetchLabel = (Label) fetch.getChildren().get(0);
-        FlowPane actions = Ui.buttonRow(10);
-        actions.setAlignment(Pos.CENTER_RIGHT);
-        actions.getChildren().addAll(cancel, fetch);
-
-        VBox form = new VBox(10);
-        form.setPadding(new Insets(14, 7, 0, 7));
-        form.setMinWidth(0);
-        form.setMaxWidth(Double.MAX_VALUE);
-        form.getChildren().addAll(info, nameField);
-        if (t == 6) form.getChildren().add(apiField);
-        form.getChildren().add(actions);
-        ScrollPane area = Ui.scroll(form);
-        area.setPrefViewportHeight(180);
-        area.setMinHeight(0);
-        VBox.setVgrow(area, Priority.ALWAYS);
-        card.getChildren().add(area);
-
-        final Runnable[] settle = new Runnable[1];
-        settle[0] = () -> {
-            busy[0] = false;
-            fetch.setDisable(false);
-            cancel.setDisable(false);
-            fetchLabel.setText(Lang.t("获取皮肤"));
-            win.setSubModalDismissable(true);
-        };
-        fetch.setOnMouseClicked(e -> {
-            if (busy[0]) return;
-            String who = nameField.getText() == null ? "" : nameField.getText().trim();
-            if (who.isEmpty()) {
-                win.toast("缺少玩家名", "请先填写玩家名。", 2);
-                return;
-            }
-            String api = apiField.getText() == null ? "" : apiField.getText().trim();
-            if (t == 6 && api.isEmpty()) {
-                win.toast("缺少皮肤站地址", "填 Blessing Skin 那类站点的 CSL 地址～", 2);
-                return;
-            }
-            busy[0] = true;
-            fetch.setDisable(true);
-            cancel.setDisable(true);
-            fetchLabel.setText(Lang.t("获取中…"));
-            win.setSubModalDismissable(false);
-            int my = ++ticket[0];
-            Thread worker = new Thread(() -> {
-                String target;
-                try {
-                    target = t == 3 ? fetchMojangSkin(who, account.name)
-                            : fetchCslSkin(t == 5 ? "https://littleskin.cn" : api, who, account.name);
-                } catch (Exception e2) {
-                    Data.get().log("获取皮肤失败：" + Log.describe(e2));
-                    javafx.application.Platform.runLater(() -> {
-                        if (my != ticket[0]) return;
-                        settle[0].run();
-                        win.toast("获取皮肤失败",
-                                e2.getMessage() == null || e2.getMessage().isEmpty() ? "请检查玩家名或网络" : e2.getMessage(), 3);
-                    });
+        void select(int t) {
+            if (uploading || closed) return;
+            if (readOnly) {
+                if (t >= 0 && t <= 2) {
+                    applyBuiltinSource(t);
                     return;
                 }
+                refreshSelection();
+                win.toast("当前账户的皮肤由皮肤站管理",
+                        t == 4 ? "本地图片皮肤可直接用于离线账户或上传到微软正版账户；当前账户请到皮肤站网页更换。"
+                                : "可点击下方「打开平台」前往皮肤站网页获取或更换皮肤。", 2);
+                return;
+            }
+            switch (t) {
+                case 0, 1, 2 -> applyBuiltinSource(t);
+                case 4 -> pickLocalSkin();
+                case 3, 5, 6 -> openFetchDialog(t);
+                default -> {
+                }
+            }
+        }
+
+        // Load bundled skins from classpath directly so a local skins/Steve.png cannot shadow them.
+        private static javafx.scene.image.Image builtinImage(String fileName) {
+            try (java.io.InputStream in = Theme.resStream("images/" + fileName)) {
+                if (in == null) return null;
+                javafx.scene.image.Image img = new javafx.scene.image.Image(in);
+                return img.isError() ? null : img;
+            } catch (Exception e) {
+                return null;
+            }
+        }
+
+        void applyBuiltinSource(int t) {
+            String which = switch (t) {
+                case 1 -> "Steve";
+                case 2 -> "Alex";
+                default -> defaultGender(account.uuid);
+            };
+            javafx.scene.image.Image img = builtinImage(which + ".png");
+            if (img == null) {
+                win.toast("皮肤预览加载失败", TITLES[t], 3);
+                refreshSelection();
+                return;
+            }
+            viewer.setSkin(img);
+            if (!viewer.hasSkin()) {
+                win.toast("皮肤预览加载失败", TITLES[t], 3);
+                refreshSelection();
+                return;
+            }
+            pendingLocal[0] = null;
+            skinRes[0] = which + ".png";
+            type[0] = t;
+            slim[0] = "Alex".equals(which);
+            if (slimCheck != null) slimCheck.setSelected(slim[0]);
+            refreshSelection();
+        }
+
+        // Uses JavaFX native system FileChooser; decodes off FX and writes to disk only on confirm.
+        void pickLocalSkin() {
+            if (uploading || closed || readOnly) return;
+            refreshSelection();
+            java.io.File file;
+            try {
+                file = FileDialogs.choosePng(win, "选择皮肤图片");
+            } catch (Exception ex) {
+                Data.get().log("打开皮肤文件选择器失败：" + Log.describe(ex));
+                win.toast("无法打开文件选择窗口", reasonOf(ex), 3);
+                refreshSelection();
+                return;
+            }
+            if (file == null) {
+                refreshSelection();
+                return;
+            }
+            final java.io.File chosen = file;
+            final int my = ++ticket[0];
+            Thread worker = new Thread(() -> {
+                Skins.Decoded decoded = null;
+                String error = null;
+                try {
+                    java.nio.file.Path src = chosen.toPath();
+                    if (!java.nio.file.Files.isRegularFile(src)) throw new java.io.IOException(Lang.t("皮肤文件不存在"));
+                    if (java.nio.file.Files.size(src) > Skins.MAX_PNG_BYTES) {
+                        throw new java.io.IOException(Lang.t("皮肤文件过大"));
+                    }
+                    decoded = Skins.decode(java.nio.file.Files.readAllBytes(src), msAccount);
+                } catch (Exception ex) {
+                    error = reasonOf(ex);
+                    Data.get().log("导入本地皮肤失败：" + Log.describe(ex));
+                }
+                final Skins.Decoded result = decoded;
+                final String failure = error;
                 javafx.application.Platform.runLater(() -> {
-                    if (my != ticket[0]) return;
-                    skinRes[0] = target;
-                    viewer.setSkinFile(target);
-                    win.closeSubModal();
-                    win.toast("已获取皮肤", who, 1);
+                    if (closed || my != ticket[0]) return;
+                    if (result == null) {
+                        refreshSelection();
+                        win.toast("导入本地皮肤失败", failure == null ? Lang.t("未知错误") : failure, 3);
+                        return;
+                    }
+                    viewer.setSkin(result.image);
+                    pendingLocal[0] = result.png;
+                    type[0] = 4;
+                    slim[0] = result.slim;
+                    if (slimCheck != null) slimCheck.setSelected(slim[0]);
+                    refreshSelection();
+                    win.toast("已载入本地皮肤", msAccount ? "点「确定」上传后生效。" : "点「确定」后生效。", 1);
                 });
-            }, "TCL-SkinFetch");
+            }, "TCL-SkinImport");
             worker.setDaemon(true);
             worker.start();
-        });
-        win.showSubModal(card, true);
-        Platform.runLater(nameField::requestFocus);
+        }
+
+        static String reasonOf(Throwable ex) {
+            String m = ex.getMessage();
+            return m == null || m.isBlank() ? Lang.t("未知错误") : m;
+        }
+
+        private java.io.InputStream openSkinStream() throws Exception {
+            java.io.InputStream in = skinRes[0].startsWith("Skins/")
+                    ? Theme.imageStream(skinRes[0]) : Theme.resStream("images/" + skinRes[0]);
+            return in != null ? in : Theme.imageStream(skinRes[0]);
+        }
+
+        private byte[] readSkinBytes() throws Exception {
+            try (java.io.InputStream in = openSkinStream()) {
+                if (in == null) throw new java.io.IOException(Lang.t("找不到皮肤文件。"));
+                return Io.read(in, Skins.MAX_PNG_BYTES);
+            }
+        }
+
+        void confirm() {
+            if (uploading || closed) return;
+            if (pendingLocal[0] == null && skinRes[0].isEmpty()) {
+                win.toast("还没有可用的皮肤预览", "先选择一个来源并获取成功后，再点「确定」。", 2);
+                return;
+            }
+            if (!msAccount) {
+                try {
+                    String target = pendingLocal[0] != null
+                            ? Skins.writeValidated(account.name, pendingLocal[0]) : skinRes[0];
+                    account.skin = target;
+                    Data.get().save();
+                    close();
+                    win.refreshAccountBadge();
+                    win.openPage(win.currentKey, false);
+                    win.toast("皮肤已更换", account.name, 1);
+                } catch (Exception ex) {
+                    Data.get().log("保存皮肤失败：" + Log.describe(ex));
+                    win.toast("保存失败", reasonOf(ex), 3);
+                }
+                return;
+            }
+            uploadToMojang();
+        }
+
+        void uploadToMojang() {
+            uploading = true;
+            if (cancelBtn != null) cancelBtn.setDisable(true);
+            if (slimCheck != null) slimCheck.setDisable(true);
+            for (Ui.ListItem it : items) it.setDisable(true);
+            final Label confirmLabel = confirmBtn == null ? null
+                    : (Label) confirmBtn.getChildren().get(0);
+            final String oldLabel = confirmLabel == null ? "" : confirmLabel.getText();
+            if (confirmBtn != null) confirmBtn.setDisable(true);
+            if (confirmLabel != null) confirmLabel.setText(Lang.t("上传中…"));
+            final boolean variantSlim = slim[0];
+            final byte[] localBytes = pendingLocal[0];
+            Thread worker = new Thread(() -> {
+                String result = null;
+                String error = null;
+                try {
+                    byte[] png = localBytes != null ? localBytes : readSkinBytes();
+                    Skins.validatePng(png, true);
+                    result = MsAuth.uploadSkin(account, png, variantSlim);
+                } catch (Exception ex) {
+                    error = reasonOf(ex);
+                    Data.get().log("更换正版皮肤失败：" + Log.describe(ex));
+                }
+                final String uploaded = result;
+                final String reason = error;
+                javafx.application.Platform.runLater(() -> {
+                    if (uploaded != null) {
+                        // Persist even if the dialog was replaced by another window during upload.
+                        account.skin = uploaded;
+                        Data.get().save();
+                    }
+                    if (closed) {
+                        if (uploaded != null) win.refreshAccountBadge();
+                        return;
+                    }
+                    if (uploaded != null) {
+                        closed = true;
+                        ticket[0]++;
+                        viewer.dispose();
+                        win.closeModal();
+                        win.refreshAccountBadge();
+                        win.openPage(win.currentKey, false);
+                        win.toast("正版皮肤已更换", account.name, 1);
+                    } else {
+                        uploading = false;
+                        if (cancelBtn != null) cancelBtn.setDisable(false);
+                        if (confirmBtn != null) confirmBtn.setDisable(false);
+                        if (slimCheck != null) slimCheck.setDisable(false);
+                        for (Ui.ListItem it : items) it.setDisable(false);
+                        if (confirmLabel != null) confirmLabel.setText(oldLabel);
+                        win.toast("皮肤更换失败", reason == null ? Lang.t("未知错误") : reason, 3);
+                    }
+                });
+            }, "TCL-SkinUpload");
+            worker.setDaemon(true);
+            worker.start();
+        }
+
+        void openFetchDialog(int t) {
+            VBox card = msgCard(Lang.t(TITLES[t]));
+            card.setPrefWidth(420);
+            card.setMinWidth(0);
+            Label info = Ui.label(INFOS[t], 12.5, Theme.gray2);
+            info.setWrapText(true);
+            info.setMinWidth(0);
+            info.setMaxWidth(Double.MAX_VALUE);
+            TextField nameField = Ui.field("玩家名 / 角色名");
+            nameField.setMaxWidth(Double.MAX_VALUE);
+            TextField apiField = Ui.field("皮肤站地址，例如 https://littleskin.cn/csl");
+            apiField.setMaxWidth(Double.MAX_VALUE);
+
+            final boolean[] busy = {false};
+            StackPane cancel = Ui.button("取消", Ui.BTN_NORMAL, () -> {
+                if (!busy[0]) win.closeSubModal();
+            });
+            StackPane fetch = Ui.button("获取皮肤", Ui.BTN_THEME, null);
+            Label fetchLabel = (Label) fetch.getChildren().get(0);
+            FlowPane actions = Ui.buttonRow(10);
+            actions.setAlignment(Pos.CENTER_RIGHT);
+            actions.getChildren().addAll(cancel, fetch);
+
+            VBox form = new VBox(12);
+            form.setPadding(new Insets(15, 7, 0, 7));
+            form.setMinWidth(0);
+            form.setMaxWidth(Double.MAX_VALUE);
+            form.getChildren().addAll(info, nameField);
+            if (t == 6) form.getChildren().add(apiField);
+            form.getChildren().add(actions);
+            card.getChildren().add(form);
+
+            final Runnable[] settle = new Runnable[1];
+            settle[0] = () -> {
+                busy[0] = false;
+                fetch.setDisable(false);
+                cancel.setDisable(false);
+                fetchLabel.setText(Lang.t("获取皮肤"));
+                win.setSubModalDismissable(true);
+            };
+            fetch.setOnMouseClicked(e -> {
+                if (busy[0]) return;
+                String who = nameField.getText() == null ? "" : nameField.getText().trim();
+                if (who.isEmpty()) {
+                    win.toast("缺少玩家名", "请先填写玩家名。", 2);
+                    return;
+                }
+                String api = apiField.getText() == null ? "" : apiField.getText().trim();
+                if (t == 6 && api.isEmpty()) {
+                    win.toast("缺少皮肤站地址", "填 Blessing Skin 那类站点的 CSL 地址～", 2);
+                    return;
+                }
+                busy[0] = true;
+                fetch.setDisable(true);
+                cancel.setDisable(true);
+                fetchLabel.setText(Lang.t("获取中…"));
+                win.setSubModalDismissable(false);
+                int my = ++ticket[0];
+                Thread worker = new Thread(() -> {
+                    String target;
+                    try {
+                        target = t == 3 ? fetchMojangSkin(who, account.name)
+                                : fetchCslSkin(t == 5 ? "https://littleskin.cn" : api, who, account.name);
+                    } catch (Exception e2) {
+                        Data.get().log("获取皮肤失败：" + Log.describe(e2));
+                        javafx.application.Platform.runLater(() -> {
+                            if (closed || my != ticket[0]) return;
+                            settle[0].run();
+                            win.toast("获取皮肤失败", reasonOf(e2), 3);
+                        });
+                        return;
+                    }
+                    Skins.Decoded decoded = null;
+                    String decodeErr = null;
+                    try (java.io.InputStream in = Theme.imageStream(target)) {
+                        if (in == null) throw new java.io.IOException(Lang.t("找不到皮肤文件。"));
+                        decoded = Skins.decode(Io.read(in, Skins.MAX_PNG_BYTES), false);
+                    } catch (Exception ex) {
+                        decodeErr = reasonOf(ex);
+                    }
+                    final Skins.Decoded result = decoded;
+                    final String decodeFailure = decodeErr;
+                    javafx.application.Platform.runLater(() -> {
+                        if (closed || my != ticket[0]) return;
+                        if (result == null) {
+                            settle[0].run();
+                            win.toast("获取皮肤失败", decodeFailure != null ? decodeFailure
+                                    : Lang.t("皮肤预览加载失败，未更改当前皮肤"), 3);
+                            return;
+                        }
+                        viewer.setSkin(result.image);
+                        skinRes[0] = target;
+                        pendingLocal[0] = null;
+                        type[0] = t;
+                        slim[0] = result.slim;
+                        if (slimCheck != null) slimCheck.setSelected(slim[0]);
+                        refreshSelection();
+                        settle[0].run();
+                        win.closeSubModal();
+                        win.toast("已获取皮肤", who, 1);
+                    });
+                }, "TCL-SkinFetch");
+                worker.setDaemon(true);
+                worker.start();
+            });
+            win.showSubModal(card, true);
+            Platform.runLater(nameField::requestFocus);
+        }
     }
 
     public static void platformAccounts(MainWindow win, Data.Account source) {
@@ -1273,51 +1498,6 @@ public final class Dialogs {
         if (s.startsWith("Steve")) return 1;
         if (s.startsWith("Alex")) return 2;
         return 0;
-    }
-
-    private static void selectSource(MainWindow win, int t, int[] type, Ui.ListItem[] items,
-                                     String[] srcTitle, String[] srcInfo, String[] skinRes, int[] ticket,
-                                     Skin3D viewer, Data.Account account, boolean readonly) {
-        int prev = type[0]; // Restore when the file picker is cancelled
-        type[0] = t;
-        for (int i = 0; i < items.length; i++) items[i].setSelected(i == t);
-        switch (t) {
-            case 0 -> applyBuiltin(defaultGender(account.uuid), skinRes, viewer);
-            case 1 -> applyBuiltin("Steve", skinRes, viewer);
-            case 2 -> applyBuiltin("Alex", skinRes, viewer);
-            case 4 -> {
-                if (readonly) return;
-                javafx.stage.FileChooser chooser = new javafx.stage.FileChooser();
-                chooser.setTitle(Lang.t("选择皮肤图片"));
-                chooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter(Lang.t("皮肤图片文件"), "*.png"));
-                java.io.File file = chooser.showOpenDialog(win.stage);
-                if (file == null) {
-                    type[0] = prev;
-                    for (int i = 0; i < items.length; i++) items[i].setSelected(i == type[0]);
-                    return;
-                }
-                try {
-                    String target = importLocalSkin(account.name, file.toPath());
-                    skinRes[0] = target;
-                    viewer.setSkinFile(target);
-                } catch (Exception ex) {
-                    Errors.error("导入本地皮肤失败", ex);
-                }
-            }
-            // Text-input sources use a separate dialog; the main card holds preview and source list.
-            case 3, 5, 6 -> {
-                if (readonly) return;
-                skinFetchDialog(win, t, srcTitle, srcInfo, ticket, skinRes, viewer, account);
-            }
-            default -> {
-            }
-        }
-    }
-
-    private static void applyBuiltin(String which, String[] skinRes, Skin3D viewer) {
-        String res = which + ".png";
-        skinRes[0] = res;
-        viewer.setSkinFile(res);
     }
 
     private static String fetchMojangSkin(String nameOrUuid, String accountName) throws Exception {

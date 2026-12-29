@@ -60,6 +60,7 @@ public final class SetupSearchIndex {
         {"ui", "界面细节"},
         {"ui", "窗口圆角"},
         {"ui", "动画速度"},
+        {"ui", "页面切换弹跳动画"},
         {"ui", "在标题栏显示账户头像与名字"},
         {"ui", "标题栏高度"},
         {"ui", "标题栏 Logo"},

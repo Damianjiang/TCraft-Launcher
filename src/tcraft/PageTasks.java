@@ -185,16 +185,20 @@ public class PageTasks implements Page {
     private String lastStateSig = "";
 
     private void tick() {
-        if (taskList == null || !Ui.isDisplayed(taskList)) return;
+        if (taskList == null) return;
+        // Gate DOM updates on visibility, but keep task completion tracking running every tick.
+        boolean shown = Ui.isDisplayed(taskList);
         int count = Tasks.INSTANCE.list.size();
         String sig = stateSignature();
-        if (count != lastCount || !sig.equals(lastStateSig)) {
+        if (shown && (count != lastCount || !sig.equals(lastStateSig))) {
             lastCount = count;
             lastStateSig = sig;
             rebuild();
         }
-        for (TaskCard card : cards) card.update();
-        updateStats();
+        if (shown) {
+            for (TaskCard card : cards) card.update();
+            updateStats();
+        }
 
         boolean active = Tasks.INSTANCE.hasActive();
         if (active) {

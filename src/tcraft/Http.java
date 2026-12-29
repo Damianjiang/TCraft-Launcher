@@ -199,10 +199,15 @@ public final class Http {
 
     private static void closeQuietly(HttpClient c) {
         if (c == null || Runtime.version().feature() < 21) return;
-        try {
-            HttpClient.class.getMethod("close").invoke(c);
-        } catch (Throwable ignored) {
-        }
+        // HttpClient.close() blocks until active requests finish; never call it on the FX thread.
+        Thread t = new Thread(() -> {
+            try {
+                HttpClient.class.getMethod("close").invoke(c);
+            } catch (Throwable ignored) {
+            }
+        }, "TCL-Http-Close");
+        t.setDaemon(true);
+        t.start();
     }
 
     private static HttpClient defaultClient() {
