@@ -235,9 +235,10 @@ fun FileBrowserDialog(ui: UiController, dialog: TclDialog.FileBrowser) {
             TclButton("取消", TclButtonType.Normal, Modifier.height(26.dp)) { pendingDelete = emptyList() }
         }
     }
-    if (error != null) {
+    val message = error
+    if (message != null) {
         Spacer(Modifier.height(4.dp))
-        TclText(error!!, 10f, TclColors.RedDark, maxLines = 2)
+        TclText(message, 10f, TclColors.RedDark, maxLines = 2)
     }
     Spacer(Modifier.height(6.dp))
     Column(

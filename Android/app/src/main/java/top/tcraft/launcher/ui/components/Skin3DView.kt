@@ -172,7 +172,7 @@ fun Skin3DView(
         if (value != null) return@produceState
         value = withContext(Dispatchers.IO) {
             if (local) {
-                loadLocalSkin(skinFile!!) ?: loadLocalSkin(fallbackPath)
+                loadLocalSkin(skinFile.orEmpty()) ?: loadLocalSkin(fallbackPath)
             } else {
                 loadSkin(key) ?: loadLocalSkin(fallbackPath)
             }

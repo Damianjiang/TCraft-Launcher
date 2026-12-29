@@ -67,7 +67,7 @@ object MusicPlayer {
     fun init(context: Context) {
         this.context = context.applicationContext
         available = tracks(context.applicationContext).size
-        if (LauncherPrefs.settingBool("MusicAutoPlay", false) && available > 0) {
+        if (autoPlayEnabled() && available > 0) {
             play(context.applicationContext)
         }
     }
@@ -78,11 +78,29 @@ object MusicPlayer {
         if (available == 0) stop()
     }
 
-    fun volume(): Int = LauncherPrefs.settingInt("MusicVolume", 70).coerceIn(0, 100)
+    private fun autoPlayEnabled(): Boolean =
+        LauncherPrefs.settingBool("UiMusicAuto", LauncherPrefs.settingBool("MusicAutoPlay", false))
+
+    private fun randomEnabled(): Boolean =
+        LauncherPrefs.settingBool("UiMusicRandom", LauncherPrefs.settingBool("MusicRandom", false))
+
+    private fun gameStopMode(): Boolean =
+        LauncherPrefs.settingBool("UiMusicStop", LauncherPrefs.settingBool("MusicPauseGame", true))
+
+    private fun gameStartMode(): Boolean = LauncherPrefs.settingBool("UiMusicStart", false)
+
+    fun volume(): Int {
+        val legacy = LauncherPrefs.settingInt("UiMusicVolume", -1)
+        if (legacy >= 0) return (legacy / 10).coerceIn(0, 100)
+        return LauncherPrefs.settingInt("UiVolume", LauncherPrefs.settingInt("MusicVolume", 60)).coerceIn(0, 100)
+    }
 
     fun setVolume(value: Int) {
-        LauncherPrefs.setSetting("MusicVolume", value.coerceIn(0, 100))
-        player?.setVolume(value / 100f, value / 100f)
+        val v = value.coerceIn(0, 100)
+        LauncherPrefs.setSetting("UiVolume", v)
+        LauncherPrefs.setSetting("UiMusicVolume", v * 10)
+        LauncherPrefs.setSetting("MusicVolume", v)
+        player?.setVolume(v / 100f, v / 100f)
     }
 
     fun playPause(context: Context): Boolean {
@@ -108,7 +126,7 @@ object MusicPlayer {
                 true
             }.getOrDefault(false)
         }
-        val random = LauncherPrefs.settingBool("MusicRandom", false)
+        val random = randomEnabled()
         val next = if (random) Random.nextInt(list.size) else (index + 1) % list.size
         return start(list, next)
     }
@@ -173,8 +191,12 @@ object MusicPlayer {
             stop()
             return
         }
-        val random = LauncherPrefs.settingBool("MusicRandom", false)
-        val next = if (random) playable[Random.nextInt(playable.size)] else {
+        val random = randomEnabled()
+        val next = if (random && playable.size > 1) {
+            playable[(playable.indexOf(index).let { if (it < 0) 0 else it } + 1 + Random.nextInt(playable.size - 1)) % playable.size]
+        } else if (random) {
+            playable[0]
+        } else {
             playable.firstOrNull { it > index } ?: playable.first()
         }
         if (!start(list, next)) stop()
@@ -213,16 +235,20 @@ object MusicPlayer {
     }
 
     fun onGameStarted() {
-        if (!LauncherPrefs.settingBool("MusicPauseGame", true)) return
-        if (playing) {
-            pausedForGame = true
-            pause()
-        }
+        if (gameStopMode()) pauseForGame() else if (gameStartMode()) resumeAfterGame()
     }
 
     fun onGameEnded() {
-        if (!pausedForGame) return
-        pausedForGame = false
-        if (LauncherPrefs.settingBool("MusicResumeGame", true)) resume()
+        if (gameStopMode()) resumeAfterGame() else if (gameStartMode()) pauseForGame()
+    }
+
+    private fun pauseForGame() {
+        pausedForGame = true
+        pause()
+    }
+
+    private fun resumeAfterGame() {
+        if (player == null || isPreparing) return
+        resume()
     }
 }

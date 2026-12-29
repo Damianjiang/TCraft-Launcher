@@ -30,14 +30,7 @@ object CurseForgeService {
         else -> 6
     }
 
-    private fun folder(category: String): String = when (category) {
-        "资源包" -> "resourcepacks"
-        "光影包" -> "shaderpacks"
-        "数据包" -> "datapacks"
-        "世界" -> "saves"
-        "整合包" -> "modpacks"
-        else -> "mods"
-    }
+    private fun folder(category: String): String = ResourceFileSaver.folderFor(category)
 
     suspend fun search(
         category: String,
@@ -63,6 +56,7 @@ object CurseForgeService {
             when (loader.lowercase()) {
                 "forge" -> append("&modLoaderType=1")
                 "fabric" -> append("&modLoaderType=4")
+                "liteloader" -> append("&modLoaderType=3")
                 "quilt" -> append("&modLoaderType=5")
                 "neoforge" -> append("&modLoaderType=6")
             }
@@ -154,6 +148,56 @@ object CurseForgeService {
         result.sortedByDescending { it.date }
     }
 
+    internal suspend fun projectFilesJson(modId: Long): JSONArray = withContext(Dispatchers.IO) {
+        val result = JSONArray()
+        val seen = HashSet<Long>()
+        var page = 0
+        while (page < 20) {
+            val root = JSONObject(get("${base()}/mods/$modId/files?pageSize=50&index=$page"))
+            val files = root.optJSONArray("data") ?: JSONArray()
+            var added = 0
+            for (i in 0 until files.length()) {
+                val item = files.optJSONObject(i) ?: continue
+                val id = item.optLong("id")
+                if (id <= 0 || !seen.add(id)) continue
+                result.put(item)
+                added++
+            }
+            if (files.length() < 50 || added == 0) break
+            page++
+        }
+        result
+    }
+
+    internal suspend fun projectInfoDep(id: String, fallbackType: String): DepProject? = withContext(Dispatchers.IO) {
+        val clean = id.trim()
+        if (clean.isEmpty()) return@withContext null
+        val root = runCatching { JSONObject(get("${base()}/mods/${URLEncoder.encode(clean, "UTF-8")}")) }.getOrNull()
+            ?: return@withContext null
+        val data = root.optJSONObject("data") ?: return@withContext null
+        val mid = data.optLong("id")
+        if (mid <= 0) return@withContext null
+        val logo = data.optJSONObject("logo")
+        val icon = logo?.optString("thumbnailUrl").orEmpty().ifBlank { logo?.optString("url").orEmpty() }
+        DepProject(
+            id = mid.toString(),
+            title = data.optString("name").ifBlank { mid.toString() },
+            slug = data.optString("slug"),
+            description = data.optString("summary"),
+            iconUrl = icon,
+            projectType = fallbackType
+        )
+    }
+
+    internal suspend fun downloadRaw(
+        url: String,
+        target: File,
+        onBytes: ((Long, Long) -> Unit)? = null
+    ) = withContext(Dispatchers.IO) {
+        if (url.isBlank()) throw IllegalStateException(Lang.translate("下载地址为空"))
+        download(url, target, onBytes)
+    }
+
     suspend fun detail(project: ModrinthProject): String = withContext(Dispatchers.IO) {
         val root = JSONObject(get("${base()}/mods/${project.id}"))
         root.optJSONObject("data")?.optString("description").orEmpty()
@@ -179,24 +223,24 @@ object CurseForgeService {
         zipFile: File,
         base: File,
         manifest: JSONObject,
-        onProgress: (String, Int, Int) -> Unit
+        onProgress: (String, Int, Int) -> Unit,
+        prefix: String = ""
     ) = withContext(Dispatchers.IO) {
         onProgress("释放 overrides", 0, 0)
-        java.util.zip.ZipInputStream(zipFile.inputStream().buffered()).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
+        LocalModpack.openZip(zipFile).use { zip ->
+            val overridesPrefix = prefix + "overrides/"
+            for (entry in zip.entries()) {
                 val name = entry.name.replace('\\', '/')
-                if (name.startsWith("overrides/")) {
-                    val relative = name.removePrefix("overrides/")
-                    if (relative.isNotBlank() && !relative.contains("..") && !relative.startsWith("/")) {
-                        val target = File(base, relative)
-                        if (entry.isDirectory) target.mkdirs() else {
-                            target.parentFile?.mkdirs()
-                            FileOutputStream(target).use { output -> zip.copyTo(output) }
-                        }
+                if (!name.startsWith(overridesPrefix, true)) continue
+                val relative = name.substring(overridesPrefix.length)
+                if (relative.isBlank() || relative.contains("..") || relative.startsWith("/")) continue
+                val target = File(base, relative)
+                if (entry.isDirectory) target.mkdirs() else {
+                    target.parentFile?.mkdirs()
+                    zip.getInputStream(entry).use { input ->
+                        FileOutputStream(target).use { output -> input.copyTo(output) }
                     }
                 }
-                zip.closeEntry()
             }
         }
         val manual = manifest.optJSONArray("files") ?: JSONArray()
@@ -218,7 +262,11 @@ object CurseForgeService {
                         onProgress("下载整合包文件 ${index + 1}/$total", index, total)
                         val detail = runCatching {
                             JSONObject(get("${base()}/mods/$projectId/files/$itemFileId")).optJSONObject("data")
-                        }.getOrNull() ?: return@withPermit
+                        }.getOrNull()
+                        if (detail == null) {
+                            AppLog.log("Modpack", "skip metadata $projectId/$itemFileId")
+                            return@withPermit
+                        }
                         val name = detail.optString("fileName")
                         if (name.isBlank()) return@withPermit
                         val itemUrl = detail.optString("downloadUrl").ifBlank {
@@ -292,7 +340,7 @@ object CurseForgeService {
         }
         val originalName = file.optString("fileName")
         val fileName = DownloadNaming.preferred(
-            project.title,
+            (chosen?.name ?: "").ifBlank { project.title },
             if (chosen != null) chosen.versionNumber else file.optString("displayName"),
             originalName
         )

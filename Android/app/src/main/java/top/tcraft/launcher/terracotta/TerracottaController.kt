@@ -17,6 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.LinkStore
@@ -72,6 +73,12 @@ object TerracottaController {
 
     fun reportError(message: String) {
         lastError = message
+        LinkStore.setError(message)
+    }
+
+    private fun setError(message: String?) {
+        if (lastError != message) lastError = message
+        LinkStore.setError(message)
     }
     var metadata by mutableStateOf("")
         private set
@@ -82,7 +89,7 @@ object TerracottaController {
     private var pollJob: Job? = null
     private var nodesJob: Job? = null
     @Volatile
-    private var publicNodes: List<String> = emptyList()
+    private var publicNodes: List<NodeEntry> = emptyList()
     private val defaultPeers = listOf(
         "https://etnode.zkitefly.eu.org/node1",
         "tcp://225284.xyz:11010",
@@ -99,38 +106,44 @@ object TerracottaController {
             if (initialized) return
             val app = context.applicationContext
             appContext = app
+            // The core lives in :game; initialize the disk-backed UI mirror in
+            // that same process so state changes reach the launcher process.
+            LinkStore.init(app)
             runCatching {
                 val info = TerracottaAndroidAPI.initialize(app) { onNativeVpnRequest() }
                 metadata = "Terracotta ${info.terracottaVersion} · EasyTier ${info.easyTierVersion}"
                 initialized = true
-                lastError = null
+                setError(null)
                 startPolling()
                 nodesJob = scope.launch { publicNodes = fetchPublicNodes() }
             }.onFailure {
-                lastError = it.message ?: "Terracotta 初始化失败"
+                setError(it.message ?: "Terracotta 初始化失败")
                 initialized = false
             }
         }
     }
 
-    fun beginHost(activity: Activity, player: String) {
+    fun beginHost(activity: Activity, player: String): Boolean {
         ensure(activity)
-        if (!initialized) return
-        lastError = null
+        if (!initialized) return false
+        setError(null)
+        startPolling(true)
         LinkStore.prepare(true)
         requestOrRun(activity) {
             scope.launch {
                 runCatching {
+                    awaitNodes()
                     TerracottaAndroidAPI.setWaiting()
                     TerracottaAndroidAPI.setScanning(null, player, extraNodes())
                 }.onFailure {
                     mainHandler.post {
-                        lastError = it.message ?: "创建房间失败"
+                        setError(it.message ?: "创建房间失败")
                         LinkStore.leave()
                     }
                 }
             }
         }
+        return true
     }
 
     fun beginGuest(activity: Activity, code: String, player: String): Boolean {
@@ -139,43 +152,82 @@ object TerracottaController {
         val clean = code.trim().uppercase()
         val valid = runCatching { TerracottaAndroidAPI.parseRoomCode(clean) != null }.getOrDefault(false)
         if (!valid) {
-            lastError = "联机码无效或格式不受支持"
+            setError("联机码无效或格式不受支持")
             return false
         }
         guestCode = clean
-        lastError = null
+        setError(null)
+        startPolling(true)
         LinkStore.prepare(false)
         requestOrRun(activity) {
             scope.launch {
                 runCatching {
+                    awaitNodes()
                     TerracottaAndroidAPI.setWaiting()
                     val accepted = TerracottaAndroidAPI.setGuesting(clean, player, extraNodes())
                     if (!accepted) {
                         mainHandler.post {
-                            lastError = "联机码校验失败"
+                            setError("联机码校验失败")
                             LinkStore.leave()
                         }
                     }
                 }.onFailure {
-                    mainHandler.post { lastError = it.message ?: "加入房间失败" }
+                    mainHandler.post { setError(it.message ?: "加入房间失败") }
                 }
             }
         }
         return true
     }
 
+    private data class NodeEntry(val address: String, val allowRelay: Boolean, val load: Double)
+
+    // Desktop PageLink.resolvePeers(): custom override, fixed peer followed by
+    // the other built-in fallbacks, discovered non-relay nodes plus a capped
+    // number of relay nodes, and finally the built-in peers as fallback.
     private fun extraNodes(): List<String> {
-        return when (LauncherPrefs.settingInt("LinkPeer", 0)) {
-            in 1..3 -> listOf(defaultPeers[LauncherPrefs.settingInt("LinkPeer", 0) - 1])
-            4 -> LauncherPrefs.settingString("LinkCustomPeer")
-                .split(',', '，')
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-            else -> publicNodes.ifEmpty { defaultPeers }
+        val peer = LauncherPrefs.settingInt("LinkPeer", 0).coerceIn(0, 4)
+        val custom = LauncherPrefs.settingString("LinkCustomPeer").ifBlank {
+            LauncherPrefs.settingString("LinkRelay")
         }
+        fun splitCustom(): List<String> = custom
+            .split(Regex("[,;\\s]+"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (peer == 4 && custom.isNotBlank()) return splitCustom()
+        if (peer in 1..3) {
+            val chosen = defaultPeers[peer - 1]
+            val out = mutableListOf(chosen)
+            for (fallback in defaultPeers) {
+                if (fallback != chosen && !out.contains(fallback)) out.add(fallback)
+            }
+            return out
+        }
+        if (custom.isNotBlank()) return splitCustom()
+        val nodes = publicNodes
+        if (nodes.isNotEmpty()) {
+            val out = mutableListOf<String>()
+            for (n in nodes) if (!n.allowRelay && !out.contains(n.address)) out.add(n.address)
+            var relays = LauncherPrefs.settingInt("LinkRelayCount", 2).coerceIn(0, 5)
+            for (n in nodes) {
+                if (relays <= 0) break
+                if (n.allowRelay && !out.contains(n.address)) {
+                    out.add(n.address)
+                    relays--
+                }
+            }
+            if (out.isNotEmpty()) return out
+        }
+        return defaultPeers
     }
 
-    private fun fetchPublicNodes(): List<String> {
+    // Node discovery runs once at init; host/guest must not start with an
+    // empty candidate list just because the HTTP request is still in flight.
+    private suspend fun awaitNodes() {
+        val job = nodesJob ?: return
+        withTimeoutOrNull(6000L) { job.join() }
+    }
+
+    private fun fetchPublicNodes(): List<NodeEntry> {
         return runCatching {
             val connection = (java.net.URL("https://uptime.easytier.cn/api/nodes?page=1&per_page=1000").openConnection()
                     as java.net.HttpURLConnection).apply {
@@ -190,7 +242,7 @@ object TerracottaController {
                 val items = JSONObject(text).optJSONObject("data")?.optJSONArray("items")
                     ?: return@runCatching emptyList()
                 val random = java.util.concurrent.ThreadLocalRandom.current()
-                val found = mutableListOf<Triple<String, Boolean, Double>>() // address, allowRelay, load
+                val found = mutableListOf<NodeEntry>()
                 for (i in 0 until items.length()) {
                     val m = items.optJSONObject(i) ?: continue
                     if (!m.optBoolean("is_active", false) || !m.optBoolean("is_approved", false)) continue
@@ -209,12 +261,11 @@ object TerracottaController {
                     } else ""
                     if (!tagText.contains("国内") || !tagText.contains("MC中继")) continue
                     val load = usage * (110.0 - m.optDouble("health_percentage_24h", 0.0))
-                    found.add(Triple(address, m.optBoolean("allow_relay", false), load))
+                    found.add(NodeEntry(address, m.optBoolean("allow_relay", false), load))
                 }
-                found.sortBy { it.third }
-                val out = mutableListOf<String>()
-                for (c in found) if (!c.second && c.first !in out) out.add(c.first)
-                for (c in found) if (c.second && c.first !in out) out.add(c.first)
+                found.sortBy { it.load }
+                val out = mutableListOf<NodeEntry>()
+                for (c in found) if (c !in out) out.add(c)
                 out
             } finally {
                 connection.disconnect()
@@ -223,6 +274,23 @@ object TerracottaController {
     }
 
     fun stop(context: Context) {
+        // The core lives in :game, but LinkPage can request a stop from the
+        // main process. Route the command through the VPN service, which runs
+        // in :game and can call the native setWaiting()/reject() there.
+        val stop = Intent(context, TerracottaVpnService::class.java)
+            .setAction(TerracottaVpnService.ACTION_STOP)
+        runCatching { ContextCompat.startForegroundService(context, stop) }
+        if (!initialized) {
+            mainHandler.post {
+                LinkStore.leave()
+                snapshot = TerracottaSnapshot()
+                setError(null)
+            }
+        }
+    }
+
+    // Called by TerracottaVpnService in the :game process only.
+    fun onServiceStop() {
         session++
         pendingAction = null
         vpnPending = false
@@ -232,15 +300,15 @@ object TerracottaController {
             rejectPendingRequest()
             runCatching { TerracottaAndroidAPI.setWaiting() }
         }
-        val stop = Intent(context, TerracottaVpnService::class.java).setAction(TerracottaVpnService.ACTION_STOP)
-        runCatching { ContextCompat.startForegroundService(context, stop) }
         mainHandler.post {
             guestCode = ""
             LinkStore.leave()
             snapshot = TerracottaSnapshot()
-            lastError = null
+            setError(null)
         }
-        startPolling()
+        // Only keep polling when this process actually owns a native core;
+        // a service-only :game process must not stay alive for an idle loop.
+        if (initialized) startPolling()
     }
 
     fun onVpnResult(granted: Boolean) {
@@ -252,19 +320,16 @@ object TerracottaController {
                 rejectPendingRequest()
                 runCatching { TerracottaAndroidAPI.setWaiting() }
             }
-            val stop = Intent(appContext, TerracottaVpnService::class.java)
-                .setAction(TerracottaVpnService.ACTION_STOP)
-            runCatching { appContext?.let { ContextCompat.startForegroundService(it, stop) } }
             mainHandler.post {
-                lastError = "未授予 VPN 权限，无法建立联机隧道"
                 LinkStore.leave()
                 snapshot = TerracottaSnapshot()
+                setError("未授予 VPN 权限，无法建立联机隧道")
             }
             return
         }
         mainHandler.post {
             runCatching { action?.invoke() }.onFailure {
-                lastError = it.message ?: "联机启动失败"
+                setError(it.message ?: "联机启动失败")
             }
         }
     }
@@ -281,7 +346,7 @@ object TerracottaController {
             guestCode = ""
             LinkStore.leave()
             snapshot = TerracottaSnapshot()
-            lastError = "系统已断开 VPN 连接"
+            setError("系统已断开 VPN 连接")
         }
     }
 
@@ -303,11 +368,18 @@ object TerracottaController {
     }
 
     private fun onNativeVpnRequest() {
-        vpnPending = true
         val context = appContext ?: return
         if (VpnService.prepare(context) == null) {
+            vpnPending = true
             startVpnService(context)
+            return
         }
+        // This callback runs on a native thread with no Activity to show the
+        // consent dialog. Reject instead of leaving native blocked for 30s;
+        // the normal entry (requestOrRun) asks for consent before starting.
+        rejectPendingRequest()
+        vpnPending = false
+        mainHandler.post { setError("当前环境无法申请 VPN 权限") }
     }
 
     private fun startVpnService(context: Context) {
@@ -323,10 +395,11 @@ object TerracottaController {
         }
     }
 
-    private fun startPolling() {
+    private fun startPolling(fast: Boolean = false) {
         pollJob?.cancel()
         val currentSession = session
         pollJob = scope.launch {
+            var idle = !fast
             while (isActive) {
                 if (!initialized) {
                     delay(500)
@@ -336,14 +409,19 @@ object TerracottaController {
                     .onSuccess { raw ->
                         if (session != currentSession) return@launch
                         val parsed = parse(raw)
+                        idle = parsed.state == "waiting"
                         if (parsed.index > snapshot.index) {
                             mainHandler.post {
                                 if (session == currentSession) apply(parsed)
                             }
                         }
                     }
-                    .onFailure { mainHandler.post { lastError = it.message ?: "读取联机状态失败" } }
-                delay(500)
+                    .onFailure {
+                        val message = it.message ?: "读取联机状态失败"
+                        mainHandler.post { setError(message) }
+                    }
+                // Idle sessions poll once a second; active rooms stay at 500ms.
+                delay(if (idle) 1000L else 500L)
             }
         }
     }
@@ -363,17 +441,17 @@ object TerracottaController {
     private fun apply(next: TerracottaSnapshot) {
         snapshot = next
         if (next.isError) {
-            lastError = next.errorLabel(next.errorType)
+            setError(next.errorLabel(next.errorType))
             LinkStore.leave()
         }
         when {
             next.isHostReady -> {
                 LinkStore.updateRoom(next.room, true, next.profiles.coerceAtLeast(1))
-                lastError = null
+                setError(null)
             }
             next.isGuestReady -> {
                 LinkStore.updateRoom(guestCode, false, next.profiles.coerceAtLeast(1))
-                lastError = null
+                setError(null)
             }
             next.state == "host-scanning" || next.state == "host-starting" ||
                 next.state == "guest-connecting" || next.state == "guest-starting" -> {
@@ -383,6 +461,9 @@ object TerracottaController {
                 LinkStore.updateStatus("等待连接")
             }
         }
+        // Mirror the native snapshot for the launcher process; the core and
+        // this controller live in :game while LinkPage lives in the main one.
+        LinkStore.publishSnapshot(url = next.url, profiles = next.profiles, label = next.label)
         if (TerracottaVpnService.running) {
             val service = Intent(appContext, TerracottaVpnService::class.java)
                 .setAction(TerracottaVpnService.ACTION_UPDATE)

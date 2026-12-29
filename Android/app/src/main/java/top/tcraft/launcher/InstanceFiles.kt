@@ -35,11 +35,11 @@ object InstanceFiles {
     }
 
     fun applyPreferredLanguage(instance: top.tcraft.launcher.model.Instance) {
-        if (!LauncherPrefs.settingBool("ToolHelpChinese", true)) return
-        val language = readOption(instance, "lang")
-        if (language.startsWith("en_", true)) {
-            writeOption(instance, "lang", "zh_cn")
-        }
+        GameLanguage.applyOnFirstLaunch(
+            InstancePaths.dataDir(instance),
+            instance,
+            instance.version
+        )
     }
 
     fun share(context: Context, file: File, mime: String = "application/octet-stream"): Boolean {

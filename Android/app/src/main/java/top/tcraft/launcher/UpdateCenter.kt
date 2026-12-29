@@ -49,7 +49,7 @@ object UpdateCenter {
     fun startup(context: Context) {
         if (startupChecked) return
         startupChecked = true
-        if (!LauncherPrefs.settingBool("CheckUpdateOnStartup", false)) return
+        if (!LauncherPrefs.settingBool("CheckUpdateOnStartup", true)) return
         if (GameRunState.marked(context)) return
         check(context, manual = false)
     }

@@ -4,10 +4,10 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,6 +40,10 @@ object InstallManager {
         val resourceVersion: ResourceFileVersion? = null,
         val resourceCategory: String = "",
         val resourceTarget: String = "",
+        val resourceInstanceName: String = "",
+        val resourceTargetDir: String = "",
+        val resourceDeps: List<Pair<String, String>> = emptyList(),
+        val combo: LoaderSelection? = null,
         val state: String = STATE_QUEUED,
         val progress: Float = 0f,
         val status: String = "等待开始",
@@ -83,6 +87,7 @@ object InstallManager {
     private var job: Job? = null
     private var nextId = 1L
     private var activeId = 0L
+    private val extraWarningsByTask = HashMap<Long, List<String>>()
 
     @Volatile
     var cancelRequested: Boolean = false
@@ -121,7 +126,10 @@ object InstallManager {
         project: ModrinthProject,
         version: ResourceFileVersion,
         category: String,
-        target: String = ""
+        target: String = "",
+        instanceName: String = "",
+        resourceTargetDir: String = "",
+        resourceDeps: List<Pair<String, String>> = emptyList()
     ): Boolean {
         val duplicate = tasks.any {
             !it.finished && it.resourceProject?.id == project.id &&
@@ -139,7 +147,10 @@ object InstallManager {
             resourceProject = project,
             resourceVersion = version,
             resourceCategory = category,
-            resourceTarget = target
+            resourceTarget = target.ifBlank { if (resourceTargetDir.isNotBlank()) java.io.File(resourceTargetDir).name else "" },
+            resourceInstanceName = instanceName,
+            resourceTargetDir = resourceTargetDir,
+            resourceDeps = resourceDeps
         )
         tasks = tasks + task
         lastResult = null
@@ -232,6 +243,36 @@ object InstallManager {
         return true
     }
 
+    fun startCombo(
+        context: Context,
+        version: RemoteVersion,
+        sel: LoaderSelection
+    ): Boolean {
+        val safeName = sel.instanceName.trim()
+        val duplicate = tasks.any {
+            !it.finished && it.combo != null && it.instanceName == safeName &&
+                it.version.id == version.id && it.combo == sel
+        }
+        if (duplicate) return false
+        val app = context.applicationContext
+        val task = Task(
+            id = nextId++,
+            version = version,
+            type = sel.primaryLoader(),
+            loaderVersion = sel.fabric.ifBlank { sel.forge.ifBlank { sel.neoforge.ifBlank { sel.legacyFabric } } },
+            instanceName = safeName,
+            createdAt = System.currentTimeMillis(),
+            combo = sel.copy(instanceName = safeName)
+        )
+        tasks = tasks + task
+        lastResult = null
+        if (job?.isActive != true) {
+            running = true
+            job = scope.launch { worker(app) }
+        }
+        return true
+    }
+
     private suspend fun worker(context: Context) {
         TaskNotification.start(context)
         while (true) {
@@ -274,6 +315,15 @@ object InstallManager {
                     JreManager.javaPath(context, next.javaMajor).absolutePath
                 } else if (next.resourceVersion != null) {
                     installResource(context, next)
+                } else if (next.combo != null) {
+                    val warnings = ArrayList<String>()
+                    val vid = LoaderInstallService.install(
+                        context, next.version, next.combo,
+                        onProgress = { p, s -> report(next.id, p, s) },
+                        onExtraWarning = { msg -> warnings.add(msg) }
+                    )
+                    if (warnings.isNotEmpty()) extraWarningsByTask[next.id] = warnings
+                    vid
                 } else when (next.type) {
                     "原版" -> VersionRepository.install(context, next.version, next.instanceName) { p, s ->
                         report(next.id, p, s)
@@ -285,13 +335,14 @@ object InstallManager {
                         next.loaderVersion,
                         next.instanceName
                     ) { p, s -> report(next.id, p, s) }
-                    else -> VersionRepository.installLoader(
+                    "Fabric", "LegacyFabric", "Quilt" -> VersionRepository.installLoader(
                         context,
                         next.version,
                         next.type,
                         next.loaderVersion,
                         next.instanceName
                     ) { p, s -> report(next.id, p, s) }
+                    else -> throw IllegalStateException(Lang.translate("不支持的加载器：") + " " + next.type)
                 }
             }
             if (result.isSuccess) {
@@ -322,11 +373,17 @@ object InstallManager {
                     else -> "安装完成"
                 }
                 val outcome = result.getOrNull() as? String
-                val doneMessage = when {
+                val baseDoneMessage = when {
                     isJava -> "需要 Java ${next.javaMajor} 的版本现在可以启动了"
                     isResource && next.resourceCategory == "整合包" -> outcome ?: "已创建实例"
                     isResource -> "${outcome ?: next.resourceVersion?.fileName} · ${next.resourceTarget}"
                     else -> "${next.version.id} · ${next.type}"
+                }
+                val warnings = extraWarningsByTask.remove(next.id).orEmpty()
+                val doneMessage = if (warnings.isEmpty()) {
+                    baseDoneMessage
+                } else {
+                    baseDoneMessage + "\n" + warnings.joinToString("\n")
                 }
                 if (cancelRequested) {
                     updateTask(next.id) {
@@ -432,7 +489,8 @@ object InstallManager {
                         )
                     }
                     onStatus(Lang.translate("安装整合包内容"))
-                    val name = project.title.ifBlank { project.slug }.trim()
+                    val name = task.resourceInstanceName.trim()
+                        .ifBlank { project.title.ifBlank { project.slug }.trim() }
                     val result = LocalModpack.installFile(context, temp, info, name) { status, done, total ->
                         if (total > 0) push(0.55f + 0.4f * done / total, status)
                         else onStatus(status)
@@ -442,6 +500,48 @@ object InstallManager {
                 } finally {
                     temp.delete()
                 }
+            } else if (task.resourceTargetDir.isNotBlank()) {
+                val targetDir = File(task.resourceTargetDir).apply { mkdirs() }
+                val baseCanon = targetDir.canonicalFile
+                val rawName = if (task.resourceCategory == "Mod") version.fileName.replace("~", "-") else version.fileName
+                val targetFile = DownloadNaming.preferred(version.name.ifBlank { project.title }, version.versionNumber, rawName)
+                    .let { ResourceFileSaver.safeFileName(it) }
+                val dest = File(targetDir, targetFile)
+                onStatus(Lang.translate("下载") + " $targetFile")
+                if (project.source == "curseforge") {
+                    CurseForgeService.downloadRaw(version.downloadUrl, dest, onBytes)
+                } else {
+                    ModrinthService.downloadRaw(version.downloadUrl, dest, onBytes)
+                }
+                var installedName = targetFile
+                if (task.resourceCategory == "世界" && dest.isFile && dest.name.endsWith(".zip", true)) {
+                    onStatus(Lang.translate("安装世界存档"))
+                    val world = InstanceTools.installWorldArchive(dest, targetDir, project.title)
+                    dest.delete()
+                    installedName = world.name
+                }
+                if (task.resourceDeps.isNotEmpty()) {
+                    val totalDeps = task.resourceDeps.size
+                    for ((index, pair) in task.resourceDeps.withIndex()) {
+                        val (depUrl, depRawName) = pair
+                        val depName = ResourceFileSaver.safeFileName(depRawName.replace("~", "-"))
+                        val depTarget = File(targetDir, depName)
+                        if (depTarget.canonicalFile.parentFile != baseCanon) continue
+                        if (depTarget.isFile && depTarget.length() > 0L) {
+                            push(0.55f + 0.42f * (index + 1) / totalDeps, Lang.translate("前置已存在") + " " + depName)
+                            continue
+                        }
+                        onStatus(Lang.translate("下载前置") + " $depName")
+                        if (project.source == "curseforge") {
+                            CurseForgeService.downloadRaw(depUrl, depTarget, null)
+                        } else {
+                            ModrinthService.downloadRaw(depUrl, depTarget, null)
+                        }
+                        push(0.55f + 0.42f * (index + 1) / totalDeps, Lang.translate("下载前置") + " $depName")
+                    }
+                }
+                push(0.99f, Lang.translate("写入") + " $installedName")
+                installedName
             } else {
                 val target = InstanceStore.instances.firstOrNull { it.name == task.resourceTarget }
                     ?: throw IllegalStateException("实例 ${task.resourceTarget} 不存在")

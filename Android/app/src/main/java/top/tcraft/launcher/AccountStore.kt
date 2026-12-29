@@ -67,6 +67,20 @@ object AccountStore {
         persist()
     }
 
+    private fun putAccount(account: AccountItem, existing: Int) {
+        if (existing >= 0) {
+            val next = accounts.toMutableList()
+            next[existing] = account
+            accounts = next
+            selected = existing
+        } else {
+            accounts = accounts + account
+            selected = accounts.lastIndex
+        }
+        Skins.clear()
+        persist()
+    }
+
     fun addYggdrasil(
         name: String,
         server: String,
@@ -94,17 +108,7 @@ object AccountStore {
             clientToken = clientToken,
             skin = skin.ifBlank { Skins.defaultGender(id) }
         )
-        if (existing >= 0) {
-            val next = accounts.toMutableList()
-            next[existing] = account
-            accounts = next
-            selected = existing
-        } else {
-            accounts = accounts + account
-            selected = accounts.lastIndex
-        }
-        Skins.clear()
-        persist()
+        putAccount(account, existing)
     }
 
     fun addNide(
@@ -134,17 +138,7 @@ object AccountStore {
             clientToken = clientToken,
             skin = skin.ifBlank { Skins.defaultGender(id) }
         )
-        if (existing >= 0) {
-            val next = accounts.toMutableList()
-            next[existing] = account
-            accounts = next
-            selected = existing
-        } else {
-            accounts = accounts + account
-            selected = accounts.lastIndex
-        }
-        Skins.clear()
-        persist()
+        putAccount(account, existing)
     }
 
     fun replace(index: Int, account: AccountItem) {

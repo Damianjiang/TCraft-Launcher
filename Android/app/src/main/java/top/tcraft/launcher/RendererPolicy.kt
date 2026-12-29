@@ -130,6 +130,56 @@ object RendererPolicy {
         )
     }
 
+    // ZL2 RendererInterface-style version bounds and summaries.
+    fun minMcVersion(renderer: Int): String? = when (renderer) {
+        MOBILE_GLUES -> "1.${mobileGluesMinMinor()}"
+        else -> null
+    }
+
+    fun maxMcVersion(renderer: Int): String? = when (renderer) {
+        GL4ES -> "1.21.$GL4ES_MAX_MINOR"
+        VGPU -> "1.$VGPU_MAX_MINOR"
+        else -> null
+    }
+
+    fun summary(renderer: Int): String = when (renderer) {
+        MOBILE_GLUES -> "OpenGL 4.0"
+        GL4ES -> "OpenGL ES"
+        VGPU -> "OpenGL ES 2"
+        else -> ""
+    }
+
+    fun description(renderer: Int): String = when (renderer) {
+        MOBILE_GLUES -> "借 OpenGL 4.0 兼容层运行，推荐高版本 MC。"
+        GL4ES -> "OpenGL ES 兼容层，兼容性最好，支持 1.21.4 及以下版本。"
+        VGPU -> "虚拟 GPU 渲染，仅支持 1.16 及以下版本。"
+        AUTO -> "按游戏版本自动选择最合适的渲染器。"
+        else -> "跟随全局渲染器设置。"
+    }
+
+    fun effectiveLabel(global: Int, followGlobal: Boolean, instance: Int, version: String): String =
+        Lang.translate("当前实例生效：%s")
+            .replace("%s", Lang.translate(label(resolve(global, followGlobal, instance, version))))
+
+    fun instanceItems(global: Int): List<String> = buildList {
+        val pattern = Lang.translate("跟随全局渲染器（%s）")
+        add(pattern.replace("%s", Lang.translate(globalLabel(global))))
+        GLOBAL_OPTIONS.forEach { add(Lang.translate(globalLabel(it))) }
+    }
+
+    fun instanceValue(index: Int): Int =
+        if (index <= 0) FOLLOW_GLOBAL else GLOBAL_OPTIONS.getOrElse(index - 1) { AUTO }
+
+    fun instanceIndex(followGlobal: Boolean, instance: Int): Int =
+        if (followGlobal || instance == FOLLOW_GLOBAL) 0
+        else GLOBAL_OPTIONS.indexOf(instance).let { if (it < 0) 0 else it + 1 }
+
+    fun componentStatus(context: Context, renderer: Int): String = when {
+        renderer == AUTO || renderer == FOLLOW_GLOBAL -> "切换渲染器后，仅启动游戏时生效。"
+        isBuiltInAvailable(context, renderer) -> "渲染器组件已就绪"
+        else -> "渲染器组件缺失，请重新安装启动器"
+    }
+
     fun label(renderer: Int): String = when (renderer) {
         GL4ES -> "GL4ES（内置）"
         VGPU -> "VGPU（内置）"

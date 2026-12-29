@@ -20,6 +20,8 @@ class MainActivity : ComponentActivity() {
         Lang.reloadFromPrefs()
         handleInstanceShortcut(intent)
         WindowMode.apply(this)
+        LauncherPerformance.applyMaxFps(this)
+        LauncherPerformance.installJankGuard(this)
         setContent {
             LauncherRoot(this@MainActivity)
         }
@@ -60,6 +62,13 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         LauncherPrefs.syncFromDisk()
+        if (LauncherPrefs.isReady()) {
+            TclFonts.reloadFontScale()
+            LauncherPerformance.applyMaxFps(this)
+        }
+        // The multiplayer room is driven by :game; refresh the UI mirror when
+        // the user returns to the launcher (also covers the compliance gate).
+        LinkStore.syncFromDisk(applicationContext)
         GameLauncher.refreshRunning(applicationContext)
         if (LauncherPrefs.isReady()) WindowMode.apply(this)
         CrashReporter.checkPending(applicationContext)

@@ -332,7 +332,7 @@ class GameControlView(context: Context) : View(context) {
     private fun nonEmptyLayout(items: List<GameControlItem>): MutableList<GameControlItem> {
         if (items.isEmpty()) return ControlLayoutStore.defaults()
         val out = items.toMutableList()
-        // 防止旧布局里所有控件都被标记隐藏后画面完全空白。
+        // Keep the screen from going blank when a legacy layout hides every control.
         if (out.none { it.visible }) out.forEach { it.visible = true }
         return out
     }
@@ -695,7 +695,7 @@ class GameControlView(context: Context) : View(context) {
                         clickStartY = y
                         pointerMoved = false
                         if (!gestureGrabbing) {
-                            // 指针模式：触摸只作为相对滑动输入，不把光标瞬移到手指下方。
+                            // In pointer mode touch gives relative motion instead of teleporting the cursor.
                             listener?.onLook(0f, 0f)
                             if (mouseMoveMode == GameMenuOptions.MODE_SLIDE) listener?.onMouse(0, true)
                         }
@@ -816,7 +816,7 @@ class GameControlView(context: Context) : View(context) {
                             listener?.onMouse(0, true)
                             listener?.onMouse(0, false)
                         }
-                        // 点击后游戏可能马上切换抓取状态，稍后重绘一次以隐藏/显示指针。
+                        // Redraw once after a click since grab state may change immediately.
                         postDelayed({ invalidate() }, 160)
                     }
                     lookPointer = -1
@@ -903,7 +903,7 @@ class GameControlView(context: Context) : View(context) {
         }
         if (down) {
             if (pressedIds.add(item.id)) {
-                // 鼠标键保持按下直到松手，Minecraft 才能连续挖掘/蓄力；只有键盘类按键使用连点。
+                // Hold mouse buttons until release for mining or charging; keyboard keys use repeat clicks.
                 if (!item.isMouse) startRepeat(item)
                 sendItem(item, true)
             }

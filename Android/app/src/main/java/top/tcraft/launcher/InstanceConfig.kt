@@ -7,9 +7,13 @@ import org.json.JSONObject
 object InstanceConfig {
     private lateinit var sp: SharedPreferences
 
+    // The launcher writes instance settings in the main process, while
+    // GameActivity reads them in :game. MODE_MULTI_PROCESS makes the cached
+    // instance reload from disk when the other process committed a change.
+    @Suppress("DEPRECATION")
     fun init(context: Context) {
-        if (::sp.isInitialized) return
-        sp = context.getSharedPreferences("tcl_instance_config", Context.MODE_PRIVATE)
+        sp = context.applicationContext
+            .getSharedPreferences("tcl_instance_config", Context.MODE_MULTI_PROCESS)
     }
 
     private fun read(name: String): JSONObject {
@@ -20,7 +24,8 @@ object InstanceConfig {
     }
 
     private fun write(name: String, json: JSONObject) {
-        if (::sp.isInitialized) sp.edit().putString(name, json.toString()).apply()
+        // commit(): GameActivity may start right after a setting is changed.
+        if (::sp.isInitialized) sp.edit().putString(name, json.toString()).commit()
     }
 
     // 256MB floor; the device-aware ceiling is applied at launch by
@@ -55,6 +60,18 @@ object InstanceConfig {
 
     fun setJvmArgs(name: String, value: String) {
         write(name, read(name).put("jvmArgs", value.trim()))
+    }
+
+    fun gameLanguage(name: String): String = read(name).optString("gameLanguage", GameLanguage.FOLLOW)
+
+    fun setGameLanguage(name: String, value: String) {
+        write(name, read(name).put("gameLanguage", value))
+    }
+
+    fun disableModUpdate(name: String): Boolean = read(name).optBoolean("disableModUpdate", false)
+
+    fun setDisableModUpdate(name: String, value: Boolean) {
+        write(name, read(name).put("disableModUpdate", value))
     }
 
     fun gameArgs(name: String): String = read(name).optString("gameArgs", "")
@@ -180,11 +197,11 @@ object InstanceConfig {
     fun rename(oldName: String, newName: String) {
         if (oldName == newName) return
         write(newName, JSONObject(read(oldName).toString()))
-        if (::sp.isInitialized) sp.edit().remove(oldName).apply()
+        if (::sp.isInitialized) sp.edit().remove(oldName).commit()
     }
 
     fun remove(name: String) {
-        if (::sp.isInitialized) sp.edit().remove(name).apply()
+        if (::sp.isInitialized) sp.edit().remove(name).commit()
     }
 
     // Instances with an explicit ram/minRam override ignore the global memory setting.
@@ -210,7 +227,7 @@ object InstanceConfig {
                 cleared++
             }
         }
-        editor.apply()
+        editor.commit()
         return cleared
     }
 }

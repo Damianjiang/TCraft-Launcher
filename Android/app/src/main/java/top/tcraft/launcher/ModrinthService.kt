@@ -32,6 +32,16 @@ data class InstalledResource(
     val fileName: String
 )
 
+// A dependency project resolved from the official "Get multiple projects" API.
+data class DepProject(
+    val id: String,
+    val title: String,
+    val slug: String,
+    val description: String,
+    val iconUrl: String,
+    val projectType: String
+)
+
 data class ResourceFileVersion(
     val id: String,
     val name: String,
@@ -42,7 +52,8 @@ data class ResourceFileVersion(
     val downloadUrl: String,
     val downloads: Long,
     val date: String,
-    val requiredDependencies: List<String> = emptyList()
+    val requiredDependencies: List<String> = emptyList(),
+    val optionalDependencies: List<String> = emptyList()
 )
 
 data class ModUpdate(
@@ -156,13 +167,8 @@ object ModrinthService {
                     downloadUrl = url,
                     downloads = version.optLong("downloads"),
                     date = version.optString("date_published"),
-                    requiredDependencies = version.optJSONArray("dependencies")?.let { deps ->
-                        (0 until deps.length()).mapNotNull { index ->
-                            val dep = deps.optJSONObject(index) ?: return@mapNotNull null
-                            if (dep.optString("dependency_type", "required") != "required") null
-                            else dep.optString("project_id").takeIf { it.isNotBlank() }
-                        }
-                    }.orEmpty()
+                    requiredDependencies = version.dependencyIds("required"),
+                    optionalDependencies = version.dependencyIds("optional")
                 )
             )
         }
@@ -173,6 +179,90 @@ object ModrinthService {
         val root = JSONObject(get("$API/project/${project.id}"))
         root.optString("body")
     }
+
+    private fun JSONObject.dependencyIds(kind: String): List<String> {
+        val deps = optJSONArray("dependencies") ?: return emptyList()
+        val out = ArrayList<String>()
+        for (i in 0 until deps.length()) {
+            val dep = deps.optJSONObject(i) ?: continue
+            if (dep.optString("dependency_type", "required") != kind) continue
+            val id = dep.optString("project_id")
+            if (id.isNotBlank() && !out.contains(id)) out.add(id)
+        }
+        return out
+    }
+
+    // The official "Get multiple projects" response uses id, not project_id.
+    suspend fun projectsInfo(ids: List<String>): JSONArray = withContext(Dispatchers.IO) {
+        val body = JSONArray().apply { ids.forEach { put(it.replace("\"", "")) } }
+        JSONArray(get("$API/projects?ids=${URLEncoder.encode(body.toString(), "UTF-8")}"))
+    }
+
+    suspend fun projectInfo(id: String): JSONObject = withContext(Dispatchers.IO) {
+        JSONObject(get("$API/project/${URLEncoder.encode(id.trim(), "UTF-8")}"))
+    }
+
+    fun parseDepProject(m: JSONObject, fallbackType: String): DepProject? {
+        val id = m.optString("id").ifBlank { m.optString("project_id") }
+        if (id.isBlank()) return null
+        var icon = ""
+        for (key in arrayOf("icon_url", "iconUrl", "icon")) {
+            val v = m.optString(key, "").trim()
+            if (v.isNotEmpty() && v != "null") { icon = v; break }
+        }
+        val rawType = m.opt("project_type")
+        var type = if (rawType is String) rawType else ""
+        if (type.isEmpty() && rawType is JSONArray) {
+            for (i in 0 until rawType.length()) {
+                val candidate = rawType.optString(i)
+                if (candidate.isNotEmpty()) { type = candidate; break }
+            }
+        }
+        return DepProject(
+            id = id,
+            title = m.optString("title").ifBlank { m.optString("slug").ifBlank { id } },
+            slug = m.optString("slug"),
+            description = m.optString("description"),
+            iconUrl = icon,
+            projectType = type.ifEmpty { fallbackType }
+        )
+    }
+
+    // A single stale id makes the batch API return nothing; single lookups fill
+    // in the gaps so the dependency section never disappears as a whole.
+    suspend fun resolveDepProjects(ids: List<String>, fallbackType: String): Map<String, DepProject> =
+        withContext(Dispatchers.IO) {
+            val out = LinkedHashMap<String, DepProject>()
+            try {
+                val array = projectsInfo(ids)
+                for (i in 0 until array.length()) {
+                    val hit = parseDepProject(array.optJSONObject(i) ?: continue, fallbackType)
+                    if (hit != null) out[hit.id] = hit
+                }
+            } catch (e: Exception) {
+                AppLog.log("Modrinth", "batch project info failed: ${e.javaClass.simpleName}")
+            }
+            val missing = ids.filter { !out.containsKey(it) }.take(12)
+            if (missing.isNotEmpty()) {
+                val gate = kotlinx.coroutines.sync.Semaphore(4)
+                val found = coroutineScope {
+                    missing.map { id ->
+                        async(Dispatchers.IO) {
+                            gate.withPermit {
+                                try {
+                                    parseDepProject(projectInfo(id), fallbackType)
+                                } catch (e: Exception) {
+                                    AppLog.log("Modrinth", "project info $id failed: ${e.javaClass.simpleName}")
+                                    null
+                                }
+                            }
+                        }
+                    }.awaitAll()
+                }
+                found.filterNotNull().forEach { out[it.id] = it }
+            }
+            out
+        }
 
     suspend fun installVersion(        project: ModrinthProject,
         category: String,
@@ -194,7 +284,7 @@ object ModrinthService {
             "world" -> File(base, "saves")
             else -> File(base, "modpacks")
         }.apply { mkdirs() }
-        val targetFile = DownloadNaming.preferred(project.title, version.versionNumber, version.fileName)
+        val targetFile = DownloadNaming.preferred(version.name.ifBlank { project.title }, version.versionNumber, version.fileName)
         val target = File(targetDir, targetFile)
         onProgress("下载 $targetFile")
         download(version.downloadUrl, target, onBytes)
@@ -205,7 +295,7 @@ object ModrinthService {
             target.delete()
             installedName = world.name
         }
-        if (type == "mod" && version.requiredDependencies.isNotEmpty()) {
+        if (type == "mod" && autoResolveDeps() && version.requiredDependencies.isNotEmpty()) {
             val dependencyJson = JSONObject().put(
                 "dependencies",
                 JSONArray().apply {
@@ -294,14 +384,17 @@ object ModrinthService {
         val target = File(targetDir, fileName)
         onProgress("下载 $fileName")
         download(url, target)
-        if (type == "mod") {
+        if (type == "mod" && autoResolveDeps()) {
             installDependencies(version, instance, base, onProgress, linkedSetOf(project.id), 0)
         }
         if (type == "modpack" && fileName.endsWith(".mrpack", true)) {
-            unpackMrpack(target, base) { msg, _, _ -> onProgress(msg) }
+            unpackMrpack(target, base, { msg, _, _ -> onProgress(msg) }, LocalModpack.packBase(target))
         }
         InstalledResource(project.title, fileName)
     }
+
+    private fun autoResolveDeps(): Boolean =
+        LauncherPrefs.settingBool("AutoResolveModDependencies", true)
 
     private suspend fun installDependencies(
         version: JSONObject,
@@ -309,10 +402,15 @@ object ModrinthService {
         base: File,
         onProgress: (String) -> Unit,
         seen: MutableSet<String>,
-        depth: Int
+        depth: Int,
+        installedNames: Set<String> = emptySet()
     ) {
-        if (depth > 8) return
+        if (!autoResolveDeps() || depth > 32) return
         val dependencies = version.optJSONArray("dependencies") ?: return
+        // List the target folder once; every dependency shares this snapshot.
+        val names = if (installedNames.isEmpty()) {
+            File(base, "mods").listFiles()?.mapTo(HashSet()) { it.name.lowercase() }.orEmpty()
+        } else installedNames
         val gameVersion = instance.version
         val loader = when {
             instance.loader.contains("Fabric", true) -> "fabric"
@@ -351,11 +449,11 @@ object ModrinthService {
             val url = file.optString("url")
             if (url.isBlank()) continue
             val target = File(base, "mods").apply { mkdirs() }.resolve(fileName)
-            if (!target.isFile || target.length() == 0L) {
+            if (!names.contains(fileName.lowercase())) {
                 onProgress("下载前置 $fileName")
                 download(url, target)
             }
-            installDependencies(dependencyVersion, instance, base, onProgress, seen, depth + 1)
+            installDependencies(dependencyVersion, instance, base, onProgress, seen, depth + 1, names)
         }
     }
 
@@ -437,6 +535,29 @@ object ModrinthService {
         }
     }
 
+    internal suspend fun projectVersionsJson(idOrSlug: String, gameVersions: List<String> = emptyList()): JSONArray =
+        withContext(Dispatchers.IO) {
+            val clean = idOrSlug.trim()
+            if (clean.isEmpty()) throw IllegalStateException(Lang.translate("项目 ID 为空"))
+            val baseUrl = "$API/project/${URLEncoder.encode(clean, "UTF-8")}/version"
+            val url = if (gameVersions.isEmpty()) {
+                baseUrl
+            } else {
+                val arr = JSONArray().apply { gameVersions.forEach { put(it) } }
+                "$baseUrl?game_versions=${URLEncoder.encode(arr.toString(), "UTF-8")}"
+            }
+            JSONArray(get(url))
+        }
+
+    internal suspend fun downloadRaw(
+        url: String,
+        target: File,
+        onBytes: ((Long, Long) -> Unit)? = null
+    ) = withContext(Dispatchers.IO) {
+        if (url.isBlank()) throw IllegalStateException(Lang.translate("下载地址为空"))
+        download(url, target, onBytes)
+    }
+
     suspend fun downloadFile(url: String, target: File) = withContext(Dispatchers.IO) {
         download(url, target)
         target
@@ -515,7 +636,7 @@ object ModrinthService {
 
     internal fun unzipArchive(zipFile: File, base: File, onProgress: (String, Int, Int) -> Unit) {
         base.mkdirs()
-        java.util.zip.ZipFile(zipFile).use { zip ->
+        LocalModpack.openZip(zipFile).use { zip ->
             val entries = java.util.Collections.list(zip.entries()).filter { entry ->
                 if (entry.isDirectory) return@filter false
                 val name = entry.name.replace('\\', '/')
@@ -543,15 +664,22 @@ object ModrinthService {
         }
     }
 
-    internal suspend fun unpackMrpack(pack: File, base: File, onProgress: (String, Int, Int) -> Unit) {
+    internal suspend fun unpackMrpack(
+        pack: File,
+        base: File,
+        onProgress: (String, Int, Int) -> Unit,
+        prefix: String = ""
+    ) {
         val overridesDir = File(base, ".tcl_modpack_tmp")
         overridesDir.deleteRecursively()
         overridesDir.mkdirs()
         var total = 0
         try {
-            java.util.zip.ZipFile(pack).use { zip ->
+            LocalModpack.openZip(pack).use { zip ->
                 val entries = java.util.Collections.list(zip.entries())
-                val indexJson = entries.firstOrNull { it.name == "modrinth.index.json" }?.let { entry ->
+                val indexJson = entries.firstOrNull {
+                    it.name.replace('\\', '/').equals(prefix + "modrinth.index.json", true)
+                }?.let { entry ->
                     zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
                 }
                 val downloads = ArrayList<Pair<String, String>>()
@@ -573,8 +701,9 @@ object ModrinthService {
                 val overrides = entries.filter { entry ->
                     if (entry.isDirectory) return@filter false
                     val name = entry.name.replace('\\', '/')
-                    if (!name.startsWith("overrides/")) return@filter false
-                    val relative = name.removePrefix("overrides/")
+                    val overridesPrefix = prefix + "overrides/"
+                    if (!name.startsWith(overridesPrefix, true)) return@filter false
+                    val relative = name.substring(overridesPrefix.length)
                     relative.isNotBlank() && !relative.contains("..") && !relative.startsWith("/")
                 }
                 total = overrides.size + downloads.size
@@ -583,7 +712,7 @@ object ModrinthService {
                 onProgress("准备整合包", 0, total)
                 for (entry in overrides) {
                     val name = entry.name.replace('\\', '/')
-                    val relative = name.removePrefix("overrides/")
+                    val relative = name.substring((prefix + "overrides/").length)
                     val target = File(overridesDir, relative)
                     target.parentFile?.mkdirs()
                     zip.getInputStream(entry).use { input ->

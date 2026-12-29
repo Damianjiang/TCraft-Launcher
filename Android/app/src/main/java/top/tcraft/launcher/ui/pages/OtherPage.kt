@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -30,11 +29,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -58,7 +51,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.tcraft.launcher.BuildConfig
 import top.tcraft.launcher.Lang
 import top.tcraft.launcher.NetworkSettings
 import top.tcraft.launcher.UpdateCenter
@@ -73,6 +65,9 @@ import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.MiscService
 import top.tcraft.launcher.NewsItem
 import top.tcraft.launcher.PortablePlugins
+import top.tcraft.launcher.PluginException
+import top.tcraft.launcher.TemplateCtx
+import top.tcraft.launcher.ui.LocalUi
 import top.tcraft.launcher.ui.TclDialog
 import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.components.DividerLine
@@ -95,18 +90,17 @@ import top.tcraft.launcher.ui.components.SidebarScaffold
 import top.tcraft.launcher.ui.components.TclButton
 import top.tcraft.launcher.ui.components.TclCheckbox
 import top.tcraft.launcher.ui.components.TclButtonType
-import top.tcraft.launcher.ui.components.TclIcon
 import top.tcraft.launcher.ui.components.TclLoadCard
 import top.tcraft.launcher.ui.components.TclLoading
 import top.tcraft.launcher.ui.components.TclProgress
 import top.tcraft.launcher.ui.components.TclText
 import top.tcraft.launcher.ui.components.clickNoRipple
 import top.tcraft.launcher.ui.theme.TclColors
-import top.tcraft.launcher.ui.theme.animDuration
 import top.tcraft.launcher.ui.components.LocalTclDialogAnim
 import top.tcraft.launcher.ui.components.LocalTclDialogDismiss
 import top.tcraft.launcher.ui.components.TclDialogWindow
 import top.tcraft.launcher.ui.components.tclDialogTransform
+import top.tcraft.launcher.BuildConfig
 
 @Composable
 fun OtherPage(
@@ -119,6 +113,7 @@ fun OtherPage(
     onToast: (String, String) -> Unit
 ) {
     val context = LocalContext.current
+    val ui = LocalUi.current
     if (standalone) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val narrow = maxWidth < 760.dp
@@ -149,38 +144,38 @@ fun OtherPage(
                     if (hideAbout && section == "about") onSection("tools")
                 }
                 if (!hideAbout) {
-                    SideNavItem("关于", TclIcons.info, selected = section == "about", height = 36.dp) {
+                    SideNavItem("关于", TclIcons.info, selected = section == "about", height = 34.dp) {
                         onSection("about")
                     }
                 }
-                SideNavItem("实用工具", TclIcons.wrench, selected = section == "tools", height = 36.dp) {
+                SideNavItem("实用工具", TclIcons.wrench, selected = section == "tools", height = 34.dp) {
                     onSection("tools")
                 }
-                SideNavItem("插件", TclIcons.puzzle, selected = section == "plugins" || section.startsWith("plugin:"), height = 36.dp) {
+                SideNavItem("插件", TclIcons.puzzle, selected = section == "plugins" || section.startsWith("plugin:"), height = 34.dp) {
                     onSection("plugins")
                 }
                 if (chineseUi) {
-                    SideNavItem("中文引擎", TclIcons.languages, selected = section == "engine", height = 36.dp) {
+                    SideNavItem("中文引擎", TclIcons.languages, selected = section == "engine", height = 34.dp) {
                         onSection("engine")
                     }
                 }
                 PortablePlugins.plugins.filter { !it.desktopOnly && PortablePlugins.isEnabled(it.id) }.forEach { plugin ->
                     plugin.pages.forEach { page ->
                         val key = "plugin:${plugin.id}:${page.id}"
-                        SideNavItem(page.title, TclIcons.puzzle, selected = section == key, height = 32.dp) {
+                        SideNavItem(page.title, TclIcons.puzzle, selected = section == key, height = 34.dp) {
                             onSection(key)
                         }
                     }
                 }
-                SideNavItem("Minecraft 新闻", TclIcons.newspaper, selected = section == "news", height = 36.dp) {
+                SideNavItem("Minecraft 新闻", TclIcons.newspaper, selected = section == "news", height = 34.dp) {
                     onSection("news")
                 }
-                SideNavItem("任务管理", TclIcons.layout_list, selected = section == "tasks", height = 36.dp) {
+                SideNavItem("任务管理", TclIcons.layout_list, selected = section == "tasks", height = 34.dp) {
                     onSection("tasks")
                 }
                 if (!top.tcraft.launcher.LauncherPrefs.settingBool("UiHiddenPageSetup", false)) {
                     Spacer(Modifier.height(8.dp))
-                    SideNavItem("设置", TclIcons.settings, height = 36.dp, onClick = onOpenSettings)
+                    SideNavItem("设置", TclIcons.settings, height = 34.dp, onClick = onOpenSettings)
                 }
             }) {
             AnimatedSectionHost(section, Modifier.weight(1f).fillMaxHeight()) { current ->
@@ -198,11 +193,11 @@ fun OtherPage(
                     when (current) {
                         "tasks" -> AutoCascadeContent(current) { TasksContent(showDialog, onToast) }
                         "tools" -> AutoCascadeContent(current) {
-                            ToolsContent(showDialog, onToast, onSection, onOpenAccount)
+                            ToolsContent(showDialog, onToast, onSection, onOpenAccount, ui::egg)
                         }
                         "engine" -> AutoCascadeContent(current) {
                             if (chineseUi) EngineContent(showDialog, onToast)
-                            else ToolsContent(showDialog, onToast, onSection, onOpenAccount)
+                            else ToolsContent(showDialog, onToast, onSection, onOpenAccount, ui::egg)
                         }
                         "news" -> AutoCascadeContent(current) { NewsContent(onToast) }
                         "plugins" -> AutoCascadeContent(current) {
@@ -256,31 +251,13 @@ private fun AboutContent(
     val context = androidx.compose.ui.platform.LocalContext.current
     PageHeader("关于", "TCraft Launcher · TCraftLauncher 开发组")
     var legalOpen by remember { mutableStateOf(false) }
-    val legalAnimMs = top.tcraft.launcher.ui.theme.animDuration(240, top.tcraft.launcher.LauncherPrefs.animSpeed)
     GlassCard(
         title = "法律声明",
-        contentPadding = if (legalOpen) null else PaddingValues(0.dp),
-        trailing = {
-            val chevronRotation by androidx.compose.animation.core.animateFloatAsState(
-                targetValue = if (legalOpen) 180f else 0f,
-                animationSpec = androidx.compose.animation.core.tween(legalAnimMs),
-                label = "legalChevron"
-            )
-            TclIcon(
-                TclIcons.chevron_down,
-                14.dp,
-                TclColors.TextTertiary,
-                modifier = Modifier.rotate(chevronRotation)
-            )
-        },
-        onHeaderClick = { legalOpen = !legalOpen }
+        onHeaderClick = { legalOpen = !legalOpen },
+        collapsed = !legalOpen
     ) {
-        AnimatedVisibility(
-            visible = legalOpen,
-            enter = fadeIn(animationSpec = tween(legalAnimMs)),
-            exit = fadeOut(animationSpec = tween(legalAnimMs))
-        ) {
-            Column(Modifier.animateContentSize()) {
+        Column(Modifier.fillMaxWidth()) {
+
                 TclText(
                 "NOT AN OFFICIAL MINECRAFT PRODUCT.\nNOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.\n" +
                     "非 MINECRAFT 官方产品。未经 MOJANG 或 MICROSOFT 批准，也不与 MOJANG 或 MICROSOFT 关联。",
@@ -320,7 +297,7 @@ private fun AboutContent(
                 TclColors.TextSecondary,
                 lineHeight = 18f
             )
-            }
+
         }
     }
     Spacer(Modifier.height(16.dp))
@@ -354,7 +331,7 @@ private fun AboutContent(
     Spacer(Modifier.height(16.dp))
     GlassCard(title = "关于") {
         TclText(
-            "TCraft Launcher 是开源的 Minecraft 启动器，支持微软正版登录、EasyTier 联机，以及游戏、Mod、整合包与资源包的下载管理。",
+            "开源 Minecraft 启动器，支持正版登录与联机。",
             12f,
             TclColors.TextSecondary,
             lineHeight = 18f
@@ -461,7 +438,8 @@ private fun ToolsContent(
     showDialog: (TclDialog) -> Unit,
     onToast: (String, String) -> Unit,
     onSection: (String) -> Unit,
-    onOpenAccount: () -> Unit
+    onOpenAccount: () -> Unit,
+    onEgg: (Int) -> Unit
 ) {
     val instance = InstanceStore.selected
     val roots = instance?.let {
@@ -472,11 +450,23 @@ private fun ToolsContent(
         }.getOrDefault(emptyList())
     }.orEmpty()
     var customDownload by remember { mutableStateOf(false) }
+    var dontClick by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val pluginCommands = PortablePlugins.plugins
+        .filter { !it.desktopOnly && PortablePlugins.isEnabled(it.id) }
+        .flatMap { plugin -> plugin.commands.map { plugin to it } }
 
     PageHeader("实用工具", "常用工具。")
     GlassCard(title = "实用工具") {
         ButtonFlow {
+            TclButton("一键清理内存", TclButtonType.Normal) {
+                onToast("清理内存", "正在深度清理内存…")
+                scope.launch {
+                    withContext(Dispatchers.IO) { MiscService.freeMemory() }
+                    onToast("清理内存", "已释放启动器内存缓存")
+                }
+            }
             TclButton("清理垃圾", TclButtonType.Normal) {
                 if (roots.isEmpty()) {
                     onToast("没有可清理的内容", "当前实例还没有游戏目录")
@@ -500,7 +490,27 @@ private fun ToolsContent(
             }
             TclButton("自定义下载", TclButtonType.Normal) { customDownload = true }
             TclButton("今日人品", TclButtonType.Normal) { showLuck(showDialog) }
+            TclButton("千万别点", TclButtonType.Red) { dontClick = true }
+            pluginCommands.forEach { (plugin, cmd) ->
+                TclButton(cmd.name, TclButtonType.Normal) {
+                    val store = PortablePlugins.store(context, plugin.id)
+                    val runner = PluginActionRunner(context, plugin, store, emptyMap(), onToast, {}, {})
+                    val ctx = TemplateCtx(null, "", store.snapshot(), emptyMap(), plugin)
+                    scope.launch {
+                        runCatching { runner.execute(cmd.action, ctx) }
+                            .onFailure {
+                                val reason = (it as? PluginException)?.let { e ->
+                                    Lang.translate(e.reason) + e.detail
+                                } ?: (it.message ?: "")
+                                onToast(Lang.translate("插件运行失败"), reason)
+                            }
+                    }
+                }
+            }
         }
+    }
+    if (dontClick) {
+        DontClickDialog(onDismiss = { dontClick = false }, onPick = onEgg)
     }
     if (customDownload) {
         CustomDownloadDialog(
@@ -820,7 +830,7 @@ private fun EngineContent(showDialog: (TclDialog) -> Unit, onToast: (String, Str
                         TclDialog.Confirm(
                             "删除本地引擎",
                             "删除后中文搜索将不可用，可随时重新下载。"
-                        ) {
+                        , confirmText = "删除", danger = true) {
                             val ok = EngineManager.uninstall(context)
                             EngineManager.resetPrompt()
                             refreshState()
@@ -1002,7 +1012,7 @@ private fun TasksContent(showDialog: (TclDialog) -> Unit, onToast: (String, Stri
                             TclDialog.Confirm(
                                 "删除历史任务",
                                 "确定删除所选的 ${picked.size} 个历史任务吗？此操作不可撤销。"
-                            ) {
+                            , confirmText = "删除", danger = true) {
                                 InstallManager.removeTasks(picked)
                                 onToast("已删除所选任务", "共 ${picked.size} 个")
                                 picked = emptySet()
@@ -1147,7 +1157,13 @@ private fun NewsContent(onToast: (String, String) -> Unit) {
             .onFailure { error = it.message }
         loading = false
     }
-    PageHeader("Minecraft 新闻", "来自 Mojang 官方启动器内容接口。")
+    PageHeader("新闻", "来自 Minecraft 官方的真实新闻。", action = {
+        TclButton(
+            "刷新新闻",
+            TclButtonType.Highlight,
+            Modifier.widthIn(min = 110.dp).height(34.dp)
+        ) { reload++ }
+    })
     val shown = news.take(12)
     when {
         loading -> Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {

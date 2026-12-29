@@ -4,10 +4,10 @@ TCraft Launcher 安卓版包含以下第三方代码与二进制，相关版权�
 
 ## Fold Craft Launcher
 
-- 组件：`com.tungsten.fclauncher.bridge.FCLBridge`、`com.tungsten.fclauncher.bridge.FCLBridgeCallback`、`com.tungsten.fclauncher.keycodes` 下的按键映射，以及 `app/src/main/jniLibs/arm64-v8a/libfcl.so`
+- 组件：`com.tungsten.fclauncher.bridge.FCLBridge`、`com.tungsten.fclauncher.bridge.FCLBridgeCallback`、`com.tungsten.fclauncher.keycodes` 下的按键映射，以及 `app/src/main/jniLibs/arm64-v8a/libfcl.so`、`app/src/main/jniLibs/arm64-v8a/libjsound.so`
 - 上游：https://github.com/FCL-Team/FoldCraftLauncher
 - 许可证：GNU GPLv3
-- 说明：安卓版的启动桥与输入映射基于该项目修改，`libfcl.so` 为对应原生库
+- 说明：安卓版的启动桥与输入映射基于该项目修改，`libfcl.so` 与音频 JNI 原生库 `libjsound.so` 取自该项目 arm64 发行版
 
 ## PojavLauncher
 

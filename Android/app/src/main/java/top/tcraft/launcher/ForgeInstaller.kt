@@ -19,13 +19,14 @@ object ForgeInstaller {
         type: String,
         requestedLoader: String? = null,
         displayName: String = "",
+        registerInstance: Boolean = true,
         onProgress: (Float, String) -> Unit
     ): String = withContext(Dispatchers.IO) {
         val label = if (type.equals("NeoForge", true)) "NeoForge" else "Forge"
         val root = GamePaths.root(context).apply { mkdirs() }
         val vanillaDir = File(root, "versions/${version.id}")
         if (!File(vanillaDir, "${version.id}.json").isFile) {
-            VersionRepository.install(context, version, onProgress = onProgress)
+            VersionRepository.install(context, version, registerInstance = false, onProgress = onProgress)
         }
         onProgress(0.04f, "获取 $label 版本")
         val loaderVersion = requestedLoader?.takeIf { it.isNotBlank() } ?: latestLoader(version.id, label)
@@ -88,6 +89,7 @@ object ForgeInstaller {
         var progress = 0.15f
         val deadline = System.currentTimeMillis() + 15L * 60L * 1000L
         while (!resultFile.isFile && System.currentTimeMillis() < deadline) {
+            if (InstallManager.cancelRequested) throw IllegalStateException("已取消")
             if (log.isFile) {
                 val tail = runCatching { log.readText().takeLast(4000) }.getOrDefault("")
                 val line = tail.lineSequence().lastOrNull { it.isNotBlank() }
@@ -118,26 +120,30 @@ object ForgeInstaller {
                 ?.maxByOrNull { File(it, "${it.name}.json").lastModified() }
             if (found != null) {
                 val foundId = found.name
-                InstanceStore.addInstalled(
-                    displayName.ifBlank { "${version.id}-$label" },
-                    foundId,
-                    label,
-                    "$label $loaderVersion · ${VersionRepository.formatTime(version.releaseTime)}",
-                    root.absolutePath
-                )
+                if (registerInstance) {
+                    InstanceStore.addInstalled(
+                        displayName.ifBlank { "${version.id}-$label" },
+                        foundId,
+                        label,
+                        "$label $loaderVersion · ${VersionRepository.formatTime(version.releaseTime)}",
+                        root.absolutePath
+                    )
+                }
                 onProgress(1f, "$label 安装完成")
                 return@withContext foundId
             }
             throw IllegalStateException("$label 安装器未生成版本配置")
         }
         onProgress(0.98f, "写入 $label 实例")
-        InstanceStore.addInstalled(
-            displayName.ifBlank { "${version.id}-$label" },
-            profileId,
-            label,
-            "$label $loaderVersion · ${VersionRepository.formatTime(version.releaseTime)}",
-            root.absolutePath
-        )
+        if (registerInstance) {
+            InstanceStore.addInstalled(
+                displayName.ifBlank { "${version.id}-$label" },
+                profileId,
+                label,
+                "$label $loaderVersion · ${VersionRepository.formatTime(version.releaseTime)}",
+                root.absolutePath
+            )
+        }
         onProgress(1f, "$label 安装完成")
         profileId
     }

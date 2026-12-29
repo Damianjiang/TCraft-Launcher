@@ -263,8 +263,10 @@ object AuthService {
             val stream: InputStream? = if (code in 200..299) connection.inputStream else connection.errorStream
             val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             val headers = connection.headerFields.entries
-                .filter { it.key != null }
-                .flatMap { entry -> entry.value.orEmpty().map { entry.key!! to it } }
+                .flatMap { entry ->
+                    val key = entry.key ?: return@flatMap emptyList<Pair<String, String>>()
+                    entry.value.orEmpty().map { key to it }
+                }
             return Reply(code, body, headers)
         } finally {
             connection.disconnect()

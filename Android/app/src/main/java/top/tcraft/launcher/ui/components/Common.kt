@@ -1,21 +1,26 @@
 package top.tcraft.launcher.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.hoverable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -50,19 +55,20 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -72,7 +78,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -89,70 +95,249 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.LauncherPerformance
+import top.tcraft.launcher.PickaxeStage
 import top.tcraft.launcher.Haptics
 import top.tcraft.launcher.R
 import top.tcraft.launcher.ui.TclIcons
+import top.tcraft.launcher.ui.theme.BackOut2
+import top.tcraft.launcher.ui.theme.BackOut15
+import top.tcraft.launcher.ui.theme.BarGrowCurve
 import top.tcraft.launcher.ui.theme.CardShape
+import top.tcraft.launcher.ui.theme.FluentIn2
 import top.tcraft.launcher.ui.theme.FluentOut2
 import top.tcraft.launcher.ui.theme.FluentOut3
 import top.tcraft.launcher.ui.theme.FluentOut4
-import top.tcraft.launcher.ui.theme.FluentIn2
-import top.tcraft.launcher.ui.theme.BackOut15
-import top.tcraft.launcher.ui.theme.BackOut2
+import top.tcraft.launcher.ui.theme.FxEaseIn
+import top.tcraft.launcher.ui.theme.FxEaseOut
+import top.tcraft.launcher.ui.theme.LeftItemEnterCurve
+import top.tcraft.launcher.ui.theme.RightItemEnterCurve
 import top.tcraft.launcher.ui.theme.TclColors
 import top.tcraft.launcher.ui.theme.animDuration
 import top.tcraft.launcher.ui.theme.tclText
 import kotlin.math.roundToInt
 
+class PageMotionState {
+    val phase = mutableIntStateOf(0)
+    val exitClock = Animatable(0f)
+    val enterClock = Animatable(0f)
+    var exitSpanBase = 110f
+    var enterSpanBase = 600f
+    var interruptEnterBaseMs = -1f
+    var sidebarCounter: (() -> Int)? = null
+}
+
+val LocalPageMotion = compositionLocalOf<PageMotionState?> { null }
+val LocalPageEnterEnabled = compositionLocalOf { true }
+val LocalInsidePageBlock = compositionLocalOf { false }
+
+private fun sidebarItemDelayBaseMs(index: Int): Float {
+    var d = 0
+    val n = index.coerceAtLeast(0)
+    repeat(n) { d += maxOf(15 - it, 7) * 2 }
+    return d.toFloat()
+}
+
+suspend fun runPageTransition(
+    motion: PageMotionState,
+    speed: Int,
+    exitSpanBase: Float,
+    commit: () -> Unit
+) {
+    motion.exitSpanBase = exitSpanBase
+    val prevPhase = motion.phase.value
+    val fromExitP = motion.exitClock.value.coerceIn(0f, 1f)
+    val interruptEnterMs = motion.enterClock.value * motion.enterSpanBase
+
+    if (prevPhase != 2) {
+        motion.interruptEnterBaseMs = if (prevPhase == 3) interruptEnterMs else -1f
+        if (prevPhase != 1) motion.exitClock.snapTo(0f)
+        motion.phase.value = 1
+        val dur = animDuration(exitSpanBase.roundToInt(), speed).coerceAtLeast(1)
+        val startP = if (prevPhase == 1) fromExitP else 0f
+        motion.exitClock.animateTo(
+            1f,
+            tween(((1f - startP) * dur).toInt().coerceAtLeast(1), easing = LinearEasing)
+        )
+    }
+
+    motion.phase.value = 2
+    motion.interruptEnterBaseMs = -1f
+    commit()
+    withFrameNanos { }
+    delay(animDuration(30, speed).toLong())
+
+    val sideCount = motion.sidebarCounter?.invoke() ?: 0
+    val sideSpan = if (sideCount > 0) sidebarItemDelayBaseMs(sideCount - 1) + 300f else 0f
+    val spanBase = maxOf(600f, sideSpan)
+    motion.enterSpanBase = spanBase
+    motion.enterClock.snapTo(0f)
+    motion.phase.value = 3
+    motion.enterClock.animateTo(
+        1f,
+        tween(animDuration(spanBase.roundToInt(), speed).coerceAtLeast(1), easing = LinearEasing)
+    )
+    motion.phase.value = 0
+}
+
+fun Modifier.pageTransitionInputBlock(motion: PageMotionState?): Modifier =
+    if (motion == null) this else pointerInput(motion) {
+        awaitEachGesture {
+            val pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
+            while (true) {
+                val event = awaitPointerEvent(pass)
+                if (motion.phase.value != 0) event.changes.forEach { it.consume() }
+                if (event.changes.none { it.pressed }) break
+            }
+        }
+    }
+
 @Composable
 fun PageEnterBlock(
     index: Int,
     modifier: Modifier = Modifier,
-    rise: Float = 20f,
+    rise: Float = 16f,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val animationsOn = LauncherPerformance.animationsEnabled(LocalContext.current)
-    val bounce = LauncherPrefs.pageBounce
-    val enterEnabled = LocalPageEnterEnabled.current
-    val on = animationsOn && enterEnabled && bounce
-    val alpha = remember { Animatable(if (on) 0f else 1f) }
-    val lift = remember { Animatable(if (on) 0f else 1f) }
-    LaunchedEffect(animationsOn, enterEnabled, bounce) {
-        if (!on) {
-            alpha.snapTo(1f)
-            lift.snapTo(1f)
-            return@LaunchedEffect
-        }
-        // Reset the start state on every entrance or toggle.
-        alpha.snapTo(0f)
-        lift.snapTo(0f)
-        val delayMs = (index.coerceAtLeast(0) * 22).coerceAtMost(132)
-        delay(delayMs.toLong())
-        launch { alpha.animateTo(1f, tween(130, easing = FluentOut2)) }
-        lift.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 520f))
+    val inBlock = LocalInsidePageBlock.current
+    if (index < 0 || inBlock) {
+        Box(modifier, content = content)
+        return
     }
-    val density = LocalDensity.current.density
-    val layer = if (on) {
-        Modifier.graphicsLayer {
-            this.alpha = alpha.value
-            translationY = -rise * density * (1f - lift.value)
+    val motion = LocalPageMotion.current
+    val enabled = LocalPageEnterEnabled.current
+    if (motion == null || !enabled) {
+        Box(modifier, content = content)
+        return
+    }
+    val risePx = with(LocalDensity.current) { rise.dp.toPx() }
+    val exitShiftPx = with(LocalDensity.current) { 6.dp.toPx() }
+    val layer = Modifier.graphicsLayer {
+        val m = motion
+        when (m.phase.value) {
+            1 -> {
+                val u = m.exitClock.value.coerceIn(0f, 1f)
+                val t = u * m.exitSpanBase
+                val d = 15f * index.coerceIn(0, 4)
+                val localU = ((t - d) / 70f).coerceIn(0f, 1f)
+                val startA: Float
+                val startY: Float
+                if (m.interruptEnterBaseMs >= 0f) {
+                    val it = m.interruptEnterBaseMs
+                    val id = minOf(index.coerceAtLeast(0), 10) * 25f
+                    startA = FluentOut2.transform(((it - id) / 100f).coerceIn(0f, 1f))
+                    startY = -risePx * (1f - RightItemEnterCurve.transform(((it - id) / 350f).coerceIn(0f, 1f)))
+                } else {
+                    startA = 1f
+                    startY = 0f
+                }
+                alpha = startA * (1f - localU)
+                translationY = startY + (-exitShiftPx - startY) * localU
+            }
+            2 -> {
+                alpha = 0f
+                translationY = -risePx
+            }
+            3 -> {
+                val t = m.enterClock.value * m.enterSpanBase
+                val d = minOf(index.coerceAtLeast(0), 10) * 25f
+                alpha = FluentOut2.transform(((t - d) / 100f).coerceIn(0f, 1f))
+                val move = RightItemEnterCurve.transform(((t - d) / 350f).coerceIn(0f, 1f))
+                translationY = -risePx * (1f - move)
+            }
+            else -> {
+                alpha = 1f
+                translationY = 0f
+            }
         }
-    } else {
-        Modifier
+    }
+    CompositionLocalProvider(LocalInsidePageBlock provides true) {
+        Box(modifier.then(layer), content = content)
+    }
+}
+
+val LocalSidebarItemCounter = compositionLocalOf<CascadeCounter?> { null }
+class SidebarPresence {
+    var count by mutableIntStateOf(0)
+}
+val LocalSidebarPresence = compositionLocalOf<SidebarPresence?> { null }
+val LocalSidebarHoverLocked = compositionLocalOf { false }
+
+fun sidebarItemDelayMs(index: Int, speed: Int): Int {
+    return animDuration(sidebarItemDelayBaseMs(index).roundToInt(), speed)
+}
+
+@Composable
+fun SidebarItemMotion(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val presence = LocalSidebarPresence.current
+    val counter = LocalSidebarItemCounter.current
+    val index = remember(counter) { counter?.next() ?: -1 }
+    DisposableEffect(presence) {
+        presence?.let { it.count += 1 }
+        onDispose {
+            presence?.let { if (it.count > 0) it.count -= 1 }
+        }
+    }
+    val motion = LocalPageMotion.current
+    if (index < 0 || motion == null) {
+        Box(modifier, content = content)
+        return
+    }
+    val slidePx = with(LocalDensity.current) { 25.dp.toPx() }
+    val exitShiftPx = with(LocalDensity.current) { 6.dp.toPx() }
+    val layer = Modifier.graphicsLayer {
+        val m = motion
+        when (m.phase.value) {
+            1 -> {
+                val t = m.exitClock.value * m.exitSpanBase
+                val cnt = maxOf(presence?.count ?: 1, 1)
+                val d = kotlin.math.round(70.0 / cnt * index.coerceAtLeast(0)).toFloat()
+                val localU = ((t - d) / 50f).coerceIn(0f, 1f)
+                val startA: Float
+                val startX: Float
+                if (m.interruptEnterBaseMs >= 0f) {
+                    val it = m.interruptEnterBaseMs
+                    val id = sidebarItemDelayBaseMs(index)
+                    startA = FluentOut2.transform(((it - id) / 100f).coerceIn(0f, 1f))
+                    startX = -slidePx * (1f - LeftItemEnterCurve.transform(((it - id) / 300f).coerceIn(0f, 1f)))
+                } else {
+                    startA = 1f
+                    startX = 0f
+                }
+                alpha = startA * (1f - localU)
+                translationX = startX + (-exitShiftPx - startX) * localU
+            }
+            2 -> {
+                alpha = 0f
+                translationX = -slidePx
+            }
+            3 -> {
+                val t = m.enterClock.value * m.enterSpanBase
+                val d = sidebarItemDelayBaseMs(index)
+                alpha = FluentOut2.transform(((t - d) / 100f).coerceIn(0f, 1f))
+                val move = LeftItemEnterCurve.transform(((t - d) / 300f).coerceIn(0f, 1f))
+                translationX = -slidePx * (1f - move)
+            }
+            else -> {
+                alpha = 1f
+                translationX = 0f
+            }
+        }
     }
     Box(modifier.then(layer), content = content)
 }
 
-val LocalPageEnterEnabled = compositionLocalOf { true }
-val LocalPageExit = compositionLocalOf<Animatable<Float, androidx.compose.animation.core.AnimationVector1D>?> { null }
 @Stable
 class SidebarCoverState {
     val width = Animatable(0f)
-    private val reports = androidx.compose.runtime.mutableStateMapOf<String, Float>()
+    private val reports = mutableStateMapOf<String, Float>()
 
     fun report(slot: String, px: Float) {
         reports[slot] = px
@@ -167,19 +352,18 @@ class SidebarCoverState {
 
 val LocalSidebarCover = compositionLocalOf<SidebarCoverState?> { null }
 val LocalSidebarCoverSlot = compositionLocalOf<String?> { null }
+val LocalInSidebar = compositionLocalOf { false }
 
-class CascadeCounter(private val start: Int = 0, private val maxAnimated: Int = 5) {
+class CascadeCounter(private val start: Int = 0, private val maxAnimated: Int = 24) {
     private var index = start - 1
     fun next(): Int {
         index += 1
-        // 只给前几个可见组件做弹跳层，避免长页面一次创建几十个动画层造成掉帧。
-        return if (index < start + maxAnimated) index else -1
+        return if (index - start < maxAnimated) index else -1
     }
 }
 
 val LocalCascadeCounter = compositionLocalOf<CascadeCounter?> { null }
 val LocalSidebarOnRight = compositionLocalOf { false }
-private val EaseOutCss = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 private val LocalCompactSidebarClose = compositionLocalOf<(() -> Unit)?> { null }
 
 @Composable
@@ -196,104 +380,142 @@ fun AnimatedSectionHost(
     modifier: Modifier = Modifier,
     content: @Composable (String) -> Unit
 ) {
-    val context = LocalContext.current
-    val density = LocalDensity.current.density
-    // Page transitions follow the animation setting, not the low-memory mode.
-    val animate = LauncherPerformance.animationsEnabled(context)
-    val riseIn = 8f * density
-    val riseOut = -7f * density
+    val motion = remember { PageMotionState() }
     var shown by remember { mutableStateOf(section) }
-    var pending by remember { mutableStateOf<String?>(null) }
-    val progress = remember { Animatable(0f) }
 
-    // One 210ms cross fade; effect cancellation handles rapid clicks.
     LaunchedEffect(section) {
-        if (section == shown && pending == null) return@LaunchedEffect
-        if (section == shown || !animate) {
-            shown = section
-            pending = null
-            progress.snapTo(0f)
+        if (section == shown) {
+            if (motion.phase.value != 0) {
+                motion.interruptEnterBaseMs = -1f
+                motion.phase.value = 0
+            }
             return@LaunchedEffect
         }
-        progress.snapTo(0f)
-        pending = section
-        // Compose the incoming pane first so layout cost cannot eat the timeline.
-        withFrameNanos { }
-        progress.animateTo(1f, tween(210, easing = LinearEasing))
-        shown = section
-        pending = null
-        progress.snapTo(0f)
+        val speed = LauncherPrefs.animSpeed
+        if (speed <= 0) {
+            motion.phase.value = 0
+            shown = section
+            return@LaunchedEffect
+        }
+        runPageTransition(motion, speed, exitSpanBase = 130f) {
+            shown = section
+        }
     }
 
-    // Two-slot cross fade; key(slot) keeps the winning pane alive.
-    val incoming = pending?.takeIf { it != shown }
-    val slots = listOfNotNull(shown, incoming)
-    Box(modifier) {
-        for (slot in slots) {
-            key(slot) {
-                val outgoing = incoming != null && slot == shown
-                Box(
-                    Modifier.fillMaxSize().graphicsLayer {
-                        when {
-                            outgoing -> {
-                                val f = FluentIn2.transform(progress.value)
-                                alpha = 1f - f
-                                translationY = riseOut * f
-                            }
-                            incoming != null -> {
-                                val f = FluentOut3.transform(progress.value)
-                                alpha = f
-                                translationY = riseIn * (1f - f)
-                            }
-                            else -> {
-                                alpha = 1f
-                                translationY = 0f
-                            }
-                        }
-                    }
+    Box(modifier.clipToBounds().pageTransitionInputBlock(motion)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = if (motion.phase.value == 2) 0f else 1f }
+        ) {
+            key(shown) {
+                CompositionLocalProvider(
+                    LocalPageMotion provides motion,
+                    LocalPageEnterEnabled provides true,
+                    LocalInsidePageBlock provides false,
+                    LocalSidebarItemCounter provides null,
+                    LocalCascadeCounter provides remember { CascadeCounter(0, 24) }
                 ) {
-                    // 分区切换沿用轻量淡入位移，避免和弹跳动画叠加造成卡顿。
-                    CompositionLocalProvider(LocalPageEnterEnabled provides false) {
-                        content(slot)
+                    Box(Modifier.fillMaxSize()) {
+                        content(shown)
                     }
                 }
             }
-        }
-        // Block input during the cross fade.
-        if (incoming != null) {
-            Box(
-                Modifier.fillMaxSize().pointerInput(Unit) {
-                    awaitEachGesture {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            event.changes.forEach { it.consume() }
-                            if (event.changes.none { it.pressed }) break
-                        }
-                    }
-                }
-            )
         }
     }
 }
 
 @Composable
-fun Modifier.tclPress(pressed: Boolean, target: Float): Modifier {
-    val scale = remember { Animatable(1f) }
-    LaunchedEffect(pressed) {
-        if (LauncherPrefs.animSpeed <= 0) {
-            scale.snapTo(if (pressed) target else 1f)
+fun TclExpand(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val speed = LauncherPrefs.animSpeed
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = if (speed <= 0) {
+            androidx.compose.animation.EnterTransition.None
+        } else {
+            expandVertically(
+                animationSpec = tween(animDuration(180, speed).coerceAtLeast(1), easing = FxEaseOut),
+                expandFrom = Alignment.Top
+            )
+        },
+        exit = if (speed <= 0) {
+            androidx.compose.animation.ExitTransition.None
+        } else {
+            shrinkVertically(
+                animationSpec = tween(animDuration(150, speed).coerceAtLeast(1), easing = FxEaseIn),
+                shrinkTowards = Alignment.Top
+            )
+        },
+        content = { content() }
+    )
+}
+
+private class PressSpec(val start: Float, val target: Float, val mode: Int)
+
+private fun pressSpecScale(p: Float, spec: PressSpec): Float {
+    val t = p.coerceIn(0f, 1f)
+    return when (spec.mode) {
+        1 -> (spec.start + (spec.target - spec.start) * PickaxeStage.fluentOut(5.0, (t * 8.75f).coerceAtMost(1f).toDouble()) -
+            0.01 * PickaxeStage.fluentOut(3.0, t.toDouble())).toFloat()
+        2 -> (spec.start + (spec.target - spec.start) * PickaxeStage.fluentOut(4.0, t.toDouble())).toFloat()
+        3 -> (spec.start + (1f - spec.start) * PickaxeStage.fluentOut(3.0, t.toDouble())).toFloat()
+        4 -> (spec.start + (1.05 - spec.start) * PickaxeStage.easeBackP(2.0, t.toDouble()) -
+            0.05 * PickaxeStage.fluentOut(4.0, t.toDouble())).toFloat()
+        else -> spec.target
+    }
+}
+
+@Composable
+fun Modifier.tclPress(
+    pressed: Boolean,
+    target: Float,
+    popRelease: Boolean = false,
+    enabled: Boolean = true
+): Modifier {
+    val progress = remember { Animatable(1f) }
+    var spec by remember {
+        mutableStateOf(PressSpec(1f, if (pressed) target else 1f, if (pressed) (if (popRelease) 2 else 1) else 0))
+    }
+    val speed = LauncherPrefs.animSpeed
+    LaunchedEffect(pressed, target, popRelease, enabled, speed) {
+        if (!enabled) {
+            progress.snapTo(1f)
+            spec = PressSpec(1f, 1f, 0)
             return@LaunchedEffect
         }
-        if (pressed) {
-            scale.animateTo(target, tween(animDuration(80, LauncherPrefs.animSpeed), easing = FluentOut4))
-        } else if (scale.value < 0.999f) {
-            delay(animDuration(10, LauncherPrefs.animSpeed).toLong())
-            scale.animateTo(1f, tween(animDuration(300, LauncherPrefs.animSpeed), easing = BackOut2))
+        if (speed <= 0) {
+            val dest = if (pressed) (if (popRelease) target else (target - 0.01f)) else 1f
+            progress.snapTo(1f)
+            spec = PressSpec(dest, dest, 0)
+            return@LaunchedEffect
         }
+        val cur = pressSpecScale(progress.value, spec)
+        if (!pressed && spec.mode == 0) return@LaunchedEffect
+        val mode = when {
+            pressed -> if (popRelease) 2 else 1
+            popRelease -> 4
+            else -> 3
+        }
+        spec = PressSpec(cur, target, mode)
+        progress.snapTo(0f)
+        if (mode == 3) delay(animDuration(10, speed).toLong())
+        val ms = when (mode) {
+            1 -> 700
+            2 -> 400
+            4 -> 250
+            else -> 300
+        }
+        progress.animateTo(1f, tween(animDuration(ms, speed).coerceAtLeast(1), easing = LinearEasing))
     }
     return graphicsLayer {
-        scaleX = scale.value
-        scaleY = scale.value
+        val s = pressSpecScale(progress.value, spec)
+        scaleX = s
+        scaleY = s
     }
 }
 
@@ -333,7 +555,8 @@ fun TclText(
 ) {
     @Suppress("UNUSED_VARIABLE")
     val langRevision = top.tcraft.launcher.Lang.version
-    val style = remember(size, color, weight, lineHeight, decoration) {
+    val fontScale = top.tcraft.launcher.TclFonts.fontScale
+    val style = remember(size, color, weight, lineHeight, decoration, fontScale) {
         tclText(size, color, weight, lineHeight).copy(textDecoration = decoration)
     }
     Text(
@@ -399,27 +622,51 @@ fun GlassCard(
     modifier: Modifier = Modifier,
     title: String? = null,
     contentPadding: PaddingValues? = null,
+    leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     onHeaderClick: (() -> Unit)? = null,
+    collapsed: Boolean? = null,
+    spacing: Dp = 2.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val inBlock = LocalInsidePageBlock.current
     val counter = LocalCascadeCounter.current
-    val slot = remember(counter) { counter?.next() ?: -1 }
-    val headerInteraction = remember { MutableInteractionSource() }
-    val headerPressed by headerInteraction.collectIsPressedAsState()
-    val headerBg by animateColorAsState(
-        targetValue = if (headerPressed && onHeaderClick != null) TclColors.AccentPale2 else Color.Transparent,
-        animationSpec = tween(if (headerPressed) 120 else 180, easing = LinearEasing),
-        label = "cardHeaderPress"
+    val slot = remember(counter) { if (inBlock || counter == null) -1 else counter.next() }
+    val cardInteraction = remember { MutableInteractionSource() }
+    val hovered by cardInteraction.collectIsHoveredAsState()
+    val speed = LauncherPrefs.animSpeed
+    val glowColor = TclColors.Accent.copy(alpha = 0.16f)
+    val shineBrush = remember {
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.26f),
+            0.55f to Color.White.copy(alpha = 0.04f),
+            1f to Color.Transparent
+        )
+    }
+    val titleColor by animateColorAsState(
+        targetValue = if (hovered) TclColors.AccentText else TclColors.Text,
+        animationSpec = tween(animDuration(100, speed), easing = LinearEasing),
+        label = "cardTitleColor"
     )
     val body: @Composable () -> Unit = {
-        Box(
-            modifier = (if (slot >= 0) Modifier else modifier)
-                .fillMaxWidth()
-                .clip(CardShape)
-                .background(brush = TclColors.cardBrush, shape = CardShape)
-                .border(1.dp, TclColors.CardBorder, CardShape)
-        ) {
+        val cardMod = (if (slot >= 0 || inBlock) Modifier else modifier)
+            .fillMaxWidth()
+            .then(
+                if (hovered && !LauncherPerformance.lowMemory()) {
+                    Modifier.shadow(
+                        elevation = 11.dp,
+                        shape = CardShape,
+                        clip = false,
+                        ambientColor = glowColor,
+                        spotColor = glowColor
+                    )
+                } else Modifier
+            )
+            .hoverable(cardInteraction)
+            .clip(CardShape)
+            .background(brush = TclColors.cardBrush, shape = CardShape)
+            .border(1.dp, TclColors.CardBorder, CardShape)
+        Box(modifier = cardMod) {
             Column(Modifier.fillMaxWidth()) {
                 if (title != null) {
                     Row(
@@ -427,38 +674,86 @@ fun GlassCard(
                             .fillMaxWidth()
                             .then(
                                 if (onHeaderClick != null) {
-                                    Modifier
-                                        .tclPress(headerPressed, 0.99f)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(headerBg)
-                                        .clickable(
-                                            interactionSource = headerInteraction,
-                                            indication = null,
-                                            onClick = onHeaderClick
-                                        )
-                                } else {
-                                    Modifier
-                                }
+                                    Modifier.clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = onHeaderClick
+                                    )
+                                } else Modifier
                             )
                             .padding(start = 15.dp, end = 15.dp, top = 12.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TclText(title, 13f, TclColors.Text, FontWeight.Bold, modifier = Modifier.weight(1f))
-                        if (trailing != null) trailing()
+                        if (leading != null) {
+                            leading()
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        TclText(
+                            title,
+                            13f,
+                            titleColor,
+                            FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (trailing != null) {
+                            Spacer(Modifier.width(8.dp))
+                            trailing()
+                        }
+                        if (collapsed != null) {
+                            val chevronAngle by animateFloatAsState(
+                                targetValue = if (collapsed) 0f else 180f,
+                                animationSpec = tween(animDuration(180, speed).coerceAtLeast(1), easing = FluentOut3),
+                                label = "cardChevron"
+                            )
+                            if (trailing == null) Spacer(Modifier.width(8.dp))
+                            TclIcon(
+                                TclIcons.chevron_down,
+                                14.dp,
+                                TclColors.Text,
+                                Modifier.rotate(chevronAngle)
+                            )
+                        }
                     }
                 }
-                Column(
-                    modifier = Modifier
+                val cardBody: @Composable () -> Unit = {
+                    CompositionLocalProvider(LocalCascadeCounter provides null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    contentPadding ?: if (title == null) {
+                                        PaddingValues(start = 15.dp, end = 15.dp, top = 14.dp, bottom = 14.dp)
+                                    } else {
+                                        PaddingValues(start = 15.dp, end = 15.dp, top = 0.dp, bottom = 14.dp)
+                                    }
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(spacing),
+                            content = content
+                        )
+                    }
+                }
+                if (collapsed != null) {
+                    TclExpand(visible = !collapsed) { cardBody() }
+                } else {
+                    cardBody()
+                }
+            }
+            if (title != null) {
+                Canvas(
+                    Modifier
+                        .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .padding(
-                            contentPadding ?: if (title == null) {
-                                PaddingValues(start = 15.dp, end = 15.dp, top = 14.dp, bottom = 14.dp)
-                            } else {
-                                PaddingValues(start = 15.dp, end = 15.dp, top = 0.dp, bottom = 14.dp)
-                            }
-                        ),
-                    content = content
-                )
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(topStart = 13.dp, topEnd = 13.dp))
+                ) {
+                    drawRect(
+                        brush = shineBrush,
+                        topLeft = Offset.Zero,
+                        size = size
+                    )
+                }
             }
         }
     }
@@ -477,30 +772,37 @@ fun TclButton(
     type: TclButtonType = TclButtonType.Normal,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    minHeight: Dp = 34.dp,
+    raw: Boolean = false,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val active = (hovered || pressed) && enabled
     val context = LocalContext.current
+    val speed = LauncherPrefs.animSpeed
     val baseBg = when (type) {
         TclButtonType.Theme -> TclColors.AccentDark
-        TclButtonType.Dark -> Color(0xFF19191E).copy(alpha = 214f / 255f)
-        else -> if (TclColors.dark) Color.White.copy(alpha = 22f / 255f) else Color.White.copy(alpha = 85f / 255f)
+        TclButtonType.Dark -> TclColors.DarkBtnBg
+        else -> TclColors.HalfWhite
     }
     val hoverBg = when (type) {
         TclButtonType.Theme -> TclColors.Accent
-        TclButtonType.Dark -> Color(0xFF29292F).copy(alpha = 230f / 255f)
-        TclButtonType.Red -> if (TclColors.dark) TclColors.Red.copy(alpha = 0.20f) else Color(0xFFFBDDDD).copy(alpha = 128f / 255f)
-        else -> TclColors.AccentPale3
+        TclButtonType.Dark -> TclColors.DarkBtnHover
+        TclButtonType.Red -> TclColors.RedBack
+        else -> TclColors.Brush7
     }
     val baseBorder = when (type) {
-        TclButtonType.Theme, TclButtonType.Dark -> Color.Transparent
+        TclButtonType.Theme -> Color.Transparent
+        TclButtonType.Dark -> Color.White
         TclButtonType.Red -> TclColors.RedDark
         TclButtonType.Highlight -> TclColors.AccentDark
         else -> TclColors.Text
     }
     val hoverBorder = when (type) {
-        TclButtonType.Theme, TclButtonType.Dark -> Color.Transparent
+        TclButtonType.Theme -> Color.Transparent
+        TclButtonType.Dark -> Color.White
         TclButtonType.Red -> TclColors.Red
         else -> TclColors.Accent
     }
@@ -515,26 +817,40 @@ fun TclButton(
         TclButtonType.Red -> TclColors.Red
         else -> TclColors.Accent
     }
-    val colorMs = animDuration(if (pressed) 100 else if (type == TclButtonType.Theme) 100 else 200, LauncherPrefs.animSpeed)
-    val bg by animateColorAsState(if (pressed) hoverBg else baseBg, tween(colorMs, easing = FluentOut3), label = "btnBg")
+    val disabledText = when (type) {
+        TclButtonType.Theme -> TclColors.AccentPale
+        TclButtonType.Dark -> TclColors.AccentPale2
+        else -> TclColors.Gray4
+    }
+    val inMs = animDuration(100, speed).coerceAtLeast(1)
+    val outMs = animDuration(if (type == TclButtonType.Theme) 100 else 200, speed).coerceAtLeast(1)
+    val bg by animateColorAsState(
+        if (active) hoverBg else baseBg,
+        tween(if (active) inMs else outMs, easing = FluentOut3),
+        label = "btnBg"
+    )
     val borderColor by animateColorAsState(
-        if (pressed) hoverBorder else baseBorder,
-        tween(colorMs, easing = FluentOut3),
+        if (active) hoverBorder else baseBorder,
+        tween(if (active) inMs else outMs, easing = LinearEasing),
         label = "btnBorder"
     )
     val textColor by animateColorAsState(
-        if (pressed) hoverText else baseText,
-        tween(colorMs, easing = FluentOut3),
+        if (active) hoverText else baseText,
+        tween(if (active) inMs else outMs, easing = LinearEasing),
         label = "btnText"
     )
     Box(
         modifier = modifier
-            .heightIn(min = 34.dp)
+            .heightIn(min = minHeight)
             .widthIn(min = 64.dp)
-            .tclPress(pressed, 0.955f)
+            .tclPress(pressed, 0.955f, popRelease = false, enabled = enabled)
             .clip(RoundedCornerShape(4.dp))
-            .background(if (enabled) bg else baseBg.copy(alpha = 0.35f))
-            .border(1.dp, if (enabled) borderColor else baseBorder.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
+            .background(bg)
+            .then(
+                if (type != TclButtonType.Theme) {
+                    Modifier.border(1.dp, if (enabled) borderColor else TclColors.Gray4, RoundedCornerShape(4.dp))
+                } else Modifier
+            )
             .clickable(interactionSource = interaction, indication = null, enabled = enabled) {
                 Haptics.click(context)
                 onClick()
@@ -542,13 +858,23 @@ fun TclButton(
             .padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center
     ) {
-        TclText(
-            text,
-            13f,
-            if (enabled) textColor else textColor.copy(alpha = 0.5f),
-            FontWeight.Bold,
-            maxLines = 1
-        )
+        if (raw) {
+            PcRawText(
+                text = text,
+                size = 13f,
+                color = if (enabled) textColor else disabledText,
+                weight = FontWeight.Bold,
+                maxLines = 1
+            )
+        } else {
+            TclText(
+                text,
+                13f,
+                if (enabled) textColor else disabledText,
+                FontWeight.Bold,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -557,34 +883,41 @@ fun TclIconButton(
     icon: Int,
     size: Dp = 28.dp,
     iconSize: Dp = 16.dp,
-    tint: Color = TclColors.Text,
+    tint: Color = Color(0xFF808080),
     background: Color = Color.Transparent,
+    pressedScale: Float = 0.9f,
+    popRelease: Boolean = true,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val active = hovered || pressed
     val context = LocalContext.current
+    val speed = LauncherPrefs.animSpeed
     val shownTint by animateColorAsState(
-        targetValue = if (pressed) TclColors.Accent else tint,
-        animationSpec = tween(animDuration(if (pressed) 120 else 150, LauncherPrefs.animSpeed)),
+        targetValue = if (active) TclColors.Accent else tint,
+        animationSpec = tween(animDuration(if (active) 120 else 150, speed).coerceAtLeast(1), easing = LinearEasing),
         label = "iconTint"
     )
     val shownBg by animateColorAsState(
-        targetValue = if (pressed && background == Color.Transparent) {
+        targetValue = if (active && background == Color.Transparent) {
             Color.White.copy(alpha = 50f / 255f)
         } else {
             background
         },
-        animationSpec = tween(animDuration(if (pressed) 120 else 150, LauncherPrefs.animSpeed)),
+        animationSpec = tween(animDuration(if (active) 120 else 150, speed).coerceAtLeast(1), easing = LinearEasing),
         label = "iconBg"
     )
     Box(
         Modifier
             .size(size)
-            .tclPress(pressed, 0.9f)
-            .clip(RoundedCornerShape(5.dp))
+            .tclPress(pressed, pressedScale, popRelease = popRelease, enabled = enabled)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
+            .clip(CircleShape)
             .background(shownBg)
-            .clickable(interactionSource = interaction, indication = null) {
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled) {
                 Haptics.click(context)
                 onClick()
             },
@@ -599,28 +932,47 @@ fun TclIconTextButton(
     icon: Int,
     text: String,
     highlight: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    val fg = if (highlight) TclColors.Accent else TclColors.Text
+    val baseFg = if (highlight) TclColors.Accent else TclColors.Text
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
     val context = LocalContext.current
+    val speed = LauncherPrefs.animSpeed
     val bg by animateColorAsState(
-        targetValue = if (pressed) {
-            TclColors.AccentPale2
-        } else {
-            TclColors.AccentPale3.copy(alpha = 1f / 255f)
+        targetValue = when {
+            !enabled -> TclColors.SemiTransparent
+            pressed -> TclColors.AccentPale2
+            hovered -> TclColors.ListHoverBg
+            else -> TclColors.SemiTransparent
         },
-        animationSpec = tween(animDuration(if (pressed) 70 else 100, LauncherPrefs.animSpeed)),
+        animationSpec = tween(
+            animDuration(if (pressed) 70 else if (hovered) 100 else 100, speed).coerceAtLeast(1),
+            easing = LinearEasing
+        ),
         label = "iconTextBg"
+    )
+    val fg by animateColorAsState(
+        targetValue = when {
+            !enabled -> TclColors.Gray5
+            hovered || pressed -> TclColors.Accent
+            else -> baseFg
+        },
+        animationSpec = tween(
+            animDuration(if (hovered || pressed) 100 else 150, speed).coerceAtLeast(1),
+            easing = LinearEasing
+        ),
+        label = "iconTextFg"
     )
     Row(
         Modifier
             .height(27.dp)
-            .tclPress(pressed, 0.97f)
+            .tclPress(pressed, 0.97f, popRelease = false, enabled = enabled)
             .clip(RoundedCornerShape(4.dp))
             .background(bg)
-            .clickable(interactionSource = interaction, indication = null) {
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled) {
                 Haptics.click(context)
                 onClick()
             }
@@ -640,32 +992,35 @@ fun TitleTab(
     selected: Boolean,
     compact: Boolean = false,
     iconOnly: Boolean = false,
+    fontSize: Float? = null,
     onClick: () -> Unit
 ) {
-    val duration = animDuration(120, LauncherPrefs.animSpeed)
+    val fSize = fontSize ?: if (compact) 12f else 13f
+    val tight = fSize < 12.6f
+    val gapDp = if (tight) maxOf(3f, 8f * fSize / 13f).dp else 10.dp
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
     val context = LocalContext.current
+    val transparentPill = Color(234, 242, 254, 1)
+    val hoverPill = Color(234, 242, 254, 50)
+    val pressPill = Color(234, 242, 254, 120)
     val bg by animateColorAsState(
         targetValue = when {
             selected -> Color.White
-            pressed -> Color(0xFFEAF2FE).copy(alpha = 120f / 255f)
-            else -> Color(0xFFEAF2FE).copy(alpha = 1f / 255f)
+            pressed && !selected -> pressPill
+            hovered && !selected -> hoverPill
+            else -> transparentPill
         },
-        animationSpec = tween(
-            if (pressed) animDuration(60, LauncherPrefs.animSpeed) else if (!selected) {
-                animDuration(150, LauncherPrefs.animSpeed)
-            } else {
-                duration
-            }
-        ),
+        animationSpec = tween(if (selected) 120 else if (pressed) 60 else if (hovered) 90 else 150, easing = LinearEasing),
         label = "titleTabBg"
     )
     val fg by animateColorAsState(
         targetValue = if (selected) TclColors.Accent else Color.White,
-        animationSpec = tween(duration),
+        animationSpec = tween(120, easing = LinearEasing),
         label = "titleTabFg"
     )
+    val hPad = if (tight) 1.dp else 2.dp
     Row(
         Modifier
             .height(27.dp)
@@ -675,18 +1030,28 @@ fun TitleTab(
                 Haptics.click(context)
                 onClick()
             }
-            .padding(horizontal = if (iconOnly) 8.dp else if (compact) 7.dp else 10.dp),
+            .padding(horizontal = hPad),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
-        TclIcon(icon, if (compact) 14.dp else 16.dp, fg)
+        Box(
+            Modifier.padding(
+                start = if (iconOnly) 7.dp else if (tight) gapDp else 10.dp,
+                end = if (iconOnly) 7.dp else 0.dp
+            )
+        ) {
+            TclIcon(icon, 16.dp, fg)
+        }
         if (!iconOnly) {
-            Spacer(Modifier.width(if (compact) 5.dp else 8.dp))
             TclText(
                 text,
-                if (compact) 12f else 13f,
+                fSize,
                 fg,
-                FontWeight.Medium,
+                FontWeight.Normal,
+                modifier = Modifier.padding(
+                    start = if (tight) gapDp else 10.dp,
+                    end = if (tight) 0.dp else 10.dp
+                ),
                 maxLines = 1
             )
         }
@@ -730,24 +1095,44 @@ fun AccountBadge(account: top.tcraft.launcher.model.AccountItem?, onClick: () ->
 }
 
 @Composable
+fun sidebarSurfaceColor(): Color {
+    val context = LocalContext.current
+    val wpVersion = top.tcraft.launcher.WallpaperStore.version
+    val videoVersion = top.tcraft.launcher.VideoWallpaperStore.version
+    val wpOpacity = remember(wpVersion) { top.tcraft.launcher.WallpaperStore.opacity() }
+    val hasVideo = remember(videoVersion) { top.tcraft.launcher.VideoWallpaperStore.current(context) != null }
+    return if (wpOpacity > 0 || hasVideo) TclColors.SidebarWallpaper else TclColors.Sidebar
+}
+
+@Composable
 fun Sidebar(
     width: Dp,
     contentPadding: PaddingValues = PaddingValues(vertical = 6.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val onRight = LocalSidebarOnRight.current
-    val exit = LocalPageExit.current
     val cover = LocalSidebarCover.current
     val slot = LocalSidebarCoverSlot.current
     val widthPx = with(LocalDensity.current) { width.toPx() }
-    val sidebarColor = TclColors.Sidebar
+    val compactDrawer = LocalCompactSidebarClose.current != null
+    val sidebarColor = if (compactDrawer) TclColors.Sidebar else sidebarSurfaceColor()
+    val presence = remember { SidebarPresence() }
+    val itemCounter = remember { CascadeCounter(0, Int.MAX_VALUE) }
+    val motion = LocalPageMotion.current
+
     LaunchedEffect(widthPx, cover, slot) {
         if (cover == null || slot == null) return@LaunchedEffect
         cover.report(slot, widthPx)
     }
-    androidx.compose.runtime.DisposableEffect(cover, slot) {
+    DisposableEffect(cover, slot) {
         onDispose {
             if (cover != null && slot != null) cover.clear(slot)
+        }
+    }
+    DisposableEffect(motion, presence) {
+        if (motion != null) motion.sidebarCounter = { presence.count }
+        onDispose {
+            if (motion != null) motion.sidebarCounter = null
         }
     }
     Box(
@@ -756,10 +1141,30 @@ fun Sidebar(
             .fillMaxHeight()
             .then(if (cover == null) Modifier.background(sidebarColor) else Modifier)
             .graphicsLayer {
-                val p = exit?.value ?: 0f
-                alpha = 1f - p
-                scaleX = 1f - 0.03f * p
-                scaleY = 1f - 0.03f * p
+                if (presence.count == 0 && motion != null) {
+                    val m = motion
+                    when (m.phase.value) {
+                        1 -> {
+                            val t = m.exitClock.value * m.exitSpanBase
+                            val sU = (t / 110f).coerceIn(0f, 1f)
+                            val s = 1f - 0.05f * FluentIn2.transform(sU)
+                            scaleX = s
+                            scaleY = s
+                            alpha = if (t <= 30f) 1f else (1f - (t - 30f) / 80f).coerceIn(0f, 1f)
+                        }
+                        2 -> {
+                            alpha = 0f
+                        }
+                        3 -> {
+                            val t = m.enterClock.value * m.enterSpanBase
+                            alpha = (t / 100f).coerceIn(0f, 1f)
+                            val s = 0.96f + 0.04f * BackOut2.transform((t / 400f).coerceIn(0f, 1f))
+                            scaleX = s
+                            scaleY = s
+                        }
+                        else -> Unit
+                    }
+                }
             }
     ) {
         Column(
@@ -767,7 +1172,13 @@ fun Sidebar(
                 .fillMaxSize()
                 .padding(contentPadding)
         ) {
-            content()
+            CompositionLocalProvider(
+                LocalInSidebar provides true,
+                LocalSidebarPresence provides presence,
+                LocalSidebarItemCounter provides itemCounter
+            ) {
+                content()
+            }
         }
         if (cover == null) {
             Box(
@@ -794,31 +1205,20 @@ fun SidebarScaffold(
     width: Dp,
     contentPadding: PaddingValues = PaddingValues(vertical = 6.dp),
     compactLabel: String = "菜单",
+    showSidebar: Boolean = true,
     sidebar: @Composable ColumnScope.() -> Unit,
     content: @Composable RowScope.() -> Unit
 ) {
     val onRight = LocalSidebarOnRight.current
-    val exit = LocalPageExit.current
-    val exitRise = with(LocalDensity.current) { 10.dp.toPx() }
-    val cascadedSidebar: @Composable ColumnScope.() -> Unit = {
-        AutoCascadeContent { this.sidebar() }
-    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val compact = maxWidth < 640.dp
+        // Keep a persistent sidebar like the desktop layout except on ultra-narrow windows.
+        val compact = maxWidth < 340.dp
         if (!compact) {
+            val effectiveWidth = minOf(width, maxOf(120.dp, maxWidth * 0.34f))
             Row(Modifier.fillMaxSize()) {
-                if (!onRight) Sidebar(width, contentPadding, cascadedSidebar)
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .graphicsLayer {
-                            val p = exit?.value ?: 0f
-                            alpha = 1f - p
-                            translationY = -exitRise * p
-                        }
-                ) { content() }
-                if (onRight) Sidebar(width, contentPadding, cascadedSidebar)
+                if (!onRight && showSidebar) Sidebar(effectiveWidth, contentPadding, sidebar)
+                Row(Modifier.weight(1f).fillMaxHeight(), content = content)
+                if (onRight && showSidebar) Sidebar(effectiveWidth, contentPadding, sidebar)
             }
         } else {
             var open by remember { mutableStateOf(false) }
@@ -834,16 +1234,7 @@ fun SidebarScaffold(
                     Spacer(Modifier.width(4.dp))
                     TclText(top.tcraft.launcher.Lang.translate(compactLabel), 11.5f, TclColors.TextSecondary, maxLines = 1)
                 }
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            val p = exit?.value ?: 0f
-                            alpha = 1f - p
-                            translationY = -exitRise * p
-                        }
-                ) { content() }
+                Row(Modifier.weight(1f).fillMaxWidth(), content = content)
             }
             if (open) {
                 BackHandler { open = false }
@@ -864,9 +1255,11 @@ fun SidebarScaffold(
                     CompositionLocalProvider(
                         LocalCompactSidebarClose provides { open = false },
                         LocalSidebarCover provides null,
-                        LocalSidebarCoverSlot provides null
+                        LocalSidebarCoverSlot provides null,
+                        LocalPageMotion provides null,
+                        LocalPageEnterEnabled provides false
                     ) {
-                        Sidebar(drawerWidth, contentPadding, cascadedSidebar)
+                        Sidebar(drawerWidth, contentPadding, sidebar)
                     }
                 }
             }
@@ -881,8 +1274,10 @@ fun SideNavItem(
     selected: Boolean = false,
     subtitle: String? = null,
     height: Dp = 34.dp,
-    iconTint: Color = if (selected) TclColors.Accent else TclColors.Text,
+    iconTint: Color = TclColors.Text,
     trailing: (@Composable () -> Unit)? = null,
+    enabled: Boolean = true,
+    iconSize: Dp = 17.dp,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -890,90 +1285,161 @@ fun SideNavItem(
     val hovered by interaction.collectIsHoveredAsState()
     val context = LocalContext.current
     val closeCompactSidebar = LocalCompactSidebarClose.current
+    val hoverLocked = LocalSidebarHoverLocked.current
+    val speed = LauncherPrefs.animSpeed
     val listScale = remember { Animatable(1f) }
-    LaunchedEffect(pressed) {
-        if (LauncherPrefs.animSpeed <= 0) {
-            listScale.snapTo(if (pressed) 0.98f else 1f)
+    LaunchedEffect(pressed, hovered, hoverLocked, selected, speed) {
+        if (speed <= 0) {
+            listScale.snapTo(1f)
             return@LaunchedEffect
         }
-        if (pressed) {
-            listScale.animateTo(0.98f, tween(animDuration(108, LauncherPrefs.animSpeed), easing = FluentOut3))
-        } else if (listScale.value < 0.999f) {
-            listScale.animateTo(1f, tween(animDuration(144, LauncherPrefs.animSpeed), easing = FluentOut3))
+        when {
+            pressed && enabled && !selected && !hoverLocked ->
+                listScale.animateTo(0.98f, tween(animDuration(108, speed).coerceAtLeast(1), easing = FluentOut3))
+            listScale.value < 0.999f && !hoverLocked ->
+                listScale.animateTo(
+                    1f,
+                    tween(animDuration(if (hovered) 144 else 540, speed).coerceAtLeast(1), easing = FluentOut3)
+                )
+            else -> Unit
         }
     }
     val listBg by animateColorAsState(
-        targetValue = if (pressed) TclColors.AccentPale2 else Color.Transparent,
+        targetValue = when {
+            pressed && enabled && !selected && !hoverLocked -> TclColors.AccentPale2
+            hovered && enabled && !hoverLocked -> TclColors.ListHoverBg
+            else -> Color.Transparent
+        },
         animationSpec = tween(
-            animDuration(if (pressed) 120 else 180, LauncherPrefs.animSpeed),
-            easing = LinearEasing
+            animDuration(if ((pressed || hovered) && !hoverLocked) 120 else 180, speed).coerceAtLeast(1),
+            easing = FluentOut3
         ),
         label = "sideItemBg"
     )
-    val counter = LocalCascadeCounter.current
-    val slot = remember(counter) { counter?.next() ?: -1 }
+
+    val barTargetDp = if (selected) (height.value - 12f).coerceAtLeast(0f) else 0f
+    val barHeight = remember { Animatable(barTargetDp) }
+    val barAlpha = remember { Animatable(if (selected) 1f else 0f) }
+    LaunchedEffect(selected, barTargetDp, speed) {
+        if (speed <= 0) {
+            barHeight.snapTo(barTargetDp)
+            barAlpha.snapTo(if (selected) 1f else 0f)
+            return@LaunchedEffect
+        }
+        coroutineScope {
+            launch {
+                barHeight.animateTo(
+                    barTargetDp,
+                    tween(
+                        animDuration(if (selected) 300 else 120, speed).coerceAtLeast(1),
+                        easing = if (selected) BarGrowCurve else FluentIn2
+                    )
+                )
+            }
+            if (selected) {
+                barAlpha.animateTo(1f, tween(animDuration(30, speed).coerceAtLeast(1), easing = LinearEasing))
+            } else {
+                delay(animDuration(40, speed).toLong())
+                barAlpha.animateTo(0f, tween(animDuration(110, speed).coerceAtLeast(1), easing = LinearEasing))
+            }
+        }
+    }
+    val titleColor by animateColorAsState(
+        targetValue = if (selected) TclColors.Accent else TclColors.Text,
+        animationSpec = tween(animDuration(if (selected) 200 else 120, speed).coerceAtLeast(1), easing = LinearEasing),
+        label = "listTitleFg"
+    )
+    val infoColor by animateColorAsState(
+        targetValue = if (selected) TclColors.AccentLight else TclColors.Gray2,
+        animationSpec = tween(animDuration(if (selected) 200 else 120, speed).coerceAtLeast(1), easing = LinearEasing),
+        label = "listInfoFg"
+    )
+    val barColor = TclColors.Accent
+    val barRadius = 2.5.dp
+
     val body: @Composable BoxScope.() -> Unit = {
-        Row(
+        Box(
             Modifier
                 .fillMaxWidth()
                 .height(height)
-                .graphicsLayer {
-                    scaleX = listScale.value
-                    scaleY = listScale.value
+                .drawBehind {
+                    val hPx = barHeight.value * this.density
+                    if (hPx > 0f && barAlpha.value > 0f) {
+                        drawRoundRect(
+                            color = barColor,
+                            topLeft = Offset(-1.dp.toPx(), (size.height - hPx) / 2f),
+                            size = Size(5.dp.toPx(), hPx),
+                            cornerRadius = CornerRadius(barRadius.toPx(), barRadius.toPx()),
+                            alpha = barAlpha.value
+                        )
+                    }
                 }
-                .clip(RoundedCornerShape(4.dp))
-                .background(listBg)
-                .clickable(interactionSource = interaction, indication = null) {
-                    Haptics.click(context)
-                    closeCompactSidebar?.invoke()
-                    onClick()
-                }
-                .padding(end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
+            Row(
                 Modifier
-                    .width(5.dp)
-                    .fillMaxHeight()
-                    .padding(vertical = 6.dp)
-                    .clip(RoundedCornerShape(2.5.dp))
-                    .background(if (selected) TclColors.Accent else Color.Transparent)
-            )
-            Spacer(Modifier.width(2.dp))
-            Box(Modifier.width(34.dp), contentAlignment = Alignment.Center) {
-                TclIcon(icon, 16.dp, iconTint)
-            }
-            Spacer(Modifier.width(9.dp))
-            Column(Modifier.weight(1f)) {
-                TclText(
-                    title,
-                    if (height >= 40.dp) 14f else 13f,
-                    if (selected) TclColors.Accent else TclColors.Text,
-                    FontWeight.Normal,
-                    maxLines = 1
-                )
-                if (!subtitle.isNullOrEmpty()) {
-                    TclText(
-                        subtitle,
-                        11.5f,
-                        if (selected) TclColors.AccentLight else TclColors.TextSecondary,
-                        maxLines = 1,
-                        lineHeight = 13f
-                    )
+                    .fillMaxWidth()
+                    .height(height)
+                    .graphicsLayer {
+                        scaleX = listScale.value
+                        scaleY = listScale.value
+                    }
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(listBg)
+                    .clickable(interactionSource = interaction, indication = null, enabled = enabled) {
+                        Haptics.click(context)
+                        closeCompactSidebar?.invoke()
+                        onClick()
+                    }
+                    .padding(start = 6.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.width(34.dp), contentAlignment = Alignment.Center) {
+                    TclIcon(icon, iconSize, iconTint)
                 }
-            }
-            if (trailing != null) {
-                val showActions = hovered || LauncherPrefs.listButtonsAlways
-                Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) {
-                    if (showActions) trailing()
+                Spacer(Modifier.width(9.dp))
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    TclText(
+                        title,
+                        if (height < 40.dp) 13f else 14f,
+                        titleColor,
+                        FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!subtitle.isNullOrEmpty()) {
+                        TclText(
+                            subtitle,
+                            11.5f,
+                            infoColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            lineHeight = 14f
+                        )
+                    }
+                }
+                if (trailing != null) {
+                    Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) {
+                        trailing()
+                    }
                 }
             }
         }
     }
-    if (slot >= 0) {
-        PageEnterBlock(slot, Modifier.fillMaxWidth(), rise = 12f) { body() }
+
+    if (LocalInSidebar.current) {
+        SidebarItemMotion(Modifier.fillMaxWidth(), content = body)
     } else {
-        Box(Modifier.fillMaxWidth()) { body() }
+        val counter = LocalCascadeCounter.current
+        val inBlock = LocalInsidePageBlock.current
+        val slot = remember(counter, inBlock) { if (counter == null || inBlock) -1 else counter.next() }
+        if (slot >= 0) {
+            PageEnterBlock(slot, Modifier.fillMaxWidth()) { body() }
+        } else {
+            Box(Modifier.fillMaxWidth(), content = body)
+        }
     }
 }
 
@@ -984,13 +1450,20 @@ fun SidebarLabel(
     alpha: Float = 0.6f,
     contentPadding: PaddingValues = PaddingValues(start = 13.dp, top = 8.dp, bottom = 4.dp)
 ) {
-    TclText(
-        text,
-        12f,
-        TclColors.Text.copy(alpha = alpha),
-        modifier = modifier.padding(contentPadding),
-        maxLines = 1
-    )
+    val body: @Composable () -> Unit = {
+        TclText(
+            text,
+            12f,
+            TclColors.Text.copy(alpha = alpha),
+            modifier = Modifier.fillMaxWidth().padding(contentPadding),
+            maxLines = 1
+        )
+    }
+    if (LocalInSidebar.current && text.isNotEmpty()) {
+        SidebarItemMotion(modifier.fillMaxWidth()) { body() }
+    } else {
+        Box(modifier) { body() }
+    }
 }
 
 @Composable
@@ -1040,6 +1513,7 @@ fun TclInputField(
     placeholder: String,
     modifier: Modifier = Modifier,
     height: Dp = 32.dp,
+    onImeAction: (() -> Unit)? = null,
     onValueChange: (String) -> Unit
 ) {
     Row(
@@ -1061,6 +1535,13 @@ fun TclInputField(
                 singleLine = true,
                 textStyle = TextStyle(fontSize = 13.sp, color = TclColors.Text),
                 cursorBrush = SolidColor(TclColors.Accent),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    imeAction = if (onImeAction != null) androidx.compose.ui.text.input.ImeAction.Search else androidx.compose.ui.text.input.ImeAction.Default
+                ),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                    onSearch = { onImeAction?.invoke() },
+                    onDone = { onImeAction?.invoke() }
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -1134,8 +1615,92 @@ fun TclDropdown(
     }
 }
 
-private fun popupBackground(pct: Int): Color {
-    val base = TclColors.DialogBg
+@Composable
+fun EditableCombo(
+    value: String,
+    options: List<String>,
+    modifier: Modifier = Modifier,
+    width: Dp = 156.dp,
+    placeholder: String = "",
+    onValueChange: (String) -> Unit,
+    onSelect: (String) -> Unit,
+    onImeAction: (() -> Unit)? = null
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val arrow by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(animDuration(180, LauncherPrefs.animSpeed), easing = FluentOut3),
+        label = "editableComboArrow"
+    )
+    Box(modifier) {
+        Row(
+            Modifier
+                .width(width)
+                .height(30.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(TclColors.fieldBg)
+                .border(1.dp, TclColors.AccentPale, RoundedCornerShape(3.dp))
+                .padding(start = 8.dp, end = 3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.weight(1f)) {
+                if (value.isEmpty() && placeholder.isNotEmpty()) {
+                    TclText(placeholder, 13f, TclColors.TextFaint, maxLines = 1)
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = tclText(13f, TclColors.Text),
+                    cursorBrush = SolidColor(TclColors.Accent),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        imeAction = if (onImeAction != null) {
+                            androidx.compose.ui.text.input.ImeAction.Search
+                        } else {
+                            androidx.compose.ui.text.input.ImeAction.Default
+                        }
+                    ),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                        onSearch = { onImeAction?.invoke() },
+                        onDone = { onImeAction?.invoke() }
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Box(
+                Modifier
+                    .size(24.dp)
+                    .clickNoRipple { expanded = true },
+                contentAlignment = Alignment.Center
+            ) {
+                TclIcon(
+                    TclIcons.chevron_down,
+                    12.dp,
+                    TclColors.TextSecondary,
+                    modifier = Modifier.graphicsLayer { rotationZ = arrow }
+                )
+            }
+        }
+        TclPopupMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            width = width
+        ) {
+            options.forEach { option ->
+                TclPopupMenuRow(
+                    text = option,
+                    selected = option == value
+                ) {
+                    expanded = false
+                    onSelect(option)
+                }
+            }
+        }
+    }
+}
+
+internal fun popupBackground(pct: Int): Color {
+    val base = TclColors.cardBg
     val value = pct.coerceIn(0, 100)
     var alpha = maxOf(base.alpha, 0.85f) * value / 100f
     if (value > 0) alpha = maxOf(alpha, 0.30f)
@@ -1167,7 +1732,7 @@ fun TclPopupMenu(
             alpha.snapTo(0f)
             menuScale.snapTo(0.94f)
             menuY.snapTo(10f)
-            launch { alpha.animateTo(1f, tween(animDuration(130, LauncherPrefs.animSpeed))) }
+            launch { alpha.animateTo(1f, tween(animDuration(130, LauncherPrefs.animSpeed), easing = LinearEasing)) }
             launch {
                 menuScale.animateTo(
                     1f,
@@ -1182,8 +1747,8 @@ fun TclPopupMenu(
                 rendered = false
                 return@LaunchedEffect
             }
-            launch { alpha.animateTo(0f, tween(animDuration(80, LauncherPrefs.animSpeed))) }
-            launch { menuScale.animateTo(0.96f, tween(animDuration(90, LauncherPrefs.animSpeed))) }
+            launch { alpha.animateTo(0f, tween(animDuration(80, LauncherPrefs.animSpeed), easing = LinearEasing)) }
+            launch { menuScale.animateTo(0.96f, tween(animDuration(90, LauncherPrefs.animSpeed), easing = LinearEasing)) }
             kotlinx.coroutines.delay(animDuration(90, LauncherPrefs.animSpeed).toLong())
             rendered = false
         }
@@ -1208,7 +1773,6 @@ fun TclPopupMenu(
                     scaleX = menuScale.value
                     scaleY = menuScale.value
                     translationY = menuY.value * densityScale
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                 }
                 .width(width)
                 .heightIn(max = 320.dp)
@@ -1220,7 +1784,6 @@ fun TclPopupMenu(
                 )
                 .clip(RoundedCornerShape(10.dp))
                 .background(popupBackground(LauncherPrefs.menuOpacity))
-                .border(1.dp, TclColors.Text.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
                 .padding(8.dp)
                 .verticalScroll(rememberScrollState()),
             content = content
@@ -1262,86 +1825,204 @@ fun TclPopupMenuRow(
 
 @Composable
 fun TclCheckbox(checked: Boolean, text: String, onChange: (Boolean) -> Unit) {
-    val duration = animDuration(180, LauncherPrefs.animSpeed)
-    val border by animateColorAsState(
-        targetValue = if (checked) TclColors.AccentDark else TclColors.Text,
-        animationSpec = tween(duration),
+    val enabled = true
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val speed = LauncherPrefs.animSpeed
+    val context = LocalContext.current
+
+    val boxScale = remember { Animatable(1f) }
+    val checkScale = remember { Animatable(if (checked) 1f else 0f) }
+    var wasPressed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pressed, speed) {
+        if (!enabled) return@LaunchedEffect
+        if (speed <= 0) {
+            boxScale.snapTo(1f)
+            if (!pressed) checkScale.snapTo(if (checked) 1f else 0f)
+            wasPressed = pressed
+            return@LaunchedEffect
+        }
+        if (pressed) {
+            boxScale.animateTo(16.5f / 18f, tween(animDuration(1000, speed).coerceAtLeast(1), easing = FluentOut4))
+        } else if (wasPressed) {
+            coroutineScope {
+                launch { boxScale.animateTo(1f, tween(animDuration(400, speed).coerceAtLeast(1), easing = FluentOut4)) }
+                checkScale.animateTo(
+                    if (checked) 1f else 0f,
+                    tween(animDuration(500, speed).coerceAtLeast(1), easing = FluentOut4)
+                )
+            }
+        }
+        wasPressed = pressed
+    }
+
+    LaunchedEffect(checked, speed, enabled) {
+        if (!wasPressed || !enabled) {
+            if (speed <= 0) {
+                checkScale.snapTo(if (checked) 1f else 0f)
+            } else if (!checked && checkScale.value > 0.001f) {
+                checkScale.animateTo(0f, tween(animDuration(135, speed).coerceAtLeast(1), easing = FluentIn2))
+            } else if (checked && checkScale.value < 0.999f) {
+                checkScale.animateTo(
+                    1f,
+                    tween(animDuration(300, speed).coerceAtLeast(1), easing = BackOut2),
+                    initialVelocity = 0f
+                )
+            }
+        }
+    }
+
+    val accentText = TclColors.AccentText
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            !enabled -> TclColors.Gray5
+            hovered || pressed -> TclColors.Accent
+            checked -> accentText
+            else -> TclColors.Text
+        },
+        animationSpec = tween(
+            animDuration(if (hovered || pressed) 100 else 150, speed).coerceAtLeast(1),
+            easing = LinearEasing
+        ),
         label = "checkboxBorder"
     )
-    val mark by animateFloatAsState(
-        targetValue = if (checked) 1f else 0f,
-        animationSpec = tween(duration),
-        label = "checkboxMark"
+    val textColor by animateColorAsState(
+        targetValue = when {
+            !enabled -> TclColors.Gray5
+            hovered || pressed -> TclColors.Accent
+            else -> TclColors.Text
+        },
+        animationSpec = tween(
+            animDuration(if (hovered || pressed) 100 else 200, speed).coerceAtLeast(1),
+            easing = LinearEasing
+        ),
+        label = "checkboxText"
     )
+    val boxBg by animateColorAsState(
+        targetValue = if (pressed && enabled) TclColors.ListHoverBg else TclColors.HalfWhite,
+        animationSpec = tween(animDuration(120, speed).coerceAtLeast(1), easing = LinearEasing),
+        label = "checkboxBg"
+    )
+
+    val checkPath = remember {
+        androidx.compose.ui.graphics.vector.PathParser()
+            .parsePathString("M0,6L1.5,4.5 4.5,7.5 10.5,1.5 12,3 4.5,10.5 0,6z")
+            .toPath()
+    }
+
     Row(
-        Modifier.clickNoRipple { onChange(!checked) },
+        Modifier.clickable(
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled
+        ) {
+            Haptics.click(context)
+            onChange(!checked)
+        },
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             Modifier
-                .padding(start = 1.dp)
                 .size(18.dp)
+                .graphicsLayer {
+                    scaleX = boxScale.value
+                    scaleY = boxScale.value
+                }
                 .clip(RoundedCornerShape(3.dp))
-                .background(TclColors.fieldBg)
-                .border(1.1.dp, border, RoundedCornerShape(3.dp)),
+                .background(boxBg)
+                .border(1.1.dp, borderColor, RoundedCornerShape(3.dp)),
             contentAlignment = Alignment.Center
         ) {
-            if (mark > 0.01f) {
-                TclIcon(
-                    TclIcons.check,
-                    11.dp,
-                    TclColors.AccentDark,
-                    Modifier.scale(mark).alpha(mark)
-                )
+            Canvas(Modifier.fillMaxSize()) {
+                val s = checkScale.value
+                if (s > 0.001f) {
+                    val sPx = s * density
+                    val cxPx = size.width / 2f
+                    val cyPx = size.height / 2f
+                    withTransform({
+                        translate(cxPx - 6f * sPx, cyPx - 6f * sPx)
+                        scale(sPx, sPx, pivot = Offset.Zero)
+                    }) {
+                        drawPath(checkPath, borderColor)
+                    }
+                }
             }
         }
         Spacer(Modifier.width(7.dp))
-        TclText(text, 13f, TclColors.Text)
+        TclText(text, 13f, textColor)
     }
 }
 
 @Composable
 fun TclRadio(selected: Boolean, text: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val duration = animDuration(180, LauncherPrefs.animSpeed)
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val speed = LauncherPrefs.animSpeed
+    val context = LocalContext.current
+    val accentText = TclColors.AccentText
     val border by animateColorAsState(
-        targetValue = if (selected) TclColors.AccentDark else (if (enabled) TclColors.Text else TclColors.TextFaint),
-        animationSpec = tween(duration),
+        targetValue = when {
+            !enabled -> TclColors.Gray5
+            hovered || pressed -> TclColors.Accent
+            selected -> accentText
+            else -> TclColors.Text
+        },
+        animationSpec = tween(animDuration(if (hovered || pressed) 100 else 150, speed).coerceAtLeast(1), easing = LinearEasing),
         label = "radioBorder"
     )
-    val dot by animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = tween(duration),
-        label = "radioDot"
+    val labelColor by animateColorAsState(
+        targetValue = when {
+            !enabled -> TclColors.Gray5
+            hovered || pressed -> TclColors.Accent
+            else -> TclColors.Text
+        },
+        animationSpec = tween(animDuration(if (hovered || pressed) 100 else 200, speed).coerceAtLeast(1), easing = LinearEasing),
+        label = "radioText"
     )
+    val dotScale = remember { Animatable(if (selected) 1f else 0f) }
+    LaunchedEffect(selected, speed) {
+        if (speed <= 0) {
+            dotScale.snapTo(if (selected) 1f else 0f)
+        } else if (selected) {
+            dotScale.animateTo(1f, tween(animDuration(390, speed).coerceAtLeast(1), easing = BackOut2))
+        } else {
+            dotScale.animateTo(0f, tween(animDuration(150, speed).coerceAtLeast(1), easing = FxEaseIn))
+        }
+    }
     Row(
-        Modifier.clickNoRipple { if (enabled) onClick() },
+        Modifier.clickable(interactionSource = interaction, indication = null, enabled = enabled) {
+            Haptics.click(context)
+            onClick()
+        },
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            Modifier
-                .size(19.dp, 18.dp),
+            Modifier.size(19.dp, 18.dp),
             contentAlignment = Alignment.Center
         ) {
             Box(
                 Modifier
                     .size(18.dp)
                     .clip(CircleShape)
-                    .background(TclColors.fieldBg)
+                    .background(TclColors.HalfWhite)
                     .border(1.1.dp, border, CircleShape)
             )
-            if (dot > 0.01f) {
-                Box(
-                    Modifier
-                        .size(9.dp)
-                        .scale(dot)
-                        .alpha(dot)
-                        .clip(CircleShape)
-                        .background(TclColors.AccentDark)
-                )
-            }
+            Box(
+                Modifier
+                    .size(9.dp)
+                    .graphicsLayer {
+                        scaleX = dotScale.value
+                        scaleY = dotScale.value
+                    }
+                    .clip(CircleShape)
+                    .background(border)
+            )
         }
         Spacer(Modifier.width(7.dp))
-        TclText(text, 13f, if (enabled) TclColors.Text else TclColors.TextFaint, maxLines = 1)
+        TclText(text, 13f, labelColor, maxLines = 1)
     }
 }
 
@@ -1387,50 +2068,113 @@ fun TclSlider(
     enabled: Boolean = true
 ) {
     var widthPx by remember { mutableFloatStateOf(1f) }
-    // A degenerate range (memory ceiling equal to floor) would divide by zero
-    // and pass NaN width into drawRoundRect; guard the span itself.
     val span = max - min
     val fraction = if (span > 0f) ((value - min) / span).coerceIn(0f, 1f) else 0f
-    val gestures = if (enabled) Modifier
-        .pointerInput(min, max) {
-            detectTapGestures { offset ->
-                val f = (offset.x / widthPx).coerceIn(0f, 1f)
-                onValueChange(min + f * span)
+    val speed = LauncherPrefs.animSpeed
+
+    val displayFraction = remember { Animatable(fraction) }
+    LaunchedEffect(fraction, speed) {
+        if (speed <= 0 || span <= 0f) {
+            displayFraction.snapTo(fraction)
+            return@LaunchedEffect
+        }
+        val old = displayFraction.value
+        val delta = kotlin.math.abs(fraction - old).coerceIn(0f, 1f)
+        val ms = ((1.0 - Math.pow(1.0 - delta.toDouble(), 3.0)) * 300.0).roundToInt().coerceAtLeast(1)
+        displayFraction.animateTo(fraction, tween(animDuration(ms, speed).coerceAtLeast(1), easing = FluentOut3))
+    }
+
+    var dragging by remember { mutableStateOf(false) }
+    var hovered by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val isHovered by interaction.collectIsHoveredAsState()
+    LaunchedEffect(isHovered) { hovered = isHovered }
+
+    val lineColor by animateColorAsState(
+        targetValue = when {
+            !enabled -> TclColors.Gray5
+            dragging || hovered -> TclColors.Accent
+            else -> TclColors.AccentPale
+        },
+        animationSpec = tween(
+            animDuration(if (dragging || hovered) 40 else 100, speed).coerceAtLeast(1),
+            easing = LinearEasing
+        ),
+        label = "sliderLine"
+    )
+    val dotScale = remember { Animatable(1f) }
+    LaunchedEffect(dragging, speed) {
+        if (speed <= 0) {
+            dotScale.snapTo(if (dragging) 1.3f else 1f)
+        } else if (dragging) {
+            dotScale.animateTo(1.3f, tween(animDuration(40, speed).coerceAtLeast(1), easing = FluentOut3))
+        } else {
+            dotScale.animateTo(1f, tween(animDuration(200, speed).coerceAtLeast(1), easing = FluentOut3))
+        }
+    }
+
+    val trackInsetPx = with(LocalDensity.current) { 10.dp.toPx() }
+    val halfDotPx = with(LocalDensity.current) { 5.dp.toPx() }
+    val gestures = if (enabled) {
+        Modifier.pointerInput(min, max, widthPx, enabled) {
+            awaitEachGesture {
+                val down = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    .changes.firstOrNull() ?: return@awaitEachGesture
+                dragging = true
+                down.consume()
+                fun emitAt(x: Float) {
+                    val trackW = (widthPx - trackInsetPx).coerceAtLeast(1f)
+                    val f = ((x - halfDotPx) / trackW).coerceIn(0f, 1f)
+                    var v = min + f * span
+                    if (span <= 200f) v = kotlin.math.round(v)
+                    onValueChange(v.coerceIn(min, max))
+                }
+                emitAt(down.position.x)
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.pressed } ?: break
+                    change.consume()
+                    emitAt(change.position.x)
+                }
+                dragging = false
             }
         }
-        .pointerInput(min, max) {
-            detectHorizontalDragGestures { change, _ ->
-                val f = (change.position.x / widthPx).coerceIn(0f, 1f)
-                onValueChange(min + f * span)
-            }
-        } else Modifier
+    } else Modifier
+
     Box(
         modifier
             .fillMaxWidth()
-            .height(20.dp)
+            .height(16.dp)
+            .hoverable(interaction)
             .alpha(if (enabled) 1f else 0.42f)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .then(gestures)
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val cy = size.height / 2f
-            val trackH = 4.dp.toPx()
-            drawRoundRect(
-                color = TclColors.Line.copy(alpha = 0.85f),
-                topLeft = Offset(0f, cy - trackH / 2),
-                size = Size(size.width, trackH),
-                cornerRadius = CornerRadius(trackH / 2)
+            val trackW = (size.width - trackInsetPx).coerceAtLeast(0f)
+            val x = displayFraction.value * trackW
+            val foreEnd = (x + 0.5f).coerceAtLeast(0f)
+            val backStart = x + 0.5f
+            val backW = (size.width - trackInsetPx - x).coerceAtLeast(0f)
+            if (backW > 0f) {
+                drawRect(
+                    color = lineColor.copy(alpha = 0.3f),
+                    topLeft = Offset(backStart, 7.5f * (size.height / 16f)),
+                    size = Size(backW, (1f * size.height / 16f).coerceAtLeast(1f))
+                )
+            }
+            if (foreEnd > 0f) {
+                drawRect(
+                    color = lineColor,
+                    topLeft = Offset(0f, 7f * (size.height / 16f)),
+                    size = Size(foreEnd, (2f * size.height / 16f).coerceAtLeast(1f))
+                )
+            }
+            drawCircle(
+                color = lineColor,
+                radius = halfDotPx * dotScale.value,
+                center = Offset(x, size.height / 2f)
             )
-            drawRoundRect(
-                color = TclColors.Accent,
-                topLeft = Offset(0f, cy - trackH / 2),
-                size = Size(size.width * fraction, trackH),
-                cornerRadius = CornerRadius(trackH / 2)
-            )
-            val x = size.width * fraction
-            drawCircle(Color.White.copy(alpha = 0.9f), 7.dp.toPx(), Offset(x, cy))
-            drawCircle(TclColors.Accent, 5.5.dp.toPx(), Offset(x, cy))
-            drawCircle(Color.White, 5.5.dp.toPx(), Offset(x, cy), style = Stroke(1.5.dp.toPx()))
         }
     }
 }
@@ -1445,16 +2189,36 @@ fun SliderRow(
     enabled: Boolean = true,
     onChange: (Float) -> Unit
 ) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TclText(label, 12.5f, if (enabled) TclColors.Text else TclColors.TextFaint, modifier = Modifier.weight(1f))
-            TclText(
-                "${value.roundToInt()}$suffix",
-                11.5f,
-                if (enabled) TclColors.TextSecondary else TclColors.TextFaint
-            )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < 420.dp
+        val labelColor = if (enabled) TclColors.Text else TclColors.Gray5
+        val valColor = if (enabled) TclColors.Text else TclColors.Gray5
+        if (compact) {
+            Column(Modifier.fillMaxWidth().heightIn(min = 38.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TclText(label, 13f, labelColor, modifier = Modifier.weight(1f))
+                    TclText("${value.roundToInt()}$suffix", 12f, valColor)
+                }
+                Spacer(Modifier.height(2.dp))
+                TclSlider(value, onChange, min = min, max = max, enabled = enabled)
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 38.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TclText(label, 13f, labelColor, modifier = Modifier.widthIn(min = 150.dp))
+                Spacer(Modifier.weight(1f))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TclSlider(value, onChange, modifier = Modifier.width(240.dp), min = min, max = max, enabled = enabled)
+                    TclText("${value.roundToInt()}$suffix", 12f, valColor, modifier = Modifier.widthIn(min = 54.dp))
+                }
+            }
         }
-        TclSlider(value, onChange, min = min, max = max, enabled = enabled)
     }
 }
 
@@ -1484,17 +2248,19 @@ fun SettingRow(
     control: @Composable () -> Unit
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val compact = maxWidth < 430.dp
+        val compact = maxWidth < 270.dp
+        val clickable = if (onClick != null) Modifier.clickNoRipple(onClick) else Modifier
         if (compact) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .then(if (onClick != null) Modifier.clickNoRipple(onClick) else Modifier)
-                    .padding(vertical = 5.dp)
+                    .then(clickable)
+                    .heightIn(min = 38.dp)
+                    .padding(vertical = 4.dp)
             ) {
-                TclText(label, 12.5f, TclColors.Text, lineHeight = 17f)
+                TclText(label, 13f, TclColors.Text, lineHeight = 17f)
                 if (description != null) {
-                    TclText(description, 11.5f, TclColors.TextTertiary, lineHeight = 15f)
+                    TclText(description, 11.5f, TclColors.Gray3, lineHeight = 15f)
                 }
                 Spacer(Modifier.height(5.dp))
                 control()
@@ -1503,17 +2269,17 @@ fun SettingRow(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .then(if (onClick != null) Modifier.clickNoRipple(onClick) else Modifier)
-                    .padding(vertical = 4.dp),
+                    .then(clickable)
+                    .heightIn(min = 38.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    TclText(label, 12.5f, TclColors.Text)
+                    TclText(label, 13f, TclColors.Text, lineHeight = 17f)
                     if (description != null) {
-                        TclText(description, 11.5f, TclColors.TextTertiary, lineHeight = 15f)
+                        TclText(description, 11.5f, TclColors.Gray3, lineHeight = 15f)
                     }
                 }
-                Spacer(Modifier.width(8.dp))
                 control()
             }
         }
@@ -1568,33 +2334,25 @@ fun DividerLine(color: Color = TclColors.Line.copy(alpha = 0.55f)) {
 
 @Composable
 fun PageHeader(title: String, subtitle: String, action: (@Composable () -> Unit)? = null) {
+    val inBlock = LocalInsidePageBlock.current
     val counter = LocalCascadeCounter.current
-    val slot = remember(counter) { counter?.next() ?: -1 }
+    val slot = remember(counter) { if (inBlock || counter == null) -1 else counter.next() }
+    val headCol: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            TclText(title, 30f, TclColors.Text, FontWeight.Bold, lineHeight = 36f, maxLines = 1)
+            TclText(subtitle, 13f, TclColors.Text.copy(alpha = 0.55f), lineHeight = 18f)
+        }
+    }
     val body: @Composable () -> Unit = {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val compact = maxWidth < 500.dp
-            if (compact) {
-                Column(Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
-                    TclText(title, 22f, TclColors.Text, FontWeight.Bold, lineHeight = 28f)
-                    TclText(subtitle, 12f, TclColors.Text.copy(alpha = 0.55f), lineHeight = 17f)
-                    if (action != null) {
-                        Spacer(Modifier.height(8.dp))
-                        action()
-                    }
+        Box(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
+            if (action != null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { headCol() }
+                    Spacer(Modifier.width(12.dp))
+                    action()
                 }
             } else {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        TclText(title, 30f, TclColors.Text, FontWeight.Bold, lineHeight = 38f)
-                        TclText(subtitle, 13f, TclColors.Text.copy(alpha = 0.55f), lineHeight = 18f)
-                    }
-                    if (action != null) action()
-                }
+                headCol()
             }
         }
     }

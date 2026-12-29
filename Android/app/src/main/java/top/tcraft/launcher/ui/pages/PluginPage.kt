@@ -80,6 +80,7 @@ import top.tcraft.launcher.ui.components.clickNoRipple
 import top.tcraft.launcher.ui.theme.TclColors
 import top.tcraft.launcher.ui.theme.tclText
 import java.io.File
+import top.tcraft.launcher.ui.components.TclExpand
 
 @Composable
 fun PluginManagerPage(
@@ -180,7 +181,7 @@ fun PluginManagerPage(
                 },
                 onOpenPage = { pageId -> onSection("plugin:${plugin.id}:$pageId") },
                 onRunCommand = { cmd ->
-                    runCommand(context, plugin, cmd, scope, onToast)
+                    runPluginCommand(context, plugin, cmd, scope, onToast)
                 }
             )
             Spacer(Modifier.height(8.dp))
@@ -254,7 +255,7 @@ private fun PluginCard(
                 TclButton("删除", TclButtonType.Red, Modifier.height(28.dp), onClick = onDelete)
             }
         }
-        if (expanded) {
+        TclExpand(visible = expanded) {
             Spacer(Modifier.height(10.dp))
             DividerLine()
             Spacer(Modifier.height(8.dp))
@@ -329,7 +330,7 @@ private fun runInstall(
     }
 }
 
-private fun runCommand(
+internal fun runPluginCommand(
     context: Context,
     plugin: PortablePlugin,
     cmd: PortableCommand,
@@ -375,7 +376,21 @@ fun PluginRenderPage(
         GlassCard { EmptyHint(Lang.translate("页面文件缺失")) }
         return
     }
-    val page = remember(pluginId, pageId) { PortablePlugins.loadPage(context, plugin, pageMeta) }
+    // Page JSON is read and parsed on IO so opening a plugin page never
+    // blocks a frame; the first value is the loaded flag to tell apart the
+    // loading state from an invalid page.
+    val pageState by produceState<Pair<Boolean, top.tcraft.launcher.PortablePage?>>(
+        false to null, pluginId, pageId
+    ) {
+        value = true to withContext(Dispatchers.IO) {
+            PortablePlugins.loadPage(context, plugin, pageMeta)
+        }
+    }
+    if (!pageState.first) {
+        GlassCard { EmptyHint(Lang.translate("正在加载插件页面…")) }
+        return
+    }
+    val page = pageState.second
     if (page == null) {
         GlassCard { TclText("页面格式无效", 12f, TclColors.RedDark) }
         return
@@ -656,7 +671,7 @@ private fun onToastFailure(onToast: (String, String) -> Unit, error: Throwable) 
     onToast(Lang.translate("插件导入失败"), message)
 }
 
-private class PluginActionRunner(
+internal class PluginActionRunner(
     private val context: Context,
     private val plugin: PortablePlugin,
     private val store: PluginStore,

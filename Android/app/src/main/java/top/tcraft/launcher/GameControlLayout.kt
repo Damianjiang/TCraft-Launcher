@@ -106,7 +106,7 @@ object ControlSchemeStore {
         return out.sortByName()
     }
 
-    /** 给旧默认方案补上跳跃键；按方案各迁移一次，不依赖全局绑定是否已存在。 */
+    // Legacy defaults get a jump key once per scheme, independent of global bindings.
     private fun upgradeSchemeJump(context: Context, scheme: ControlScheme) {
         val prefs = context.getSharedPreferences("controls_migration", Context.MODE_PRIVATE)
         val key = "jump_v2_" + safe(scheme.id)
@@ -458,7 +458,7 @@ object ControlLayoutStore {
             a.label == b.label && a.x == b.x && a.y == b.y && a.size == b.size
         }
         if (untouched) return defaults()
-        // 旧版默认布局底部自带的 1~9 物品栏虚拟按键：只要检测到这一排就整体移除。
+        // Legacy default layouts carry a 1-9 hotkey row; drop the whole row when detected.
         val hotbarKeys = items.filter {
             it.keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 &&
                 kotlin.math.abs(it.y - 0.94f) < 0.03f

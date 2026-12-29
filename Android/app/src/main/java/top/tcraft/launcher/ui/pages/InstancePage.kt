@@ -79,6 +79,7 @@ import top.tcraft.launcher.InstanceStore
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.R
 import top.tcraft.launcher.RendererPolicy
+import top.tcraft.launcher.TclMcDirs
 import top.tcraft.launcher.model.Instance
 import top.tcraft.launcher.ui.TclDialog
 import top.tcraft.launcher.ui.TclIcons
@@ -108,6 +109,10 @@ import top.tcraft.launcher.ui.components.tclPress
 import top.tcraft.launcher.ui.theme.TclColors
 import top.tcraft.launcher.ui.theme.animDuration
 import java.io.File
+import top.tcraft.launcher.ui.components.TclCheckbox
+import top.tcraft.launcher.ui.components.AnimatedSectionHost
+import top.tcraft.launcher.ui.components.SidebarItemMotion
+import androidx.compose.foundation.ScrollState
 
 @Composable
 fun InstancePage(
@@ -252,7 +257,7 @@ fun InstancePage(
     fun chooseInstance(ins: Instance) {
         onSelect(ins)
         if (selectMode) {
-            onToast(Lang.translate("版本选择"), Lang.translate("已选择 ${ins.name}"))
+            onToast(Lang.translate("版本选择"), Lang.translate("已选择") + " " + ins.name)
             onVersionChosen()
         } else if (hideModify) {
             startGame(ins)
@@ -509,6 +514,15 @@ fun InstancePage(
                                     TclIconButton(TclIcons.folder_open, 30.dp, 14.dp) {
                                         showDialog(TclDialog.FileBrowser("游戏目录", gameRoot))
                                     }
+                                    TclIconButton(TclIcons.folder, 30.dp, 14.dp) {
+                                        TclMcDirs.ensure(context)
+                                        showDialog(
+                                            TclDialog.FileBrowser(
+                                                Lang.translate("配置文件"),
+                                                TclMcDirs.config(context).absolutePath
+                                            )
+                                        )
+                                    }
                                 }
                             }
                             if (narrow) {
@@ -595,7 +609,7 @@ fun InstancePage(
                                                 TclDialog.Confirm(
                                                     "删除合集",
                                                     "只会移除合集标签，不会删除实例与存档。"
-                                                ) {
+                                                , confirmText = "删除", danger = true) {
                                                     InstanceStore.deleteCollection(name)
                                                     if (collectionFilter == name) collectionFilter = ""
                                                     onToast("已删除合集", name)
@@ -1323,10 +1337,14 @@ fun InstanceDetailPage(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val narrow = maxWidth < 760.dp
         val sideWidth = if (narrow) 240.dp else 210.dp
-        val edge = if (narrow) 14.dp else 28.dp
-        SidebarScaffold(sideWidth, compactLabel = "版本设置菜单", sidebar = {
-                Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) {
-                    TclText(instance.name, 14f, TclColors.Text, FontWeight.Bold, maxLines = 1)
+        val edge = 28.dp
+        SidebarScaffold(
+            sideWidth,
+            contentPadding = PaddingValues(0.dp),
+            compactLabel = "版本设置菜单",
+            sidebar = {
+                SidebarItemMotion(Modifier.padding(start = 14.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
+                    TclText(instance.name, 14f, TclColors.Text, FontWeight.Bold)
                 }
                 Column(
                     Modifier
@@ -1342,7 +1360,7 @@ fun InstanceDetailPage(
                             height = 34.dp
                         ) { onSection(nav.key) }
                     }
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(6.dp))
                     SideNavItem("安装新版本", TclIcons.download, height = 34.dp) {
                         onOpenDownload()
                     }
@@ -1367,32 +1385,33 @@ fun InstanceDetailPage(
                 }
             }) {
 
-            Column(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = edge, end = edge, top = 22.dp, bottom = 28.dp)
-            ) {
-                jobLabel?.let { label ->
-                    BackupProgressBanner(label, jobDone, jobTotal) { jobCancel = true }
-                    Spacer(Modifier.height(12.dp))
-                }
-                if (section == "overview") {
-                    OverviewContent(
-                        instance = instance,
-                        onToast = onToast,
-                        onLaunch = { launchGame() },
-                        onOpenFolder = { showFolder() },
-                        onCopy = { copyInstance() },
-                        onDelete = { deleteInstance() },
-                        onInstall = { onOpenDownload() },
-                        onSaves = { showSaves() },
-                        onMods = { onSection("mods") },
-                        onLog = { showLog() }
-                    )
-                } else {
-                    DetailSectionContent(effectiveSection, instance, showDialog, onToast, onSection, onOpenDownloadCategory)
+            AnimatedSectionHost(effectiveSection, Modifier.weight(1f).fillMaxHeight()) { current ->
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(remember(current) { ScrollState(0) })
+                        .padding(start = edge, end = edge, top = 22.dp, bottom = 30.dp)
+                ) {
+                    jobLabel?.let { label ->
+                        BackupProgressBanner(label, jobDone, jobTotal) { jobCancel = true }
+                        Spacer(Modifier.height(12.dp))
+                    }
+                    if (current == "overview") {
+                        OverviewContent(
+                            instance = instance,
+                            onToast = onToast,
+                            onLaunch = { launchGame() },
+                            onOpenFolder = { showFolder() },
+                            onCopy = { copyInstance() },
+                            onDelete = { deleteInstance() },
+                            onInstall = { onOpenDownload() },
+                            onSaves = { showSaves() },
+                            onMods = { onSection("mods") },
+                            onLog = { showLog() }
+                        )
+                    } else {
+                        DetailSectionContent(current, instance, showDialog, onToast, onSection, onOpenDownloadCategory)
+                    }
                 }
             }
         }
@@ -1570,6 +1589,16 @@ private fun DetailSectionContent(
                     mutableStateOf(InstanceConfig.rendererFollowGlobal(instance.name))
                 }
                 var instanceRenderer by remember(instance.name) { mutableIntStateOf(InstanceConfig.renderer(instance.name)) }
+                // Older builds stored "auto" as an independent renderer option.
+                // The PC-style dropdown has no such entry, so fold it into follow-global.
+                LaunchedEffect(instance.name) {
+                    if (!InstanceConfig.rendererFollowGlobal(instance.name) &&
+                        InstanceConfig.renderer(instance.name) == RendererPolicy.AUTO
+                    ) {
+                        InstanceConfig.setRendererFollowGlobal(instance.name, true)
+                        followGlobalRenderer = true
+                    }
+                }
                 var windowTitle by remember(instance.name) { mutableStateOf(InstanceConfig.windowTitle(instance.name)) }
                 var customInfo by remember(instance.name) { mutableStateOf(InstanceConfig.customInfo(instance.name)) }
                 var serverEnter by remember(instance.name) { mutableStateOf(InstanceConfig.serverEnter(instance.name)) }
@@ -1873,39 +1902,59 @@ private fun DetailSectionContent(
                         }
                         showDialog(TclDialog.Info("启动参数预览", preview.lineSequence().joinToString("\n") { Lang.translate(it) }))
                     }
+                    ModUpdateGateCheckbox(instance)
                 }
-                Spacer(Modifier.height(8.dp))
-                GlassCard(title = "渲染器") {
-                    SettingRow(
-                        "同步全局渲染器",
-                        if (followGlobalRenderer) "跟随设置页中的渲染器" else "当前实例使用独立设置"
-                    ) {
-                        TclSwitch(followGlobalRenderer) {
-                            followGlobalRenderer = it
-                            InstanceConfig.setRendererFollowGlobal(instance.name, it)
-                        }
-                    }
-                    if (!followGlobalRenderer) {
-                        SettingRow("实例渲染器", RendererPolicy.instanceLabel(instanceRenderer)) {
-                            val options = RendererPolicy.INDEPENDENT_OPTIONS
-                            val labels = options.map { RendererPolicy.instanceLabel(it) }
-                            val selected = options.indexOf(instanceRenderer).let { if (it < 0) 0 else it }
-                            TclDropdown(labels, selected, Modifier.width(150.dp)) { index ->
-                                val value = options.getOrElse(index) { RendererPolicy.AUTO }
+                Spacer(Modifier.height(16.dp))
+                GameLanguageCard(instance)
+                Spacer(Modifier.height(16.dp))
+                GlassCard(
+                    title = "渲染器",
+                    leading = { TclIcon(TclIcons.gpu, 15.dp, TclColors.Accent) }
+                ) {
+                    val rendererItems = RendererPolicy.instanceItems(globalRenderer)
+                    SettingRow("实例渲染器") {
+                        TclDropdown(
+                            rendererItems,
+                            RendererPolicy.instanceIndex(followGlobalRenderer, instanceRenderer),
+                            width = 210.dp
+                        ) { index ->
+                            val value = RendererPolicy.instanceValue(index)
+                            if (value == RendererPolicy.FOLLOW_GLOBAL) {
+                                followGlobalRenderer = true
+                                InstanceConfig.setRendererFollowGlobal(instance.name, true)
+                            } else {
+                                followGlobalRenderer = false
+                                InstanceConfig.setRendererFollowGlobal(instance.name, false)
                                 instanceRenderer = value
                                 InstanceConfig.setRenderer(instance.name, value)
                             }
+                            val chosen = RendererPolicy.resolve(
+                                globalRenderer,
+                                followGlobalRenderer,
+                                instanceRenderer,
+                                instance.version
+                            )
+                            onToast("渲染器已设置", RendererPolicy.label(chosen))
                         }
                     }
-                    KVRow("实际使用", RendererPolicy.label(resolvedRenderer))
-                    if (!RendererPolicy.supportsMobileGlues(instance.version)) {
-                        TclText(
-                            "Minecraft ${instance.version} 低于 1.17，MobileGlues 不可用；选择 MobileGlues 或自动选择时会改用 GL4ES。",
-                            11f,
-                            TclColors.TextTertiary,
-                            lineHeight = 15f
-                        )
-                    }
+                    TclText(
+                        RendererPolicy.effectiveLabel(
+                            globalRenderer,
+                            followGlobalRenderer,
+                            instanceRenderer,
+                            instance.version
+                        ),
+                        12f,
+                        TclColors.TextSecondary,
+                        lineHeight = 17f
+                    )
+                    TclText(
+                        RendererPolicy.description(resolvedRenderer),
+                        12f,
+                        TclColors.TextTertiary,
+                        lineHeight = 17f
+                    )
+                    TclText("能单独选 / 「跟随全局」用默认值～", 11f, TclColors.TextTertiary, lineHeight = 16f)
                 }
                 Spacer(Modifier.height(8.dp))
                 GlassCard(title = "实例数据") {
@@ -2010,7 +2059,7 @@ private fun confirmDeleteInstance(
         TclDialog.Confirm(
             "删除实例",
             "确定要删除实例「${instance.name}」吗？$extra"
-        ) {
+        , confirmText = "删除", danger = true) {
             scope.launch {
                 val removedData = withContext(Dispatchers.IO) {
                     if (isolated) InstanceStore.deleteData(instance) else false
@@ -2049,4 +2098,56 @@ private fun ipStackLabel(mode: Int): String = when (mode) {
     1 -> "系统默认"
     2 -> "IPv6 优先"
     else -> "跟随全局"
+}
+
+@Composable
+private fun GameLanguageCard(instance: top.tcraft.launcher.model.Instance) {
+    val context = LocalContext.current
+    var current by androidx.compose.runtime.remember(instance.name) {
+        androidx.compose.runtime.mutableStateOf(InstanceConfig.gameLanguage(instance.name))
+    }
+    val followLabel = top.tcraft.launcher.Lang.translate("跟随启动器语言（%s）")
+        .replace("%s", top.tcraft.launcher.GameLanguage.launcherCode())
+    val items = androidx.compose.runtime.mutableStateListOf<String>()
+    val values = androidx.compose.runtime.mutableStateListOf<String>()
+    items.add(followLabel)
+    values.add(top.tcraft.launcher.GameLanguage.FOLLOW)
+    items.add(top.tcraft.launcher.Lang.translate("不自动切换"))
+    values.add(top.tcraft.launcher.GameLanguage.OFF)
+    for (choice in top.tcraft.launcher.GameLanguage.CHOICES) {
+        items.add(choice.second + " (" + choice.first + ")")
+        values.add(choice.first)
+    }
+    if (current !in values && top.tcraft.launcher.GameLanguage.known(current)) {
+        items.add(current)
+        values.add(current)
+    }
+    val selected = values.indexOf(current).let { if (it < 0) 0 else it }
+    GlassCard(title = "游戏语言") {
+        SettingRow("首次启动语言") {
+            TclDropdown(items, selected, width = 210.dp) { index ->
+                val value = values.getOrElse(index) { top.tcraft.launcher.GameLanguage.FOLLOW }
+                current = value
+                InstanceConfig.setGameLanguage(instance.name, value)
+                android.widget.Toast.makeText(
+                    context,
+                    top.tcraft.launcher.Lang.translate("游戏语言已设置") + "：" + items.getOrElse(index) { value },
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        TclText("只写首次启动那次 / 之后不动～", 12f, TclColors.TextTertiary)
+    }
+}
+
+
+@Composable
+private fun ModUpdateGateCheckbox(instance: top.tcraft.launcher.model.Instance) {
+    var checked by androidx.compose.runtime.remember(instance.name) {
+        androidx.compose.runtime.mutableStateOf(InstanceConfig.disableModUpdate(instance.name))
+    }
+    TclCheckbox(checked, "禁止更新 Mod") { value ->
+        checked = value
+        InstanceConfig.setDisableModUpdate(instance.name, value)
+    }
 }

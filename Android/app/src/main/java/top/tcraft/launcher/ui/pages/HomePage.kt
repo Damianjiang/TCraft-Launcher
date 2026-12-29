@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloatAsState
@@ -19,7 +18,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -49,7 +47,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -62,14 +59,21 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.tcraft.launcher.GameRunState
-import top.tcraft.launcher.Haptics
+import top.tcraft.launcher.PortablePlugins
+import top.tcraft.launcher.PluginException
+import top.tcraft.launcher.TemplateCtx
 import top.tcraft.launcher.LauncherPrefs
 import top.tcraft.launcher.model.Instance
+import top.tcraft.launcher.ui.LocalUi
 import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.components.GlassCard
+import top.tcraft.launcher.ui.components.TclButton
+import top.tcraft.launcher.ui.components.TclButtonType
 import top.tcraft.launcher.ui.components.PageEnterBlock
 import top.tcraft.launcher.ui.components.tclPress
 import top.tcraft.launcher.ui.components.TclIcon
@@ -79,7 +83,18 @@ import top.tcraft.launcher.ui.components.clickNoRipple
 import top.tcraft.launcher.ui.theme.TclColors
 import top.tcraft.launcher.ui.theme.animDuration
 import java.time.LocalTime
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.ui.text.style.TextOverflow
+import top.tcraft.launcher.ui.theme.FluentOut3
+import top.tcraft.launcher.ui.theme.BackOut2
+import top.tcraft.launcher.ui.components.AutoCascadeContent
+import top.tcraft.launcher.ui.components.SideNavItem
+import top.tcraft.launcher.ui.components.popupBackground
+import top.tcraft.launcher.Lang
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomePage(
     instance: Instance?,
@@ -139,25 +154,65 @@ fun HomePage(
                 onDismiss = ::dismissCrash
             )
         }
-        if (LauncherPrefs.settingBool("SystemDebugMode", false)) {
+        val ui = LocalUi.current
+        val uiScope = rememberCoroutineScope()
+        val debugLogs = LauncherPrefs.settingBool("SystemDebugMode", false)
+        val pluginCommands = PortablePlugins.plugins
+            .filter { !it.desktopOnly && PortablePlugins.isEnabled(it.id) }
+            .flatMap { plugin -> plugin.commands.map { plugin to it } }
+        if (debugLogs || pluginCommands.isNotEmpty()) {
             var logLines by remember { mutableStateOf<List<String>>(emptyList()) }
-            LaunchedEffect(Unit) {
+            LaunchedEffect(debugLogs) {
+                if (!debugLogs) return@LaunchedEffect
                 logLines = withContext(Dispatchers.IO) {
                     runCatching {
                         top.tcraft.launcher.AppLog.readTail(14).ifBlank { "暂无启动日志。" }.lines()
                     }.getOrDefault(listOf("暂无启动日志。"))
                 }
             }
-            PageEnterBlock(
-                0,
+            Column(
                 Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 25.dp, top = 20.dp)
-                    .widthIn(max = 520.dp)
+                    .padding(start = 25.dp, end = 25.dp, top = 25.dp, bottom = 150.dp)
+                    .widthIn(max = 560.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(15.dp)
             ) {
-                GlassCard(title = "启动日志") {
-                    logLines.forEach { line ->
-                        TclText(line, 10.5f, TclColors.TextSecondary, lineHeight = 14f, maxLines = 2)
+                AutoCascadeContent(resetKey = "launchTop") {
+                    if (debugLogs) {
+                        GlassCard(title = "启动日志") {
+                            logLines.forEach { line ->
+                                TclText(line, 12f, TclColors.Gray2, lineHeight = 17f)
+                            }
+                        }
+                    }
+                    if (pluginCommands.isNotEmpty()) {
+                        GlassCard(title = "插件扩展") {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                pluginCommands.forEach { (plugin, cmd) ->
+                                    TclButton(cmd.name, TclButtonType.Normal) {
+                                        val store = PortablePlugins.store(context, plugin.id)
+                                        val runner = PluginActionRunner(
+                                            context, plugin, store, emptyMap(),
+                                            { t, s -> ui.toast(t, s) }, {}, {}
+                                        )
+                                        val ctx = TemplateCtx(null, "", store.snapshot(), emptyMap(), plugin)
+                                        uiScope.launch {
+                                            runCatching { runner.execute(cmd.action, ctx) }
+                                                .onFailure {
+                                                    val reason = (it as? PluginException)?.let { e ->
+                                                        Lang.translate(e.reason) + e.detail
+                                                    } ?: (it.message ?: "")
+                                                    ui.toast(Lang.translate("插件运行失败"), reason)
+                                                }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -173,7 +228,7 @@ fun HomePage(
             1,
             Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 24.dp, bottom = 25.dp)
+                .padding(end = 30.dp, bottom = 25.dp)
         ) {
             Column(
                 Modifier
@@ -184,7 +239,8 @@ fun HomePage(
                 Column(horizontalAlignment = Alignment.End) {
                     androidx.compose.material3.Text(
                         text = greetText,
-                        maxLines = 2,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         style = TextStyle(
                             fontSize = 19.sp,
                             color = Color.White,
@@ -268,21 +324,21 @@ fun HomePage(
             exit = menuExit,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 30.dp, bottom = 85.dp)
+                .padding(end = 30.dp, bottom = 87.dp)
         ) {
             Column(
                 Modifier
-                    .widthIn(max = 204.dp)
-                    .fillMaxWidth()
+                    .width(204.dp)
                     .heightIn(max = 220.dp)
                     .shadow(18.dp, RoundedCornerShape(10.dp))
                     .clip(RoundedCornerShape(10.dp))
-                    .background(TclColors.DialogBg)
+                    .background(popupBackground(LauncherPrefs.menuOpacity))
             ) {
                 Column(
                     Modifier
                         .padding(8.dp)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     if (!hideSelect) {
                         MenuRow(TclIcons.layers, "版本选择") {
@@ -290,7 +346,6 @@ fun HomePage(
                             onOpenVersionSelect()
                         }
                         if (!hideModify) {
-                            Spacer(Modifier.height(2.dp))
                             MenuRow(
                                 TclIcons.settings,
                                 "版本设置",
@@ -317,10 +372,11 @@ private fun LaunchButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
     val shape = RoundedCornerShape(8.dp)
     val bg by animateColorAsState(
-        targetValue = if (pressed && !busy) TclColors.Accent else TclColors.AccentDark,
-        animationSpec = tween(100),
+        targetValue = if ((hovered || pressed) && !busy) TclColors.Accent else TclColors.AccentDark,
+        animationSpec = tween(animDuration(100, LauncherPrefs.animSpeed).coerceAtLeast(1), easing = FluentOut3),
         label = "launchBg"
     )
     val sweep = if (busy && LauncherPrefs.animSpeed > 0) {
@@ -341,7 +397,7 @@ private fun LaunchButton(
             .tclPress(pressed && !busy, 0.96f)
             .shadow(10.dp, shape, ambientColor = Color(0xFF1A2233).copy(alpha = 0.25f))
             .clip(shape)
-            // 始终使用不透明底色：此前忙碌态用 0.65 透明度，壁纸上的方块会透进按钮内部。
+            // Always use an opaque background; the old 0.65 alpha let wallpaper blocks show through buttons.
             .background(bg)
             .clickNoRipple({ if (!busy) onClick() }),
         contentAlignment = Alignment.Center
@@ -411,7 +467,9 @@ private fun LaunchButton(
                         11f,
                         Color.White.copy(alpha = 0.86f),
                         lineHeight = 13f,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 206.dp)
                     )
                 }
             }
@@ -459,8 +517,8 @@ private fun MenuButton(open: Boolean, onClick: () -> Unit) {
     val rotation by animateFloatAsState(
         targetValue = if (open) 180f else 0f,
         animationSpec = tween(
-            animDuration(240, LauncherPrefs.animSpeed),
-            easing = CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f)
+            animDuration(240, LauncherPrefs.animSpeed).coerceAtLeast(1),
+            easing = BackOut2
         ),
         label = "chevron"
     )
@@ -485,41 +543,17 @@ private fun MenuButton(open: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun MenuRow(icon: Int, text: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val context = LocalContext.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.98f else 1f,
-        animationSpec = tween(animDuration(if (pressed) 108 else 144, LauncherPrefs.animSpeed)),
-        label = "menuRowScale"
-    )
-    val bg by animateColorAsState(
-        targetValue = if (pressed && enabled) TclColors.AccentPale2 else Color.Transparent,
-        animationSpec = tween(animDuration(if (pressed) 120 else 180, LauncherPrefs.animSpeed)),
-        label = "menuRowBg"
-    )
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 42.dp)
-            .scale(scale)
-            .clip(RoundedCornerShape(4.dp))
-            .background(bg)
-            .clickable(
-                enabled = enabled,
-                interactionSource = interaction,
-                indication = null
-            ) {
-                Haptics.click(context)
-                onClick()
-            }
-            .padding(horizontal = 8.dp)
-            .alpha(if (enabled) 1f else 0.45f),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        TclIcon(icon, 17.dp, TclColors.Text)
-        Spacer(Modifier.width(9.dp))
-        TclText(text, 13f, TclColors.Text)
+    Box(Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f)) {
+        SideNavItem(
+            title = text,
+            icon = icon,
+            selected = false,
+            height = 42.dp,
+            iconTint = TclColors.Text,
+            enabled = enabled,
+            iconSize = 17.dp,
+            onClick = onClick
+        )
     }
 }
 

@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,9 +40,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.tcraft.launcher.DownloadMonitor
 import top.tcraft.launcher.InstallManager
+import top.tcraft.launcher.InstanceStore
+import top.tcraft.launcher.InstanceTools
+import top.tcraft.launcher.ui.LocalUi
+import top.tcraft.launcher.ui.TclDialog
 import top.tcraft.launcher.ui.TclIcons
 import top.tcraft.launcher.ui.components.GlassCard
 import top.tcraft.launcher.ui.components.PageHeader
@@ -59,11 +67,14 @@ fun TaskCenter() {
     LaunchedEffect(InstallManager.running) {
         if (InstallManager.running) {
             while (InstallManager.running) {
-                stats = DownloadMonitor.snapshot()
+                // Swapping a fresh Stats object 3 times a second recomposes
+                // the whole task page; only write when values really change.
+                val next = DownloadMonitor.snapshot()
+                if (next != stats) stats = next
                 delay(300L)
             }
         }
-        stats = DownloadMonitor.Stats()
+        if (stats != DownloadMonitor.Stats()) stats = DownloadMonitor.Stats()
     }
 
     val tasks = InstallManager.tasks
@@ -143,12 +154,41 @@ private fun sortedTasks(tasks: List<InstallManager.Task>): List<InstallManager.T
 
 @Composable
 private fun TaskList(tasks: List<InstallManager.Task>, stats: DownloadMonitor.Stats) {
+    val ui = LocalUi.current
+    val scope = rememberCoroutineScope()
     PageHeader(
         title = "任务管理",
         subtitle = "下载、安装与解压任务会在这里排队。",
         action = {
-            TclButton("清除已完成", TclButtonType.Normal, Modifier.height(34.dp)) {
-                InstallManager.clearFinished()
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TclButton("清除已完成", TclButtonType.Normal, Modifier.height(34.dp)) {
+                    InstallManager.clearFinished()
+                }
+                TclButton("崩溃分析", TclButtonType.Normal, Modifier.height(34.dp)) {
+                    // Desktop PageInstanceSetup.diagAnalyze: analyze the loaded
+                    // log lines, then show the described result in a modal.
+                    // Here the log source is the current instance's logs.
+                    val instance = InstanceStore.selected
+                    if (instance == null) {
+                        ui.toast("请先加载一份日志。", "请先选择实例并启动一次游戏")
+                    } else {
+                        scope.launch {
+                            val text = withContext(Dispatchers.IO) {
+                                val logs = InstanceTools.dirOf(instance, "logs")
+                                val hasLog = java.io.File(logs, "latest.log").isFile ||
+                                    InstanceTools.dirOf(instance, "crash-reports")
+                                        .listFiles()?.any { it.isFile } == true
+                                if (!hasLog) null
+                                else InstanceTools.describeCrash(InstanceTools.analyzeCrash(instance))
+                            }
+                            if (text == null) {
+                                ui.toast("请先加载一份日志。", "启动一次游戏后即可分析")
+                            } else {
+                                ui.show(TclDialog.Info("崩溃分析", text))
+                            }
+                        }
+                    }
+                }
             }
         }
     )

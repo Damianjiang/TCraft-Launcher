@@ -1,8 +1,9 @@
 package top.tcraft.launcher.ui
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
 
 data class ToastMsg(
@@ -21,11 +22,15 @@ sealed class TclDialog {
     data class YggdrasilLogin(val server: String = "https://littleskin.cn/api/yggdrasil") : TclDialog()
     data object NideLogin : TclDialog()
     data class Info(val title: String, val message: String) : TclDialog()
+    data class CustomCard(
+        val maxWidth: Int = 460,
+        val content: @Composable ((close: () -> Unit) -> Unit)
+    ) : TclDialog()
     data class Confirm(
         val title: String,
         val message: String,
-        val confirmText: String = "删除",
-        val danger: Boolean = true,
+        val confirmText: String = "确定",
+        val danger: Boolean = false,
         val onConfirm: () -> Unit
     ) : TclDialog()
     data class Input(
@@ -42,6 +47,7 @@ sealed class TclDialog {
     ) : TclDialog()
     data class FileBrowser(val title: String, val root: String) : TclDialog()
     data class CrashReport(val summary: String, val report: String) : TclDialog()
+    data object GlueSettings : TclDialog()
     data class ErrorReport(
         val title: String,
         val summary: String,
@@ -54,7 +60,17 @@ class UiController {
     var toasts by mutableStateOf<List<ToastMsg>>(emptyList())
         private set
     var dialog by mutableStateOf<TclDialog?>(null)
+    var eggEffect by mutableStateOf<Int?>(null)
+        private set
     private var seq = 0L
+
+    fun egg(effect: Int) {
+        eggEffect = effect
+    }
+
+    fun clearEgg() {
+        eggEffect = null
+    }
 
     fun toast(title: String, sub: String = "", type: Int = 0) {
         val duplicate = toasts.firstOrNull { it.title == title && it.sub == sub }

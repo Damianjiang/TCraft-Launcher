@@ -63,7 +63,6 @@ import top.tcraft.launcher.InstanceTools
 import top.tcraft.launcher.Lang
 import top.tcraft.launcher.LogUploader
 import top.tcraft.launcher.LauncherPrefs
-import top.tcraft.launcher.ModMeta
 import top.tcraft.launcher.ModrinthService
 import top.tcraft.launcher.NestedJar
 import top.tcraft.launcher.PackInfo
@@ -107,12 +106,20 @@ import top.tcraft.launcher.ui.components.TclProgress
 import top.tcraft.launcher.ui.components.TclSwitch
 import top.tcraft.launcher.ui.components.TclText
 import top.tcraft.launcher.ui.components.Tag
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.draw.alpha
 import top.tcraft.launcher.ui.components.clickNoRipple
+import top.tcraft.launcher.ui.components.PcFlowRow
+import top.tcraft.launcher.ui.components.PcRawText
+import top.tcraft.launcher.ui.components.TclListItem
+import top.tcraft.launcher.ui.components.UiPager
+import top.tcraft.launcher.ModDetailMeta
 import top.tcraft.launcher.ui.theme.TclColors
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import top.tcraft.launcher.InstanceConfig
 
 @Composable
 fun InstanceSectionContent(
@@ -187,6 +194,18 @@ private data class LocalImportResult(
     }
 }
 
+// Keep the original file type and the .disabled marker when renaming, so a
+// disabled jar/zip does not silently become enabled or lose its real suffix.
+private fun renameKeepType(original: String, input: String): String {
+    val disabled = original.endsWith(".disabled", true)
+    val stem = if (disabled) original.removeSuffix(".disabled") else original
+    val ext = stem.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
+    var value = input.trim()
+    if (disabled) value = value.removeSuffix(".disabled")
+    if (ext.isNotEmpty() && !value.endsWith(ext, true)) value += ext
+    return if (disabled) "$value.disabled" else value
+}
+
 private suspend fun importLocalFiles(
     context: android.content.Context,
     uris: List<android.net.Uri>,
@@ -249,6 +268,35 @@ private fun IconMenu(
 private val EXPORT_NAME_ESCAPE = Regex("[\\[\\]\\*\\?]")
 
 @Composable
+private fun ModJarIcon(mod: File, disabled: Boolean) {
+    val bitmap by produceState<ImageBitmap?>(null, mod.absolutePath, mod.lastModified(), mod.length()) {
+        value = withContext(Dispatchers.IO) {
+            InstanceTools.modIconBitmap(mod)?.asImageBitmap()
+        }
+    }
+    Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+        val bmp = bitmap
+        if (bmp != null) {
+            Image(
+                bitmap = bmp,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .alpha(if (disabled) 0.5f else 1f),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            TclIcon(
+                if (disabled) TclIcons.link_2_off else TclIcons.puzzle,
+                16.dp,
+                if (disabled) TclColors.Gray4 else TclColors.Accent
+            )
+        }
+    }
+}
+
+@Composable
 private fun ModsSection(
     instance: Instance,
     showDialog: (TclDialog) -> Unit,
@@ -258,22 +306,38 @@ private fun ModsSection(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refresh by remember(instance.name) { mutableIntStateOf(0) }
+    var checkingMod by remember(instance.name) { mutableStateOf<String?>(null) }
+    val allowModUpdate = !InstanceConfig.disableModUpdate(instance.name) &&
+        !LauncherPrefs.settingBool("UiHiddenFunctionModUpdate", false)
     var mods by remember(instance.name, refresh) { mutableStateOf<List<File>>(emptyList()) }
     LaunchedEffect(instance.name, refresh) {
-        mods = withContext(Dispatchers.IO) { InstanceTools.listFiles(InstanceTools.dirOf(instance, "mods")) }
+        mods = withContext(Dispatchers.IO) {
+            InstanceTools.listFiles(InstanceTools.dirOf(instance, "mods")).filter { file ->
+                val n = file.name.lowercase(Locale.ROOT)
+                n.endsWith(".jar") || n.endsWith(".jar.disabled") ||
+                    n.endsWith(".zip") || n.endsWith(".zip.disabled") ||
+                    n.endsWith(".litemod") || n.endsWith(".litemod.disabled")
+            }
+        }
     }
     var query by remember(instance.name) { mutableStateOf("") }
     var filter by remember(instance.name) { mutableIntStateOf(0) }
     var detail by remember(instance.name) { mutableStateOf<File?>(null) }
-    val showName = LauncherPrefs.settingInt("SystemToolModLocalNameStyle", 0) == 1
-    var metas by remember(instance.name, refresh, showName) { mutableStateOf<Map<File, ModMeta?>>(emptyMap()) }
-    LaunchedEffect(instance.name, refresh, showName, mods) {
-        if (!showName) {
-            metas = emptyMap()
+    val pageSizeOptions = listOf(10, 15, 20, 30, 50, 100)
+    var pageSize by remember(instance.name) {
+        val saved = LauncherPrefs.settingInt("UiPageSizeMods", 20)
+        mutableIntStateOf(if (saved in pageSizeOptions) saved else 20)
+    }
+    var pageNo by remember(instance.name) { mutableIntStateOf(0) }
+    val wantLocalName = LauncherPrefs.pairedSettingInt("ToolModLocalNameStyle", "SystemToolModLocalNameStyle", 0) == 1
+    var localNames by remember(instance.name, refresh) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(mods, wantLocalName) {
+        if (!wantLocalName) {
+            localNames = emptyMap()
             return@LaunchedEffect
         }
-        metas = withContext(Dispatchers.IO) {
-            mods.associate { it to InstanceTools.modMeta(it) }
+        localNames = withContext(Dispatchers.IO) {
+            mods.associate { it.absolutePath to InstanceTools.localModName(it) }
         }
     }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -282,7 +346,8 @@ private fun ModsSection(
         ImportUI.begin("正在导入 Mod", "mods", uris.size)
         scope.launch {
             val result = importLocalFiles(context, uris, dir, { name ->
-                name.endsWith(".jar", true) || name.endsWith(".zip", true)
+                val n = name.lowercase(Locale.ROOT)
+                n.endsWith(".jar") || n.endsWith(".litemod") || n.endsWith(".zip")
             }) { step, done, total -> ImportUI.progress(step, done, total) }
             refresh++
             ImportUI.finish(
@@ -293,125 +358,256 @@ private fun ModsSection(
             }
         }
     }
-    val visible = remember(mods, query, filter, metas) {
+
+    val enabledCount = mods.count { !it.name.lowercase(Locale.ROOT).endsWith(".disabled") }
+    val disabledCount = mods.size - enabledCount
+    val filtered = remember(mods, filter, query, localNames) {
         mods.filter { file ->
-            val enabled = !file.name.endsWith(".disabled")
-            val matchesFilter = when (filter) {
+            val enabled = !file.name.lowercase(Locale.ROOT).endsWith(".disabled")
+            val ok = when (filter) {
                 1 -> enabled
                 2 -> !enabled
                 else -> true
             }
-            val title = metas[file]?.name.orEmpty().ifBlank { file.name }
-            matchesFilter && (query.isBlank() || file.name.contains(query, true) || title.contains(query, true))
+            val fileDisplay = if (file.name.lowercase(Locale.ROOT).endsWith(".disabled")) {
+                file.name.dropLast(".disabled".length)
+            } else file.name
+            val localName = localNames[file.absolutePath]?.takeIf { it.isNotBlank() } ?: fileDisplay
+            ok && (query.isBlank() || file.name.contains(query, true) || localName.contains(query, true))
         }
     }
-    SectionHeader(
-        "Mod 管理",
-        when {
-            mods.isEmpty() -> "这个实例的 mods 文件夹还是空的，可在下载页安装 Mod。"
-            else -> "共 ${mods.size} 个文件，启用 ${mods.count { !it.name.endsWith(".disabled") }} 个。"
+    val totalPages = ((filtered.size + pageSize - 1) / pageSize).coerceAtLeast(1)
+    val safePage = pageNo.coerceIn(0, totalPages - 1)
+    val visible = filtered.drop(safePage * pageSize).take(pageSize)
+
+    fun toggleModWithGuard(mod: File, disabled: Boolean) {
+        val name = mod.name
+        val lower = name.lowercase(Locale.ROOT)
+        val target: File = when {
+            disabled && !lower.endsWith(".disabled") -> {
+                onToast(Lang.translate("操作失败"), Lang.translate("文件状态与操作不符"))
+                return
+            }
+            !disabled && lower.endsWith(".disabled") -> {
+                onToast(Lang.translate("操作失败"), Lang.translate("文件状态与操作不符"))
+                return
+            }
+            disabled -> File(mod.parentFile, name.dropLast(".disabled".length))
+            else -> File(mod.parentFile, "$name.disabled")
         }
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TinyButton("下载 Mod", TclButtonType.Highlight) { onOpenDownload("Mod") }
-            TinyButton("导入") { importer.launch(arrayOf("*/*")) }
-            TclIconButton(TclIcons.folder_open, 28.dp, 15.dp) {
-                showDialog(TclDialog.FileBrowser("mods 目录", InstanceTools.dirOf(instance, "mods").absolutePath))
+        if (target.exists()) {
+            val msg = String.format(
+                Locale.ROOT,
+                Lang.translate("存在启用与禁用两份：\n - %s\n - %s\n\n内容不同，请删除或重命名其一。"),
+                target.name,
+                name
+            )
+            showDialog(TclDialog.Info(Lang.translate("存在文件冲突"), msg))
+            return
+        }
+        if (mod.renameTo(target)) {
+            refresh++
+            onToast(Lang.translate(if (disabled) "已启用：" else "已禁用："), target.name)
+        } else {
+            onToast(Lang.translate("操作失败"), name)
+        }
+    }
+
+    fun runModUpdateCheck(targetMod: File, displayName: String) {
+        if (checkingMod != null) return
+        checkingMod = targetMod.name
+        onToast(Lang.translate("正在检查更新"), displayName)
+        scope.launch {
+            try {
+                val update = ModrinthService.checkUpdates(instance)
+                    .firstOrNull { it.file.absolutePath == targetMod.absolutePath }
+                if (update == null) {
+                    onToast(
+                        Lang.translate("未发现更新"),
+                        String.format(Locale.ROOT, Lang.translate("%s 未被 Modrinth 收录。"), targetMod.name)
+                    )
+                } else {
+                    val tpl = Lang.translate(
+                        """%s 有新版本：%s
+新文件：%s
+
+新版本可能不兼容旧存档或 Mod。"""
+                    )
+                    showDialog(
+                        TclDialog.Confirm(
+                            title = "发现更新",
+                            message = fillPercentTemplate(tpl, targetMod.name, update.latestName, update.fileName),
+                            confirmText = "更新",
+                            danger = false,
+                            onConfirm = {
+                                scope.launch {
+                                    try {
+                                        val updated = withContext(Dispatchers.IO) { ModrinthService.applyUpdate(update) }
+                                        refresh++
+                                        onToast(Lang.translate("更新完成"), updated.name)
+                                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                                        throw ce
+                                    } catch (err: Exception) {
+                                        onToast(Lang.translate("更新失败"), err.message.orEmpty())
+                                    }
+                                }
+                            }
+                        )
+                    )
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                onToast(Lang.translate("检查更新失败"), e.message.orEmpty())
+            } finally {
+                checkingMod = null
             }
         }
     }
-    GlassCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SearchField(query, "搜索 Mod", Modifier.weight(1f), height = 30.dp) { query = it }
-            Spacer(Modifier.width(8.dp))
-            TclDropdown(
-                listOf("全部", "已启用", "已禁用"),
-                filter,
-                Modifier.width(92.dp)
-            ) { filter = it }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        TclText("Mod 管理", 30f, TclColors.Text, FontWeight.Bold, lineHeight = 36f, maxLines = 1)
+        PcRawText(
+            text = String.format(Locale.ROOT, Lang.translate("共 %d 个，已启用 %d 个。"), mods.size, enabledCount),
+            size = 13f,
+            color = TclColors.Text.copy(alpha = 0.55f),
+            lineHeight = 18f
+        )
+    }
+    PcFlowRow(horizontalGap = 10.dp, verticalGap = 8.dp) {
+        TclButton("打开 Mod 文件夹", TclButtonType.Normal, minHeight = 30.dp) {
+            showDialog(TclDialog.FileBrowser("mods 目录", InstanceTools.dirOf(instance, "mods").absolutePath))
         }
-        Spacer(Modifier.height(6.dp))
-        if (visible.isEmpty()) {
-            EmptyHint(if (mods.isEmpty()) "没有安装 Mod" else "没有符合条件的 Mod")
+        TclButton("安装 Mod", TclButtonType.Normal, minHeight = 30.dp) {
+            importer.launch(arrayOf("*/*"))
+        }
+        TclButton("下载 Mod", TclButtonType.Normal, minHeight = 30.dp) { onOpenDownload("Mod") }
+        TclButton("刷新", TclButtonType.Normal, minHeight = 30.dp) { refresh++ }
+    }
+    Spacer(Modifier.height(12.dp))
+
+    GlassCard(
+        title = "已安装 Mod",
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp),
+        spacing = 0.dp
+    ) {
+        if (mods.isEmpty()) {
+            PcRawText(Lang.translate("mods 空的～\n点「安装 Mod」或拖 .jar 进来"), 12.5f, TclColors.Gray2)
         } else {
-            visible.forEachIndexed { index, mod ->
-                Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TclPic(R.drawable.commandblock, 20.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f).clickNoRipple { detail = mod }) {
-                        val meta = metas[mod]
-                        TclText(
-                            meta?.name?.takeIf { it.isNotBlank() } ?: mod.name.removeSuffix(".disabled"),
-                            10.8f,
-                            TclColors.Text,
-                            maxLines = 1
-                        )
-                        TclText(
-                            if (meta != null && meta.version.isNotBlank()) {
-                                "${meta.version} · ${InstanceTools.humanSize(mod.length())}"
-                            } else {
-                                InstanceTools.humanSize(mod.length())
-                            },
-                            8.5f,
-                            TclColors.TextTertiary,
-                            maxLines = 1
-                        )
-                    }
-                    TclSwitch(!mod.name.endsWith(".disabled")) { checked ->
-                        if (InstanceFiles.toggleMod(mod)) {
-                            refresh++
-                            onToast(if (checked) "已启用" else "已禁用", mod.name.removeSuffix(".disabled"))
-                        } else {
-                            onToast("操作失败", "无法重命名 ${mod.name}")
-                        }
-                    }
-                    IconMenu(
-                        listOf(
-                            "查看信息" to { detail = mod },
-                            "重命名" to {
-                                showDialog(TclDialog.Input("重命名 Mod", "只修改文件名，不会改变 Mod 内容", mod.name) { value ->
-                                    InstanceTools.rename(mod, if (value.endsWith(".jar", true)) value else "$value.jar")
-                                        .onSuccess { refresh++; onToast("已重命名", it.name) }
-                                        .onFailure { onToast("重命名失败", it.message ?: "请重试") }
-                                })
-                            },
-                            "打开所在文件夹" to {
-                                showDialog(TclDialog.FileBrowser("mods 目录", InstanceTools.dirOf(instance, "mods").absolutePath))
-                            },
-                            "分享文件" to {
-                                if (!InstanceTools.shareFile(context, mod)) onToast("无法分享", mod.name)
-                            },
-                            "删除" to {
-                                confirmDeleteInside(
-                                    showDialog, onToast,
-                                    "删除 Mod", "确定删除「${mod.name}」吗？此操作不可撤销。",
-                                    InstanceTools.dirOf(instance, "mods"), mod,
-                                    onDeleted = { refresh++ }
-                                )
-                            }
-                        ),
-                        danger = setOf("删除")
-                    )
+            Column(Modifier.fillMaxWidth()) {
+                PcFlowRow(horizontalGap = 6.dp, verticalGap = 4.dp) {
+                    TclButton(
+                        String.format(Locale.ROOT, Lang.translate("全部 (%d)"), mods.size),
+                        if (filter == 0) TclButtonType.Theme else TclButtonType.Normal,
+                        Modifier.height(28.dp),
+                        minHeight = 28.dp,
+                        raw = true
+                    ) { filter = 0; pageNo = 0 }
+                    TclButton(
+                        String.format(Locale.ROOT, Lang.translate("启用 (%d)"), enabledCount),
+                        if (filter == 1) TclButtonType.Theme else TclButtonType.Normal,
+                        Modifier.height(28.dp),
+                        minHeight = 28.dp,
+                        raw = true
+                    ) { filter = 1; pageNo = 0 }
+                    TclButton(
+                        String.format(Locale.ROOT, Lang.translate("禁用 (%d)"), disabledCount),
+                        if (filter == 2) TclButtonType.Theme else TclButtonType.Normal,
+                        Modifier.height(28.dp),
+                        minHeight = 28.dp,
+                        raw = true
+                    ) { filter = 2; pageNo = 0 }
                 }
-                if (index != visible.lastIndex) DividerLine()
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TclText("每页", 11.5f, TclColors.Gray2)
+                    Spacer(Modifier.width(6.dp))
+                    TclDropdown(
+                        options = pageSizeOptions.map { it.toString() },
+                        selected = pageSizeOptions.indexOf(pageSize).coerceAtLeast(0),
+                        width = 78.dp
+                    ) { index ->
+                        pageSize = pageSizeOptions[index]
+                        LauncherPrefs.setSetting("UiPageSizeMods", pageSize)
+                        pageNo = 0
+                    }
+                }
+                SearchField(query, "搜索 Mod", Modifier.fillMaxWidth().padding(bottom = 4.dp), height = 30.dp) { query = it }
+                if (filtered.isEmpty()) {
+                    EmptyHint("没有符合条件的 Mod")
+                } else {
+                    visible.forEach { mod ->
+                        val name = mod.name
+                        val disabled = name.lowercase(Locale.ROOT).endsWith(".disabled")
+                        val fileDisplay = if (disabled) name.dropLast(".disabled".length) else name
+                        val display = localNames[mod.absolutePath]?.takeIf { it.isNotBlank() } ?: fileDisplay
+                        val infoText = (if (disabled) Lang.translate("已禁用 · ") else "") +
+                            (if (display != fileDisplay) "$fileDisplay · " else "") +
+                            InstanceTools.humanSize(mod.length())
+                        TclListItem(
+                            icon = { ModJarIcon(mod, disabled) },
+                            title = display,
+                            info = infoText,
+                            height = 40.dp,
+                            onClick = { detail = mod },
+                            actions = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    TclIconButton(TclIcons.info, 26.dp, 15.dp) { detail = mod }
+                                    TclIconButton(TclIcons.folder_open, 26.dp, 15.dp) {
+                                        showDialog(TclDialog.FileBrowser("mods 目录", mod.parentFile?.absolutePath.orEmpty()))
+                                    }
+                                    TclIconButton(TclIcons.power, 26.dp, 15.dp) {
+                                        toggleModWithGuard(mod, disabled)
+                                    }
+                                    if (allowModUpdate) {
+                                        TclIconButton(
+                                            TclIcons.git_pull_request_arrow, 26.dp, 15.dp,
+                                            enabled = checkingMod == null
+                                        ) { runModUpdateCheck(mod, display) }
+                                    }
+                                    TclIconButton(TclIcons.trash_2, 26.dp, 15.dp) {
+                                        confirmDeleteInside(
+                                            showDialog, onToast,
+                                            "删除 Mod", "确定删除「${mod.name}」吗？此操作不可撤销。",
+                                            InstanceTools.dirOf(instance, "mods"), mod,
+                                            onDeleted = { refresh++ }
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    if (totalPages > 1) {
+                        UiPager(
+                            page = safePage,
+                            totalPages = totalPages,
+                            totalItems = filtered.size,
+                            onPage = { pageNo = it }
+                        )
+                    }
+                }
             }
         }
     }
     val selected = detail
-    if (selected != null) {
-        val meta by produceState<ModMeta?>(null, selected.absolutePath, selected.lastModified()) {
-            value = withContext(Dispatchers.IO) { InstanceTools.modMeta(selected) }
+    if (selected != null && selected.isFile) {
+        val meta by produceState<ModDetailMeta?>(null, selected.absolutePath, selected.lastModified()) {
+            value = withContext(Dispatchers.IO) { InstanceTools.modDetailMeta(selected) }
         }
-        val nested by produceState(0, selected.absolutePath, selected.lastModified()) {
-            value = withContext(Dispatchers.IO) {
-                runCatching {
-                    java.util.zip.ZipFile(selected).use { zip ->
-                        zip.entries().asSequence().count {
-                            !it.isDirectory && it.name.endsWith(".jar", true)
-                        }
-                    }
-                }.onFailure { AppLog.log("NestedJar", "统计嵌套 Jar 失败: ${it.message}") }.getOrDefault(0)
-            }
+        val disabled = selected.name.lowercase(Locale.ROOT).endsWith(".disabled")
+        val fallbackName = localNames[selected.absolutePath]?.takeIf { it.isNotBlank() }
+            ?: selected.name.let { n -> if (n.lowercase(Locale.ROOT).endsWith(".disabled")) n.dropLast(".disabled".length) else n }
+        val titleText = meta?.name?.takeIf { it.isNotBlank() } ?: fallbackName
+        val timeText = remember(selected.absolutePath, selected.lastModified()) {
+            SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()).format(Date(selected.lastModified()))
         }
         TclDialogWindow(onDismiss = { detail = null }) {
             val dismissDialog = LocalTclDialogDismiss.current
@@ -420,38 +616,46 @@ private fun ModsSection(
                     .widthIn(max = 430.dp)
                     .fillMaxWidth(0.92f)
                     .tclDialogTransform(LocalTclDialogAnim.current)
-                    .shadow(20.dp, RoundedCornerShape(10.dp), ambientColor = TclColors.Text.copy(alpha = 0.32f), spotColor = TclColors.Text.copy(alpha = 0.32f))
+                    .shadow(22.dp, RoundedCornerShape(12.dp), ambientColor = TclColors.Text.copy(alpha = 0.32f), spotColor = TclColors.Text.copy(alpha = 0.32f))
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(TclColors.DialogBg)
-                    .padding(20.dp)
+                    .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 16.dp)
             ) {
-                Column {
-                    DialogTitle("Mod 信息")
-                    TclText(meta?.name?.ifBlank { null } ?: selected.name.removeSuffix(".disabled"), 16f, TclColors.Text, FontWeight.Bold)
-                    val m = meta
-                    if (m != null) {
-                        TclText("${m.loader} · ${m.version.ifBlank { "未知版本" }}", 11f, TclColors.TextSecondary)
-                        if (m.authors.isNotBlank()) TclText("作者：${m.authors}", 11f, TclColors.TextSecondary)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PcRawText(titleText, 16f, TclColors.Text, FontWeight.Bold)
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        val m = meta
+                        if (m != null) {
+                            if (m.version.isNotBlank()) {
+                                PcRawText(Lang.translate("版本：") + m.version, 12.5f, TclColors.Gray1)
+                            }
+                            if (m.description.isNotBlank()) {
+                                PcRawText(m.description, 12f, TclColors.Gray2)
+                            }
+                        }
+                        PcRawText(Lang.translate("文件：") + selected.name, 12f, TclColors.Gray2)
+                        PcRawText(
+                            String.format(
+                                Locale.ROOT,
+                                Lang.translate("大小：%s · 修改于 %s"),
+                                InstanceTools.humanSize(selected.length()),
+                                timeText
+                            ),
+                            12f,
+                            TclColors.Gray2
+                        )
+                        PcRawText(
+                            Lang.translate("状态：") + Lang.translate(if (disabled) "已禁用" else "已启用"),
+                            12f,
+                            TclColors.Gray2
+                        )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    KVRow("文件名", selected.name, 72.dp)
-                    KVRow("大小", InstanceTools.humanSize(selected.length()), 72.dp)
-                    KVRow("修改时间", formatTime(selected.lastModified()), 72.dp)
-                    KVRow("嵌套 Jar", "$nested 个", 72.dp)
-                    KVRow("状态", if (selected.name.endsWith(".disabled")) "已禁用" else "已启用", 72.dp)
-                    Spacer(Modifier.height(8.dp))
-                    TclText(selected.absolutePath, 9.5f, TclColors.TextTertiary, lineHeight = 13f)
-                    Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TinyButton("分享", TclButtonType.Theme) {
+                        TclButton("分享", TclButtonType.Normal) {
                             if (!InstanceTools.shareFile(context, selected)) onToast("无法分享", selected.name)
                         }
-                        TinyButton("打开目录") {
-                            dismissDialog()
-                            showDialog(TclDialog.FileBrowser("mods 目录", InstanceTools.dirOf(instance, "mods").absolutePath))
-                        }
-                        TinyButton("关闭") { dismissDialog() }
+                        TclButton("关闭", TclButtonType.Normal) { dismissDialog() }
                     }
                 }
             }
@@ -475,7 +679,7 @@ private fun PacksSection(
     var files by remember(instance.name, folder, refresh) { mutableStateOf<List<File>>(emptyList()) }
     LaunchedEffect(instance.name, folder, refresh) {
         files = withContext(Dispatchers.IO) {
-            dir.listFiles()?.filter { it.isFile && (it.extension.equals("zip", true) || it.name.endsWith(".disabled")) }
+            dir.listFiles()?.filter { it.isFile && (it.extension.equals("zip", true) || it.name.endsWith(".zip.disabled", true)) }
                 ?.sortedBy { it.name.lowercase(Locale.ROOT) }.orEmpty()
         }
     }
@@ -588,7 +792,7 @@ private fun PacksSection(
                                 "查看信息" to { info = pack },
                                 "重命名" to {
                                     showDialog(TclDialog.Input("重命名${title}", "保留 .zip 扩展名", pack.name) { value ->
-                                        InstanceTools.rename(pack, if (value.endsWith(".zip", true)) value else "$value.zip")
+                                        InstanceTools.rename(pack, renameKeepType(pack.name, value))
                                             .onSuccess { refresh++; onToast("已重命名", it.name) }
                                             .onFailure { onToast("重命名失败", it.message ?: "请重试") }
                                     })
@@ -629,7 +833,7 @@ private fun PacksSection(
                                 TclDialog.Confirm(
                                     "批量删除$title",
                                     "确定删除所选的 ${picked.size} 个文件吗？此操作不可撤销。"
-                                ) {
+                                , confirmText = "删除", danger = true) {
                                     var failed = 0
                                     picked.forEach { name ->
                                         val target = File(dir, name)
@@ -651,8 +855,9 @@ private fun PacksSection(
         val meta by produceState<PackInfo>(PackInfo(selected.name, "", 0), selected.absolutePath, selected.lastModified()) {
             value = withContext(Dispatchers.IO) { InstanceTools.resourcePackInfo(selected) }
         }
-        val enabled = if (shader) currentShader == selected.name else enabledNames.any {
-            it.equals(selected.name.removeSuffix(".disabled"), true)
+        val packName = selected.name.removeSuffix(".disabled")
+        val enabled = if (shader) currentShader == packName else enabledNames.any {
+            it.equals(packName, true)
         }
         TclDialogWindow(onDismiss = { info = null }) {
             val dismissDialog = LocalTclDialogDismiss.current
@@ -680,8 +885,8 @@ private fun PacksSection(
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TinyButton(if (enabled) "取消启用" else "启用", TclButtonType.Theme) {
-                            val ok = if (shader) InstanceTools.setShader(instance, if (enabled) null else selected.name)
-                            else InstanceTools.setResourcePack(instance, selected.name.removeSuffix(".disabled"), !enabled)
+                            val ok = if (shader) InstanceTools.setShader(instance, if (enabled) null else packName)
+                            else InstanceTools.setResourcePack(instance, packName, !enabled)
                             if (ok) {
                                 refresh++
                                 onToast(if (enabled) "已取消启用" else "已启用", selected.name)
@@ -1057,7 +1262,7 @@ private fun confirmDeleteInside(
     successTitle: String = "已删除",
     onDeleted: () -> Unit
 ) {
-    showDialog(TclDialog.Confirm(title, message) {
+    showDialog(TclDialog.Confirm(title, message, confirmText = "删除", danger = true) {
         if (InstanceTools.deleteInside(dir, file)) {
             onDeleted()
             onToast(successTitle, name)
@@ -1170,6 +1375,7 @@ private fun ScreenshotsSection(
     onToast: (String, String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val copyShot: (java.io.File) -> Unit = { shot ->
         runCatching {
             val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", shot)
@@ -1244,18 +1450,31 @@ private fun ScreenshotsSection(
                                         })
                                         TclText("复制", 8.5f, TclColors.TextSecondary, modifier = Modifier.clickNoRipple { copyShot(shot) })
                                         TclText("设为背景", 8.5f, TclColors.TextSecondary, modifier = Modifier.clickNoRipple {
-                                            runCatching {
-                                                val target = java.io.File(
-                                                    top.tcraft.launcher.WallpaperStore.dir(context),
-                                                    "screenshot-${System.currentTimeMillis()}.png"
-                                                )
-                                                shot.copyTo(target, overwrite = true)
-                                                top.tcraft.launcher.WallpaperStore.select(context, target)
-                                                top.tcraft.launcher.VideoWallpaperStore.clear()
-                                            }.onSuccess {
-                                                onToast("已设为背景", shot.name)
-                                            }.onFailure {
-                                                onToast("设置失败", it.message ?: "无法复制图片")
+                                            // A full-size screenshot copy belongs on IO, not the
+                                            // input/render thread of the tap handler.
+                                            scope.launch {
+                                                val copy = withContext(Dispatchers.IO) {
+                                                    runCatching {
+                                                        val target = java.io.File(
+                                                            top.tcraft.launcher.WallpaperStore.dir(context),
+                                                            "screenshot-${System.currentTimeMillis()}.png"
+                                                        )
+                                                        shot.copyTo(target, overwrite = true)
+                                                        target
+                                                    }
+                                                }
+                                                copy.onSuccess { target ->
+                                                    runCatching {
+                                                        top.tcraft.launcher.WallpaperStore.select(context, target)
+                                                        top.tcraft.launcher.VideoWallpaperStore.clear()
+                                                    }.onSuccess {
+                                                        onToast("已设为背景", shot.name)
+                                                    }.onFailure {
+                                                        onToast("设置失败", it.message ?: "无法复制图片")
+                                                    }
+                                                }.onFailure {
+                                                    onToast("设置失败", it.message ?: "无法复制图片")
+                                                }
                                             }
                                         })
                                         TclText("删除", 8.5f, TclColors.Red, modifier = Modifier.clickNoRipple {
@@ -1411,7 +1630,7 @@ private fun ServersSection(
                             },
                             "删除" to {
                                 showDialog(
-                                    TclDialog.Confirm("删除服务器", "确定从 servers.dat 删除「${server.name}」吗？") {
+                                    TclDialog.Confirm("删除服务器", "确定从 servers.dat 删除「${server.name}」吗？", confirmText = "删除", danger = true) {
                                         val next = servers.filterNot { it.address == server.address && it.name == server.name }
                                         if (InstanceTools.writeServers(instance, next)) {
                                             refresh++
@@ -1505,10 +1724,44 @@ private fun JarInJarSection(
     onToast: (String, String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var refresh by remember(instance.name) { mutableIntStateOf(0) }
     var nested by remember(instance.name, refresh) { mutableStateOf<List<NestedJar>>(emptyList()) }
     LaunchedEffect(instance.name, refresh) {
         nested = withContext(Dispatchers.IO) { InstanceTools.nestedJars(instance) }
+    }
+    var exporting by remember(instance.name) { mutableStateOf(false) }
+    var pendingExport by remember(instance.name) { mutableStateOf<List<NestedJar>>(emptyList()) }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val items = pendingExport
+        pendingExport = emptyList()
+        if (uri == null || items.isEmpty()) return@rememberLauncherForActivityResult
+        exporting = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val stream = context.contentResolver.openOutputStream(uri)
+                        ?: throw java.io.IOException(Lang.translate("无法写入所选位置"))
+                    stream.use { InstanceTools.writeNestedZip(items, it).getOrThrow() }
+                }
+            }
+            exporting = false
+            result.fold(
+                onSuccess = { count ->
+                    onToast(String.format(Locale.ROOT, Lang.translate("已导出 %d 个内嵌依赖！"), count), "")
+                },
+                onFailure = { err ->
+                    if (err is kotlinx.coroutines.CancellationException) throw err
+                    onToast(Lang.translate("导出全部内嵌依赖失败"), err.message ?: "")
+                }
+            )
+        }
+    }
+    fun exportGroup(items: List<NestedJar>, fallbackName: String) {
+        if (exporting || items.isEmpty()) return
+        pendingExport = items
+        val safe = fallbackName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "nested" }
+        exportLauncher.launch("$safe-nested.zip")
     }
     var query by remember(instance.name) { mutableStateOf("") }
     val grouped = nested.filter { query.isBlank() || it.outer.name.contains(query, true) || it.path.contains(query, true) }
@@ -1521,6 +1774,13 @@ private fun JarInJarSection(
             showDialog(TclDialog.FileBrowser("mods 目录", InstanceTools.dirOf(instance, "mods").absolutePath))
         }
     }
+    PcFlowRow(horizontalGap = 10.dp, verticalGap = 8.dp) {
+        TclButton("导出全部内嵌依赖", TclButtonType.Highlight, enabled = nested.isNotEmpty() && !exporting, minHeight = 30.dp) {
+            exportGroup(nested, instance.name)
+        }
+        TclButton("刷新", TclButtonType.Normal, minHeight = 30.dp) { refresh++ }
+    }
+    Spacer(Modifier.height(10.dp))
     GlassCard {
         SearchField(query, "搜索 Mod 或嵌套路径", Modifier.fillMaxWidth(), height = 30.dp) { query = it }
         Spacer(Modifier.height(6.dp))
@@ -1533,6 +1793,8 @@ private fun JarInJarSection(
                     Spacer(Modifier.width(7.dp))
                     TclText(entry.key.name, 11f, TclColors.Text, FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
                     TclText("${entry.value.size} 个", 8.5f, TclColors.TextTertiary)
+                    Spacer(Modifier.width(6.dp))
+                    TinyButton("导出全部", TclButtonType.Normal) { exportGroup(entry.value, entry.key.nameWithoutExtension) }
                 }
                 entry.value.take(40).forEach { jar ->
                     Row(Modifier.fillMaxWidth().height(30.dp).padding(start = 22.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1540,13 +1802,16 @@ private fun JarInJarSection(
                         TclText(InstanceTools.humanSize(jar.size), 8f, TclColors.TextTertiary)
                         Spacer(Modifier.width(6.dp))
                         TinyButton("导出", TclButtonType.Normal) {
-                            val dir = File(context.filesDir, "TCL/Export/Nested")
-                            InstanceTools.extractNestedJar(jar, dir)
-                                .onSuccess {
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    val dir = File(context.filesDir, "TCL/Export/Nested")
+                                    InstanceTools.extractNestedJar(jar, dir)
+                                }
+                                res.onSuccess {
                                     if (InstanceTools.shareFile(context, it)) onToast("已导出", it.name)
                                     else onToast("分享失败", it.name)
-                                }
-                                .onFailure { onToast("导出失败", it.message ?: "请重试") }
+                                }.onFailure { e -> onToast("导出失败", e.message ?: "请重试") }
+                            }
                         }
                     }
                 }
@@ -1879,7 +2144,9 @@ private fun ExportSection(
         (name.trim().ifBlank { instance.name } + " " + version.trim().ifBlank { "1.0.0" } +
             "." + ext).replace(Regex("[\\/:*?\"<>|]"), "_")
 
-    val zipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+    // Both export formats stage a temp file and write it through SAF; keep
+    // one handler so copy / cleanup / toast cannot drift apart.
+    fun handleExportResult(uri: android.net.Uri?, successSub: String) {
         val file = pendingFile
         pendingFile = null
         if (uri != null && file != null) {
@@ -1891,37 +2158,21 @@ private fun ExportSection(
                         } != null
                     }.getOrDefault(false)
                 }
-                file.delete()
+                withContext(Dispatchers.IO) { runCatching { file.delete() } }
                 exporting = false
                 onToast(if (ok) Lang.translate("导出完成") else Lang.translate("导出失败"),
-                    if (ok) Lang.translate("压缩包已保存") else Lang.translate("无法写入所选位置"))
+                    if (ok) Lang.translate(successSub) else Lang.translate("无法写入所选位置"))
             }
         } else {
             if (file != null) scope.launch { withContext(Dispatchers.IO) { runCatching { file.delete() } } }
             exporting = false
         }
     }
+    val zipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        handleExportResult(uri, "压缩包已保存")
+    }
     val mrpackLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val file = pendingFile
-        pendingFile = null
-        if (uri != null && file != null) {
-            scope.launch {
-                val ok = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openOutputStream(uri)?.use { output ->
-                            file.inputStream().use { it.copyTo(output) }
-                        } != null
-                    }.getOrDefault(false)
-                }
-                file.delete()
-                exporting = false
-                onToast(if (ok) Lang.translate("导出完成") else Lang.translate("导出失败"),
-                    if (ok) Lang.translate("整合包已保存") else Lang.translate("无法写入所选位置"))
-            }
-        } else {
-            if (file != null) scope.launch { withContext(Dispatchers.IO) { runCatching { file.delete() } } }
-            exporting = false
-        }
+        handleExportResult(uri, "整合包已保存")
     }
     val configExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) {
@@ -2206,7 +2457,7 @@ private fun OptionsSection(
                     Spacer(Modifier.width(6.dp))
                     TinyButton("删除", TclButtonType.Red) {
                         showDialog(
-                            TclDialog.Confirm("删除预设", "确定删除「${preset.nameWithoutExtension}」吗？") {
+                            TclDialog.Confirm("删除预设", "确定删除「${preset.nameWithoutExtension}」吗？", confirmText = "删除", danger = true) {
                                 InstanceTools.deletePreset(preset)
                                 presetRefresh++
                             }
@@ -2507,4 +2758,10 @@ private fun HistorySection(
             }
         }
     }
+}
+
+
+private fun fillPercentTemplate(template: String, vararg args: String): String {
+    var i = 0
+    return Regex("%s").replace(template) { if (i < args.size) args[i++] else it.value }
 }

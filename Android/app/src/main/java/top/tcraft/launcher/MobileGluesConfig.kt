@@ -67,6 +67,21 @@ object MobileGluesConfig {
         update(context, key, value)
     }
 
+    // Dialog version: commit the whole snapshot in one atomic write instead of
+    // one file rewrite per control (the old settings page did that on each tap).
+    fun applyAll(context: Context, values: Map<String, Any>) {
+        runCatching {
+            val file = File(prepare(context), "config.json")
+            val json = if (file.isFile) {
+                runCatching { JSONObject(file.readText()) }.getOrElse { JSONObject() }
+            } else {
+                JSONObject()
+            }
+            values.forEach { (key, value) -> json.put(key, value) }
+            writeAtomically(file, json.toString())
+        }
+    }
+
     private fun update(context: Context, key: String, value: Any) {
         runCatching {
             val file = File(prepare(context), "config.json")

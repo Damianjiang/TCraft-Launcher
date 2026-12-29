@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -223,7 +224,7 @@ internal fun ControlsSettings(showDialog: (TclDialog) -> Unit, onToast: (String,
             return
         }
         showDialog(
-            TclDialog.Confirm(Lang.translate("删除布局"), Lang.translate("确定删除「#」吗？").replace("#", current.name)) {
+            TclDialog.Confirm(Lang.translate("删除布局"), Lang.translate("确定删除「#」吗？").replace("#", current.name), confirmText = "删除", danger = true) {
                 ControlSchemeStore.delete(context, current.id)
                 val next = ControlSchemeStore.list(context).firstOrNull()
                 if (next != null) {
@@ -257,7 +258,11 @@ internal fun ControlsSettings(showDialog: (TclDialog) -> Unit, onToast: (String,
     }
     Spacer(Modifier.height(16.dp))
 
-    val metas = remember(schemes, tick) { LayoutMetaScanner.scan(context) }
+    // The scanner reads every scheme JSON on disk; keep it off the main
+    // thread so opening the control page never blocks a frame.
+    val metas by produceState(emptyList<top.tcraft.launcher.LayoutMeta>(), schemes, tick) {
+        value = withContext(Dispatchers.IO) { LayoutMetaScanner.scan(context) }
+    }
     if (metas.isNotEmpty()) {
         GlassCard(title = Lang.translate("布局元数据")) {
             metas.forEach { meta ->

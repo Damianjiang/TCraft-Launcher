@@ -110,11 +110,19 @@ class GameCrashActivity : Activity() {
         val analyzed = runCatching {
             val log = File(logPath)
             val f = File(log.parentFile, "crash-analysis.txt")
-            if (f.isFile) f.readText().lines()
-                .firstOrNull { it.startsWith("原因：") }?.removePrefix("原因：")?.trim()
-            else null
+            if (!f.isFile) return@runCatching null
+            val text = f.readText()
+            val start = text.indexOf("===== ")
+            val described = if (start >= 0) {
+                text.substring(start).substringBefore("\n===== latest.log").trim()
+            } else {
+                text.substringBefore("\n===== ").lines()
+                    .filterNot { it.startsWith("退出码：") || it.startsWith("原因：") }
+                    .joinToString("\n").trim()
+            }
+            described.takeIf { it.isNotBlank() }
         }.getOrNull()
-        appendLine(analyzed?.takeIf { it.isNotBlank() } ?: stage.ifBlank { "游戏进程异常退出" })
+        appendLine(analyzed ?: stage.ifBlank { "游戏进程异常退出" })
         val last = LaunchTrace.lastLines(this@GameCrashActivity, 40).lines()
             .lastOrNull { it.isNotBlank() && !it.startsWith("===") && "[END]" !in it }
         if (last != null) appendLine("${Lang.translate("最后停留阶段")}：$last")

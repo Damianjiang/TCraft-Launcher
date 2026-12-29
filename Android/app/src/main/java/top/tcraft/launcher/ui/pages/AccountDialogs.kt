@@ -289,6 +289,8 @@ fun OfflineLoginDialog(ui: UiController) {
                         TclDialog.Confirm(
                             title = "警告",
                             message = "离线模式账户用户名建议仅使用英文字符、数字以及下划线，且长度不超过 16 个字符。确定要继续吗？",
+                            confirmText = "确定",
+                            danger = false,
                             onConfirm = add
                         )
                     )

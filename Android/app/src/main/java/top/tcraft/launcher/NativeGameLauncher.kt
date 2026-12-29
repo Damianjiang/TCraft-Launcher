@@ -206,10 +206,11 @@ object NativeGameLauncher {
     private fun beginAttempt(context: Context, spec: Spec) {
         LaunchTrace.mark(context, "begin-attempt", "renderer=${spec.renderer}")
         val resolved = RendererPolicy.resolveRenderer(context, spec.renderer, spec.version)
-        if (resolved.renderer == RendererPolicy.GL4ES && resolved.reason != null &&
-            resolved.reason!!.contains(RendererPolicy.GL4ES_LIB)
+        val reason = resolved.reason
+        if (resolved.renderer == RendererPolicy.GL4ES && reason != null &&
+            reason.contains(RendererPolicy.GL4ES_LIB)
         ) {
-            fail(context, FailCategory.RENDERER_UNAVAILABLE, resolved.reason)
+            fail(context, FailCategory.RENDERER_UNAVAILABLE, reason)
             return
         }
         LaunchTrace.mark(context, "renderer-resolved", resolved.pojavId)
@@ -659,8 +660,7 @@ object NativeGameLauncher {
             "egl_bad_" in source || "eglinitialize" in source || "could not create egl" in source ||
                 "eglcontext" in source || "glfw error" in source || "opengl context" in source ||
                 "gl context" in source || "could not create gl" in source -> FailCategory.GL_EGL_INIT
-            // 不能只匹配 "gl version"：崩溃报告的系统信息行里也会出现
-            // "Backend API: ... GL version 4.0.0"，会把所有游戏崩溃误判成 GL 版本不足。
+            // Do not match "gl version" alone: crash report system lines also contain it.
             "opengl es version" in source || "gl version is insufficient" in source ||
                 "gl version insufficient" in source || "version is insufficient" in source ||
                 "opengl es 3." in source && ("required" in source || "unsupported" in source) ->
@@ -987,7 +987,7 @@ object NativeGameLauncher {
             val dir = File(spec.dataRoot).apply { mkdirs() }
             val options = File(dir, "options.txt")
             if (!options.isFile) {
-                options.writeText("lang:zh_cn\nsoundCategory_master:1.0\n", Charsets.UTF_8)
+                options.writeText("soundCategory_master:1.0\n", Charsets.UTF_8)
             }
             val splash = File(dir, "config/splash.properties")
             if (!splash.isFile) {

@@ -64,10 +64,7 @@ object JavaRuntime {
     ): String {
         val entries = LinkedHashSet<String>()
         layout(javaPath)?.let { runtime ->
-            // libjvm.so 所在目录必须放在 LD_LIBRARY_PATH 首位：OpenJDK 启动器（libjli）
-            // 发现 LD_LIBRARY_PATH 含 lib/server|lib/client 且首项不是 JVM 目录时，会重新
-            // exec bin/java 来刷新环境；Android 10+ 禁止 exec 应用数据目录下的文件
-            // （Permission denied），会直接报 “Error: trying to exec .../bin/java”。
+            // Keep the libjvm.so directory first in LD_LIBRARY_PATH: libjli re-execs bin/java when it is not, which Android 10+ blocks.
             entries.add(runtime.jvmDir.absolutePath)
             entries.add(runtime.libDir.absolutePath)
             entries.add(runtime.jliDir.absolutePath)

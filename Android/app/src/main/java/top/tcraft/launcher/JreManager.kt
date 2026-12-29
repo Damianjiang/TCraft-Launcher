@@ -56,7 +56,7 @@ object JreManager {
                 .onFailure { AppLog.log("JreManager", "补齐 $version 安装后处理失败：${it.message}") }
             val old = runCatching { File(installMarker(root)).readText().trim() }.getOrDefault("")
             val entries = old.split("/").getOrNull(2).orEmpty().ifBlank { "0" }
-            runCatching { File(installMarker(root)).writeText("$version/${abiTag()}/$entries/unpack") }
+            runCatching { File(installMarker(root)).writeText("$version/${abiTag()}/$entries/unpack2") }
                 .onFailure { AppLog.log("JreManager", "写入 $version 安装标记失败：${it.message}") }
             AppLog.log("JreManager", "补齐 $version 安装后处理")
         }
@@ -66,7 +66,7 @@ object JreManager {
 
     private fun installMarkerValid(root: File, version: String, arch: String): Boolean {
         val text = runCatching { File(installMarker(root)).readText().trim() }.getOrDefault("")
-        return text.startsWith("$version/$arch/") && text.endsWith("/unpack")
+        return text.startsWith("$version/$arch/") && text.endsWith("/unpack2")
     }
 
     fun installedBytes(context: Context, major: Int = 21): Long {
@@ -137,8 +137,9 @@ object JreManager {
         val version = versionFor(major)
         lastError = null
         if (!archSupported(major)) {
-            lastError = "Java $major 没有 ${abiTag()} 分卷"
-            onProgress(lastError!!, 0f)
+            val reason = "Java $major 没有 ${abiTag()} 分卷"
+            lastError = reason
+            onProgress(reason, 0f)
             return false
         }
         val root = File(context.filesDir, "java/$version")
@@ -244,7 +245,7 @@ object JreManager {
             patch(context, root)
             if (!java.isFile) throw IllegalStateException("Java $major 解压后缺少 bin/java")
             val entries = (universalReport?.entries ?: 0) + platformReport.entries
-            File(installMarker(root)).writeText("$version/$arch/$entries/unpack")
+            File(installMarker(root)).writeText("$version/$arch/$entries/unpack2")
             if (!installMarkerValid(root, version, arch)) {
                 throw IllegalStateException("Java $major 安装标记写入失败")
             }
@@ -452,7 +453,7 @@ object JreManager {
                 val process = ProcessBuilder("./libunpack200.so", "-r", pack.absolutePath, jar.absolutePath)
                     .directory(nativeDir)
                     .start()
-                // 个别设备上 unpack200 可能卡死，限时等待并强制结束，避免启动流程被阻塞。
+                // unpack200 can hang on some devices; bound the wait and kill it to keep launching unblocked.
                 if (process.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)) {
                     process.exitValue()
                 } else {

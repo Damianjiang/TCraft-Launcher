@@ -427,7 +427,7 @@ private fun AccountActions(
                         AccountStore.remove(index)
                         onToast("账户已删除", account.name)
                     }
-                )
+                , confirmText = "删除", danger = true)
             )
         }
     }

@@ -18,7 +18,7 @@ object ExtraLoaderService {
     suspend fun versions(type: String, mc: String): List<String> = withContext(Dispatchers.IO) {
         when (type) {
             "OptiFine" -> optifineVersions(mc).map { it.label }
-            "Cleanroom" -> if (mc == "1.12.2") cleanroomVersions() else emptyList()
+            "Cleanroom" -> cleanroomVersions()
             else -> emptyList()
         }
     }
@@ -39,14 +39,22 @@ object ExtraLoaderService {
             )
             else -> throw IllegalStateException("未知安装器：$type")
         }
-        val target = File(
-            context.getExternalFilesDir("Download") ?: context.filesDir,
-            "Installer/${installer.fileName}"
-        )
+        val safeName = installer.fileName.replace(Regex("[\\/:*?\"<>|]"), "_").ifBlank { "installer.jar" }
+        val target = File(GamePaths.root(context), "TCL/installers/$safeName")
         target.parentFile?.mkdirs()
-        ModrinthService.downloadFile(installer.url, target)
+        ModrinthService.downloadRaw(installer.url, target)
         if (!target.isFile || target.length() == 0L) throw IllegalStateException("安装器下载失败")
         target
+    }
+
+    internal suspend fun optifineEntries(mc: String): List<ExtraInstaller> = withContext(Dispatchers.IO) {
+        optifineVersions(mc)
+    }
+
+    fun clearOptiFineCache() {
+        optiFineCacheMc = ""
+        optiFineCacheAt = 0L
+        optiFineCacheEntries = emptyList()
     }
 
     private fun optifineVersions(mc: String): List<ExtraInstaller> {
@@ -56,23 +64,31 @@ object ExtraLoaderService {
         }
         val text = get("https://bmclapi2.bangbang93.com/optifine/versionList")
         val array = JSONArray(text)
-        val out = ArrayList<ExtraInstaller>()
+        val out = LinkedHashMap<String, ExtraInstaller>()
         for (i in 0 until array.length()) {
             val item = array.optJSONObject(i) ?: continue
-            if (item.optString("mcversion") != mc) continue
-            val rawType = item.optString("type").trim().ifBlank { "HD_U" }
-            val type = rawType.replace("HD_U", "").replace("_", " ").trim()
-            val patch = item.optString("patch").trim()
-            val label = listOf(type, patch).filter { it.isNotBlank() }.joinToString(" ").ifBlank { item.optString("filename") }
-            val fileName = item.optString("filename").ifBlank { "OptiFine-$mc-${label.replace(' ', '_')}.jar" }
+            val mcversion = item.optString("mcversion", "")
+            if (mcversion != mc) continue
+            val rawType = item.optString("type", "")
+            val type = rawType.replace("HD_U", "").replace("_", " ")
+            val patch = item.optString("patch", "")
+            val display = (mcversion + " " + type + " " + patch)
+                .replace(".0 ", " ")
+                .trim()
+                .replaceFirst(Regex(Regex.escape(mc) + "\\s+"), "")
+            if (display.isBlank()) continue
+            val fileName = item.optString("filename").ifBlank { "OptiFine_$mc.$display.jar" }
             val url = "https://bmclapi2.bangbang93.com/optifine/$mc/$rawType/$patch"
-            out.add(ExtraInstaller(label, fileName, url))
+            if (!out.containsKey(display)) {
+                out[display] = ExtraInstaller(display, fileName, url)
+            }
         }
         if (out.isEmpty()) throw IllegalStateException("OptiFine 没有适用于 Minecraft $mc 的版本")
+        val list = out.values.toList()
         optiFineCacheMc = mc
         optiFineCacheAt = now
-        optiFineCacheEntries = out
-        return out
+        optiFineCacheEntries = list
+        return list
     }
 
     private fun cleanroomVersions(): List<String> {

@@ -95,6 +95,12 @@ data class ModMeta(
     val loader: String
 )
 
+data class ModDetailMeta(
+    val name: String,
+    val version: String,
+    val description: String
+)
+
 data class ExportOptions(
     val mods: Boolean = true,
     val config: Boolean = true,
@@ -312,7 +318,7 @@ object InstanceTools {
     }
 
     fun rename(file: File, newName: String): Result<File> {
-        val clean = newName.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        val clean = newName.trim().replace(Regex("[\\/:*?\"<>|]"), "_")
         if (clean.isBlank()) return Result.failure(IllegalArgumentException("名称不能为空"))
         val target = File(file.parentFile, clean)
         if (target.exists()) return Result.failure(IllegalArgumentException("同名文件已存在"))
@@ -700,6 +706,52 @@ object InstanceTools {
             }
         }
         target
+    }
+
+    fun writeNestedZip(items: List<NestedJar>, output: java.io.OutputStream): Result<Int> = runCatching {
+        val maxEntry = 256L * 1024 * 1024
+        val maxTotal = 2L * 1024 * 1024 * 1024
+        var total = 0L
+        var count = 0
+        val used = HashSet<String>()
+        ZipOutputStream(java.io.BufferedOutputStream(output)).use { zip ->
+            for (item in items) {
+                val outerBase = item.outer.name.substringBeforeLast('.')
+                    .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                val innerName = java.io.File(item.path).name
+                    .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                if (innerName.isBlank()) continue
+                var entryName = "$outerBase/$innerName"
+                var seq = 1
+                while (!used.add(entryName)) {
+                    val dot = innerName.lastIndexOf('.')
+                    val stem = if (dot > 0) innerName.substring(0, dot) else innerName
+                    val suffix = if (dot > 0) innerName.substring(dot) else ""
+                    entryName = "$outerBase/${stem}_${seq++}$suffix"
+                }
+                ZipFile(item.outer).use { src ->
+                    val entry = src.getEntry(item.path) ?: return@use
+                    if (entry.isDirectory || entry.size > maxEntry) return@use
+                    zip.putNextEntry(java.util.zip.ZipEntry(entryName))
+                    val input = src.getInputStream(entry)
+                    try {
+                        val buf = ByteArray(16384)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            total += n
+                            if (total > maxTotal) throw java.io.IOException("内嵌依赖总大小超限")
+                            zip.write(buf, 0, n)
+                        }
+                        count++
+                    } finally {
+                        input.close()
+                        zip.closeEntry()
+                    }
+                }
+            }
+        }
+        count
     }
 
     fun servers(instance: Instance): List<ServerEntry> {
@@ -1165,6 +1217,76 @@ object InstanceTools {
         return CrashResult(hits, fallback)
     }
 
+    // Matches desktop CrashAnalyzer.describe: causes with advice first, then
+    // the raw evidence lines, with a fallback section when nothing matched.
+    fun describeCrash(result: CrashResult): String = buildString {
+        if (result.hits.isEmpty()) {
+            appendLine(Lang.translate("没有匹配到已知的崩溃特征。"))
+            appendLine()
+            if (result.fallback.isEmpty()) {
+                appendLine(Lang.translate("这份日志里也没有错误级别的行。"))
+            } else {
+                appendLine(Lang.translate("最近的错误行："))
+                result.fallback.forEach { appendLine("    $it") }
+            }
+        } else {
+            appendLine(Lang.translate("可能的原因与建议："))
+            result.hits.forEach { hit ->
+                appendLine("· ${Lang.translate(hit.cause)}：${Lang.translate(hit.advice)}")
+            }
+            appendLine()
+            appendLine(Lang.translate("证据（日志原文）："))
+            result.hits.forEach { appendLine("    ${it.evidence}") }
+        }
+    }.trim()
+
+
+    private const val MOD_META_MAX_BYTES = 2L * 1024 * 1024
+    private const val MOD_ICON_MAX_BYTES = 8L * 1024 * 1024
+    private const val MOD_SCAN_MAX_ENTRIES = 20000
+
+    private fun readZipTextCapped(zip: ZipFile, entry: java.util.zip.ZipEntry?): String {
+        if (entry == null || entry.isDirectory) return ""
+        if (entry.size > MOD_META_MAX_BYTES) return ""
+        return try {
+            zip.getInputStream(entry).use { input ->
+                val buf = java.io.ByteArrayOutputStream()
+                val tmp = ByteArray(8192)
+                var total = 0L
+                while (true) {
+                    val n = input.read(tmp)
+                    if (n <= 0) break
+                    total += n
+                    if (total > MOD_META_MAX_BYTES) return ""
+                    buf.write(tmp, 0, n)
+                }
+                buf.toString(Charsets.UTF_8.name())
+            }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun readZipBytesCapped(zip: ZipFile, entry: java.util.zip.ZipEntry): ByteArray? {
+        if (entry.isDirectory || entry.size > MOD_ICON_MAX_BYTES) return null
+        return try {
+            zip.getInputStream(entry).use { input ->
+                val buf = java.io.ByteArrayOutputStream()
+                val tmp = ByteArray(8192)
+                var total = 0L
+                while (true) {
+                    val n = input.read(tmp)
+                    if (n <= 0) break
+                    total += n
+                    if (total > MOD_ICON_MAX_BYTES) return null
+                    buf.write(tmp, 0, n)
+                }
+                buf.toByteArray()
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private val modMetaCache = object : LinkedHashMap<String, ModMeta?>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ModMeta?>?): Boolean = size > 128
@@ -1176,8 +1298,9 @@ object InstanceTools {
         synchronized(modMetaCache) { modMetaCache[key]?.let { return it } }
         val result = runCatching {
             ZipFile(file).use { zip ->
-                zip.getEntry("fabric.mod.json")?.let { entry ->
-                    val json = JSONObject(zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).readText())
+                val fabricText = readZipTextCapped(zip, zip.getEntry("fabric.mod.json"))
+                if (fabricText.isNotEmpty()) {
+                    val json = JSONObject(fabricText)
                     val authors = json.opt("authors")?.let { textOfAuthors(it) }.orEmpty()
                     return@use ModMeta(
                         json.optString("name").ifBlank { json.optString("id") },
@@ -1186,8 +1309,9 @@ object InstanceTools {
                         "Fabric"
                     )
                 }
-                zip.getEntry("quilt.mod.json")?.let { entry ->
-                    val json = JSONObject(zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).readText())
+                val quiltText = readZipTextCapped(zip, zip.getEntry("quilt.mod.json"))
+                if (quiltText.isNotEmpty()) {
+                    val json = JSONObject(quiltText)
                     val meta = json.optJSONObject("quilt_loader")?.optJSONObject("metadata") ?: JSONObject()
                     val authors = meta.opt("contributors")?.let { textOfAuthors(it) }.orEmpty()
                     return@use ModMeta(
@@ -1198,8 +1322,8 @@ object InstanceTools {
                     )
                 }
                 listOf("META-INF/neoforge.mods.toml", "META-INF/mods.toml").forEach { name ->
-                    zip.getEntry(name)?.let { entry ->
-                        val text = zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).readText()
+                    val text = readZipTextCapped(zip, zip.getEntry(name))
+                    if (text.isNotEmpty()) {
                         val loader = if (name.contains("neoforge")) "NeoForge" else "Forge"
                         return@use ModMeta(
                             readToml(text, "displayName").ifBlank { readToml(text, "modId") },
@@ -1209,19 +1333,198 @@ object InstanceTools {
                         )
                     }
                 }
-                zip.getEntry("META-INF/MANIFEST.MF")?.let { entry ->
-                    val text = zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).readText()
-                    val title = text.lineSequence().firstOrNull { it.startsWith("Implementation-Title:", true) }
+                val manifest = readZipTextCapped(zip, zip.getEntry("META-INF/MANIFEST.MF"))
+                if (manifest.isNotEmpty()) {
+                    val title = manifest.lineSequence().firstOrNull { it.startsWith("Implementation-Title:", true) }
                         ?.substringAfter(':')?.trim().orEmpty()
-                    val version = text.lineSequence().firstOrNull { it.startsWith("Implementation-Version:", true) }
+                    val version = manifest.lineSequence().firstOrNull { it.startsWith("Implementation-Version:", true) }
                         ?.substringAfter(':')?.trim().orEmpty()
                     if (title.isNotBlank()) return@use ModMeta(title, version, "", "Jar")
+                }
+                val mcmod = readZipTextCapped(zip, zip.getEntry("mcmod.info"))
+                if (mcmod.isNotEmpty()) {
+                    val first = runCatching { JSONObject(mcmod).optJSONArray("modList")?.optJSONObject(0) }.getOrNull()
+                    if (first != null) {
+                        return@use ModMeta(
+                            first.optString("name"), first.optString("version"), "", "Forge"
+                        )
+                    }
                 }
                 null
             }
         }.onFailure { AppLog.log("ModMeta", "解析 ${file.name} 失败: ${it.message}") }.getOrNull()
         synchronized(modMetaCache) { modMetaCache[key] = result }
         return result
+    }
+
+    private val localModNameCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun localModName(file: File): String {
+        if (!file.isFile) return ""
+        val key = "${file.absolutePath}|${file.lastModified()}|${file.length()}"
+        localModNameCache[key]?.let { return it }
+        val found = runCatching {
+            ZipFile(file).use { zip ->
+                var name = ""
+                val fabricText = readZipTextCapped(zip, zip.getEntry("fabric.mod.json"))
+                if (fabricText.isNotEmpty()) {
+                    Regex("\"name\"\\s*:\\s*\"([^\"]+)\"").find(fabricText)?.let { name = it.groupValues[1] }
+                }
+                if (name.isEmpty()) {
+                    val tomlEntry = zip.getEntry("META-INF/mods.toml") ?: zip.getEntry("META-INF/neoforge.mods.toml")
+                    val tomlText = readZipTextCapped(zip, tomlEntry)
+                    if (tomlText.isNotEmpty()) {
+                        Regex("(?m)^\\s*displayName\\s*=\\s*\"([^\"]+)\"").find(tomlText)
+                            ?.let { name = it.groupValues[1] }
+                    }
+                }
+                if (name.isEmpty()) {
+                    val oldText = readZipTextCapped(zip, zip.getEntry("mcmod.info"))
+                    if (oldText.isNotEmpty()) {
+                        Regex("\"name\"\\s*:\\s*\"([^\"]+)\"").find(oldText)?.let { name = it.groupValues[1] }
+                    }
+                }
+                name
+            }
+        }.onFailure { AppLog.log("ModLocalName", "读取 ${file.name} 名称失败: ${it.message}") }.getOrDefault("")
+        if (localModNameCache.size >= 2000) localModNameCache.clear()
+        localModNameCache[key] = found
+        return found
+    }
+
+    fun modDetailMeta(file: File): ModDetailMeta? {
+        if (!file.isFile) return null
+        return runCatching {
+            ZipFile(file).use { zip ->
+                val mcmodText = readZipTextCapped(zip, zip.getEntry("mcmod.info"))
+                if (mcmodText.isNotEmpty()) {
+                    val root = runCatching { JSONObject(mcmodText) }.getOrNull()
+                    val first = root?.optJSONArray("modList")?.optJSONObject(0)
+                    if (first != null) {
+                        return@use ModDetailMeta(
+                            first.optString("name"),
+                            first.optString("version"),
+                            first.optString("description")
+                        )
+                    } else if (root != null && root.optString("name").isNotBlank()) {
+                        return@use ModDetailMeta(
+                            root.optString("name"), root.optString("version"), root.optString("description")
+                        )
+                    }
+                }
+                val fabricText = readZipTextCapped(zip, zip.getEntry("fabric.mod.json"))
+                if (fabricText.isNotEmpty()) {
+                    val obj = JSONObject(fabricText)
+                    return@use ModDetailMeta(
+                        obj.optString("name").ifBlank { obj.optString("id") },
+                        obj.optString("version"),
+                        obj.optString("description")
+                    )
+                }
+                null
+            }
+        }.onFailure { AppLog.log("ModDetail", "读取 ${file.name} 元信息失败: ${it.message}") }.getOrNull()
+    }
+
+    private val modIconCache = object : LinkedHashMap<String, Bitmap?>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap?>?): Boolean = size > 32
+    }
+
+    fun modIconBitmap(file: File): Bitmap? {
+        if (!file.isFile) return null
+        val key = "${file.absolutePath}|${file.lastModified()}|${file.length()}"
+        synchronized(modIconCache) { if (modIconCache.containsKey(key)) return modIconCache[key] }
+        val image = runCatching {
+            ZipFile(file).use { zip ->
+                var path = ""
+                val fabricText = readZipTextCapped(zip, zip.getEntry("fabric.mod.json"))
+                if (path.isEmpty() && fabricText.isNotEmpty()) {
+                    Regex("\"icon\"\\s*:\\s*\"([^\"]+)\"").find(fabricText)?.let { path = it.groupValues[1] }
+                    if (path.isEmpty()) {
+                        Regex("\"icon\"\\s*:\\s*\\{([^}]*)\\}").find(fabricText)?.let { obj ->
+                            Regex("\"[^\"]+\"\\s*:\\s*\"([^\"]+)\"").find(obj.groupValues[1])
+                                ?.let { path = it.groupValues[1] }
+                        }
+                    }
+                }
+                val quiltText = readZipTextCapped(zip, zip.getEntry("quilt.mod.json"))
+                if (path.isEmpty() && quiltText.isNotEmpty()) {
+                    Regex("\"icon\"\\s*:\\s*\"([^\"]+)\"").find(quiltText)?.let { path = it.groupValues[1] }
+                }
+                for (name in listOf("META-INF/neoforge.mods.toml", "META-INF/mods.toml")) {
+                    if (path.isNotEmpty()) break
+                    val text = readZipTextCapped(zip, zip.getEntry(name))
+                    if (text.isNotEmpty()) {
+                        Regex("(?m)^\\s*logoFile\\s*=\\s*[\"']([^\"']+)[\"']").find(text)
+                            ?.let { path = it.groupValues[1] }
+                    }
+                }
+                if (path.isEmpty()) {
+                    val mcmod = readZipTextCapped(zip, zip.getEntry("mcmod.info"))
+                    if (mcmod.isNotEmpty()) {
+                        Regex("\"logoFile\"\\s*:\\s*\"([^\"]+)\"").find(mcmod)?.let { path = it.groupValues[1] }
+                    }
+                }
+                val litemod = readZipTextCapped(zip, zip.getEntry("litemod.json"))
+                if (path.isEmpty() && litemod.isNotEmpty()) {
+                    Regex("\"icon\"\\s*:\\s*\"([^\"]+)\"").find(litemod)?.let { path = it.groupValues[1] }
+                }
+
+                fun findByPath(raw: String): java.util.zip.ZipEntry? {
+                    var clean = raw.trim().replace('\\', '/')
+                    if (clean.startsWith("http://") || clean.startsWith("https://") || clean.startsWith("data:")) return null
+                    while (clean.startsWith("./")) clean = clean.substring(2)
+                    while (clean.startsWith("/")) clean = clean.substring(1)
+                    if (clean.isEmpty() || clean.contains("..")) return null
+                    zip.getEntry(clean)?.let { return it }
+                    val lower = clean.lowercase(Locale.ROOT)
+                    var count = 0
+                    val it = zip.entries()
+                    while (it.hasMoreElements() && count++ < MOD_SCAN_MAX_ENTRIES) {
+                        val entry = it.nextElement()
+                        if (entry.name.replace('\\', '/').lowercase(Locale.ROOT) == lower) return entry
+                    }
+                    return null
+                }
+
+                var found: java.util.zip.ZipEntry? = if (path.isNotEmpty()) findByPath(path) else null
+                if (found == null) {
+                    for (rootName in listOf("logo.png", "icon.png", "logo.jpg", "icon.jpg", "logo.jpeg", "icon.jpeg")) {
+                        found = zip.getEntry(rootName)
+                        if (found != null) break
+                    }
+                }
+                if (found == null) {
+                    var bestDepth = Int.MAX_VALUE
+                    var count = 0
+                    val it = zip.entries()
+                    while (it.hasMoreElements() && count++ < MOD_SCAN_MAX_ENTRIES) {
+                        val entry = it.nextElement()
+                        if (entry.isDirectory) continue
+                        var name = entry.name.replace('\\', '/').lowercase(Locale.ROOT)
+                        while (name.startsWith("./")) name = name.substring(2)
+                        if (!name.endsWith("/logo.png") && !name.endsWith("/icon.png") &&
+                            !name.endsWith("/logo.jpg") && !name.endsWith("/icon.jpg")
+                        ) continue
+                        val depth = name.count { ch -> ch == '/' }
+                        if (depth <= 2 && depth < bestDepth) {
+                            bestDepth = depth
+                            found = entry
+                        }
+                    }
+                }
+                val targetEntry = found ?: return@use null
+                val bytes = readZipBytesCapped(zip, targetEntry) ?: return@use null
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 128 && sample < 16) sample *= 2
+                val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            }
+        }.onFailure { AppLog.log("ModIcon", "读取 ${file.name} 图标失败: ${it.message}") }.getOrNull()
+        synchronized(modIconCache) { modIconCache[key] = image }
+        return image
     }
 
     private fun textOfAuthors(value: Any?): String = when (value) {
@@ -1269,7 +1572,7 @@ object InstanceTools {
             ?.sortedBy { it.name.lowercase(Locale.ROOT) }.orEmpty()
 
     fun savePreset(context: Context, instance: Instance, name: String): Result<File> = runCatching {
-        val clean = name.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        val clean = name.trim().replace(Regex("[\\/:*?\"<>|]"), "_")
         if (clean.isBlank()) throw IllegalArgumentException("预设名称不能为空")
         val options = File(InstancePaths.dataDir(instance), "options.txt")
         if (!options.isFile) throw IllegalStateException("当前实例还没有 options.txt")
@@ -1613,7 +1916,7 @@ object InstanceTools {
     }
 
     private fun safeName(value: String): String =
-        value.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "instance" }
+        value.replace(Regex("[\\/:*?\"<>|]"), "_").ifBlank { "instance" }
 
 
     fun textOf(value: Any?): String = when (value) {

@@ -9,7 +9,6 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -46,15 +45,20 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.key
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -87,8 +91,11 @@ import top.tcraft.launcher.InstallManager
 import top.tcraft.launcher.JreManager
 import top.tcraft.launcher.Lang
 import top.tcraft.launcher.LauncherPrefs
+import top.tcraft.launcher.LauncherPerformance
 import top.tcraft.launcher.NativeGameLauncher
+import top.tcraft.launcher.PortablePlugins
 import top.tcraft.launcher.R
+import top.tcraft.launcher.SetupSearchIndex
 import top.tcraft.launcher.model.Instance
 import top.tcraft.launcher.ui.components.AccountBadge
 import top.tcraft.launcher.ui.components.DialogButtons
@@ -97,7 +104,6 @@ import top.tcraft.launcher.ui.components.DividerLine
 import top.tcraft.launcher.ui.components.ImportPanelHost
 import top.tcraft.launcher.ui.components.LanguageMenuOverlay
 import top.tcraft.launcher.ui.components.LocalPageEnterEnabled
-import top.tcraft.launcher.ui.components.LocalPageExit
 import top.tcraft.launcher.ui.components.LocalSidebarCover
 import top.tcraft.launcher.ui.components.LocalSidebarCoverSlot
 import top.tcraft.launcher.ui.components.SidebarCoverState
@@ -116,10 +122,14 @@ import top.tcraft.launcher.ui.components.TaskOrb
 import top.tcraft.launcher.ui.components.TclText
 import top.tcraft.launcher.ui.components.TitleTab
 import top.tcraft.launcher.ui.components.clickNoRipple
+import top.tcraft.launcher.ui.components.sidebarSurfaceColor
 import top.tcraft.launcher.ui.pages.AccountPage
 import top.tcraft.launcher.ui.pages.AddAccountDialog
 import top.tcraft.launcher.ui.pages.ConfirmDialog
+import top.tcraft.launcher.ui.pages.DontClickEffectHost
 import top.tcraft.launcher.ui.pages.DownloadPage
+import top.tcraft.launcher.ui.pages.ResourceDetailPage
+import top.tcraft.launcher.ui.pages.GlueSettingsDialog
 import top.tcraft.launcher.ui.pages.HomePage
 import top.tcraft.launcher.ui.pages.InputDialog
 import top.tcraft.launcher.ui.pages.InstanceDetailPage
@@ -129,13 +139,29 @@ import top.tcraft.launcher.ui.pages.MsLoginInfoDialog
 import top.tcraft.launcher.ui.pages.NideLoginDialog
 import top.tcraft.launcher.ui.pages.OfflineLoginDialog
 import top.tcraft.launcher.ui.pages.OtherPage
+import top.tcraft.launcher.ui.pages.runPluginCommand
 import top.tcraft.launcher.ui.pages.SettingsPage
 import top.tcraft.launcher.ui.pages.TaskCenter
 import top.tcraft.launcher.ui.pages.YggdrasilLoginDialog
 import androidx.compose.ui.layout.onGloballyPositioned
 import top.tcraft.launcher.ui.theme.TclColors
 import top.tcraft.launcher.ui.theme.FluentIn2
+import top.tcraft.launcher.ui.theme.FluentIn3
+import top.tcraft.launcher.ui.theme.FluentOut5
+import top.tcraft.launcher.ui.theme.BackOut2
+import top.tcraft.launcher.ui.theme.BackOut15
+import top.tcraft.launcher.ui.theme.EaseOutBackWeak
 import top.tcraft.launcher.ui.theme.animDuration
+import top.tcraft.launcher.ui.components.LocalPageMotion
+import top.tcraft.launcher.ui.components.PageMotionState
+import top.tcraft.launcher.ui.components.runPageTransition
+import top.tcraft.launcher.ui.components.pageTransitionInputBlock
+import top.tcraft.launcher.ui.components.LocalInsidePageBlock
+import top.tcraft.launcher.ui.components.LocalCascadeCounter
+import top.tcraft.launcher.ui.components.CascadeCounter
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 
 private val mainTabs = listOf(
     Triple("launch", "启动", TclIcons.play),
@@ -162,6 +188,7 @@ private fun visibleMainTabs(): List<Triple<String, String, Int>> =
 
 private fun navHighlight(route: String): String = when (route) {
     "instance", "instanceDetail", "versions" -> "instance"
+    "resourceDetail" -> "download"
     "settings" -> "launch"
     "tasks" -> ""
     else -> route
@@ -198,6 +225,8 @@ private class LauncherAppState(val ui: UiController, val context: Context) {
     val otherSection = mutableStateOf("about")
     val downloadDrill = mutableStateOf("")
     val downloadDrillBack = mutableStateOf<(() -> Unit)?>(null)
+    val pendingResource = mutableStateOf<top.tcraft.launcher.ResourceInfo?>(null)
+    val resourceReloadTick = mutableIntStateOf(0)
     val downloadCategory = mutableStateOf(
         LauncherPrefs.settingString("DownloadCategory", "原版游戏").let {
             if (it == "原版游戏" || it in top.tcraft.launcher.model.ResourceCatalog.categories) it else "原版游戏"
@@ -209,9 +238,23 @@ private class LauncherAppState(val ui: UiController, val context: Context) {
         lastMain.value = key
     }
 
+    fun openTasks() {
+        if (route.value in listOf("launch", "instance", "download", "link", "other")) {
+            lastMain.value = route.value
+        }
+        route.value = "tasks"
+    }
+
     fun setDownloadCategory(value: String) {
         downloadCategory.value = value
         LauncherPrefs.setSetting("DownloadCategory", value)
+    }
+
+    fun openResource(info: top.tcraft.launcher.ResourceInfo) {
+        if (route.value == "download") lastMain.value = "download"
+        pendingResource.value = info
+        resourceReloadTick.value += 1
+        route.value = "resourceDetail"
     }
 
     fun launchSelectedGame() {
@@ -307,6 +350,7 @@ private class PageCallbacks(private val state: LauncherAppState) {
         state.downloadDrill.value = title
         state.downloadDrillBack.value = backAction
     }
+    val onOpenResource: (top.tcraft.launcher.ResourceInfo) -> Unit = { state.openResource(it) }
     val onOtherSection: (String) -> Unit = { state.otherSection.value = it }
     val onOtherSettings: () -> Unit = {
         state.lastMain.value = "other"
@@ -388,8 +432,21 @@ private fun LauncherPages(target: String) {
             onCategory = cb.onCategory,
             onDrill = cb.onDrill,
             showDialog = cb.showDialog,
-            onToast = cb.onToast
+            onToast = cb.onToast,
+            onOpenResource = cb.onOpenResource
         )
+        "resourceDetail" -> {
+            ResourceDetailPage(
+                info = state.pendingResource.value ?: top.tcraft.launcher.ResourceInfo(),
+                showDialog = cb.showDialog,
+                onToast = cb.onToast,
+                onOpenDependency = { dep ->
+                    state.pendingResource.value = dep
+                    state.resourceReloadTick.value += 1
+                },
+                onOpenTasks = { state.openTasks() }
+            )
+        }
         "link" -> LinkPage(showDialog = cb.showDialog)
         "other" -> OtherPage(
             section = state.otherSection.value,
@@ -443,93 +500,119 @@ private fun LauncherPages(target: String) {
     }
 }
 
+private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.consumeAllPointerInput() {
+    while (true) {
+        val event = awaitPointerEvent()
+        event.changes.forEach { it.consume() }
+        if (event.changes.none { it.pressed }) break
+    }
+}
+
 @Composable
 private fun PageSwitcher(
     route: String,
+    routeKey: Any,
     modifier: Modifier = Modifier,
     onShown: (String) -> Unit = {}
 ) {
+    val motion = remember { PageMotionState() }
     var shown by remember { mutableStateOf(route) }
-    val exitProgress = remember { Animatable(0f) }
-    LaunchedEffect(route) {
-        if (route == shown) return@LaunchedEffect
-        if (LauncherPrefs.animSpeed <= 0) {
-            exitProgress.snapTo(0f)
-            shown = route
+    var shownKey by remember { mutableStateOf(routeKey) }
+
+    LaunchedEffect(route, routeKey) {
+        if (route == shown && routeKey == shownKey) {
+            if (motion.phase.value != 0) {
+                motion.interruptEnterBaseMs = -1f
+                motion.phase.value = 0
+            }
             return@LaunchedEffect
         }
-        // The exit phase must finish before the new tree is composed.
-        if (exitProgress.value == 0f) {
-            exitProgress.animateTo(1f, tween(64, easing = FluentIn2))
+        val speed = LauncherPrefs.animSpeed
+        if (speed <= 0) {
+            motion.interruptEnterBaseMs = -1f
+            motion.phase.value = 0
+            shown = route
+            shownKey = routeKey
+            return@LaunchedEffect
         }
-        shown = route
-        exitProgress.snapTo(0f)
+        LauncherPerformance.watchJank(2500L)
+        runPageTransition(motion, speed, exitSpanBase = 110f) {
+            shown = route
+            shownKey = routeKey
+        }
     }
+
     val coverState = remember { SidebarCoverState() }
     LaunchedEffect(shown) { onShown(shown) }
     LaunchedEffect(shown) {
-        // Wait for the new page's sidebar to report before choosing a target width.
         withFrameNanos { }
         snapshotFlow { coverState.target(shown) ?: 0f }
             .collect { target ->
-                if (coverState.width.value == target) return@collect
+                if (kotlin.math.abs(coverState.width.value - target) < 0.5f) return@collect
                 if (LauncherPrefs.animSpeed <= 0) {
                     coverState.width.snapTo(target)
                 } else {
-                    coverState.width.animateTo(target, tween(180, easing = EaseOutCss))
+                    coverState.width.animateTo(
+                        target,
+                        tween(animDuration(180, LauncherPrefs.animSpeed).coerceAtLeast(1), easing = FluentOut5)
+                    )
                 }
             }
     }
-    val active = listOf(shown)
-    val sidebarColor = TclColors.Sidebar
+    val sidebarColor = sidebarSurfaceColor()
     val sidebarOnRight = LocalSidebarOnRight.current
     Box(
-        modifier.drawBehind {
-            val w = coverState.width.value.coerceAtMost(size.width)
-            if (w <= 0f) return@drawBehind
-            // The sidebar backdrop belongs to whichever edge the sidebar is docked on.
-            val rectX = if (sidebarOnRight) size.width - w else 0f
-            drawRect(
-                color = sidebarColor,
-                topLeft = androidx.compose.ui.geometry.Offset(rectX, 0f),
-                size = androidx.compose.ui.geometry.Size(w, size.height)
-            )
-            val shadowWidth = 5f * density
-            if (sidebarOnRight) {
+        modifier
+            .clipToBounds()
+            .pageTransitionInputBlock(motion)
+            .drawBehind {
+                val w = coverState.width.value.coerceAtMost(size.width)
+                if (w <= 0f) return@drawBehind
+                val rectX = if (sidebarOnRight) size.width - w else 0f
                 drawRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.045f)),
-                        startX = rectX - shadowWidth,
-                        endX = rectX
-                    ),
-                    topLeft = androidx.compose.ui.geometry.Offset(rectX - shadowWidth, 0f),
-                    size = androidx.compose.ui.geometry.Size(shadowWidth, size.height)
+                    color = sidebarColor,
+                    topLeft = androidx.compose.ui.geometry.Offset(rectX, 0f),
+                    size = androidx.compose.ui.geometry.Size(w, size.height)
                 )
-            } else {
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(Color.Black.copy(alpha = 0.045f), Color.Transparent),
-                        startX = rectX + w,
-                        endX = rectX + w + shadowWidth
-                    ),
-                    topLeft = androidx.compose.ui.geometry.Offset(rectX + w, 0f),
-                    size = androidx.compose.ui.geometry.Size(shadowWidth, size.height)
-                )
+                val shadowWidth = 5f * density
+                if (sidebarOnRight) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.05f)),
+                            startX = rectX - shadowWidth,
+                            endX = rectX
+                        ),
+                        topLeft = androidx.compose.ui.geometry.Offset(rectX - shadowWidth, 0f),
+                        size = androidx.compose.ui.geometry.Size(shadowWidth, size.height)
+                    )
+                } else {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Black.copy(alpha = 0.05f), Color.Transparent),
+                            startX = rectX + w,
+                            endX = rectX + w + shadowWidth
+                        ),
+                        topLeft = androidx.compose.ui.geometry.Offset(rectX + w, 0f),
+                        size = androidx.compose.ui.geometry.Size(shadowWidth, size.height)
+                    )
+                }
             }
-        }
     ) {
-        CompositionLocalProvider(LocalPageExit provides exitProgress) {
-            for (r in active) {
-                key(r) {
-                    Box {
-                        CompositionLocalProvider(
-                            LocalPageEnterEnabled provides true,
-                            LocalSidebarCover provides coverState,
-                            LocalSidebarCoverSlot provides r
-                        ) {
-                            LauncherPages(r)
-                        }
-                    }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = if (motion.phase.value == 2) 0f else 1f }
+        ) {
+            key(shown, shownKey) {
+                CompositionLocalProvider(
+                    LocalPageMotion provides motion,
+                    LocalPageEnterEnabled provides true,
+                    LocalSidebarCover provides coverState,
+                    LocalSidebarCoverSlot provides shown,
+                    LocalInsidePageBlock provides false,
+                    LocalCascadeCounter provides remember { CascadeCounter(0, 24) }
+                ) {
+                    LauncherPages(shown)
                 }
             }
         }
@@ -537,7 +620,11 @@ private fun PageSwitcher(
 }
 
 @Composable
-fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
+fun LauncherApp(
+    startWithIntro: Boolean = true,
+    onFirstFrame: () -> Unit = {},
+    playIntroTrigger: Int = 0
+) {
     val ui = remember { UiController() }
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
@@ -562,9 +649,10 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
     var downloadCategory by state.downloadCategory
     var downloadDrill by state.downloadDrill
     var downloadDrillBack by state.downloadDrillBack
+    var pendingResource by state.pendingResource
+    var resourceReloadTick by state.resourceReloadTick
     var searchOpen by remember { mutableStateOf(false) }
-    var displayedRoute by remember { mutableStateOf(route) }
-    val onPageShown = remember { { r: String -> displayedRoute = r } }
+    val onPageShown: (String) -> Unit = remember { {} }
     var languageMenuOpen by remember { mutableStateOf(false) }
     val initialLegal = remember { LauncherPrefs.legalNeedsAcceptance() }
     var legalVisible by remember { mutableStateOf(initialLegal) }
@@ -572,86 +660,37 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
         mutableStateOf(!LauncherPrefs.setupCompleted)
     }
     var lastBackAt by remember { mutableStateOf(0L) }
-    var introStarted by remember { mutableStateOf(!startWithIntro) }
-    var frameStarted by remember { mutableStateOf(!startWithIntro) }
-    var logoStarted by remember { mutableStateOf(!startWithIntro) }
+    val introClock = remember { Animatable(if (startWithIntro) 0f else 1f) }
 
     val inSub = route == "instanceDetail" || route == "account" ||
-        route == "tasks" || route == "settings" ||
+        route == "tasks" || route == "settings" || route == "versions" ||
+        route == "resourceDetail" ||
         (route == "download" && downloadDrill.isNotEmpty())
     val subTitle = when {
+        route == "resourceDetail" -> pendingResource?.name?.takeIf { it.isNotEmpty() }
+            ?: Lang.translate("资源详情")
         route == "download" && downloadDrill.isNotEmpty() -> downloadDrill
-        route == "instanceDetail" -> Lang.translate("版本设置") + " · " + (selected?.name ?: "")
+        route == "instanceDetail" -> Lang.translate("版本设置 - %s").replace(
+            "%s",
+            selected?.name ?: Lang.translate("未知版本")
+        )
         route == "account" -> Lang.translate("账户管理")
         route == "tasks" -> Lang.translate("任务管理")
         route == "settings" -> Lang.translate("设置")
-        else -> ""
-    }
-    val chromeInSub = displayedRoute == "instanceDetail" || displayedRoute == "account" ||
-        displayedRoute == "tasks" || displayedRoute == "settings" ||
-        (displayedRoute == "download" && downloadDrill.isNotEmpty())
-    val chromeSubTitle = when {
-        displayedRoute == "download" && downloadDrill.isNotEmpty() -> downloadDrill
-        displayedRoute == "instanceDetail" -> Lang.translate("版本设置") + " · " + (selected?.name ?: "")
-        displayedRoute == "account" -> Lang.translate("账户管理")
-        displayedRoute == "tasks" -> Lang.translate("任务管理")
-        displayedRoute == "settings" -> Lang.translate("设置")
+        route == "versions" -> Lang.translate("版本选择")
         else -> ""
     }
     LaunchedEffect(route) {
         if (downloadDrill.isNotEmpty()) downloadDrill = ""
         if (downloadDrillBack != null) downloadDrillBack = null
     }
-    val introAlpha by animateFloatAsState(
-        targetValue = if (introStarted) 1f else 0.4f,
-        animationSpec = tween(
-            animDuration(220, LauncherPrefs.animSpeed),
-            easing = EaseOutCss
-        ),
-        label = "rootIntro"
-    )
-    val introY by animateFloatAsState(
-        targetValue = if (frameStarted) 0f else 50f,
-        animationSpec = tween(
-            animDuration(420, LauncherPrefs.animSpeed),
-            easing = top.tcraft.launcher.ui.theme.IntroBack
-        ),
-        label = "introY"
-    )
-    val introRotate by animateFloatAsState(
-        targetValue = if (frameStarted) 0f else -6f,
-        animationSpec = tween(
-            animDuration(360, LauncherPrefs.animSpeed),
-            easing = top.tcraft.launcher.ui.theme.IntroBack
-        ),
-        label = "introRotate"
-    )
-    val introScale by animateFloatAsState(
-        targetValue = if (frameStarted) 1f else 0.96f,
-        animationSpec = tween(
-            animDuration(420, LauncherPrefs.animSpeed),
-            easing = top.tcraft.launcher.ui.theme.IntroBack
-        ),
-        label = "introScale"
-    )
-    val logoAlpha by animateFloatAsState(
-        targetValue = if (logoStarted) 1f else 0f,
-        animationSpec = tween(
-            animDuration(340, LauncherPrefs.animSpeed),
-            easing = androidx.compose.animation.core.LinearEasing
-        ),
-        label = "logoIntro"
-    )
-
-    LaunchedEffect(Unit) {
-        if (startWithIntro) {
-            frameStarted = true
-            delay(40)
-            introStarted = true
-            delay(120)
-            logoStarted = true
+    LaunchedEffect(playIntroTrigger) {
+        if (playIntroTrigger > 0 || (startWithIntro && playIntroTrigger == 0 && introClock.value < 1f)) {
+            introClock.snapTo(0f)
+            introClock.animateTo(1f, tween(700, easing = LinearEasing))
         }
     }
+    val logoAlpha = 1f
 
     fun openMain(key: String) {
         route = key
@@ -735,9 +774,10 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
 
     fun back() {
         if (route == "download" && downloadDrill.isNotEmpty()) {
+            val action = downloadDrillBack
             downloadDrill = ""
-            downloadDrillBack?.invoke()
             downloadDrillBack = null
+            action?.invoke()
             return
         }
         route = when (route) {
@@ -816,19 +856,35 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
         top.tcraft.launcher.CrashReporter.consumeReport()
     }
 
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var foreground by remember { mutableStateOf(true) }
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> foreground = true
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> foreground = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(2000L)
         var lastRunning: Boolean? = null
         while (true) {
-            val running = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                top.tcraft.launcher.GameRunState.isRunning(context)
-            }
-            if (lastRunning != running) {
-                lastRunning = running
-                if (running) {
-                    top.tcraft.launcher.MusicPlayer.onGameStarted()
-                } else {
-                    top.tcraft.launcher.MusicPlayer.onGameEnded()
+            // ActivityManager IPC only while visible; background adds no wakeups.
+            if (foreground) {
+                val running = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    top.tcraft.launcher.GameRunState.isRunning(context)
+                }
+                if (lastRunning != running) {
+                    lastRunning = running
+                    if (running) {
+                        top.tcraft.launcher.MusicPlayer.onGameStarted()
+                    } else {
+                        top.tcraft.launcher.MusicPlayer.onGameEnded()
+                    }
                 }
             }
             kotlinx.coroutines.delay(4000L)
@@ -881,19 +937,6 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             top.tcraft.launcher.WallpaperStore.list(context).size
         }
-    }
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    var foreground by remember { mutableStateOf(true) }
-    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            when (event) {
-                androidx.lifecycle.Lifecycle.Event.ON_START -> foreground = true
-                androidx.lifecycle.Lifecycle.Event.ON_STOP -> foreground = false
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(rotateMinutes, wallpaperCount, setupVisible, foreground) {
         if (setupVisible || !foreground) return@LaunchedEffect
@@ -966,11 +1009,17 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
+                        val tMs = introClock.value * 700f
+                        val introAlpha = if (tMs <= 100f) 0f else if (tMs <= 350f) ((tMs - 100f) / 250f) else 1f
+                        val rotU = ((tMs - 100f) / 500f).coerceIn(0f, 1f)
+                        val yU = ((tMs - 100f) / 600f).coerceIn(0f, 1f)
+                        val introRotate = if (tMs <= 100f) -4f else -4f * (1f - EaseOutBackWeak.transform(rotU))
+                        val introYDp = if (tMs <= 100f) 60f else 60f * (1f - EaseOutBackWeak.transform(yU))
                         alpha = (LauncherPrefs.windowOpacity / 100f).coerceIn(0.4f, 1f) * introAlpha
-                        translationY = introY * density.density
+                        translationY = introYDp * density.density
                         rotationZ = introRotate
-                        scaleX = introScale
-                        scaleY = introScale
+                        scaleX = 1f
+                        scaleY = 1f
                     }
             ) {
             val builtinWallpaper by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null) {
@@ -1053,9 +1102,9 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                     .fillMaxSize()
             ) {
                 TitleBar(
-                    inSub = chromeInSub,
-                    subTitle = chromeSubTitle,
-                    route = displayedRoute,
+                    inSub = inSub,
+                    subTitle = subTitle,
+                    route = route,
                     topInset = topInset,
                     safeStart = safeLeft,
                     safeEnd = safeRight,
@@ -1101,7 +1150,12 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                         .padding(start = safeLeft, end = safeRight, bottom = bottomInset)
                 ) {
                     Column(Modifier.fillMaxSize()) {
-                        PageSwitcher(route, Modifier.weight(1f).fillMaxWidth(), onPageShown)
+                        PageSwitcher(
+                            route,
+                            if (route == "resourceDetail") "resourceDetail-$resourceReloadTick" else route,
+                            Modifier.weight(1f).fillMaxWidth(),
+                            onPageShown
+                        )
                     }
                     TaskOrb(
                         onClick = { openTasks() },
@@ -1178,6 +1232,10 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
                 onOpenAccount = {
                     searchOpen = false
                     openAccount()
+                },
+                onRunPluginCommand = { plugin, cmd ->
+                    searchOpen = false
+                    runPluginCommand(context, plugin, cmd, scope) { a, b -> ui.toast(a, b) }
                 }
             )
             }
@@ -1185,6 +1243,7 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
         }
 
         DialogHost()
+        DontClickEffectHost()
 
         if (legalVisible) {
             LegalDialog(
@@ -1233,6 +1292,40 @@ fun LauncherApp(startWithIntro: Boolean = true, onFirstFrame: () -> Unit = {}) {
     }
 }
 
+private fun titleInnerTransform(mode: Int, t: Float): Pair<Float, Float> {
+    return when (mode) {
+        1 -> {
+            val end = maxOf(350f, 200f + 150f)
+            val a = if (t <= 200f) 0f else ((t - 200f) / (end - 200f)).coerceIn(0f, 1f)
+            val x = if (t <= 200f) -16f else -16f * (1f - BackOut15.transform(((t - 200f) / 350f).coerceIn(0f, 1f)))
+            Pair(a, x)
+        }
+        2 -> {
+            val a = 1f - (t / 150f).coerceIn(0f, 1f)
+            val x = if (t <= 150f) -18f * FluentIn3.transform((t / 150f).coerceIn(0f, 1f)) else -18f
+            Pair(a, x)
+        }
+        else -> Pair(1f, 0f)
+    }
+}
+
+private fun titleNavTransform(mode: Int, t: Float): Pair<Float, Float> {
+    return when (mode) {
+        1 -> {
+            val a = if (t <= 150f) 1f - (t / 150f).coerceIn(0f, 1f) else 0f
+            val x = if (t <= 150f) 12f * FluentIn2.transform((t / 150f).coerceIn(0f, 1f)) else 12f
+            Pair(a, x)
+        }
+        2 -> {
+            val end = maxOf(150f, 350f)
+            val a = if (t <= 200f) 0f else ((t - 200f) / (end - 200f)).coerceIn(0f, 1f)
+            val x = if (t <= 200f) 12f else 12f * (1f - BackOut2.transform(((t - 200f) / 350f).coerceIn(0f, 1f)))
+            Pair(a, x)
+        }
+        else -> Pair(1f, 0f)
+    }
+}
+
 @Composable
 private fun TitleBar(
     inSub: Boolean,
@@ -1254,13 +1347,50 @@ private fun TitleBar(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val baseHeight = LauncherPrefs.titleBarHeight.dp
+    val speed = LauncherPrefs.animSpeed
+    val tbClock = remember { Animatable(1f) }
+    val tbMode = remember { mutableIntStateOf(0) }
+    var showNavGroup by remember { mutableStateOf(!inSub) }
+    var prevInSub by remember { mutableStateOf(inSub) }
+    var shownInnerTitle by remember { mutableStateOf(subTitle) }
+    val innerTextAlpha = remember { Animatable(1f) }
+    val pxPerDp = with(LocalDensity.current) { 1.dp.toPx() }
+
+    LaunchedEffect(inSub, speed) {
+        if (inSub == prevInSub) return@LaunchedEffect
+        prevInSub = inSub
+        if (speed <= 0) {
+            tbMode.value = 0
+            tbClock.snapTo(1f)
+            showNavGroup = !inSub
+            return@LaunchedEffect
+        }
+        showNavGroup = true
+        tbMode.value = if (inSub) 1 else 2
+        tbClock.snapTo(0f)
+        tbClock.animateTo(1f, tween(animDuration(550, speed).coerceAtLeast(1), easing = LinearEasing))
+        if (inSub) showNavGroup = false
+        tbMode.value = 0
+    }
+    LaunchedEffect(subTitle, speed) {
+        if (subTitle == shownInnerTitle) return@LaunchedEffect
+        if (speed <= 0 || !inSub) {
+            shownInnerTitle = subTitle
+            innerTextAlpha.snapTo(1f)
+            return@LaunchedEffect
+        }
+        innerTextAlpha.animateTo(0f, tween(animDuration(130, speed).coerceAtLeast(1), easing = LinearEasing))
+        shownInnerTitle = subTitle
+        innerTextAlpha.animateTo(1f, tween(animDuration(150, speed).coerceAtLeast(1), easing = LinearEasing))
+    }
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
             .background(TclColors.titleBrush)
     ) {
         val compact = maxWidth < 700.dp
-        val tiny = maxWidth < 430.dp
+        val tiny = maxWidth < 300.dp
+        val barMaxWidth = maxWidth
         Column(Modifier.fillMaxWidth()) {
             Spacer(Modifier.height(topInset))
             if (tiny) {
@@ -1296,24 +1426,70 @@ private fun TitleBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(Modifier.fillMaxSize()) {
-                if (inSub) {
+                val blockLeft = tbMode.value != 0 || inSub
+                val leftBlocker = if (blockLeft) {
+                    Modifier.pointerInput(Unit) { awaitEachGesture { consumeAllPointerInput() } }
+                } else Modifier
+                val navGraphics = Modifier.graphicsLayer {
+                    val pair = titleNavTransform(tbMode.value, tbClock.value * 550f)
+                    alpha = pair.first
+                    translationX = pair.second * pxPerDp
+                }
+
+                if (showNavGroup) {
+                    val textMeasurer = rememberTextMeasurer()
+                    val tabs = visibleMainTabs()
+                    val labelStyle = remember { TextStyle(fontSize = 13.sp, fontFamily = top.tcraft.launcher.TclFonts.family) }
+                    fun tabWidthDp(label: String, fs: Float, isIconOnly: Boolean): Float {
+                        if (isIconOnly) return (7f + 16f + 7f + if (fs < 12.6f) 2f else 4f)
+                        val tight = fs < 12.6f
+                        val hPad = if (tight) 2f else 4f
+                        val iconStart = if (tight) maxOf(3f, 8f * fs / 13f) else 10f
+                        val lblStart = if (tight) iconStart else 10f
+                        val lblEnd = if (tight) 0f else 10f
+                        val st = TextStyle(fontSize = fs.sp, fontFamily = top.tcraft.launcher.TclFonts.family)
+                        val tw = textMeasurer.measure(
+                            androidx.compose.ui.text.AnnotatedString(Lang.translate(label)),
+                            st
+                        ).size.width / pxPerDp
+                        return hPad + iconStart + 16f + lblStart + tw + lblEnd
+                    }
+                    val fullTabW = tabs.sumOf { tabWidthDp(it.second, 13f, false).toDouble() }.toFloat()
+                    val fullSpacing = 10f
+                    val fullNatural = fullTabW + fullSpacing * (tabs.size - 1).coerceAtLeast(0)
+                    val logoPart = if (LauncherPrefs.logoType != 0) (if (LauncherPrefs.logoType == 3) 40f else 48f) else 0f
+                    val badgeAvatarPart = if (LauncherPrefs.accountBadge) 26f else 0f
+                    val badgeNameExtra = if (LauncherPrefs.accountBadge) 62f else 0f
+                    val leftBase = 19f + logoPart + badgeAvatarPart
+                    val iconCount = (if (top.tcraft.launcher.MusicPlayer.available > 0) 1 else 0) + 4
+                    val rightUsed = 12f + iconCount * 28f + (iconCount - 1).coerceAtLeast(0) * 4f
+                    val available = (barMaxWidth.value - leftBase - rightUsed - 16f).coerceAtLeast(0f)
+
+                    val fullFits = fullNatural <= available
+                    val candidateFs = (13f * available / fullNatural.coerceAtLeast(1f)).coerceIn(9f, 13f)
+                    val fsAfter = if (fullFits) 13f else candidateFs
+                    val tightAfter = fsAfter < 12.6f
+                    val spacingAfter = if (tightAfter) maxOf(2f, 10f * fsAfter / 13f) else 10f
+                    val wAtFs = tabs.sumOf { tabWidthDp(it.second, fsAfter, false).toDouble() }.toFloat() +
+                        spacingAfter * (tabs.size - 1).coerceAtLeast(0)
+                    val needIconOnly = !fullFits && wAtFs > available
+                    val fsFinal = if (fullFits || wAtFs <= available) fsAfter else 9f
+                    val tightFinal = fsFinal < 12.6f
+                    val spacingFinal = when {
+                        needIconOnly -> 6f
+                        tightFinal -> maxOf(2f, 10f * fsFinal / 13f)
+                        else -> 10f
+                    }
+                    val showBadgeName = !needIconOnly
+
                     Row(
                         Modifier
                             .align(Alignment.CenterStart)
-                            .padding(start = 12.dp),
+                            .then(leftBlocker)
+                            .then(navGraphics)
+                            .padding(start = safeStart + 19.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TclIconButton(TclIcons.arrow_left, 28.dp, 17.dp, Color.White, onClick = onBack)
-                        Spacer(Modifier.width(5.dp))
-                        TclText(subTitle, 15f, Color.White, FontWeight.SemiBold, Modifier.weight(1f), 1)
-                    }
-                } else {
-                Row(
-                    Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 19.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
                         val logoVisible = LauncherPrefs.logoType != 0
                         if (logoVisible) {
                             Box(Modifier.alpha(logoAlpha)) {
@@ -1362,7 +1538,7 @@ private fun TitleBar(
                             AccountBadge(
                                 AccountStore.current,
                                 onAccount,
-                                showName = !compact
+                                showName = showBadgeName
                             )
                         }
                     }
@@ -1373,23 +1549,57 @@ private fun TitleBar(
                                 if (LauncherPrefs.titleLeft) {
                                     Modifier
                                         .align(Alignment.CenterStart)
-                                        .padding(start = (if (LauncherPrefs.accountBadge && !tiny) 156.dp else 78.dp))
+                                        .padding(start = safeStart + (leftBase + if (showBadgeName) badgeNameExtra else 0f).dp)
                                 } else {
                                     Modifier.align(Alignment.Center)
                                 }
-                            ),
-                        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp),
+                            )
+                            .then(leftBlocker)
+                            .then(navGraphics),
+                        horizontalArrangement = Arrangement.spacedBy(spacingFinal.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        visibleMainTabs().forEach { (key, label, icon) ->
+                        tabs.forEach { (key, label, icon) ->
                             TitleTab(
                                 label,
                                 icon,
                                 navHighlight(route) == key,
-                                compact = compact,
-                                iconOnly = tiny
+                                compact = tightFinal,
+                                iconOnly = needIconOnly,
+                                fontSize = fsFinal
                             ) { onTab(key) }
                         }
+                    }
+                }
+
+                if (inSub || tbMode.value != 0) {
+                    Row(
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .widthIn(max = (barMaxWidth - 210.dp).coerceAtLeast(130.dp))
+                            .graphicsLayer {
+                                val pair = titleInnerTransform(tbMode.value, tbClock.value * 550f)
+                                alpha = pair.first
+                                translationX = pair.second * pxPerDp
+                            }
+                            .padding(start = safeStart + 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        TclIconButton(
+                            TclIcons.arrow_left,
+                            28.dp,
+                            17.dp,
+                            TclColors.AccentPale3,
+                            onClick = onBack
+                        )
+                        TclText(
+                            shownInnerTitle,
+                            15f,
+                            TclColors.AccentPale3,
+                            modifier = Modifier.graphicsLayer { alpha = innerTextAlpha.value },
+                            maxLines = 1
+                        )
                     }
                 }
 
@@ -1517,6 +1727,14 @@ private data class SearchHit(
     val title: String,
     val sub: String,
     val icon: Int,
+    // Chinese source terms whose active translation is also matched, same
+    // six-column idea as the desktop search index.
+    val extra: List<String> = emptyList(),
+    // Display columns, like desktop entries[4]/[5]: translated composites
+    // are built once so English / Traditional results show translated text.
+    val displayTitle: String = title,
+    val displaySub: String = sub,
+    // Must stay last: every call site uses the trailing-lambda syntax.
     val action: () -> Unit
 )
 
@@ -1534,7 +1752,8 @@ private fun SearchOverlay(
     onOpenInstanceSection: (String) -> Unit,
     onLaunchGame: () -> Unit,
     onCheckUpdate: () -> Unit,
-    onOpenAccount: () -> Unit
+    onOpenAccount: () -> Unit,
+    onRunPluginCommand: (top.tcraft.launcher.PortablePlugin, top.tcraft.launcher.PortableCommand) -> Unit
 ) {
     var rendered by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -1590,12 +1809,17 @@ private fun SearchOverlay(
     val hideSetupSystem = LauncherPrefs.settingBool("UiHiddenSetupSystem", false)
     val hideAbout = LauncherPrefs.settingBool("UiHiddenOtherAbout", false)
     val hideModUpdate = LauncherPrefs.settingBool("UiHiddenFunctionModUpdate", false)
+    val portablePlugins = PortablePlugins.plugins
+    val langRevisionForEntries = Lang.version
     val entries = remember(
         instances, hiddenLaunch, hiddenInstance, hiddenDownload, hiddenLink,
         hiddenOther, hideSelect, hideSetup,
-        hideSetupLaunch, hideSetupLink, hideSetupUi, hideSetupSystem, hideAbout, hideModUpdate
+        hideSetupLaunch, hideSetupLink, hideSetupUi, hideSetupSystem, hideAbout, hideModUpdate,
+        portablePlugins, langRevisionForEntries
     ) {
         buildList {
+        // Desktop builds a translated settings prefix plus the term.
+        val settingsPrefix = Lang.translate("设置 -") + " "
         if (!hiddenLaunch) add(SearchHit("启动", "主页", TclIcons.play) { onOpenMain("launch") })
         if (!hideSelect) add(SearchHit("版本选择", "启动 → 版本选择", TclIcons.layers) { onOpenVersions() })
         if (!hiddenInstance) add(SearchHit("实例", "实例管理", TclIcons.box) { onOpenMain("instance") })
@@ -1666,7 +1890,12 @@ private fun SearchOverlay(
         if (!hideSetup) {
             setup.forEach { (label, section) ->
                 if (setupSectionHidden(section)) return@forEach
-                add(SearchHit("设置 - $label", "设置", TclIcons.settings) {
+                add(SearchHit(
+                    "设置 - $label",
+                    "设置",
+                    TclIcons.settings,
+                    displayTitle = settingsPrefix + Lang.translate(label)
+                ) {
                     onOpenSettingsSection(section)
                 })
             }
@@ -1686,19 +1915,84 @@ private fun SearchOverlay(
             if (setupSectionHidden(section)) return@forEach
             if (section == "engine" && Lang.activeMode() == 1) return@forEach
             if (none { it.title == "设置 - $label" }) {
-                add(SearchHit("设置 - $label", "设置", TclIcons.settings) {
+                add(SearchHit(
+                    "设置 - $label",
+                    "设置",
+                    TclIcons.settings,
+                    displayTitle = settingsPrefix + Lang.translate(label)
+                ) {
                     if (section == "engine") onOpenOtherSection("engine") else onOpenSettingsSection(section)
                 })
             }
         }
+        // Desktop MainWindow.searchEntries registers every indexed term as a
+        // settings entry. Mirror it so all setting items are reachable from
+        // the bottom-bar search, with translated-text matching.
+        if (!hideSetup) {
+            val seen = HashSet<String>()
+            this@buildList.forEach { seen.add(it.title) }
+            SetupSearchIndex.TERMS.forEach { (section, label) ->
+                if (setupSectionHidden(section)) return@forEach
+                val title = "设置 - $label"
+                if (!seen.add(title)) return@forEach
+                val sectionName = SetupSearchIndex.sectionName(section)
+                add(SearchHit(
+                    title,
+                    "设置 - $sectionName",
+                    TclIcons.settings,
+                    extra = listOf(label, sectionName),
+                    displayTitle = settingsPrefix + Lang.translate(label),
+                    displaySub = settingsPrefix + Lang.translate(sectionName)
+                ) { onOpenSettingsSection(section) })
+            }
+            add(SearchHit(
+                "性能模式",
+                "游戏启动后关闭启动器",
+                TclIcons.cpu,
+                extra = listOf("性能模式", "游戏启动后关闭启动器")
+            ) { onOpenSettingsSection("launch") })
+        }
+        // Desktop also registers plugin pages and commands. Mirror those
+        // dynamic entries so installed plugins are searchable too.
+        // The table trims keys, so build the trailing space explicitly.
+        val pluginCommandPrefix = Lang.translate("插件命令 ·") + " "
+        portablePlugins.forEach { plugin ->
+            plugin.pages.forEach { page ->
+                add(SearchHit(page.title, "插件页面", TclIcons.puzzle) {
+                    onOpenOtherSection("plugin:${plugin.id}:${page.id}")
+                })
+            }
+            plugin.commands.forEach { cmd ->
+                add(SearchHit(cmd.name, pluginCommandPrefix + plugin.displayName, TclIcons.package_plus) {
+                    onRunPluginCommand(plugin, cmd)
+                })
+            }
+        }
+        add(SearchHit("崩溃分析", "任务管理", TclIcons.layout_list) {
+            onOpenOtherSection("tasks")
+        })
+        }
+        .map { hit ->
+            // Desktop entries[4]/[5] are translated title and subtitle for
+            // every entry, not only the composed setting ones.
+            hit.copy(
+                displayTitle = if (hit.displayTitle != hit.title) hit.displayTitle else Lang.translate(hit.title),
+                displaySub = if (hit.displaySub != hit.sub) hit.displaySub else Lang.translate(hit.sub)
+            )
         }
     }
 
     if (!rendered) return
-    val filtered = remember(query, entries) {
+    // Reading Lang.version here subscribes to language changes, so translated
+    // match text is recomputed when the active language switches.
+    val langRevision = Lang.version
+    val filtered = remember(query, entries, langRevision) {
         val q = query.trim()
         entries.filter {
-            q.isEmpty() || it.title.contains(q, ignoreCase = true) || it.sub.contains(q, ignoreCase = true)
+            q.isEmpty() || it.title.contains(q, ignoreCase = true) || it.sub.contains(q, ignoreCase = true) ||
+                it.displayTitle.contains(q, ignoreCase = true) || it.displaySub.contains(q, ignoreCase = true) ||
+                SetupSearchIndex.matches(it.title, q) || SetupSearchIndex.matches(it.sub, q) ||
+                it.extra.any { term -> SetupSearchIndex.matches(term, q) }
         }.take(30)
     }
 
@@ -1749,7 +2043,7 @@ private fun SearchOverlay(
                         .verticalScroll(rememberScrollState())
                 ) {
                     filtered.forEach { hit ->
-                        SearchRow(hit.title, hit.sub, hit.icon) {
+                        SearchRow(hit.displayTitle, hit.displaySub, hit.icon) {
                             onClose()
                             hit.action()
                         }
@@ -1780,8 +2074,18 @@ private fun SearchRow(title: String, hint: String, icon: Int, onClick: () -> Uni
     ) {
         TclIcon(icon, 16.dp, TclColors.Text)
         Spacer(Modifier.width(8.dp))
-        TclText(title, 12.5f, TclColors.Text, modifier = Modifier.weight(1f), maxLines = 1)
-        TclText(hint, 10.5f, TclColors.TextTertiary, maxLines = 1)
+        // Display columns are already translated; avoid a second lookup.
+        androidx.compose.material3.Text(
+            title,
+            Modifier.weight(1f),
+            style = top.tcraft.launcher.ui.theme.tclText(12.5f, TclColors.Text),
+            maxLines = 1
+        )
+        androidx.compose.material3.Text(
+            hint,
+            style = top.tcraft.launcher.ui.theme.tclText(10.5f, TclColors.TextTertiary),
+            maxLines = 1
+        )
     }
 }
 
@@ -1815,34 +2119,43 @@ private fun DialogHost() {
         onDismiss = { if (ui.dialog != null) ui.close() }
     ) {
         val compact = maxWidth < 400.dp
+        val customCard = dialog as? TclDialog.CustomCard
         val cardMaxHeight = minOf(maxHeight - if (compact) 16.dp else 24.dp, 620.dp)
+        val cardRadius = RoundedCornerShape(if (customCard != null) 12.dp else 7.dp)
         Column(
             Modifier
-                .widthIn(max = 410.dp)
+                .widthIn(max = customCard?.maxWidth?.dp ?: 410.dp)
                 .fillMaxWidth(if (compact) 0.96f else 0.92f)
                 .heightIn(max = cardMaxHeight)
                 .tclDialogTransform(anim)
                 .shadow(
-                    20.dp,
-                    RoundedCornerShape(7.dp),
+                    if (customCard != null) 22.dp else 20.dp,
+                    cardRadius,
                     ambientColor = TclColors.Text.copy(alpha = 0.8f),
                     spotColor = TclColors.Text.copy(alpha = 0.8f)
                 )
-                .clip(RoundedCornerShape(7.dp))
+                .clip(cardRadius)
                 .background(TclColors.DialogBg)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) {}
                 .verticalScroll(rememberScrollState())
-                .padding(
-                    start = if (compact) 14.dp else 22.dp,
-                    end = if (compact) 14.dp else 22.dp,
-                    top = if (compact) 16.dp else 22.dp,
-                    bottom = if (compact) 14.dp else 18.dp
+                .then(
+                    if (customCard != null) {
+                        Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 16.dp)
+                    } else {
+                        Modifier.padding(
+                            start = if (compact) 14.dp else 22.dp,
+                            end = if (compact) 14.dp else 22.dp,
+                            top = if (compact) 16.dp else 22.dp,
+                            bottom = if (compact) 14.dp else 18.dp
+                        )
+                    }
                 )
         ) {
             when (dialog) {
+                is TclDialog.CustomCard -> dialog.content { ui.close() }
                 is TclDialog.AddAccount -> AddAccountDialog(ui)
                 is TclDialog.MsLoginInfo -> MsLoginInfoDialog(ui)
                 is TclDialog.OfflineLogin -> OfflineLoginDialog(ui)
@@ -1928,6 +2241,7 @@ private fun DialogHost() {
                         }
                     }
                 }
+                is TclDialog.GlueSettings -> GlueSettingsDialog(ui)
                 is TclDialog.CrashReport -> {
                     val clipboard = LocalClipboardManager.current
                     DialogTitle("上次运行异常报告")

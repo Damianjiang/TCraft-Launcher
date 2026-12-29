@@ -24,6 +24,10 @@ object TaskNotification {
     private const val CHANNEL_ID = "tcraft_download_tasks"
     private const val NOTIFICATION_ID = 4102
     private var job: Job? = null
+    @Volatile
+    private var channelReady = false
+    @Volatile
+    private var lastSignature: String? = null
 
     fun enabled(context: Context): Boolean =
         LauncherPrefs.settingBool("SystemTaskNotification", true) && canPost(context)
@@ -39,6 +43,7 @@ object TaskNotification {
     fun start(context: Context) {
         if (!enabled(context)) return
         if (job?.isActive == true) return
+        lastSignature = null
         val app = context.applicationContext
         job = CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             while (isActive) {
@@ -53,6 +58,7 @@ object TaskNotification {
     fun stop(context: Context) {
         job?.cancel()
         job = null
+        lastSignature = null
         cancel(context)
     }
 
@@ -80,6 +86,10 @@ object TaskNotification {
             if (remaining > 0) append(" · 剩余 $remaining 个文件")
             if (stats.active > 0) append(" · ${stats.active} 线程")
         }
+        // Stalled or paused tasks must not rebuild and post the same
+        // notification every second; that is pure background IPC churn.
+        val signature = "$label|$text|$percent"
+        if (signature == lastSignature) return
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -99,6 +109,7 @@ object TaskNotification {
             .setContentIntent(pending)
             .build()
         runCatching { manager.notify(NOTIFICATION_ID, notification) }
+            .onSuccess { lastSignature = signature }
     }
 
     private fun cancel(context: Context) {
@@ -106,14 +117,18 @@ object TaskNotification {
     }
 
     private fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || channelReady) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        if (manager.getNotificationChannel(CHANNEL_ID) != null) {
+            channelReady = true
+            return
+        }
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "下载与安装任务", NotificationManager.IMPORTANCE_LOW).apply {
                 setSound(null, null)
                 enableVibration(false)
             }
         )
+        channelReady = true
     }
 }

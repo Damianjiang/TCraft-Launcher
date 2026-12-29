@@ -122,7 +122,7 @@ object GameLauncher {
     ) {
         val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
         if (GameRunState.isRunning(context.applicationContext)) {
-            // 已经在运行：立即回调，避免调用方一直停在「正在启动游戏」。
+            // Already running: report immediately so callers do not stay on the launching state.
             mainHandler.post { onResult(null, "") }
             return
         }
@@ -134,7 +134,7 @@ object GameLauncher {
             launching.set(false)
             onResult(error, log)
         }
-        // 同一阶段的数字变化（如 12/340）做节流，跨阶段立即刷新，保证进度文字始终跟着流程走。
+        // Throttle numeric changes within a stage but refresh across stages so progress text stays current.
         val progressTimes = java.util.concurrent.atomic.AtomicLong(0L)
         val progressTexts = java.util.concurrent.atomic.AtomicReference("")
         val emit: (String) -> Unit = { text ->
@@ -300,7 +300,7 @@ object GameLauncher {
         }
         val gameRoot = File(instance.gameDir)
         val dataRoot = InstancePaths.dataDir(instance)
-        InstanceFiles.applyPreferredLanguage(instance)
+        GameLanguage.applyOnFirstLaunch(dataRoot, instance, instance.version)
         val versionDir = File(gameRoot, "versions/${instance.version}")
         val json = loadVersionWithInheritance(gameRoot, instance.version) ?: run {
             onResult("版本 JSON 无法解析", "")
@@ -345,7 +345,7 @@ object GameLauncher {
         json.optJSONArray("libraries")?.let { array ->
             for (i in 0 until array.length()) {
                 val library = array.optJSONObject(i) ?: continue
-                if (!rulesAllow(library.optJSONArray("rules"))) continue
+                if (!LaunchRules.allow(library.optJSONArray("rules"))) continue
                 val artifact = library.optJSONObject("downloads")?.optJSONObject("artifact")
                 val path = artifact?.optString("path").orEmpty().ifBlank { GamePaths.mavenPath(library.optString("name")) }
                 if (path.isNotBlank()) {
@@ -483,16 +483,14 @@ object GameLauncher {
             .ifBlank { LauncherPrefs.settingString("LaunchWindowTitle") }
         if (windowTitle.isNotBlank()) jvmArgs.add("-Dminecraft.window.title=$windowTitle")
         json.optJSONObject("arguments")?.optJSONArray("jvm")?.let { array ->
-            // 新版版本 JSON 的 arguments.jvm 里混有带 rules 的 JSON 对象（如仅 OSX/Windows/x86
-            // 生效的参数），必须先按规则过滤再展开取值，不能直接 optString 塞进参数，
-            // 否则 JSON 文本会被当成主类导致 “找不到或无法加载主类 {...}”。
+            // arguments.jvm may contain rule-bearing objects; filter rules before expanding values, otherwise raw JSON becomes the main class.
             val rawArgs = ArrayList<String>(array.length())
             for (i in 0 until array.length()) {
                 val item = array.opt(i)
                 if (item is String) {
                     rawArgs.add(item)
                 } else if (item is JSONObject) {
-                    if (!rulesAllow(item.optJSONArray("rules"))) continue
+                    if (!LaunchRules.allow(item.optJSONArray("rules"))) continue
                     when (val value = item.opt("value")) {
                         is String -> rawArgs.add(value)
                         is JSONArray -> for (j in 0 until value.length()) rawArgs.add(value.optString(j))
@@ -545,7 +543,7 @@ object GameLauncher {
                     if (item is String && item.isNotBlank()) {
                         gameArgs.add(substitute(item, placeholders))
                     } else if (item is JSONObject) {
-                        if (!rulesAllow(item.optJSONArray("rules"))) continue
+                        if (!LaunchRules.allow(item.optJSONArray("rules"))) continue
                         val value = item.opt("value")
                         when (value) {
                             is String -> gameArgs.add(substitute(value, placeholders))
@@ -647,19 +645,41 @@ object GameLauncher {
                 onResult("无法打开游戏窗口：${t.message ?: t.javaClass.simpleName}", "")
                 return
             }
+            // Desktop parity: SystemPerformanceMode gates auto-exit. Off by
+            // default the launcher stays; on, the launcher process is removed
+            // while :game keeps the Minecraft surface and FGS alive.
+            val performanceMode = LauncherPrefs.settingBool("SystemPerformanceMode", false)
             val visibility = LauncherPrefs.settingInt("LaunchVisibility", 5)
-            if (visibility == 0 || visibility == 2) {
-                (context as? android.app.Activity)?.let { activity ->
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        activity.finish()
-                    }
-                }
+            val effectiveVisibility = when {
+                performanceMode -> 0
+                visibility == 0 -> 5
+                else -> visibility
             }
+            // LocalContext.current is often a ContextWrapper around the
+            // activity; a direct "is Activity" check silently misses it.
+            val launcherActivity = context.findActivityOrNull()
+            val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+            if (effectiveVisibility == 0 || effectiveVisibility == 2) {
+                launcherActivity?.let { act -> mainHandler.post { act.finish() } }
+            }
+            val detach = performanceMode && launcherActivity != null &&
+                LauncherPerformance.isMainProcess(context)
             runningInstance = instance.name
             lastStatus = "游戏窗口已打开"
             InstanceStore.markPlayed(instance)
             HistoryStore.add(instance, "启动游戏", "内存 ${ramMb} MB")
             onResult(null, logFile.absolutePath)
+            if (detach) {
+                // Let the game window come up and the launch UI settle first.
+                mainHandler.postDelayed({
+                    runCatching { CrashReporter.markCleanExit(context) }
+                    // Only finish the launcher activity: GameActivity shares
+                    // the task but runs in :game, so finishAndRemoveTask()
+                    // would tear down the game surface along with the task.
+                    launcherActivity?.let { runCatching { it.finish() } }
+                    android.os.Process.killProcess(android.os.Process.myPid())
+                }, 1500)
+            }
             return
         }
         runningInstance = instance.name
@@ -730,31 +750,20 @@ object GameLauncher {
             Thread {
                 runCatching {
                     val dataRoot = InstancePaths.dataDir(instance)
+                    // Same rule table and result shape as the desktop
+                    // CrashAnalyzer, reused by the in-launcher diagnostics card.
+                    val result = InstanceTools.analyzeCrash(instance)
+                    val described = InstanceTools.describeCrash(result)
+                    val headline = result.hits.firstOrNull()?.cause ?: "请查看 latest.log 末尾日志"
+                    lastStatus = "游戏异常退出（$code）· ${Lang.translate(headline)}"
                     val logFile = File(dataRoot, "logs/latest.log")
-                    if (logFile.isFile) {
-                        val lines = tailLines(logFile, 200)
-                        val lower = lines.map { it.lowercase() }
-                        val reason = when {
-                            lower.any { it.contains("unsupportedclassversionerror") } -> "Java 版本与游戏不匹配，请更换匹配的 Java 运行时"
-                            lower.any { it.contains("unsatisfiedlinkerror") && (it.contains("libjava") || it.contains("libjvm") || it.contains("libjli")) } ->
-                                "Java 运行时缺少 libjava/libjvm，请在设置中重新安装 Java"
-                            lower.any { it.contains("outofmemoryerror") } -> "内存不足，请降低内存分配或关闭后台应用"
-                            lower.any { it.contains("modlauncher") || it.contains("fabricloader") || it.contains("forge") || it.contains("mixin") } ->
-                                "模组或加载器依赖不完整"
-                            lower.any { it.contains("nosuchmethoderror") || it.contains("classnotfoundexception") } ->
-                                "模组或加载器版本不兼容"
-                            lower.any { it.contains("opengl es version") || it.contains("gl version") || it.contains("version is insufficient") } ->
-                                "设备 OpenGL 版本不足，建议切换到 GL4ES 渲染器"
-                            lower.any { it.contains("glfw error") || it.contains("egl") || it.contains("gles") || it.contains("opengl context") } ->
-                                "图形渲染初始化失败，可切换渲染器后重试"
-                            else -> "请查看 latest.log 末尾日志"
-                        }
-                        lastStatus = "游戏异常退出（$code）· $reason"
-                        File(dataRoot, "logs/crash-analysis.txt").writeText(
-                            "退出码：$code\n原因：$reason\n\n" + lines.takeLast(80).joinToString("\n"),
-                            Charsets.UTF_8
-                        )
-                    }
+                    val tailText = if (logFile.isFile) tailLines(logFile, 80).joinToString("\n") else ""
+                    File(dataRoot, "logs/crash-analysis.txt").writeText(
+                        "退出码：$code\n原因：${Lang.translate(headline)}\n\n" +
+                            "===== ${Lang.translate("崩溃分析")} =====\n" + described + "\n\n" +
+                            "===== latest.log 末尾 =====\n" + tailText,
+                        Charsets.UTF_8
+                    )
                 }.onFailure {
                     AppLog.log("Launcher", "crash analysis failed: ${it.stackTraceToString()}")
                 }
@@ -847,43 +856,6 @@ object GameLauncher {
         return result
     }
 
-    private fun rulesAllow(rules: JSONArray?): Boolean {
-        if (rules == null) return true
-        var allowed = false
-        for (i in 0 until rules.length()) {
-            val rule = rules.optJSONObject(i) ?: continue
-            val action = rule.optString("action")
-            val os = rule.optJSONObject("os")
-            var matches = true
-            if (os != null) {
-                val name = os.optString("name")
-                if (name.isNotBlank() && name != "linux" && name != "android") matches = false
-                val arch = os.optString("arch")
-                if (arch.isNotBlank() && !android.os.Build.SUPPORTED_ABIS.any { it.contains(arch) }) matches = false
-            }
-            val features = rule.optJSONObject("features")
-            if (features != null) {
-                val keys = features.keys()
-                while (keys.hasNext()) {
-                    val key = keys.next()
-                    val expected = features.optBoolean(key, false)
-                    val actual = when (key) {
-                        "has_custom_resolution" -> true
-                        "is_demo_user" -> false
-                        "has_quick_plays_support" -> false
-                        "is_quick_play_singleplayer" -> false
-                        "is_quick_play_multiplayer" -> false
-                        "is_quick_play_realms" -> false
-                        else -> false
-                    }
-                    if (actual != expected) matches = false
-                }
-            }
-            if (matches) allowed = action == "allow"
-        }
-        return allowed
-    }
-
     fun extractNatives(instance: top.tcraft.launcher.model.Instance) {
         val gameRoot = File(instance.gameDir)
         val versionDir = File(gameRoot, "versions/${instance.version}")
@@ -893,7 +865,7 @@ object GameLauncher {
         json.optJSONArray("libraries")?.let { array ->
             for (i in 0 until array.length()) {
                 val library = array.optJSONObject(i) ?: continue
-                if (!rulesAllow(library.optJSONArray("rules"))) continue
+                if (!LaunchRules.allow(library.optJSONArray("rules"))) continue
                 val downloads = library.optJSONObject("downloads") ?: continue
                 val classifiers = downloads.optJSONObject("classifiers") ?: continue
                 val declared = library.optJSONObject("natives")
@@ -938,7 +910,7 @@ object GameLauncher {
         json.optJSONArray("libraries")?.let { array ->
             for (i in 0 until array.length()) {
                 val library = array.optJSONObject(i) ?: continue
-                if (!rulesAllow(library.optJSONArray("rules"))) continue
+                if (!LaunchRules.allow(library.optJSONArray("rules"))) continue
                 if (library.has("clientreq") && !library.optBoolean("clientreq", true)) continue
                 val libraryName = library.optString("name")
                 if (libraryName.startsWith("org.lwjgl") || libraryName.startsWith("net.java.jinput")) continue
@@ -1065,4 +1037,3 @@ object GameLauncher {
         return result
     }
 }
-

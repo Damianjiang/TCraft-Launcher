@@ -83,7 +83,7 @@ fun LinkPage(showDialog: (TclDialog) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Spacer(Modifier.height(12.dp))
-                TerracottaController.lastError?.let { message ->
+                LinkStore.lastError?.let { message ->
                     Box(
                         Modifier
                             .fillMaxWidth()
@@ -191,7 +191,7 @@ private fun LinkFeatureGate(onEnable: () -> Unit) {
                         onChange = { agreed = it }
                     )
                     Spacer(Modifier.height(6.dp))
-                    TclText("启用后，游戏内悬浮球「联机」页签才能创建或加入联机房间；此前该入口不可用。",
+                    TclText("同意后需退出游戏、回到本页完成启用，再重新进入游戏；之后游戏内悬浮球「联机」页签才能创建或加入联机房间。",
                         11.5f,
                         TclColors.TextTertiary,
                         lineHeight = 17f
@@ -215,7 +215,7 @@ private fun LinkFeatureGate(onEnable: () -> Unit) {
 private fun LinkConnecting() {
     val context = LocalContext.current
     val status = LinkStore.status.ifBlank { "正在建立虚拟局域网" }
-    val error = TerracottaController.lastError
+    val error = LinkStore.lastError
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
@@ -265,8 +265,7 @@ private fun LinkConnecting() {
 @Composable
 private fun LinkRoom(showDialog: (TclDialog) -> Unit) {
     val context = LocalContext.current
-    val snapshot = TerracottaController.snapshot
-    val address = snapshot.url
+    val address = LinkStore.serverUrl
     Box(
         Modifier
             .fillMaxSize()
@@ -325,7 +324,7 @@ private fun LinkRoom(showDialog: (TclDialog) -> Unit) {
                             }
                         }
                     }
-                    TerracottaController.lastError?.let { error ->
+                    LinkStore.lastError?.let { error ->
                         Spacer(Modifier.height(8.dp))
                         TclText(error, 11f, TclColors.RedDark, lineHeight = 16f)
                     }
@@ -358,7 +357,7 @@ private fun LinkRoom(showDialog: (TclDialog) -> Unit) {
                         LinkInfoItem(
                             TclIcons.user,
                             "房间内人数",
-                            "${maxOf(LinkStore.memberCount, snapshot.profiles, 1)} 人",
+                            "${maxOf(LinkStore.memberCount, 1)} 人",
                             Modifier.fillMaxWidth()
                         )
                         LinkInfoHSeparator()

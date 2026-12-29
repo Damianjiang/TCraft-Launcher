@@ -6,7 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.View
-import org.lwjgl.glfw.CallbackBridge
+import android.widget.FrameLayout
 import kotlin.math.abs
 import kotlin.math.ceil
 
@@ -17,9 +17,17 @@ import kotlin.math.ceil
  */
 class GameCursorView(context: Context) : View(context) {
     private val d = resources.displayMetrics.density
-    private val cursorSize = 11.5f * d
+    private var cursorSize = 11.5f * d
     private val padding = ceil(3f * d)
-    val viewSize: Int = ceil(cursorSize * 1.15f + padding * 2f).toInt().coerceAtLeast(1)
+    var viewSize: Int = ceil(cursorSize * 1.15f + padding * 2f).toInt().coerceAtLeast(1)
+        private set
+    private var pointerEnabled = true
+    private var offsetX = 0f
+    private var offsetY = 0f
+    private var hotspotOffset = 0f
+    private var hasPosition = false
+    private var lastX = 0f
+    private var lastY = 0f
 
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(110, 0, 0, 0)
@@ -43,9 +51,15 @@ class GameCursorView(context: Context) : View(context) {
         isFocusable = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         setBackgroundColor(Color.TRANSPARENT)
+        rebuildPath()
+        visibility = View.INVISIBLE
+    }
+
+    private fun rebuildPath() {
         val x = padding
         val y = padding
         val s = cursorSize
+        path.reset()
         path.apply {
             moveTo(x, y)
             lineTo(x, y + s)
@@ -56,7 +70,45 @@ class GameCursorView(context: Context) : View(context) {
             lineTo(x + s * 0.78f, y + s * 0.69f)
             close()
         }
-        visibility = View.INVISIBLE
+    }
+
+    // Match ZL2's virtual pointer: shown by default on touch devices, hidden
+    // when a physical mouse takes over. Size and offsets follow menu options.
+    fun applySettings(context: Context) {
+        pointerEnabled = !GameMenuOptions.bool(context, GameMenuOptions.PHYSICAL_MOUSE)
+        val size = GameMenuOptions.int(context, GameMenuOptions.MOUSE_SIZE, 15).coerceIn(5, 60)
+        cursorSize = size * d
+        offsetX = GameMenuOptions.int(context, GameMenuOptions.MOUSE_OFFSET_X).coerceIn(-100, 100) * d
+        offsetY = GameMenuOptions.int(context, GameMenuOptions.MOUSE_OFFSET_Y).coerceIn(-100, 100) * d
+        hotspotOffset = cursorSize *
+            GameMenuOptions.int(context, GameMenuOptions.CURSOR_OFFSET).coerceIn(-50, 50) / 100f
+        viewSize = ceil(cursorSize * 1.15f + padding * 2f).toInt().coerceAtLeast(1)
+        rebuildPath()
+        (layoutParams as? FrameLayout.LayoutParams)?.let { params ->
+            if (params.width != viewSize || params.height != viewSize) {
+                params.width = viewSize
+                params.height = viewSize
+                layoutParams = params
+            }
+        }
+        if (hasPosition) applyTranslation()
+        when {
+            !pointerEnabled && cursorVisible -> {
+                cursorVisible = false
+                visibility = View.INVISIBLE
+            }
+            pointerEnabled && hasPosition && !cursorVisible -> {
+                cursorVisible = true
+                visibility = View.VISIBLE
+            }
+        }
+        requestLayout()
+        invalidate()
+    }
+
+    private fun applyTranslation() {
+        translationX = lastX - padding + offsetX + hotspotOffset
+        translationY = lastY - padding + offsetY + hotspotOffset
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -64,7 +116,7 @@ class GameCursorView(context: Context) : View(context) {
     }
 
     fun setCursor(x: Float, y: Float, visible: Boolean) {
-        val targetVisible = visible && !CallbackBridge.isGrabbing()
+        val targetVisible = visible && pointerEnabled
         var changed = false
         if (cursorVisible != targetVisible) {
             cursorVisible = targetVisible
@@ -72,12 +124,15 @@ class GameCursorView(context: Context) : View(context) {
             changed = true
         }
         // Hiding must not reset the remembered position to top-left.
-        if (!visible) {
-            if (cursorVisible && changed) invalidate()
+        if (!targetVisible) {
+            if (changed) invalidate()
             return
         }
-        val targetTx = x - padding
-        val targetTy = y - padding
+        lastX = x
+        lastY = y
+        hasPosition = true
+        val targetTx = x - padding + offsetX + hotspotOffset
+        val targetTy = y - padding + offsetY + hotspotOffset
         if (abs(translationX - targetTx) > 0.1f) {
             translationX = targetTx
             changed = true
@@ -90,7 +145,8 @@ class GameCursorView(context: Context) : View(context) {
     }
 
     fun syncVisibility() {
-        val targetVisible = !CallbackBridge.isGrabbing()
+        // Do not flash the pointer at the top-left before any position exists.
+        val targetVisible = pointerEnabled && hasPosition
         if (cursorVisible == targetVisible) return
         cursorVisible = targetVisible
         visibility = if (cursorVisible) View.VISIBLE else View.INVISIBLE

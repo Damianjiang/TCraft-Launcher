@@ -1,6 +1,9 @@
 package top.tcraft.launcher
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -86,6 +89,8 @@ object VersionRepository {
 
     private var versionMemory: List<RemoteVersion>? = null
     private var versionMemoryAt = 0L
+    var lastLoadUsedCache by mutableStateOf(false)
+        private set
 
     private val sha1Cache = object : LinkedHashMap<String, String>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 64
@@ -208,6 +213,7 @@ object VersionRepository {
     suspend fun loadVersions(force: Boolean = false): List<RemoteVersion> = withContext(Dispatchers.IO) {
         val remembered = versionMemory
         if (!force && remembered != null && System.currentTimeMillis() - versionMemoryAt < VERSION_CACHE_TTL) {
+            lastLoadUsedCache = false
             return@withContext remembered
         }
         var lastError: Exception? = null
@@ -239,6 +245,7 @@ object VersionRepository {
                 val list = parse(text)
                 if (list.isNotEmpty()) {
                     runCatching { cache?.writeText(text, Charsets.UTF_8) }
+                    lastLoadUsedCache = false
                     return@withContext rememberVersions(list)
                 }
             } catch (e: Exception) {
@@ -249,7 +256,10 @@ object VersionRepository {
             runCatching { parse(cache.readText(Charsets.UTF_8)) }
                 .getOrNull()
                 ?.takeIf { it.isNotEmpty() }
-                ?.let { return@withContext rememberVersions(it) }
+                ?.let {
+                    lastLoadUsedCache = true
+                    return@withContext rememberVersions(it)
+                }
         }
         throw IllegalStateException(
             "版本清单读取失败，请检查网络或换个下载源" +
@@ -273,6 +283,7 @@ object VersionRepository {
         context: Context,
         version: RemoteVersion,
         displayName: String = "",
+        registerInstance: Boolean = true,
         onProgress: (Float, String) -> Unit
     ) = withContext(Dispatchers.IO) {
         val root = GamePaths.root(context).apply { mkdirs() }
@@ -311,7 +322,7 @@ object VersionRepository {
         val libraryJobs = ArrayList<DownloadJob>()
         for (i in 0 until libraries.length()) {
             val library = libraries.optJSONObject(i) ?: continue
-            if (!rulesAllow(library.optJSONArray("rules"))) continue
+            if (!LaunchRules.allow(library.optJSONArray("rules"))) continue
             val downloads = library.optJSONObject("downloads")
             val artifact = downloads?.optJSONObject("artifact")
             if (artifact != null) {
@@ -408,15 +419,22 @@ object VersionRepository {
             if (url.isNotBlank()) {
                 val target = File(root, "assets/log_configs/$id")
                 if (!target.exists() || target.length() == 0L) {
-                    runCatching { downloadFile(url, target, logging.optString("sha1")) { _, _ -> } }
+                    try {
+                        downloadFile(url, target, logging.optString("sha1")) { _, _ -> }
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Exception) {
+                    }
                 }
             }
         }
 
         onProgress(0.98f, "写入实例")
-        val loader = "原版"
-        val subtitle = "已安装 · ${formatTime(version.releaseTime)}"
-        InstanceStore.addInstalled(displayName.ifBlank { version.id }, version.id, loader, subtitle, root.absolutePath)
+        if (registerInstance) {
+            val loader = "原版"
+            val subtitle = "已安装 · ${formatTime(version.releaseTime)}"
+            InstanceStore.addInstalled(displayName.ifBlank { version.id }, version.id, loader, subtitle, root.absolutePath)
+        }
         onProgress(1f, "安装完成")
     }
 
@@ -450,13 +468,14 @@ object VersionRepository {
         type: String,
         loaderVersion: String? = null,
         displayName: String = "",
+        registerInstance: Boolean = true,
         onProgress: (Float, String) -> Unit
     ): String = withContext(Dispatchers.IO) {
         val root = GamePaths.root(context).apply { mkdirs() }
         val vanillaDir = File(root, "versions/${version.id}")
         val vanillaJsonFile = File(vanillaDir, "${version.id}.json")
         if (!vanillaJsonFile.isFile) {
-            install(context, version, onProgress = onProgress)
+            install(context, version, registerInstance = false, onProgress = onProgress)
         }
         val vanilla = JSONObject(vanillaJsonFile.readText())
         val label = when {
@@ -507,7 +526,7 @@ object VersionRepository {
         val jobs = ArrayList<DownloadJob>()
         for (i in 0 until libraries.length()) {
             val library = libraries.optJSONObject(i) ?: continue
-            if (!rulesAllow(library.optJSONArray("rules"))) continue
+            if (!LaunchRules.allow(library.optJSONArray("rules"))) continue
             val artifact = library.optJSONObject("downloads")?.optJSONObject("artifact")
             val path = artifact?.optString("path").orEmpty().ifBlank { GamePaths.mavenPath(library.optString("name")) }
             val url = artifact?.optString("url").orEmpty().ifBlank {
@@ -543,8 +562,10 @@ object VersionRepository {
         vanillaJar.copyTo(File(loaderDir, "$profileId.jar"), overwrite = true)
 
         onProgress(0.98f, "写入 $label 实例")
-        val subtitle = "$label $chosenLoaderVersion · ${formatTime(version.releaseTime)}"
-        InstanceStore.addInstalled(displayName.ifBlank { "${version.id}-$label" }, profileId, label, subtitle, root.absolutePath)
+        if (registerInstance) {
+            val subtitle = "$label $chosenLoaderVersion · ${formatTime(version.releaseTime)}"
+            InstanceStore.addInstalled(displayName.ifBlank { "${version.id}-$label" }, profileId, label, subtitle, root.absolutePath)
+        }
         onProgress(1f, "$label 安装完成")
         profileId
     }
@@ -555,7 +576,7 @@ object VersionRepository {
         val libraries = merged.optJSONArray("libraries") ?: JSONArray()
         for (i in 0 until libraries.length()) {
             val library = libraries.optJSONObject(i) ?: continue
-            if (!rulesAllow(library.optJSONArray("rules"))) continue
+            if (!LaunchRules.allow(library.optJSONArray("rules"))) continue
             if (library.has("clientreq") && !library.optBoolean("clientreq", true)) continue
             val name = library.optString("name")
             if (name.startsWith("org.lwjgl") || name.startsWith("net.java.jinput")) continue
@@ -615,7 +636,7 @@ object VersionRepository {
 
     private fun repairFingerprint(gameRoot: File, versionId: String, merged: JSONObject): String =
         buildString {
-            // schema 版本：逻辑变更（如把资源对象纳入补全范围）后递增，让旧 .tcl-repair 戳失效并重新检查一次
+            // Bump schema on logic changes so stale .tcl-repair stamps trigger one recheck.
             append("s2/")
             append(versionId)
             var cursor = versionId
@@ -692,8 +713,7 @@ object VersionRepository {
                 jobs.add(DownloadJob(indexUrl, indexFile, assetIndex.optString("sha1")))
             }
             val objects = runCatching { JSONObject(indexFile.readText()).optJSONObject("objects") }.getOrNull()
-            // 1.21+ 的资源（贴图、全景图、语言、音效等）在启动/资源加载阶段就会读取，
-            // 缺任何一个对象都会导致 NoSuchFileException 崩溃，因此必须补齐全部资源对象。
+            // MC 1.21+ reads assets during startup; missing objects crash, so repair must restore all of them.
             if (includeAssets && objects != null) {
                 val present = HashSet<String>(objects.length() * 2)
                 File(gameRoot, "assets/objects").listFiles()?.forEach { sub ->
@@ -788,27 +808,6 @@ object VersionRepository {
         return classifiers.optJSONObject(key) ?: classifiers.optJSONObject("natives-linux")
     }
 
-    private fun rulesAllow(rules: org.json.JSONArray?): Boolean {
-        if (rules == null) return true
-        var allowed = false
-        for (i in 0 until rules.length()) {
-            val rule = rules.optJSONObject(i) ?: continue
-            val action = rule.optString("action")
-            val os = rule.optJSONObject("os")
-            var matches = true
-            if (os != null) {
-                val name = os.optString("name")
-                if (name.isNotBlank() && name != "linux" && name != "android") matches = false
-                val arch = os.optString("arch")
-                if (arch.isNotBlank() && !android.os.Build.SUPPORTED_ABIS.any { it.contains(arch) }) matches = false
-            }
-            val features = rule.optJSONObject("features")
-            if (features != null && features.has("is_demo_user") && features.optBoolean("is_demo_user")) matches = false
-            if (matches) allowed = action == "allow"
-        }
-        return allowed
-    }
-
     private suspend fun downloadBatch(
         jobs: List<DownloadJob>,
         onTick: (Int, Int) -> Unit
@@ -847,14 +846,15 @@ object VersionRepository {
         }
     }
 
-    private suspend fun downloadFile(
+    internal suspend fun downloadFile(
         url: String,
         target: File,
         sha1: String = "",
-        progress: (Long, Long) -> Unit
+        extraMirrors: List<String> = emptyList(),
+        progress: (Long, Long) -> Unit = { _, _ -> }
     ) {
         var lastError: Exception? = null
-        val sources = listOf(rewrite(url), url).distinct()
+        val sources = (listOf(rewrite(url), url) + extraMirrors).distinct()
         val monitorId = DownloadMonitor.begin()
         try {
             for (round in 0 until 2) {

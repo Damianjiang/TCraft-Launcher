@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Typeface
 import android.net.Uri
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.font.FontFamily
@@ -15,6 +16,13 @@ object TclFonts {
         private set
     var currentName by mutableStateOf("")
         private set
+    var fontScale by mutableFloatStateOf(1f)
+        private set
+
+    fun reloadFontScale() {
+        val pct = LauncherPrefs.fontScale
+        fontScale = (pct.coerceIn(75, 150) / 100f).let { if (it.isFinite()) it else 1f }
+    }
 
     fun dir(context: Context): File = File(context.filesDir, "TCL/Fonts").apply { mkdirs() }
 
@@ -24,6 +32,7 @@ object TclFonts {
         .orEmpty()
 
     fun refresh(context: Context) {
+        reloadFontScale()
         val name = LauncherPrefs.settingString("UiFontFile")
         if (name.isBlank()) {
             family = null

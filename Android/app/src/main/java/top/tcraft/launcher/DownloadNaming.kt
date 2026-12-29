@@ -2,19 +2,19 @@ package top.tcraft.launcher
 
 object DownloadNaming {
     fun preferred(title: String, version: String, original: String): String {
-        val style = LauncherPrefs.settingInt("SystemToolDownloadTranslateV2", 0).coerceIn(0, 4)
-        if (style == 0) return original
-        val extension = original.substringAfterLast('.', "")
-        val cleanTitle = title.replace(Regex("[\\\\/:*?\"<>|\\r\\n]"), "_").trim()
-        val cleanVersion = version.replace(Regex("[\\\\/:*?\"<>|\\r\\n]"), "_").trim()
-        val originalBase = original.substringBeforeLast('.').ifBlank { original }
-        if (cleanTitle.isBlank()) return original
-        val base = when (style) {
-            1 -> if (cleanVersion.isBlank()) cleanTitle else "$cleanTitle-$cleanVersion"
-            2 -> cleanTitle
-            3 -> if (cleanVersion.isBlank()) originalBase else "$originalBase-$cleanVersion"
-            else -> "$cleanTitle-$originalBase"
-        }.trim().ifBlank { originalBase }
-        return if (extension.isBlank()) base else "$base.$extension"
+        val style = LauncherPrefs.pairedSettingInt("ToolDownloadTranslateV2", "SystemToolDownloadTranslateV2", 0).coerceIn(0, 4)
+        if (style <= 0) return original
+        val dot = original.lastIndexOf('.')
+        val ext = if (dot >= 0) original.substring(dot) else ""
+        val originalBase = if (ext.isNotEmpty() && original.endsWith(ext)) original.dropLast(ext.length) else original
+        val pattern = Regex("[\\\\/:*?\"<>|~]")
+        val cleanTitle = title.ifBlank { originalBase }.replace(pattern, "-").trim()
+        val cleanVersion = version.replace(pattern, "-").trim()
+        return when (style) {
+            1 -> cleanTitle + (if (cleanVersion.isEmpty()) "" else "-$cleanVersion") + ext
+            2 -> cleanTitle + ext
+            3 -> originalBase + (if (cleanVersion.isEmpty()) "" else "-$cleanVersion") + ext
+            else -> "$cleanTitle-$originalBase$ext"
+        }
     }
 }

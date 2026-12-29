@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
 import top.tcraft.launcher.Lang
+import top.tcraft.launcher.LinkStore
 import top.tcraft.launcher.MainActivity
 
 class TerracottaVpnService : VpnService() {
@@ -32,9 +33,15 @@ class TerracottaVpnService : VpnService() {
     private var lastState: String = Lang.translate("正在建立连接")
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // The service can be started alone (e.g. STOP from the main process
+        // after the game exited); bind the :game writer before any cleanup.
+        LinkStore.init(applicationContext)
         running = true
         val action = intent?.action
         if (action == ACTION_STOP) {
+            // This service runs in :game, the same process as the Terracotta
+            // core, so the native cleanup must happen here (ZL2 same layout).
+            TerracottaController.onServiceStop()
             // Promote to foreground before stopping.
             createChannel()
             runCatching { startForegroundCompat() }
@@ -62,6 +69,8 @@ class TerracottaVpnService : VpnService() {
         try {
             builder.addDisallowedApplication(packageName)
         } catch (_: PackageManager.NameNotFoundException) {
+            // Builder stays valid; record it so VPN setup issues are diagnosable.
+            top.tcraft.launcher.AppLog.log("TerracottaVpn", "cannot disallow own package")
         }
         closeTunnel()
         vpnInterface = request.startVpnService(builder)

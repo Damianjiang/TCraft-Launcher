@@ -37,7 +37,11 @@ object LauncherPrefs {
         private set
     var animSpeed by mutableIntStateOf(100)
         private set
-    var pageBounce by mutableStateOf(true)
+    var fontScale by mutableIntStateOf(100)
+        private set
+    var jankGuard by mutableStateOf(true)
+        private set
+    var maxFps by mutableIntStateOf(0)
         private set
     var listButtonsAlways by mutableStateOf(false)
         private set
@@ -104,7 +108,9 @@ object LauncherPrefs {
         colorfulBackground = sp.getBoolean("UiBackgroundColorful", true)
         menuAnimation = sp.getBoolean("UiMenuAnimation", true)
         animSpeed = sp.getInt("UiAnimSpeed", 100)
-        pageBounce = sp.getBoolean("UiPageBounce2", true)
+        fontScale = sp.getInt("UiFontScale", 100).coerceIn(75, 150)
+        jankGuard = sp.getBoolean("SystemJankGuard", true)
+        maxFps = sp.getInt("UiMaxFps", 0)
         listButtonsAlways = sp.getBoolean("UiListButtonsAlwaysShow", false)
         accountBadge = sp.getBoolean("UiTitleAccountBadge", true)
         titleBarHeight = sp.getInt("UiTitleBarHeight", 48)
@@ -214,6 +220,14 @@ object LauncherPrefs {
     fun settingString(key: String, fallback: String = ""): String =
         (extraSettings[key] as? String) ?: fallback
 
+    fun pairedSettingInt(pcKey: String, legacyKey: String, fallback: Int): Int =
+        (extraSettings[pcKey] as? Int ?: extraSettings[legacyKey] as? Int ?: fallback)
+
+    fun setPairedSettingInt(pcKey: String, legacyKey: String, value: Int) {
+        setSetting(pcKey, value)
+        setSetting(legacyKey, value)
+    }
+
     fun setSetting(key: String, value: Any, sync: Boolean = false) {
         // Floats are persisted as Int.
         val stored: Any = if (value is Float) value.toInt() else value
@@ -221,6 +235,15 @@ object LauncherPrefs {
         when (key) {
             "MobileNotchSafe" -> notchSafe = stored as? Boolean ?: notchSafe
             "MobileSidebarSide" -> sidebarSide = (stored as? Int ?: sidebarSide).coerceIn(0, 2)
+            "UiFontScale" -> {
+                fontScale = (stored as? Int ?: 100).coerceIn(75, 150)
+                TclFonts.reloadFontScale()
+            }
+            "SystemJankGuard" -> {
+                jankGuard = stored as? Boolean ?: true
+                LauncherPerformance.setJankEnabled(jankGuard)
+            }
+            "UiMaxFps" -> maxFps = stored as? Int ?: 0
         }
         val write: SharedPreferences.Editor.() -> Unit = {
             when (stored) {
@@ -242,11 +265,15 @@ object LauncherPrefs {
     // Main-process cache cannot see :game writes.
     @Suppress("DEPRECATION")
     fun syncFromDisk() {
-        if (!::sp.isInitialized || appContext == null) return
-        val fresh = appContext!!.getSharedPreferences("tcl_launcher", Context.MODE_MULTI_PROCESS)
+        val ctx = appContext ?: return
+        if (!::sp.isInitialized) return
+        val fresh = ctx.getSharedPreferences("tcl_launcher", Context.MODE_MULTI_PROCESS)
         fresh.all.forEach { (key, value) ->
             if (value != null) extraSettings[key] = value
         }
+        fontScale = settingInt("UiFontScale", 100).coerceIn(75, 150)
+        jankGuard = settingBool("SystemJankGuard", true)
+        maxFps = settingInt("UiMaxFps", 0)
     }
 
     fun updateNotchSafe(value: Boolean) {
@@ -367,12 +394,28 @@ object LauncherPrefs {
 
     fun updateAnimSpeed(value: Int) {
         animSpeed = value.coerceIn(0, 200)
+        extraSettings["UiAnimSpeed"] = animSpeed
         save { putInt("UiAnimSpeed", animSpeed) }
     }
 
-    fun updatePageBounce(value: Boolean) {
-        pageBounce = value
-        save { putBoolean("UiPageBounce2", value) }
+    fun updateFontScale(value: Int) {
+        fontScale = value.coerceIn(75, 150)
+        extraSettings["UiFontScale"] = fontScale
+        TclFonts.reloadFontScale()
+        save { putInt("UiFontScale", fontScale) }
+    }
+
+    fun updateJankGuard(value: Boolean) {
+        jankGuard = value
+        extraSettings["SystemJankGuard"] = value
+        LauncherPerformance.setJankEnabled(value)
+        save { putBoolean("SystemJankGuard", value) }
+    }
+
+    fun updateMaxFps(value: Int) {
+        maxFps = value
+        extraSettings["UiMaxFps"] = value
+        save { putInt("UiMaxFps", value) }
     }
 
     fun updateListButtonsAlways(value: Boolean) {
@@ -489,7 +532,9 @@ object LauncherPrefs {
         colorfulBackground = true
         menuAnimation = true
         animSpeed = 100
-        pageBounce = true
+        fontScale = 100
+        jankGuard = true
+        maxFps = 0
         listButtonsAlways = false
         accountBadge = true
         titleBarHeight = 48
@@ -506,6 +551,11 @@ object LauncherPrefs {
         applyComponentOpacity(componentOpacity / 100f)
         applyBackgroundColorful(true)
         top.tcraft.launcher.ui.theme.applyDarkMode(isDarkUi())
+        extraSettings["UiFontScale"] = 100
+        extraSettings["SystemJankGuard"] = true
+        extraSettings["UiMaxFps"] = 0
+        TclFonts.reloadFontScale()
+        LauncherPerformance.setJankEnabled(true)
         save {
             putInt("UiThemePreset", themeIndex)
             putInt("UiComponentOpacity", 50)
@@ -513,7 +563,9 @@ object LauncherPrefs {
             putBoolean("UiBackgroundColorful", true)
             putBoolean("UiMenuAnimation", true)
             putInt("UiAnimSpeed", 100)
-            putBoolean("UiPageBounce2", true)
+            putInt("UiFontScale", 100)
+            putBoolean("SystemJankGuard", true)
+            putInt("UiMaxFps", 0)
             putBoolean("UiListButtonsAlwaysShow", false)
             putBoolean("UiTitleAccountBadge", true)
             putInt("UiTitleBarHeight", 48)
@@ -575,6 +627,8 @@ object LauncherPrefs {
         "LaunchAdvanceClasspathHead" to "",
         "LaunchAdvanceLockMemory" to false,
         "LaunchCrashAnalysis" to true,
+        // Desktop parity: off by default, the launcher process stays alive.
+        "SystemPerformanceMode" to false,
         "LaunchAdvanceRenderer" to RendererPolicy.MOBILE_GLUES,
         "LaunchGamepadSensitivity" to 100,
         "LaunchTouchOpacity" to 100,
@@ -584,6 +638,7 @@ object LauncherPrefs {
     private val LINK_DEFAULTS = mapOf(
         "LinkCustomPeer" to "",
         "LinkPeer" to 0,
+        "LinkRelayCount" to 2,
     )
 
     private val SYSTEM_DEFAULTS = mapOf(
@@ -595,14 +650,17 @@ object LauncherPrefs {
         "SystemMaxThreads" to "48",
         "SystemSpeedLimit" to "",
         "SystemTaskNotification" to true,
+        "ToolDownloadMod" to 0,
         "SystemToolDownloadMod" to 0,
+        "ToolModLocalNameStyle" to 0,
         "SystemToolModLocalNameStyle" to 0,
+        "ToolDownloadTranslateV2" to 0,
         "SystemToolDownloadTranslateV2" to 0,
         "SystemCurseKey" to "",
         "SystemLanguage" to 3,
         "SystemDebugMode" to false,
         "SystemLowMemoryMode" to "auto",
-        "CheckUpdateOnStartup" to false,
+        "CheckUpdateOnStartup" to true,
         "ToolHelpChinese" to true
     )
 
@@ -626,6 +684,9 @@ object LauncherPrefs {
         "SystemHttpProxyUser" to "",
         "SystemHttpProxyPass" to "",
         "SystemHttpProxyForGame" to false,
-        "SystemNetworkTimeout" to "15"
+        "SystemNetworkTimeout" to "15",
+        "AutoResolveModDependencies" to true,
+        "AutoCheckZhEngine" to true,
+        "CheckUpdateOnStartup" to true
     )
 }

@@ -53,6 +53,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         fun onQuickInputManage()
         fun onSendKey()
         fun onServerList()
+        fun onImportResources()
         fun onUndoEdit()
         fun onRedoEdit()
         fun onGamepadBinding()
@@ -142,6 +143,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
     private var menuBgAlpha = 0
     private var ballLocked = false
     private var ballMini = false
+    private var ballAlpha = 0.78f
     private var fullscreenState = true
 
     init {
@@ -150,13 +152,12 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         menuBgAlpha = prefs.getInt("menu_alpha_v2", drawerAlpha).coerceIn(20, 200)
         ballLocked = prefs.getBoolean("ball_locked", false)
         ballMini = prefs.getBoolean("ball_mini", false)
+        ballAlpha = (prefs.getInt("ball_alpha", 78).coerceIn(20, 100)) / 100f
         selectedTab = prefs.getInt("last_tab", 0).coerceIn(0, categoryNames.lastIndex)
 
         ball = ImageView(context).apply {
             setImageResource(R.drawable.ic_tcraft_orb)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            val pad = dp(3)
-            setPadding(pad, pad, pad, pad)
             isClickable = true
             isFocusable = true
             background = circle(Color.argb(menuBgAlpha, 20, 22, 28), Color.argb(170, 255, 255, 255), 2)
@@ -273,6 +274,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
             applyBallMode()
         })
         leftPanel.addView(optionSwitch("隐藏悬浮球", GameMenuOptions.HIDE_MENU_VIEW))
+        leftPanel.addView(ballAlphaRow())
         leftPanel.addView(hint("锁定时悬浮球不可拖动；迷你化后仍可点击打开菜单。"))
     }
 
@@ -383,6 +385,10 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         content.addView(actionRow(Lang.translate("多人游戏服务器列表")) {
             hideMenu()
             listener?.onServerList()
+        })
+        content.addView(actionRow(Lang.translate("导入资源包 / 材质包")) {
+            hideMenu()
+            listener?.onImportResources()
         })
     }
 
@@ -546,6 +552,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
             applyBallMode()
         })
         content.addView(optionSwitch("隐藏悬浮球", GameMenuOptions.HIDE_MENU_VIEW))
+        content.addView(ballAlphaRow())
         content.addView(switchRow(
             Lang.translate("性能信息（FPS / 内存）"),
             LauncherPrefs.settingBool("LaunchShowPerformance", false)
@@ -570,7 +577,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         content.addView(optionSwitch("显示游戏日志", GameMenuOptions.SHOW_LOG))
         content.addView(optionSwitch("自动显示游戏日志", GameMenuOptions.AUTO_SHOW_LOG))
         content.addView(optionSwitch("显示启动进度", GameMenuOptions.SHOW_LAUNCH_PROGRESS))
-        content.addView(optionSwitch("性能模式", GameMenuOptions.PERFORMANCE_MODE))
+        content.addView(optionSwitch("持续性能模式", GameMenuOptions.PERFORMANCE_MODE))
         content.addView(actionRow(Lang.translate("日志窗口")) {
             hideMenu()
             listener?.onLogWindow()
@@ -582,7 +589,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         content.addView(sectionLabel(categoryNames[6]))
         if (!LinkFeature.enabled(context)) {
             content.addView(plainRow("联机功能尚未启用"))
-            content.addView(hint("请先在启动器「联机」页完成合规确认并启用该功能，之后才能在此创建或加入联机房间。"))
+            content.addView(hint("请先退出游戏，回到启动器 APP 的「联机」页同意安全协议并启用该功能，再重新进入游戏；之后才能在此创建或加入联机房间。"))
             return
         }
         val link = LinkStore
@@ -905,6 +912,19 @@ class GameMenuView(context: Context) : FrameLayout(context) {
         ball.background = circle(fill, Color.argb(170, 255, 255, 255), 2)
     }
 
+    // The orb artwork is a square logo; keep it inside the circle's inscribed
+    // square and clip the whole view to the circle so nothing can spill out.
+    private fun applyBallIconBounds(size: Int) {
+        val pad = (size * 0.19f).toInt().coerceAtLeast(dp(4))
+        ball.setPadding(pad, pad, pad, pad)
+        ball.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: android.graphics.Outline) {
+                outline.setOval(0, 0, view.width, view.height)
+            }
+        }
+        ball.clipToOutline = true
+    }
+
     private fun applyBallMode() {
         val size = if (ballMini) dp(32) else ballSize
         val params = ball.layoutParams
@@ -913,10 +933,22 @@ class GameMenuView(context: Context) : FrameLayout(context) {
             params.height = size
             ball.layoutParams = params
         }
+        applyBallIconBounds(size)
         ball.alpha = orbAlpha()
     }
 
-    private fun orbAlpha(): Float = if (ballMini) 0.6f else 0.78f
+    // ZL2's menu-ball opacity, applied to the whole ball. Mini mode keeps the
+    // slightly lower alpha it always had relative to the configured value.
+    private fun orbAlpha(): Float =
+        if (ballMini) (ballAlpha * 0.77f).coerceAtLeast(0.2f) else ballAlpha
+
+    private fun ballAlphaRow(): LinearLayout = sliderRow(
+        "悬浮球透明度", (ballAlpha * 100).toInt(), 20, 100, "%"
+    ) { percent ->
+        ballAlpha = percent / 100f
+        prefs.edit().putInt("ball_alpha", percent).commit()
+        ball.alpha = if (menuOpen) 0.95f else orbAlpha()
+    }
 
     fun applyBallVisibility() {
         ball.visibility = if (GameMenuOptions.bool(context, GameMenuOptions.HIDE_MENU_VIEW)) {
@@ -1062,7 +1094,7 @@ class GameMenuView(context: Context) : FrameLayout(context) {
                         drawerVerticalLocked = true
                     }
                     val closingDir = if (right) dx > 0 else dx < 0
-                    // 只有明显横向且朝关闭方向拖动时才接管，避免纵向滚动列表时左侧抽屉抖动。
+                    // Only intercept clear horizontal close-direction drags to avoid jitter while scrolling vertically.
                     if (!drawerVerticalLocked && closingDir &&
                         abs(dx) > dp(22).toFloat() && abs(dx) > abs(dy) * 1.8f
                     ) {

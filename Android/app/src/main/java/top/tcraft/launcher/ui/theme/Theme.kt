@@ -75,16 +75,44 @@ class TclPalette(
     val DialogBg: Color,
     val dark: Boolean = false
 ) {
-    val Text = if (dark) Color(0xFFE6E8EB) else Color(0xFF343D4A)
-    val TextSecondary = if (dark) Color(0xFFA8ADB5) else Color(0xFF737373)
-    val TextTertiary = if (dark) Color(0xFF8B939E) else Color(0xFF8C8C8C)
-    val TextFaint = if (dark) Color(0xFF6E757F) else Color(0xFFA6A6A6)
+    val Gray1 = if (dark) Color(0xFFF2F4F7) else Color(0xFF404040)
+    val Gray2 = if (dark) Color(0xFFA7AFBA) else Color(0xFF737373)
+    val Gray3 = if (dark) Color(0xFF8B939E) else Color(0xFF8C8C8C)
+    val Gray4 = if (dark) Color(0xFF6E757F) else Color(0xFFA6A6A6)
+    val Gray5 = if (dark) Color(0xFF4B525C) else Color(0xFFCCCCCC)
+    val Gray6 = if (dark) Color(0xFF2B313A) else Color(0xFFEBEBEB)
+
+    val Text = if (dark) Color(0xFFE4E7EC) else Color(0xFF343D4A)
+    val TextSecondary = Gray2
+    val TextTertiary = Gray3
+    val TextFaint = Gray4
     val Line = if (dark) Color(0xFF3B4047) else Color(0xFFCCCCCC)
+
+    val HalfWhite = Color.White.copy(alpha = if (dark) 0x2e / 255f else 0x55 / 255f)
+    val Brush7 = if (dark) {
+        Color(0xFF2A303A)
+    } else {
+        val h = hslOf(Accent)
+        hsl(h.hue, h.sat * 100f, h.light * 100f + 40f)
+    }
+    val ListHoverBg = if (dark) {
+        Accent.copy(alpha = minOf(1f, cardBg.alpha * 215f / 250f))
+    } else {
+        Brush7.copy(alpha = minOf(1f, cardBg.alpha * 190f / 245f))
+    }
+    val SemiTransparent = Brush7.copy(alpha = 1f / 255f)
+    val RedBack = Color(0x80FBDDDD)
+    val DarkBtnBg = Color(25, 25, 30, 214)
+    val DarkBtnHover = Color(52, 52, 58, 226)
+    val PanelBg = if (dark) Color(0xFF1A1F27) else Color(0xFFFBFBFB)
+    val PopoverBg = if (dark) Color(0xFF262C36).copy(alpha = 0.97f) else Color.White.copy(alpha = 0.97f)
 
     val Green = if (dark) Color(0xFF4CC98A) else Color(0xFF2BA55C)
     val Red = if (dark) Color(0xFFFF6B6B) else Color(0xFFFF4C4C)
     val RedDark = if (dark) Color(0xFFFF7A6E) else Color(0xFFCE2111)
     val Orange = if (dark) Color(0xFFF2A34C) else Color(0xFFE8871E)
+    val SidebarWallpaper: Color =
+        if (dark) Color(0xFF0F1318).copy(alpha = 168f / 255f) else Color.White.copy(alpha = 150f / 255f)
 }
 
 private data class Hsl(val hue: Float, val sat: Float, val light: Float)
@@ -167,17 +195,29 @@ private fun linear(v: Float): Double =
 private fun luminance(c: Color): Double =
     0.2126 * linear(c.red) + 0.7152 * linear(c.green) + 0.0722 * linear(c.blue)
 
+private fun lerpColor(a: Color, b: Color, fraction: Float): Color {
+    val f = fraction.coerceIn(0f, 1f)
+    return Color(
+        a.red + (b.red - a.red) * f,
+        a.green + (b.green - a.green) * f,
+        a.blue + (b.blue - a.blue) * f,
+        a.alpha + (b.alpha - a.alpha) * f
+    )
+}
+
 private class ProportionalGradient(
     private val x0: Float,
     private val y0: Float,
     private val x1: Float,
     private val y1: Float,
-    private val colors: List<Color>
+    private val colors: List<Color>,
+    private val stops: List<Float>? = null
 ) : ShaderBrush() {
     override fun createShader(size: Size): Shader = LinearGradientShader(
         from = Offset(size.width * x0, size.height * y0),
         to = Offset(size.width * x1, size.height * y1),
-        colors = colors
+        colors = colors,
+        colorStops = stops
     )
 }
 
@@ -196,7 +236,7 @@ fun buildPalette(
     val accentText = if (dark) accentLight else accentDark
     val accentPale = if (dark) base else hsl(hsl.hue, satP, lightP + 25f)
     val accentPale2 = if (dark) base.copy(alpha = 0.22f) else hsl(hsl.hue, satP, lightP + 36f)
-    val accentPale3 = if (dark) accentLight else hsl(hsl.hue, satP, lightP + 42f)
+    val accentPale3 = hsl(hsl.hue, satP, lightP + 42f)
 
     val hsb = hsbSat(base)
     var topL = if (dark) 0.38f else 0.54f
@@ -211,24 +251,32 @@ fun buildPalette(
     val titleBrush = Brush.horizontalGradient(listOf(edge, center, center, edge))
 
     val op = componentOpacity.coerceIn(0f, 1f)
-    val cardAlpha = min(1f, 245f * op / 255f)
+    val cardBgColor = if (dark) {
+        Color(0xFF22272F).copy(alpha = minOf(1f, 250f * op / 255f))
+    } else {
+        Color.White.copy(alpha = minOf(1f, 245f * op / 255f))
+    }
+    val fieldBgColor = if (dark) {
+        Color(0xFF2B323C).copy(alpha = minOf(1f, (250f * op + 25f) / 255f))
+    } else {
+        Color.White.copy(alpha = minOf(1f, (245f * op + 25f) / 255f))
+    }
+    val cardAlpha = cardBgColor.alpha
     val cardTop: Color
     val cardBottom: Color
-    val cardMid: Color
     if (dark) {
-        val darkBase = hsl(hsl.hue, (hsb * 26f).coerceAtMost(28f), 17f)
-        cardTop = darkBase.copy(alpha = min(1f, cardAlpha + 0.08f))
-        cardBottom = darkBase.copy(alpha = max(0.42f, cardAlpha * 0.88f))
-        cardMid = darkBase.copy(alpha = cardTop.alpha + (cardBottom.alpha - cardTop.alpha) * 0.35f)
+        cardTop = Color(0xFF2B323C).copy(alpha = minOf(1f, cardAlpha + 0.10f))
+        cardBottom = Color(0xFF1D222A).copy(alpha = maxOf(0.34f, cardAlpha * 0.92f))
     } else {
-        cardTop = Color.White.copy(alpha = min(1f, cardAlpha + 0.10f))
-        cardBottom = Color.White.copy(alpha = max(0.08f, cardAlpha * 0.86f))
-        cardMid = Color.White.copy(
-            alpha = cardTop.alpha + (cardBottom.alpha - cardTop.alpha) * 0.35f
-        )
+        cardTop = Color.White.copy(alpha = minOf(1f, cardAlpha + 0.10f))
+        cardBottom = Color.White.copy(alpha = maxOf(0.08f, cardAlpha * 0.86f))
     }
-    val cardBrush: Brush = ProportionalGradient(0f, 0f, 0f, 1f, listOf(cardTop, cardMid, cardBottom))
-    val fieldAlpha = min(1f, (245f * op + 25f) / 255f)
+    val cardMid = lerpColor(cardTop, cardBottom, 0.35f)
+    val cardBrush: Brush = ProportionalGradient(
+        0f, 0f, 0f, 1f,
+        listOf(cardTop, cardMid, cardBottom),
+        listOf(0f, 0.62f, 1f)
+    )
 
     val bodyBrush: Brush = when {
         dark && !colorful -> Brush.linearGradient(listOf(Color(0xFF121417), Color(0xFF121417)))
@@ -270,12 +318,10 @@ fun buildPalette(
         titleBrush = titleBrush,
         bodyBrush = bodyBrush,
         cardBrush = cardBrush,
-        cardBg = if (dark) hsl(hsl.hue, (hsb * 22f).coerceAtMost(24f), 17f).copy(alpha = cardAlpha)
-        else Color.White.copy(alpha = cardAlpha),
-        fieldBg = if (dark) hsl(hsl.hue, (hsb * 20f).coerceAtMost(22f), 23f).copy(alpha = min(1f, fieldAlpha + 0.10f))
-        else Color.White.copy(alpha = fieldAlpha),
+        cardBg = cardBgColor,
+        fieldBg = fieldBgColor,
         CardBorder = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.55f),
-        Sidebar = if (dark) Color(0xFF16181C).copy(alpha = 210f / 255f) else Color.White.copy(alpha = 150f / 255f),
+        Sidebar = if (dark) Color(0xFF151A21) else Color.White.copy(alpha = 241f / 255f),
         DialogBg = if (dark) Color(0xFF222831) else Color(0xFFFBFBFB),
         dark = dark
     )
@@ -333,13 +379,16 @@ fun tclText(
     color: Color = TclColors.Text,
     weight: FontWeight = FontWeight.Normal,
     lineHeight: Float = size * 1.5f
-) = TextStyle(
-    fontSize = size.sp,
-    color = color,
-    fontWeight = weight,
-    lineHeight = lineHeight.sp,
-    fontFamily = top.tcraft.launcher.TclFonts.family
-)
+): TextStyle {
+    val fontScale = top.tcraft.launcher.TclFonts.fontScale
+    return TextStyle(
+        fontSize = (size * fontScale).sp,
+        color = color,
+        fontWeight = weight,
+        lineHeight = (lineHeight * fontScale).sp,
+        fontFamily = top.tcraft.launcher.TclFonts.family
+    )
+}
 
 val CardShape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
 

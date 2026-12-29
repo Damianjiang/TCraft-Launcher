@@ -93,7 +93,7 @@ internal fun AdvancedMenuOptions(onToast: (String, String) -> Unit) {
             BoolRow("显示游戏日志", GameMenuOptions.SHOW_LOG)
             BoolRow("自动显示游戏日志", GameMenuOptions.AUTO_SHOW_LOG)
             BoolRow("显示启动进度", GameMenuOptions.SHOW_LAUNCH_PROGRESS, true)
-            BoolRow("性能模式", GameMenuOptions.PERFORMANCE_MODE)
+            BoolRow("持续性能模式", GameMenuOptions.PERFORMANCE_MODE)
             Spacer(Modifier.height(8.dp))
             ChoiceRow("手势模式", GameMenuOptions.GESTURE_MODE, listOf("建造", "战斗"))
             ChoiceRow("鼠标移动模式", GameMenuOptions.MOUSE_MOVE_MODE, listOf("点击", "滑动"))

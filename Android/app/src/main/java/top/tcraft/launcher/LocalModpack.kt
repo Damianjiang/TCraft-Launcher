@@ -59,13 +59,22 @@ object LocalModpack {
 
     fun readInfoFile(file: File): LocalPackInfo = readInfo(file, file.name)
 
-    private fun openZip(file: File): ZipFile {
+    internal fun openZip(file: File): ZipFile = ZipFile(file, zipCharset(file))
+
+    // Packs produced on Windows often encode entry names in GBK.
+    internal fun zipCharset(file: File): java.nio.charset.Charset {
         for (charset in listOf(Charsets.UTF_8, Charset.forName("GBK"))) {
             val candidate = runCatching { ZipFile(file, charset) }.getOrNull() ?: continue
-            if (runCatching { candidate.entries().toList() }.isSuccess) return candidate
+            val ok = runCatching { candidate.entries().toList() }.isSuccess
             runCatching { candidate.close() }
+            if (ok) return charset
         }
-        return ZipFile(file)
+        return Charsets.UTF_8
+    }
+
+    // Some packs wrap the manifest and overrides in a single root folder.
+    internal fun packBase(file: File): String = openZip(file).use { zip ->
+        baseFolder(zip, buildIndex(zip))
     }
 
     private fun readInfo(file: File, display: String): LocalPackInfo {
@@ -177,7 +186,7 @@ object LocalModpack {
         if (!info.valid) throw IllegalStateException(info.error.ifBlank { Lang.translate("整合包信息无效") })
         var createdName: String? = null
         try {
-            val name = uniqueName(requestedName.ifBlank { info.name }.trim().ifBlank { "本地整合包" })
+            val name = uniqueName(safeInstanceName(requestedName.ifBlank { info.name }, "本地整合包"))
             val remote = VersionRepository.loadVersions().firstOrNull { it.id == info.mcVersion }
                 ?: throw IllegalStateException("找不到 Minecraft ${info.mcVersion}")
             onProgress("安装整合包运行环境 ${info.mcVersion}${if (info.loader.isBlank()) "" else " · ${info.loader}"}", 0, 0)
@@ -205,12 +214,16 @@ object LocalModpack {
             val base = InstancePaths.dataDir(instance).apply { mkdirs() }
             when {
                 info.embedded -> extractEmbedded(temp, base, info.contentDir, onProgress)
-                info.type == "Modrinth" -> ModrinthService.unpackMrpack(temp, base, onProgress)
+                info.type == "Modrinth" -> ModrinthService.unpackMrpack(
+                    temp, base, onProgress, packBase(temp)
+                )
                 info.type == "CurseForge" -> {
-                    val manifestText = ZipFile(temp).use { archive -> readEntry(archive, "manifest.json") }
-                        ?: throw IllegalStateException("整合包缺少 manifest.json")
+                    val prefix = packBase(temp)
+                    val manifestText = openZip(temp).use { archive ->
+                        readEntry(archive, prefix + "manifest.json")
+                    } ?: throw IllegalStateException("整合包缺少 manifest.json")
                     val manifest = JSONObject(manifestText)
-                    CurseForgeService.installLocalArchive(temp, base, manifest, onProgress)
+                    CurseForgeService.installLocalArchive(temp, base, manifest, onProgress, prefix)
                 }
                 else -> ModrinthService.unzipArchive(temp, base, onProgress)
             }
@@ -238,7 +251,7 @@ object LocalModpack {
                 .replace('\\', '/')
             val entries = zip.entries().asSequence()
                 .map { it.name.replace('\\', '/') to it }
-                .filter { (name, _) -> prefix.isEmpty() || (name.startsWith(prefix) && name.length > prefix.length) }
+                .filter { (name, _) -> prefix.isEmpty() || (name.startsWith(prefix, true) && name.length > prefix.length) }
                 .toList()
             val total = entries.size
             if (total > MAX_ZIP_ENTRIES) throw IllegalStateException(Lang.translate("整合包条目过多，已中止解压"))
@@ -292,12 +305,15 @@ object LocalModpack {
         val markers = listOf("modrinth.index.json", "manifest.json", "mcbbs.packmeta",
             "mmc-pack.json", "modpack.json", "instance.cfg")
         for (m in markers) if (index.containsKey(m)) return ""
-        for (name in index.keys) {
+        // Keep the folder's original case: overrides paths are matched against
+        // raw entry names, while index keys are lowercased for lookups only.
+        for (e in zip.entries()) {
+            val name = e.name.replace('\\', '/')
             val parts = name.split('/')
             if (parts.size != 2) continue
             val folder = parts[0]
             if (folder.isEmpty() || folder.contains("..") || folder.contains(":")) continue
-            if (markers.any { parts[1] == it }) return "$folder/"
+            if (markers.any { parts[1].equals(it, true) }) return "$folder/"
         }
         return ""
     }
@@ -497,6 +513,23 @@ object LocalModpack {
         return value.matches(Regex("[A-Za-z0-9._+~-]+"))
     }
 
+    // Same spirit as desktop Modpacks.instanceNameError, but sanitize instead
+    // of failing: names arrive from a text field, a project title or a pack
+    // manifest, and all of them end up as a directory name.
+    private fun safeInstanceName(raw: String, fallback: String): String {
+        fun clean(value: String): String = value.trim()
+            .replace(Regex("[\\\\/:*?\"<>|\u0000-\u001f\u007f]"), "_")
+            .take(64)
+            .trimEnd('.', ' ')
+            .trim()
+        fun usable(value: String): Boolean =
+            value.isNotEmpty() && value != "." && value != ".."
+        val cleaned = clean(raw)
+        if (usable(cleaned)) return cleaned
+        val fb = clean(fallback)
+        return if (usable(fb)) fb else "本地整合包"
+    }
+
     private fun uniqueName(base: String): String {
         if (InstanceStore.instances.none { it.name == base }) return base
         var index = 2
@@ -541,7 +574,10 @@ object LocalModpack {
     }
 
     private fun readEntry(zip: ZipFile, name: String): String? {
-        val entry = zip.getEntry(name) ?: return null
+        val entry = zip.getEntry(name)
+            ?: zip.entries().asSequence().firstOrNull {
+                it.name.replace('\\', '/').equals(name, true)
+            } ?: return null
         return zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
     }
 }

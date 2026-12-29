@@ -161,9 +161,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             mouseGrabbed = !CallbackBridge.isGrabbing()
             CallbackBridge.nativeSetGrabbing(mouseGrabbed)
             menuView?.setMouseGrabbed(mouseGrabbed)
-            if (::controlView.isInitialized) {
-                if (mouseGrabbed) setCursorVisual(0f, 0f, false) else resetCursorToCenter()
-            }
+            if (::controlView.isInitialized) resetCursorToCenter()
             return mouseGrabbed
         }
 
@@ -176,7 +174,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         override fun onToggleTouchControls(): Boolean {
             val next = !controlView.controlsVisible
             if (next) {
-                // Manually showing controls must override "隐藏全部控件" and auto-hide.
+                // Manual control visibility overrides the hide-all setting and auto-hide.
                 GameMenuOptions.set(this@GameActivity, GameMenuOptions.HIDE_ALL_VIEWS, false)
                 GameMenuOptions.set(this@GameActivity, GameMenuOptions.AUTO_HIDE_EXTERNAL, false)
                 controlView.showControlsNow()
@@ -229,10 +227,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         override fun onHostRoom(): Boolean {
             if (!linkFeatureReady()) return false
             val playerName = AccountStore.current?.name ?: "TCraftPlayer"
-            val controller = top.tcraft.launcher.terracotta.TerracottaController
-            if (!controller.initialized) return false
-            controller.beginHost(this@GameActivity, playerName)
-            return true
+            // beginHost initializes the Terracotta core on first use; the old
+            // initialized check here made the very first "create room" fail.
+            return top.tcraft.launcher.terracotta.TerracottaController
+                .beginHost(this@GameActivity, playerName)
         }
 
         override fun onJoinRoom(code: String): Boolean {
@@ -255,6 +253,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
 
         override fun onServerList() {
             showServerListDialog()
+        }
+
+        override fun onImportResources() {
+            GameResourceImport.showTargetDialog(
+                this@GameActivity, instance, { trackDialog(it) }, { showToast(it) }
+            )
         }
 
         override fun onUndoEdit() {
@@ -348,6 +352,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == top.tcraft.launcher.terracotta.TerracottaController.REQUEST_VPN) {
             top.tcraft.launcher.terracotta.TerracottaController.onVpnResult(resultCode == RESULT_OK)
+        } else if (requestCode == GameResourceImport.REQUEST_PICK) {
+            GameResourceImport.onResult(this, resultCode, data, { trackDialog(it) }, { showToast(it) })
         }
     }
 
@@ -386,6 +392,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     private fun initializeAfterFirstFrame() {
         LaunchTrace.mark(this, "post-first-frame")
         LauncherPrefs.init(this)
+        // :game can be reused for another launch; reload settings committed
+        // by the main process since the last game session.
+        LauncherPrefs.syncFromDisk()
         Lang.reloadFromPrefs()
         AccountStore.init(this)
         lookSensitivity = (LauncherPrefs.settingInt("LaunchLookSensitivity", 100).coerceIn(25, 300)) / 100f
@@ -467,6 +476,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             alpha = (LauncherPrefs.settingInt("LaunchTouchOpacity", 100).coerceIn(30, 100)) / 100f
         }
         cursorView = GameCursorView(this)
+        cursorView.applySettings(this)
         gyro = GyroInput(
             this,
             isGrabbing = { CallbackBridge.isGrabbing() },
@@ -481,6 +491,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
             NativeGameLauncher.markGameStarted()
             revealGameSurface()
             revealMenu()
+            if (::controlView.isInitialized) controlView.post { resetCursorToCenter() }
         }
         root.addView(surfaceView, 0, FrameLayout.LayoutParams(-1, -1))
         root.addView(controlView, 1, FrameLayout.LayoutParams(-1, -1))
@@ -600,7 +611,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         CallbackBridge.sendMouseButton(button, down)
         if (!down && ::controlView.isInitialized) {
             controlView.postDelayed({
-                if (::cursorView.isInitialized) cursorView.syncVisibility()
+                if (!controlView.editMode && ::cursorView.isInitialized) cursorView.syncVisibility()
             }, 180)
         }
     }
@@ -660,7 +671,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     override fun onLook(dx: Float, dy: Float) {
         if (CallbackBridge.isGrabbing()) {
             FCLBridge.pushEventLookDelta(dx * lookSensitivity, dy * lookSensitivity)
-            if (::cursorView.isInitialized) cursorView.setCursor(0f, 0f, false)
+            // ZL2 keeps the virtual pointer visible in capture mode too.
+            if (::controlView.isInitialized && controlView.width > 0 && controlView.height > 0) {
+                val gw = CallbackBridge.windowWidth.takeIf { it > 0 } ?: controlView.width
+                val gh = CallbackBridge.windowHeight.takeIf { it > 0 } ?: controlView.height
+                showCursorAtGame(
+                    CallbackBridge.mouseX.coerceIn(0f, (gw - 1).coerceAtLeast(0).toFloat()),
+                    CallbackBridge.mouseY.coerceIn(0f, (gh - 1).coerceAtLeast(0).toFloat())
+                )
+            }
         } else if (::controlView.isInitialized && controlView.width > 0 && controlView.height > 0) {
             val gw = CallbackBridge.windowWidth.takeIf { it > 0 } ?: controlView.width
             val gh = CallbackBridge.windowHeight.takeIf { it > 0 } ?: controlView.height
@@ -671,7 +690,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         }
     }
 
-    // 外接鼠标悬停时使用绝对坐标；触屏指针模式在 onLook 中使用相对位移。
+    // External mouse hover uses absolute coordinates; pointer mode uses relative motion in onLook.
     override fun onCursorPosition(x: Float, y: Float) {
         if (!::controlView.isInitialized) return
         val vw = controlView.width.takeIf { it > 0 } ?: return
@@ -704,7 +723,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         val gw = CallbackBridge.windowWidth.takeIf { it > 0 } ?: vw
         val gh = CallbackBridge.windowHeight.takeIf { it > 0 } ?: vh
         CallbackBridge.sendCursorPos(gw / 2f, gh / 2f)
-        setCursorVisual(vw / 2f, vh / 2f, !CallbackBridge.isGrabbing())
+        setCursorVisual(vw / 2f, vh / 2f, true)
     }
 
     override fun onKeyboard() {
@@ -1148,6 +1167,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
                 val wanted = state.present && GameMenuOptions.bool(this, key, false)
                 if (::controlView.isInitialized) controlView.setExternalAutoHide(wanted)
             }
+            GameMenuOptions.PHYSICAL_MOUSE, GameMenuOptions.MOUSE_SIZE,
+            GameMenuOptions.CURSOR_OFFSET, GameMenuOptions.MOUSE_OFFSET_X,
+            GameMenuOptions.MOUSE_OFFSET_Y ->
+                if (::cursorView.isInitialized) cursorView.applySettings(this)
         }
         if (::controlView.isInitialized) controlView.applyOptions(this)
     }
@@ -1568,7 +1591,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
     }
 
     private fun reopenLauncherIfNeeded() {
-        if (launchVisibility != 3 && launchVisibility != 5) return
+        // Performance mode detached the launcher process; bring it back when
+        // the game ends so the user is not left without a launcher.
+        val reopen = launchVisibility == 3 || launchVisibility == 5 ||
+            LauncherPrefs.settingBool("SystemPerformanceMode", false)
+        if (!reopen) return
         runCatching {
             startActivity(
                 Intent(this, MainActivity::class.java).apply {
@@ -1582,8 +1609,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, GameControlView.Listene
         }
     }
 
-    // Android 游戏窗口始终铺满整块屏幕（含刘海/挖孔与状态栏区域）；
-    // InstanceConfig 里的全屏开关只用于给 Minecraft 传 --fullscreen 参数。
+    // The game window always fills the screen; the fullscreen flag only passes --fullscreen to Minecraft.
     private fun applyFullscreen() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

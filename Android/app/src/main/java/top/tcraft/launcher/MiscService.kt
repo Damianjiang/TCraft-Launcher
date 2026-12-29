@@ -94,6 +94,38 @@ object MiscService {
         freed
     }
 
+    // Report stale cache files without deleting anything.
+    fun scanJunk(context: Context): Pair<Long, Long> {
+        val cutoff = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+        var count = 0L
+        var size = 0L
+        for (root in allCacheDirs(context)) {
+            if (!root.isDirectory) continue
+            runCatching {
+                root.walkTopDown().maxDepth(4).forEach { file ->
+                    if (!file.isFile) return@forEach
+                    val lower = file.name.lowercase(java.util.Locale.ROOT)
+                    val junk = lower.endsWith(".tmp") || lower.endsWith(".part") ||
+                        file.length() == 0L || file.lastModified() < cutoff
+                    if (junk) {
+                        count++
+                        size += file.length()
+                    }
+                }
+            }
+        }
+        return count to size
+    }
+
+    // Android has no system-wide memory purge; release in-process caches only.
+    fun freeMemory() {
+        VersionRepository.clearMemoryCache()
+        RemoteIcons.clearMemory()
+        invalidateAvatars()
+        clearSkin3DCache()
+        Runtime.getRuntime().gc()
+    }
+
     fun clearCodeCache(context: Context): Long = synchronized(cleanupLock) {
         deleteContents(context.codeCacheDir)
     }

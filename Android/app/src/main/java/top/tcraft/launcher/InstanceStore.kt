@@ -3,8 +3,8 @@ package top.tcraft.launcher
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import org.json.JSONArray
 import org.json.JSONObject
 import top.tcraft.launcher.model.Instance
@@ -177,14 +177,21 @@ object InstanceStore {
         return candidate
     }
 
-    fun addInstalled(name: String, version: String, loader: String, subtitle: String, gameDir: String) {
+    fun addInstalled(
+        name: String,
+        version: String,
+        loader: String,
+        subtitle: String,
+        gameDir: String,
+        iconRes: Int = R.drawable.grass
+    ) {
         val clean = name.trim().ifEmpty { version }
         val existing = instances.indexOfFirst { it.name == clean }
         val installed = Instance(
             name = clean,
             version = version,
             loader = loader,
-            icon = R.drawable.grass,
+            icon = iconRes,
             lastPlayed = "尚未启动",
             favorite = false,
             subtitle = subtitle,

@@ -333,9 +333,8 @@ object EngineManager {
             boost[chosen.enKey] = maxOf(bestScore, 900)
         }
 
-        val wholeProject = chosen != null && chosen.key == key
-        if (wholeProject) {
-            addPart(parts, chosen!!.en)
+        if (chosen != null && chosen.key == key) {
+            addPart(parts, chosen.en)
         } else {
             val leftover = StringBuilder()
             var i = 0
@@ -346,8 +345,8 @@ object EngineManager {
                     i++
                     continue
                 }
-                if (match.first != null) {
-                    val project = match.first!!
+                val project = match.first
+                if (project != null) {
                     addPart(parts, project.en)
                     if (project.key == key && project.direct && !direct.contains(project)) direct.add(project)
                 } else {

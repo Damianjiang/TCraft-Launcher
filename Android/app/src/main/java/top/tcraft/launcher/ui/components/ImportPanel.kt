@@ -218,7 +218,7 @@ private fun ImportPanelBody(state: ImportPanelState, width: androidx.compose.ui.
                 .height(96.dp),
             contentAlignment = Alignment.Center
         ) {
-            TclLoading(size = 76.dp, color = accent)
+            TclLoading(width = 260.dp, height = 76.dp, color = accent)
         }
         if (state.target.isNotBlank()) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
