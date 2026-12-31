@@ -198,6 +198,8 @@ public final class MainWindow {
         applyRootFont();
         root.setPadding(new Insets(10));
         root.setAlignment(Pos.CENTER);
+        // Dialog content must never push the scene root or resize the window.
+        root.setMinSize(0, 0);
 
         Path pictures = Paths.get(data.gameDir, "TCL", "Pictures");
         Theme.onWallpaperReady = this::onWallpaperReady;
@@ -1311,15 +1313,18 @@ public final class MainWindow {
         modalLayer = new StackPane();
         modalLayer.setAlignment(Pos.CENTER);
         modalLayer.setVisible(false);
+        modalLayer.setMinSize(0, 0);
         modalLayer.setBackground(Ui.fill(Color.TRANSPARENT, 0));
         modalHost = new StackPane();
         modalHost.setAlignment(Pos.CENTER);
+        modalHost.setMinSize(0, 0);
         modalHost.setPickOnBounds(false);
         // Sub-dialog layer above the main modal, matching the nested mobile dialog.
         // It fills and picks events so an input dialog cannot trigger the main dialog
         // or be closed by a mask click on it.
         modalSubLayer = new StackPane();
         modalSubLayer.setAlignment(Pos.CENTER);
+        modalSubLayer.setMinSize(0, 0);
         modalSubLayer.setVisible(false);
         modalSubLayer.setBackground(Ui.fill(Color.web("#000000", 0.28), 0));
         modalLayer.getChildren().addAll(modalHost, modalSubLayer);
@@ -1358,6 +1363,7 @@ public final class MainWindow {
         dropLayer.getChildren().add(dropCard);
 
         StackPane overlayLayer = new StackPane(modalLayer, searchLayer, dropLayer);
+        overlayLayer.setMinSize(0, 0);
         overlayLayer.setPickOnBounds(false);
         Rectangle overlayClip = new Rectangle();
         frameOverlayClip = overlayClip;
@@ -3731,10 +3737,13 @@ public final class MainWindow {
 
     // current modal layer size, falls back to window size before first layout
     public double[] modalViewport() {
-        double w = modalLayer == null ? 0 : modalLayer.getWidth();
-        double h = modalLayer == null ? 0 : modalLayer.getHeight();
-        if (w <= 1) w = stage.getWidth();
-        if (h <= 1) h = stage.getHeight();
+        // Use the frame's laid-out size; modalLayer can be inflated by an oversized card.
+        double w = frame == null ? 0 : frame.getWidth();
+        double h = frame == null ? 0 : frame.getHeight();
+        if (w <= 1 || h <= 1) {
+            w = Math.max(0, stage.getWidth() - root.getPadding().getLeft() - root.getPadding().getRight());
+            h = Math.max(0, stage.getHeight() - root.getPadding().getTop() - root.getPadding().getBottom());
+        }
         return new double[]{Math.max(280, w), Math.max(220, h)};
     }
 
@@ -3809,11 +3818,19 @@ public final class MainWindow {
             card.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
             // height follows the content, not only the first layout
             card.setPrefHeight(javafx.scene.layout.Region.USE_COMPUTED_SIZE);
-            if (area == null) return;
-            // fixed blocks above and below the scroll area
-            double rest = vp[1] - 36 - 214;
-            double h = Math.max(minAreaHeight, Math.min(maxAreaHeight, rest));
-            // cap only, short logs keep their own height
+            if (area == null || modalBodyScroll != null) return;
+            // Card must stay inside the content area below the title bar.
+            double maxCardH = Math.max(160, modalContentHeight() - 24);
+            // Reserve the real height of the fixed blocks around the scroll area.
+            double own = Math.max(area.getPrefViewportHeight(), area.prefHeight(-1));
+            double total = card.prefHeight(w);
+            double others = Double.isNaN(total) || total <= 0
+                    ? Math.max(120, maxCardH * 0.35)
+                    : Math.max(60, total - own);
+            double room = maxCardH - others - 2;
+            double h = Math.max(minAreaHeight, Math.min(maxAreaHeight, room));
+            // On short windows minAreaHeight cannot win; the outer scroll wrap takes over.
+            h = Math.min(h, Math.max(60, room));
             area.setPrefViewportHeight(h);
             area.setMinHeight(Math.min(minAreaHeight, h));
             area.setMaxHeight(h);
@@ -3822,6 +3839,9 @@ public final class MainWindow {
 
     // Card width follows the viewport; height is delegated to the scroll container.
     private ScrollPane modalScrollWrap;
+    // Middle-only scroll for overflowing cards: title block and action row stay pinned.
+    private ScrollPane modalBodyScroll;
+    private double modalBodyNatural;
 
     // FlowPane rows wrap at the card's real width; prefWrapLength drives the height estimate.
     // The default 400 would predict one line on a narrow card and get clipped by the parent VBox.
@@ -3852,9 +3872,10 @@ public final class MainWindow {
 
     // Shrink an existing inner scroll area to the available height first.
     // Otherwise double scrolling leaves the outer scrollbar outside the card background.
-    private void shrinkModalInnerScroll(javafx.scene.layout.Region card) {
+    private boolean shrinkModalInnerScroll(javafx.scene.layout.Region card) {
+        if (modalBodyScroll != null) return false;
         javafx.scene.layout.Region area = largestScrollArea(card);
-        if (area == null) return;
+        if (area == null) return false;
         double maxH = Math.max(180, modalContentHeight() - 24);
         double w = card.getPrefWidth();
         double own = area instanceof javafx.scene.control.ScrollPane sp
@@ -3870,6 +3891,7 @@ public final class MainWindow {
         }
         area.setMinHeight(Math.min(100, h));
         area.setMaxHeight(h);
+        return true;
     }
 
     // Pick the tallest shrinkable scroll area in the subtree; skip the outer wrap itself.
@@ -3880,7 +3902,7 @@ public final class MainWindow {
         queue.add(node);
         for (int i = 0; i < queue.size(); i++) {
             Node n = queue.get(i);
-            if (n == modalScrollWrap) continue;
+            if (n == modalScrollWrap || n == modalBodyScroll) continue;
             if (n instanceof javafx.scene.control.ScrollPane sp) {
                 double h = Math.max(sp.getPrefViewportHeight(), sp.getPrefHeight());
                 if (h > bestH) {
@@ -3911,14 +3933,158 @@ public final class MainWindow {
         modalScrollWrap.setMaxHeight(Math.max(180, modalContentHeight() - 24));
     }
 
+    // Keep the dialog title block and bottom action row pinned; only the middle scrolls.
+    private boolean wrapModalMiddle(javafx.scene.layout.Region region, double maxH) {
+        if (!(region instanceof VBox card)) return false;
+        javafx.collections.ObservableList<Node> children = card.getChildren();
+        if (children.size() < 3) return false;
+        Node footer = modalFooterOf(card);
+        if (footer == null) return false;
+        Node footerParent = footer.getParent();
+        if (!(footerParent instanceof VBox)) return false;
+        int header = modalHeaderCount(children);
+        double w = card.getPrefWidth() > 0 ? card.getPrefWidth() : 480;
+        double innerW = Math.max(120, w - card.getInsets().getLeft() - card.getInsets().getRight());
+        ScrollPane sp;
+        if (footerParent == card) {
+            int footIndex = children.indexOf(footer);
+            if (footIndex <= header) return false;
+            List<Node> middle = new ArrayList<>(children.subList(header, footIndex));
+            VBox midBox = new VBox(card.getSpacing());
+            midBox.setFillWidth(true);
+            midBox.setMaxWidth(Double.MAX_VALUE);
+            midBox.getChildren().addAll(middle);
+            children.removeAll(middle);
+            sp = modalBodyScrollPane(midBox);
+            children.add(header, sp);
+        } else {
+            VBox body = (VBox) footerParent;
+            int bodyIndex = children.indexOf(body);
+            if (body.getParent() != card || bodyIndex < header || bodyIndex != children.size() - 1) return false;
+            if (body.getChildren().size() < 2) return false;
+            body.getChildren().remove(footer);
+            sp = modalBodyScrollPane(body);
+            children.set(bodyIndex, sp);
+            Insets pad = body.getPadding() == null ? Insets.EMPTY : body.getPadding();
+            VBox foot = new VBox(0);
+            foot.setFillWidth(true);
+            foot.setMaxWidth(Double.MAX_VALUE);
+            foot.setPadding(new Insets(Math.max(0, body.getSpacing() - card.getSpacing()),
+                    pad.getRight(), 0, pad.getLeft()));
+            foot.getChildren().add(footer);
+            children.add(foot);
+        }
+        double natural = sp.getContent() instanceof Region content
+                ? content.prefHeight(innerW) : sp.prefHeight(innerW);
+        natural = Double.isNaN(natural) ? Math.max(200, maxH * 0.5) : Math.max(48, natural);
+        sp.setPrefViewportHeight(natural);
+        double fixed = card.prefHeight(w) - sp.prefHeight(-1);
+        double room = maxH - fixed - 2;
+        sp.setPrefViewportHeight(Math.max(48, Math.min(natural, room)));
+        sp.setMinHeight(0);
+        sp.setMaxHeight(Region.USE_PREF_SIZE);
+        modalBodyScroll = sp;
+        modalBodyNatural = natural;
+        return true;
+    }
+
+    private static ScrollPane modalBodyScrollPane(Region content) {
+        ScrollPane sp = Ui.scroll(content);
+        sp.setPickOnBounds(false);
+        sp.setPadding(Insets.EMPTY);
+        sp.setMinHeight(0);
+        return sp;
+    }
+
+    private void fitModalBodyScroll(javafx.scene.layout.Region card) {
+        if (modalBodyScroll == null) return;
+        double w = card.getPrefWidth() > 0 ? card.getPrefWidth() : 480;
+        double innerW = Math.max(120, w - card.getInsets().getLeft() - card.getInsets().getRight());
+        if (modalBodyScroll.getContent() instanceof Region content) {
+            double natural = content.prefHeight(innerW);
+            if (!Double.isNaN(natural) && natural > 0) modalBodyNatural = Math.max(48, natural);
+        }
+        double maxH = Math.max(180, modalContentHeight() - 24);
+        double fixed = card.prefHeight(w) - modalBodyScroll.prefHeight(-1);
+        double room = maxH - fixed - 2;
+        modalBodyScroll.setPrefViewportHeight(Math.max(48, Math.min(modalBodyNatural, room)));
+    }
+
+    private static int modalHeaderCount(javafx.collections.ObservableList<Node> children) {
+        if (children.isEmpty() || !(children.get(0) instanceof Label)) return 0;
+        if (children.size() > 1 && isModalRule(children.get(1))) return 2;
+        return 1;
+    }
+
+    // Title underline is a plain Region with a small fixed height (Ui.line).
+    private static boolean isModalRule(Node n) {
+        if (!(n instanceof Region r)) return false;
+        if (n instanceof Pane || n instanceof javafx.scene.control.Control) return false;
+        double max = r.getMaxHeight();
+        return max > 0 && max <= 6 && r.getMinHeight() >= 0 && r.getMinHeight() <= 6;
+    }
+
+    private static Node modalFooterOf(VBox card) {
+        if (card.getChildren().isEmpty()) return null;
+        Node last = card.getChildren().get(card.getChildren().size() - 1);
+        if (isModalActionNode(last)) return last;
+        // msgCard usually nests the action row inside the single trailing content VBox.
+        if (last instanceof VBox body && !body.getChildren().isEmpty()) {
+            Node inner = body.getChildren().get(body.getChildren().size() - 1);
+            if (isModalActionNode(inner)) return inner;
+        }
+        return null;
+    }
+
+    private static boolean isModalActionNode(Node n) {
+        if (n instanceof FlowPane fp) {
+            for (Node c : fp.getChildren()) {
+                if (isModalButton(c)) return true;
+            }
+            return false;
+        }
+        if (n instanceof HBox hb) {
+            boolean hasButton = false;
+            boolean onlyActions = true;
+            for (Node c : hb.getChildren()) {
+                if (isModalButton(c)) {
+                    hasButton = true;
+                } else if (!(c instanceof Label) && !(c instanceof javafx.scene.control.CheckBox)
+                        && !(c instanceof Region && !(c instanceof Pane))) {
+                    onlyActions = false;
+                }
+            }
+            if (!hasButton) return false;
+            Pos align = hb.getAlignment();
+            boolean right = align == Pos.CENTER_RIGHT || align == Pos.TOP_RIGHT
+                    || align == Pos.BOTTOM_RIGHT || align == Pos.BASELINE_RIGHT;
+            return right || onlyActions;
+        }
+        return isModalButton(n);
+    }
+
+    private static boolean isModalButton(Node n) {
+        if (n instanceof javafx.scene.control.Button || n instanceof javafx.scene.control.Hyperlink) return true;
+        if (!(n instanceof StackPane sp)) return false;
+        if (sp.getCursor() != Cursor.HAND) return false;
+        return sp.getChildren().size() == 1 && sp.getChildren().get(0) instanceof Label;
+    }
+
     // Wrap only when content exceeds the available area; most dialogs keep their layout and shadow.
     private void applyModalScrollIfNeeded(javafx.scene.layout.Region region) {
-        if (modalScrollWrap != null || modalContent != region) return;
+        if (modalScrollWrap != null || modalBodyScroll != null || modalContent != region) return;
         double maxH = Math.max(180, modalContentHeight() - 24);
         double predicted = region.prefHeight(region.getPrefWidth());
         double measured = region.getHeight();
         double h = Math.max(Double.isNaN(predicted) ? 0 : predicted, measured);
-        if (h <= maxH + 48) return;
+        // maxH already leaves a margin inside the content area; only ignore rounding slack.
+        if (h <= maxH + 4) return;
+        // Prefer shrinking a dialog's own scroll area so two scrollbars never stack.
+        if (shrinkModalInnerScroll(region)) {
+            double after = region.prefHeight(region.getPrefWidth());
+            if (!Double.isNaN(after) && after <= maxH + 4) return;
+        }
+        if (wrapModalMiddle(region, maxH)) return;
         // Use Ui.scroll for consistent smooth scrolling, keeping only the local overrides.
         double contentMaxWidth = region.getMaxWidth();
         ScrollPane sp = Ui.scroll(region);
@@ -3950,6 +4116,7 @@ public final class MainWindow {
         if (modalContent instanceof javafx.scene.layout.Region region) {
             shrinkModalInnerScroll(region);
             applyModalScrollIfNeeded(region);
+            fitModalBodyScroll(region);
             fitModalScrollWrap();
         }
     }
@@ -4098,6 +4265,8 @@ public final class MainWindow {
         modalContent = card;
         modalDismissable = dismissable;
         modalScrollWrap = null;
+        modalBodyScroll = null;
+        modalBodyNatural = 0;
         // Exit animation used to leave a Rotate on reused cards, stacking a new one each showModal
         // and drifting off center; clear it before the entrance.
         card.getTransforms().removeIf(t -> t instanceof Rotate);
@@ -4112,6 +4281,7 @@ public final class MainWindow {
                 shrinkModalInnerScroll(region);
                 // Shrinking the window can make previously fitting content overflow; wrap here.
                 applyModalScrollIfNeeded(region);
+                fitModalBodyScroll(region);
                 fitModalScrollWrap();
                 centerModalNode(modalScrollWrap == null ? card : modalScrollWrap);
             });
@@ -4119,6 +4289,7 @@ public final class MainWindow {
             Platform.runLater(() -> {
                 if (modalContent != card) return;
                 applyModalScrollIfNeeded(region);
+                fitModalBodyScroll(region);
                 centerModalNode(modalScrollWrap == null ? card : modalScrollWrap);
             });
         }
@@ -4248,6 +4419,8 @@ public final class MainWindow {
         modalContent = null;
         modalRotate = null;
         modalScrollWrap = null;
+        modalBodyScroll = null;
+        modalBodyNatural = 0;
         int moveMs = Ui.aniMs(150);
         if (shown != null && moveMs > 0) {
             Timeline out = new Timeline(
