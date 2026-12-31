@@ -1,7 +1,6 @@
 package tcraft;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -115,6 +114,7 @@ public final class Loaders {
                 if (!v.isEmpty()) out.add(v);
             }
         }
+        out.sort((a, b) -> compareVersions(b, a));
         return out;
     }
 
@@ -263,7 +263,7 @@ public final class Loaders {
         if (out.isEmpty()) {
             throw new Exception(Lang.t("Forge 没有适用于 Minecraft ") + mc + Lang.t(" 的版本"));
         }
-        out.sort(Loaders::compareVersions);
+        out.sort((a, b) -> compareVersions(b, a));
         return out;
     }
 
@@ -285,7 +285,7 @@ public final class Loaders {
         if (out.isEmpty()) {
             throw new Exception(Lang.t("NeoForge 没有适用于 Minecraft ") + mc + Lang.t(" 的版本"));
         }
-        out.sort(Loaders::compareVersions);
+        out.sort((a, b) -> compareVersions(b, a));
         return out;
     }
 
@@ -332,7 +332,8 @@ public final class Loaders {
             if (!v.isEmpty()) out.add(v);
         }
         if (out.isEmpty()) throw new Exception(Lang.t("Fabric 没有适用于 Minecraft ") + mc + Lang.t(" 的加载器版本"));
-        Collections.reverse(out);
+        // Fabric meta returns newest first; keep the newest versions on the first page.
+        out.sort((a, b) -> compareVersions(b, a));
         return out;
     }
 
