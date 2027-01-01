@@ -196,6 +196,7 @@ public class PageSetup implements Page {
                 data.set("SystemMaxThreads", "64");
                 data.set("SystemSpeedLimit", "");
                 data.set("SystemCurseKey", "");
+                data.set("ToolTranslateResourceDesc", true);
                 data.set("SystemMirrorMode", 1);
                 data.set("SystemMirrorUrl", "");
                 data.set("SystemUpdateMirrorMode", 1);
@@ -1471,6 +1472,13 @@ public class PageSetup implements Page {
         comboRow(communityRes, "默认资源来源", new String[]{"全部来源", "优先 CurseForge", "优先 Modrinth"},
                 Math.max(0, Math.min(2, data.getInt("ToolDownloadMod", 0))),
                 i -> data.set("ToolDownloadMod", i));
+        Ui.Check translateDesc = Ui.checkBox("自动翻译社区资源简介", false);
+        translateDesc.setSelected(data.getBool("ToolTranslateResourceDesc", true));
+        translateDesc.setOnAction(() -> data.set("ToolTranslateResourceDesc", translateDesc.isSelected()));
+        communityRes.add(translateDesc);
+        Label translateHint = Ui.label("Mod、整合包等资源的简介自动翻译成中文，鼠标指向简介可查看中英对照。", 12, Theme.gray3);
+        translateHint.setWrapText(true);
+        communityRes.add(translateHint);
         comboRow(communityRes, "Mod 管理样式", new String[]{"显示文件名", "优先显示 Mod 自带名称"},
                 Math.max(0, Math.min(1, data.getInt("ToolModLocalNameStyle", 0))),
                 i -> data.set("ToolModLocalNameStyle", i));

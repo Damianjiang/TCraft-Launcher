@@ -42,6 +42,10 @@ public final class CurseForge {
         public String icon = "";
         public String website = "";
         public long downloads;
+        public final List<String> gameVersions = new ArrayList<>();
+        public final java.util.Set<Integer> loaderTypes = new java.util.HashSet<>();
+        public final java.util.Set<Integer> categoryIds = new java.util.HashSet<>();
+        public final java.util.Map<String, java.util.Set<Integer>> versionLoaders = new java.util.HashMap<>();
     }
 
     private static final int CACHE_LIMIT = 64;
@@ -137,7 +141,70 @@ public final class CurseForge {
         if (p.website.isEmpty() && !p.slug.isEmpty()) {
             p.website = "https://www.curseforge.com/minecraft/" + section(p.classId) + "/" + p.slug;
         }
+        for (Object c : Json.arr(m.get("categories"))) {
+            int id = (int) Json.num(Json.obj(c), "id", 0);
+            if (id > 0) p.categoryIds.add(id);
+        }
+        for (Object f : Json.arr(m.get("latestFilesIndexes"))) {
+            Map<String, Object> fm = Json.obj(f);
+            String gv = Json.str(fm, "gameVersion", "");
+            int loader = (int) Json.num(fm, "modLoader", 0);
+            if (!gv.isEmpty()) {
+                if (!p.gameVersions.contains(gv)) p.gameVersions.add(gv);
+                p.versionLoaders.computeIfAbsent(gv, k -> new java.util.HashSet<>()).add(loader);
+            }
+            if (loader > 0) p.loaderTypes.add(loader);
+        }
         return p;
+    }
+
+    public static boolean matchesFilters(Project p, List<String> versions,
+                                         java.util.Set<Integer> loaders, java.util.Set<Integer> categories) {
+        boolean hasVersions = versions != null && !versions.isEmpty();
+        boolean hasLoaders = loaders != null && !loaders.isEmpty();
+        if (hasVersions && !p.gameVersions.isEmpty()) {
+            boolean hit = false;
+            for (String v : versions) {
+                if (!p.gameVersions.contains(v)) continue;
+                if (!hasLoaders || p.loaderTypes.isEmpty()) {
+                    hit = true;
+                    break;
+                }
+                java.util.Set<Integer> available = p.versionLoaders.get(v);
+                if (available == null || available.isEmpty() || available.contains(0)) {
+                    hit = true;
+                    break;
+                }
+                for (Integer l : loaders) {
+                    if (available.contains(l)) {
+                        hit = true;
+                        break;
+                    }
+                }
+                if (hit) break;
+            }
+            if (!hit) return false;
+        } else if (hasLoaders && !p.loaderTypes.isEmpty()) {
+            boolean hit = false;
+            for (Integer l : loaders) {
+                if (p.loaderTypes.contains(l)) {
+                    hit = true;
+                    break;
+                }
+            }
+            if (!hit) return false;
+        }
+        if (categories != null && !categories.isEmpty() && !p.categoryIds.isEmpty()) {
+            boolean hit = false;
+            for (Integer c : categories) {
+                if (p.categoryIds.contains(c)) {
+                    hit = true;
+                    break;
+                }
+            }
+            if (!hit) return false;
+        }
+        return true;
     }
 
     // API caps pageSize at 50 and index+pageSize at 10000; a huge page is rejected or amplified by mirrors.

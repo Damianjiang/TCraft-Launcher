@@ -110,6 +110,10 @@
 .combo-box .arrow-button {
     -fx-background-color: transparent;
 }
+.combo-box.filter-center-combo .list-cell {
+    -fx-alignment: center;
+    -fx-padding: 3 6 3 6;
+}
 .combo-box .arrow {
     -fx-background-color: #343d4a;
     -fx-scale-x: 0.7;

@@ -1056,8 +1056,10 @@ public class PageDownload implements Page {
     }
 
     private static final int RESOURCE_PAGE_SIZE = 40;
-    private static final String[] RECOMMENDED_VERSIONS = {"26.2", "26.1", "1.21.11", "1.21.8", "1.21.4", "1.21.1",
-            "1.20.1", "1.19.2", "1.18.2", "1.16.5", "1.12.2", "1.7.10"};
+    private static final String[] RECOMMENDED_VERSIONS = {"26.4.1", "26.3", "26.2", "26.1",
+            "1.21.11", "1.21.8", "1.21.5", "1.21.4", "1.21.1", "1.20.6", "1.20.4", "1.20.1",
+            "1.19.4", "1.19.2", "1.18.2", "1.17.1", "1.16.5", "1.15.2", "1.14.4",
+            "1.12.2", "1.10.2", "1.8.9", "1.7.10"};
     private static final String[][] MOD_TAGS = {
             {"全部", "", ""}, {"世界元素", "406", "worldgen"}, {"生物群系", "407", ""},
             {"维度", "410", ""}, {"矿物与资源", "408", ""}, {"天然结构", "409", ""},
@@ -1073,6 +1075,7 @@ public class PageDownload implements Page {
     private Node resourceLoadingHost;
 
     private int resourcePage = 0;
+    private javafx.animation.PauseTransition searchDebounce;
 
     private void buildResources(VBox page, String category) {
         final String projectType = projectTypeOf(category);
@@ -1095,7 +1098,6 @@ public class PageDownload implements Page {
 
         Label verLabel = Ui.label("版本", 13, Theme.text);
         java.util.List<String> versionItems = new java.util.ArrayList<>();
-        versionItems.add("全部 (也可自行输入)");
         Data.Instance cur = data.instance();
         if (cur != null) {
             String vanilla = cur.version;
@@ -1105,59 +1107,48 @@ public class PageDownload implements Page {
             }
             if (!vanilla.isEmpty()) versionItems.add(vanilla);
         }
-        for (String v : RECOMMENDED_VERSIONS) versionItems.add(v);
-        // Use Ui.combo for theme styling, hover and popup animation; never a raw ComboBox.
-        ComboBox<String> versionCombo = Ui.combo(versionItems.toArray(new String[0]), 0);
-        versionCombo.setEditable(true);
-        versionCombo.setMaxWidth(Double.MAX_VALUE);
-        versionCombo.setMinWidth(0);
-        ComboBox<String> loaderCombo = Ui.combo(new String[]{"任意 Mod 加载器", "Forge", "NeoForge", "Fabric", "LiteLoader"}, 0);
-        loaderCombo.setMaxWidth(Double.MAX_VALUE);
-        Label tagLabel = Ui.label("类型", 13, Theme.text);
-        ComboBox<String> tagCombo = Ui.combo(tagNames(category), 0);
-        tagCombo.setMaxWidth(Double.MAX_VALUE);
-
-        for (Label l : new Label[]{nameLabel, srcLabel, verLabel, tagLabel}) {
-            l.setMinWidth(Region.USE_PREF_SIZE);
-            GridPane.setMargin(l, new Insets(0, 18, 0, 0));
+        for (String v : RECOMMENDED_VERSIONS) {
+            if (!versionItems.contains(v)) versionItems.add(v);
         }
-
-        GridPane filters = new GridPane();
-        filters.setVgap(9);
-        ColumnConstraints cLabel = new ColumnConstraints();
-        ColumnConstraints cWide = new ColumnConstraints();
-        cWide.setHgrow(Priority.ALWAYS);
-        cWide.setFillWidth(true);
-        ColumnConstraints cLoader = new ColumnConstraints();
-        if (isMod) {
-            cLoader.setHgrow(Priority.ALWAYS);
-            cLoader.setFillWidth(true);
+        for (Data.McVersion mv : data.versionsOf("正式版")) {
+            if (mv.id != null && !mv.id.isEmpty() && !versionItems.contains(mv.id)) versionItems.add(mv.id);
         }
-        ColumnConstraints cLabel2 = new ColumnConstraints();
-        ColumnConstraints cCombo = new ColumnConstraints();
-        cCombo.setPrefWidth(130);
-        cCombo.setMinWidth(110);
-        filters.getColumnConstraints().addAll(cLabel, cWide, cLoader, cLabel2, cCombo);
-
-        filters.add(nameLabel, 0, 0);
-        filters.add(search, 1, 0, 2, 1);
-        filters.add(srcLabel, 3, 0);
-        filters.add(sourceCombo, 4, 0);
-        filters.add(verLabel, 0, 1);
-        filters.add(versionCombo, 1, 1);
-        if (isMod) filters.add(loaderCombo, 2, 1);
-        filters.add(tagLabel, 3, 1);
-        filters.add(tagCombo, 4, 1);
-
-        Runnable updateLoaderVisibility = () -> {
-            String v = versionCombo.getEditor().getText() == null ? "" : versionCombo.getEditor().getText().trim();
-            boolean show = isMod && (v.contains(".") || v.contains("w"));
-            loaderCombo.setVisible(show);
-            loaderCombo.setManaged(show);
-            GridPane.setColumnSpan(versionCombo, show ? 1 : 2);
+        final Runnable[] trigger = new Runnable[1];
+        Runnable notifyChange = () -> {
+            if (trigger[0] != null) trigger[0].run();
         };
-        versionCombo.getEditor().textProperty().addListener((o, a, b) -> updateLoaderVisibility.run());
-        updateLoaderVisibility.run();
+        Ui.MultiSelect versionSelect = new Ui.MultiSelect(versionItems.toArray(new String[0]), notifyChange);
+        Ui.MultiSelect loaderSelect = new Ui.MultiSelect(
+                new String[]{"Forge", "NeoForge", "Fabric", "LiteLoader", "Quilt"}, notifyChange);
+        Label loaderLabel = Ui.label("加载器", 13, Theme.text);
+        Label tagLabel = Ui.label("类型", 13, Theme.text);
+        String[] tagOptions = tagNames(category);
+        Ui.MultiSelect tagSelect = new Ui.MultiSelect(tagOptions, notifyChange);
+        for (Ui.MultiSelect select : new Ui.MultiSelect[]{versionSelect, loaderSelect, tagSelect}) {
+            select.setPrefWidth(66);
+            select.setMinWidth(60);
+            select.setMaxWidth(66);
+        }
+        sourceCombo.setPrefWidth(116);
+        sourceCombo.setMinWidth(96);
+        sourceCombo.setMaxWidth(116);
+        sourceCombo.getStyleClass().add("filter-center-combo");
+        for (Label l : new Label[]{nameLabel, srcLabel, verLabel, loaderLabel, tagLabel}) {
+            l.setMinWidth(Region.USE_PREF_SIZE);
+        }
+        HBox searchRow = new HBox(8, nameLabel, search, srcLabel, sourceCombo);
+        searchRow.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(search, Priority.ALWAYS);
+        FlowPane filters = new FlowPane(6, 9);
+        filters.setAlignment(Pos.CENTER_LEFT);
+        filters.setMaxWidth(Double.MAX_VALUE);
+        filters.getChildren().add(filterGroup(verLabel, versionSelect));
+        if (isMod) {
+            filters.getChildren().add(filterGroup(loaderLabel, loaderSelect));
+            if (tagOptions.length > 0) filters.getChildren().add(filterGroup(tagLabel, tagSelect));
+        }
+        VBox filterBox = new VBox(9, searchRow, filters);
+        filterBox.setMaxWidth(Double.MAX_VALUE);
 
         final Label status = Ui.label("", 12, Theme.gray2);
         status.setVisible(false);
@@ -1192,22 +1183,29 @@ public class PageDownload implements Page {
         VBox.setMargin(pagerRow, new Insets(15, 0, 12, 0));
 
         final Runnable[] fetchRef = new Runnable[1];
+        final boolean[] ready = {false};
         Runnable searchAction = () -> {
+            if (searchDebounce != null) searchDebounce.stop();
             resourcePage = 0;
-            fetchRef[0].run();
+            if (fetchRef[0] != null) fetchRef[0].run();
         };
+        trigger[0] = searchAction;
         sourceCombo.setOnAction(e -> {
             // Attach only one handler per ComboBox
             Data.get().set("ToolDownloadMod", sourceCombo.getSelectionModel().getSelectedIndex());
             searchAction.run();
         });
-        tagCombo.setOnAction(e -> searchAction.run());
-        loaderCombo.setOnAction(e -> {
-            updateLoaderVisibility.run();
+        search.setOnAction(e -> {
+            if (searchDebounce != null) searchDebounce.stop();
             searchAction.run();
         });
-        search.setOnAction(e -> searchAction.run());
-        versionCombo.setOnAction(e -> updateLoaderVisibility.run());
+        searchDebounce = new javafx.animation.PauseTransition(Duration.millis(650));
+        searchDebounce.setOnFinished(e -> searchAction.run());
+        search.textProperty().addListener((o, a, b) -> {
+            if (!ready[0]) return;
+            searchDebounce.stop();
+            searchDebounce.playFromStart();
+        });
 
         prev.setOnMouseClicked(e -> {
             if (resourcePage > 0) {
@@ -1221,17 +1219,17 @@ public class PageDownload implements Page {
         });
 
         fetchRef[0] = () -> fetchResources(search.getText(), category, projectType, classId,
-                sourceCombo, versionCombo, loaderCombo, tagCombo, status, rows, pageLab, prev, next);
+                sourceCombo, versionSelect, loaderSelect, tagSelect, status, rows, pageLab, prev, next);
         var actions = Ui.buttonRow(10);
         StackPane searchBtn = Ui.button("搜索", Ui.BTN_HIGHLIGHT, searchAction);
         StackPane resetBtn = Ui.button("重置条件", Ui.BTN_NORMAL, () -> {
+            ready[0] = false;
             search.setText("");
-            versionCombo.getEditor().setText(Lang.t("全部 (也可自行输入)"));
-            versionCombo.getSelectionModel().select(0);
+            ready[0] = true;
+            versionSelect.clear();
+            loaderSelect.clear();
+            tagSelect.clear();
             sourceCombo.getSelectionModel().select(0);
-            tagCombo.getSelectionModel().select(0);
-            loaderCombo.getSelectionModel().select(0);
-            updateLoaderVisibility.run();
             searchAction.run();
         });
         searchBtn.setMinWidth(140);
@@ -1243,12 +1241,13 @@ public class PageDownload implements Page {
         }
         Ui.Card searchCard = Ui.card(Lang.tf("搜索 %s", Lang.t(category)));
         searchCard.setContentPadding(new Insets(2, 15, 12, 15));
-        VBox searchBody = new VBox(10, filters, actions);
+        VBox searchBody = new VBox(10, filterBox, actions);
         searchBody.setMaxWidth(Double.MAX_VALUE);
         searchCard.add(searchBody);
         page.getChildren().add(0, searchCard);
         VBox.setMargin(searchCard, new Insets(0, 0, 12, 0));
         javafx.application.Platform.runLater(() -> {
+            ready[0] = true;
             if (!"download".equals(win.currentKey) || !category.equals(data.downloadCategory)) return;
             fetchRef[0].run();
         });
@@ -1257,10 +1256,17 @@ public class PageDownload implements Page {
         }
     }
 
+    private static HBox filterGroup(Label label, javafx.scene.Node control) {
+        HBox group = new HBox(3, label, control);
+        group.setAlignment(Pos.CENTER_LEFT);
+        label.setMinWidth(Region.USE_PREF_SIZE);
+        return group;
+    }
+
     private String[] tagNames(String category) {
-        if (!category.equals("Mod")) return new String[]{"全部"};
-        String[] names = new String[MOD_TAGS.length];
-        for (int i = 0; i < MOD_TAGS.length; i++) names[i] = MOD_TAGS[i][0];
+        if (!category.equals("Mod")) return new String[0];
+        String[] names = new String[MOD_TAGS.length - 1];
+        for (int i = 1; i < MOD_TAGS.length; i++) names[i - 1] = MOD_TAGS[i][0];
         return names;
     }
 
@@ -1337,13 +1343,25 @@ public class PageDownload implements Page {
     @Override
     public void onHide() {
         resourceRequestGen++;
+        if (searchDebounce != null) searchDebounce.stop();
         Thread w = pageWorker;
         if (w != null) w.interrupt();
     }
 
+    private static final java.util.Map<String, Boolean> CF_HAS_MORE =
+            java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<String, Boolean> eldest) {
+                    return size() > 64;
+                }
+            });
+
     static void clearResourceCache(String category) {
         synchronized (RESOURCE_CACHE) {
             RESOURCE_CACHE.keySet().removeIf(k -> k.startsWith(category + "|"));
+        }
+        synchronized (CF_HAS_MORE) {
+            CF_HAS_MORE.keySet().removeIf(k -> k.startsWith(category + "|"));
         }
     }
 
@@ -1364,45 +1382,67 @@ public class PageDownload implements Page {
     }
 
     private static String cacheKey(String category, String query, String source, int page,
-                                   String version, String loader, int tag) {
+                                   String version, String loader, String tag) {
         return category + "|" + query + "|" + source + "|" + page + "|" + version + "|" + loader + "|" + tag;
     }
 
     private void fetchResources(String q, String category, String projectType, int classId,
-                                ComboBox<String> sourceCombo, ComboBox<String> versionCombo,
-                                ComboBox<String> loaderCombo, ComboBox<String> tagCombo,
+                                ComboBox<String> sourceCombo, Ui.MultiSelect versionSelect,
+                                Ui.MultiSelect loaderSelect, Ui.MultiSelect tagSelect,
                                 Label status, VBox rows, Label pageLab, StackPane prev, StackPane next) {
         String sourceValue = sourceCombo.getValue();
         final String source = sourceValue == null || sourceValue.isBlank() ? "全部" : sourceValue;
         final String query = q == null ? "" : q.trim();
-        String version = versionCombo.getEditor().getText() == null ? ""
-                : versionCombo.getEditor().getText().trim();
-        boolean versionValid = !version.isEmpty() && !version.startsWith("全部")
-                && (version.contains(".") || version.contains("w"));
-        int tagIdx = tagCombo.getSelectionModel().getSelectedIndex();
-        String[][] tagSet = category.equals("Mod") ? MOD_TAGS : null;
-        if (tagSet != null && (tagIdx < 0 || tagIdx >= tagSet.length)) tagIdx = 0;
-        String mrCategory = tagSet != null && tagIdx > 0 ? tagSet[tagIdx][2] : "";
-        int cfCategoryId = 0;
-        if (tagSet != null && tagIdx > 0 && !tagSet[tagIdx][1].isEmpty()) {
-            try {
-                cfCategoryId = Integer.parseInt(tagSet[tagIdx][1]);
-            } catch (Exception ignored) {
+        final java.util.List<String> versions = filterVersions(versionSelect.selected());
+        final java.util.List<String> loaderIds = filterLoaders(loaderSelect.selected());
+        final java.util.List<String> selectedTags = tagSelect.selected();
+        final java.util.List<String> mrCategories = new java.util.ArrayList<>();
+        final java.util.List<Integer> cfCategoryList = new java.util.ArrayList<>();
+        if (category.equals("Mod")) {
+            for (String name : selectedTags) {
+                for (int i = 1; i < MOD_TAGS.length; i++) {
+                    if (!MOD_TAGS[i][0].equals(name)) continue;
+                    if (!MOD_TAGS[i][2].isEmpty() && !mrCategories.contains(MOD_TAGS[i][2])) {
+                        mrCategories.add(MOD_TAGS[i][2]);
+                    }
+                    if (!MOD_TAGS[i][1].isEmpty()) {
+                        try {
+                            int id = Integer.parseInt(MOD_TAGS[i][1]);
+                            if (!cfCategoryList.contains(id)) cfCategoryList.add(id);
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    break;
+                }
             }
         }
-        final int fCfCategoryId = cfCategoryId;
-        final String loader = loaderCombo.isVisible()
-                && loaderCombo.getSelectionModel().getSelectedIndex() > 0
-                && loaderCombo.getValue() != null
-                ? loaderCombo.getValue().toLowerCase(java.util.Locale.ROOT) : null;
+        final java.util.Set<Integer> cfCategoryIds = new java.util.HashSet<>(cfCategoryList);
+        final java.util.Set<Integer> cfLoaders = new java.util.HashSet<>();
+        for (String l : loaderIds) {
+            int type = switch (l) {
+                case "forge" -> 1;
+                case "liteloader" -> 3;
+                case "fabric" -> 4;
+                case "quilt" -> 5;
+                case "neoforge" -> 6;
+                default -> -1;
+            };
+            if (type > 0) cfLoaders.add(type);
+        }
         int offset = resourcePage * RESOURCE_PAGE_SIZE;
         boolean wantMr = !source.equals("CurseForge");
         boolean wantCf = !source.equals("Modrinth")
                 && (source.equals("CurseForge") || System.currentTimeMillis() >= CURSEFORGE_RETRY_AT);
         final String cacheId = cacheKey(category, query + "|" + projectType + "|" + classId,
-                source, resourcePage, version, loader == null ? "" : loader, tagIdx);
+                source, resourcePage, String.join(",", versions),
+                String.join(",", loaderIds), String.join(",", selectedTags));
         final java.util.List<Resource> cached = cacheGet(cacheId);
         final boolean cacheHit = cached != null && !cached.isEmpty();
+        final boolean cfServerFilter = versions.size() <= 1 && cfLoaders.size() <= 1
+                && cfCategoryIds.size() <= 1;
+        final boolean cfMulti = wantCf && !cfServerFilter;
+        final java.util.concurrent.atomic.AtomicInteger cfRaw =
+                new java.util.concurrent.atomic.AtomicInteger();
         final boolean slowWorld = "世界".equals(category) && CurseForge.apiKey().isEmpty();
         if (slowWorld && !cacheHit) status.setText(Lang.t("正在从 CurseForge 加载世界资源…"));
         if (!"download".equals(win.currentKey) || !category.equals(data.downloadCategory)) {
@@ -1413,8 +1453,8 @@ public class PageDownload implements Page {
             clearResourceCache(category);
             CURSEFORGE_RETRY_AT = 0L;
             resourcePage = 0;
-            fetchResources(q, category, projectType, classId, sourceCombo, versionCombo,
-                    loaderCombo, tagCombo, status, rows, pageLab, prev, next);
+            fetchResources(q, category, projectType, classId, sourceCombo, versionSelect,
+                    loaderSelect, tagSelect, status, rows, pageLab, prev, next);
         };
         if (resourceLoadingHost != null && resourceLoadingHost.getParent() instanceof javafx.scene.layout.Pane host) {
             host.getChildren().remove(resourceLoadingHost);
@@ -1478,11 +1518,11 @@ public class PageDownload implements Page {
                             err[0] = "请求超时";
                             return;
                         }
-                        List<String> versions = versionValid ? List.of(version) : null;
-                        List<String> loaders = loader == null ? null : List.of(loader);
+                        List<String> vFilter = versions.isEmpty() ? null : versions;
+                        List<String> lFilter = loaderIds.isEmpty() ? null : loaderIds;
                         List<Resource> got = new ArrayList<>();
                         boolean canPin = plan != null && offset == 0
-                                && loader == null && !versionValid && mrCategory.isEmpty();
+                                && lFilter == null && vFilter == null && mrCategories.isEmpty();
                         if (canPin) {
                             try {
                                 java.util.LinkedHashSet<String> slugs = new java.util.LinkedHashSet<>();
@@ -1505,8 +1545,8 @@ public class PageDownload implements Page {
                                 data.log("读取推荐项目信息失败：" + Log.describe(e));
                             }
                         }
-                        for (Object h : Modrinth.search(apiQuery, projectType, RESOURCE_PAGE_SIZE, versions, loaders,
-                                mrCategory, offset, apiQuery.isEmpty() ? "downloads" : "relevance")) {
+                        for (Object h : Modrinth.search(apiQuery, projectType, RESOURCE_PAGE_SIZE, vFilter, lFilter,
+                                mrCategories, offset, apiQuery.isEmpty() ? "downloads" : "relevance")) {
                             got.add(mrResource(h, projectType));
                         }
                         list.addAll(got);
@@ -1531,15 +1571,17 @@ public class PageDownload implements Page {
                             return;
                         }
                         List<Resource> got = new ArrayList<>();
-                        int cfLoader = loader == null ? -1 : switch (loader) {
-                            case "forge" -> 1;
-                            case "fabric" -> 4;
-                            case "liteloader" -> 3;
-                            case "neoforge" -> 6;
-                            default -> -1;
-                        };
+                        String gameVersion = versions.size() == 1 ? versions.get(0) : "";
+                        int cfLoader = cfLoaders.size() == 1 ? cfLoaders.iterator().next() : -1;
+                        int cfCategory = cfCategoryIds.size() == 1 ? cfCategoryIds.iterator().next() : 0;
+                        int rawCount = 0;
                         for (CurseForge.Project p : CurseForge.search(apiQuery, classId, RESOURCE_PAGE_SIZE,
-                                fCfCategoryId, offset, versionValid ? version : "", cfLoader)) {
+                                cfServerFilter ? cfCategory : 0, offset,
+                                cfServerFilter ? gameVersion : "", cfServerFilter ? cfLoader : -1)) {
+                            rawCount++;
+                            if (!cfServerFilter && !CurseForge.matchesFilters(p, versions, cfLoaders, cfCategoryIds)) {
+                                continue;
+                            }
                             Resource r = new Resource();
                             r.name = p.name;
                             r.slug = p.slug;
@@ -1552,6 +1594,7 @@ public class PageDownload implements Page {
                             r.downloads = (int) Math.min(Integer.MAX_VALUE, p.downloads);
                             got.add(r);
                         }
+                        cfRaw.set(rawCount);
                         list.addAll(got);
                     } catch (Exception e) {
                         err[1] = e.getMessage() == null ? "网络错误" : e.getMessage();
@@ -1609,13 +1652,10 @@ public class PageDownload implements Page {
                 });
                 List<Resource> unique = new ArrayList<>(merged.size());
                 java.util.Set<String> seen = new java.util.HashSet<>();
-                java.util.Set<String> seenTitle = new java.util.HashSet<>();
                 for (Resource r : merged) {
-                    String key = r.platform + ":" + (r.cfId > 0 ? r.cfId : r.slug);
-                    String titleKey = ZhEngine.normKey(r.name);
-                    if (!seen.add(key)) continue;
-                    if (!titleKey.isEmpty() && !seenTitle.add(titleKey)) continue;
-                    unique.add(r);
+                    String key = r.platform + ":" + (r.platform.equals("curseforge")
+                            ? String.valueOf(r.cfId) : (r.pid.isEmpty() ? r.slug : r.pid));
+                    if (seen.add(key)) unique.add(r);
                 }
                 final List<Resource> fList = unique;
                 if (ZhEngine.chineseUi() && ZhEngine.installed()) {
@@ -1626,7 +1666,10 @@ public class PageDownload implements Page {
                     }
                 }
                 String fError = mrError != null ? mrError : cfError;
-                boolean hasMore = rawSize >= RESOURCE_PAGE_SIZE;
+                boolean cfMore = cacheHit ? Boolean.TRUE.equals(CF_HAS_MORE.get(cacheId))
+                        : cfRaw.get() >= RESOURCE_PAGE_SIZE;
+                if (!cacheHit && cfMulti) CF_HAS_MORE.put(cacheId, cfMore);
+                boolean hasMore = rawSize >= RESOURCE_PAGE_SIZE || cfMore;
                 final List<Resource> fUnique = unique;
                 if (!cacheHit) cachePut(cacheId, fUnique);
                 javafx.application.Platform.runLater(() -> {
@@ -1647,11 +1690,15 @@ public class PageDownload implements Page {
                                 : fError != null ? Lang.t(fError)
                                 : plan != null ? Lang.t("中文引擎未找到匹配，试试英文名或换个说法。")
                                 : Lang.t("换个关键词或放宽筛选试试。");
+                        if (cfMore && fError == null && !needsEngine) {
+                            status.setText(Lang.t("这一页没有符合筛选的结果，可以翻到下一页。"));
+                            empty = Lang.t("这一页没有符合筛选的结果，可以翻到下一页。");
+                        }
                         rows.getChildren().setAll(fError != null
                                 ? resourceError(empty, retryFetch)
                                 : Ui.label(empty, 12.5, Theme.gray2));
                         prev.setDisable(resourcePage <= 0);
-                        next.setDisable(true);
+                        next.setDisable(!hasMore);
                         pageLab.setText(String.valueOf(resourcePage + 1));
                         return;
                     }
@@ -1735,13 +1782,46 @@ public class PageDownload implements Page {
         return r.zhName;
     }
 
+    private static java.util.List<String> filterVersions(java.util.List<String> raw) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (String v : raw) {
+            if (v == null) continue;
+            String s = v.trim();
+            if (!s.isEmpty() && (s.contains(".") || s.contains("w")) && !out.contains(s)) out.add(s);
+        }
+        return out;
+    }
+
+    private static java.util.List<String> filterLoaders(java.util.List<String> raw) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (String v : raw) {
+            if (v == null || v.isBlank()) continue;
+            String s = v.toLowerCase(java.util.Locale.ROOT);
+            if (!out.contains(s)) out.add(s);
+        }
+        return out;
+    }
+
     private Node resourceRow(Resource r) {
         Node icon = iconNode(r, 30);
         String title = displayName(r);
-        String sub = r.desc.isEmpty() ? Lang.tf("下载量 %s", r.downloads) : r.desc;
-        if (!title.equals(r.name)) sub = r.name + " · " + sub;
-        Ui.ListItem row = new Ui.ListItem(icon, title, sub, 46);
+        String sourceLabel = "curseforge".equals(r.platform) ? "CurseForge" : "Modrinth";
+        String rawSub = r.desc.isEmpty() ? Lang.tf("下载量 %s", r.downloads) : r.desc;
+        String prefix = title.equals(r.name) ? "" : r.name + " · ";
+        Ui.ListItem row = new Ui.ListItem(icon, title, prefix + rawSub + " · " + sourceLabel, 46);
         row.setOnMouseClicked(e -> openDetail(r, r.platform));
+        if (!"world".equals(r.projectType) && !r.desc.isEmpty()
+                && DescTranslate.enabled() && DescTranslate.needs(r.desc)) {
+            String id = "curseforge".equals(r.platform) ? String.valueOf(r.cfId)
+                    : (r.pid.isEmpty() ? r.slug : r.pid);
+            DescTranslate.translate(r.platform, id, translated -> {
+                if (translated.isEmpty()) return;
+                row.info.setText(prefix + translated + " · " + sourceLabel);
+                row.info.setVisible(true);
+                row.info.setManaged(true);
+                Ui.rawTooltip(row, translated + "\n" + r.desc);
+            });
+        }
         return row;
     }
 

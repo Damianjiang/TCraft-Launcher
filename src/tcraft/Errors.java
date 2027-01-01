@@ -279,7 +279,7 @@ public final class Errors {
         }
 
         Label copyWarn = Ui.label(r.nativeCard
-                        ? "勿发截图，完整复制日志或导出文件再发。"
+                        ? "勿发截图，请上传日志后分享链接，或复制、导出日志。"
                         : "勿发截图，导出日志后发到 TCL 群（1131373915）。",
                 12, Theme.red);
         copyWarn.setWrapText(true);
@@ -287,11 +287,23 @@ public final class Errors {
         VBox.setMargin(copyWarn, new Insets(0, 7, 12, 7));
         card.getChildren().add(copyWarn);
 
-        // Up to four buttons; FlowPane wraps on narrow windows so none is pushed out of the card.
+        VBox uploadHost = null;
+        if (r.nativeCard) {
+            uploadHost = new VBox(8);
+            uploadHost.setVisible(false);
+            uploadHost.setManaged(false);
+        }
+
+        // FlowPane wraps on narrow windows so no button is pushed out of the card.
         FlowPane actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         if (r.nativeCard) {
             actions.getChildren().add(Ui.button("复制日志", Ui.BTN_NORMAL, () -> copyLog(r)));
+            final VBox hostRef = uploadHost;
+            actions.getChildren().add(LogShare.uploadButton(window, () -> exportText(r),
+                    () -> "TCraft-错误报告-" + LocalDateTime.now()
+                            .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".log",
+                    hostRef));
         }
 
         if (r.feedbackCard) {
@@ -313,6 +325,10 @@ public final class Errors {
                     Ui.button("确定", Ui.BTN_RED, () -> finish(null)));
         }
         card.getChildren().add(actions);
+        if (uploadHost != null) {
+            VBox.setMargin(uploadHost, new Insets(10, 7, 0, 7));
+            card.getChildren().add(uploadHost);
+        }
         return card;
     }
 

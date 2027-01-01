@@ -1490,6 +1490,7 @@ public final class Data {
                 props.setProperty("SystemUpdateMirrorMode", "1");
                 props.setProperty("SystemMirrorMode", "1");
                 props.setProperty("AutoCheckZhEngine", "true");
+                props.setProperty("ToolTranslateResourceDesc", "true");
                 return;
             }
             if (Files.size(configPath) > 16L * 1024 * 1024) {

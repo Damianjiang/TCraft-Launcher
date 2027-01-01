@@ -37,6 +37,13 @@ public final class Modrinth {
     public static List<Object> search(String query, String projectType, int limit,
                                       List<String> versions, List<String> loaders,
                                       String category, int offset, String index) throws IOException {
+        return search(query, projectType, limit, versions, loaders,
+                category == null || category.isEmpty() ? List.of() : List.of(category), offset, index);
+    }
+
+    public static List<Object> search(String query, String projectType, int limit,
+                                      List<String> versions, List<String> loaders,
+                                      List<String> categories, int offset, String index) throws IOException {
         boolean hasQuery = query != null && !query.isEmpty();
         // Strip quotes before building the JSON.
         StringBuilder facets = new StringBuilder("[[\"project_type:")
@@ -57,8 +64,15 @@ public final class Modrinth {
             }
             facets.append("]");
         }
-        if (category != null && !category.isEmpty()) {
-            facets.append(",[\"categories:").append(facet(category)).append("\"]");
+        if (categories != null && !categories.isEmpty()) {
+            StringBuilder group = new StringBuilder();
+            for (String category : categories) {
+                String c = facet(category);
+                if (c.isEmpty()) continue;
+                if (group.length() > 0) group.append(",");
+                group.append("\"categories:").append(c).append("\"");
+            }
+            if (group.length() > 0) facets.append(",[").append(group).append("]");
         }
         facets.append("]");
         StringBuilder url = new StringBuilder(API + "/search?limit=").append(limit)

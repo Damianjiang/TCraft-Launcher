@@ -624,7 +624,33 @@ public class PageInstanceSetup implements Page {
     }
 
     private void showCrashReport(CrashAnalyzer.Result result) {
-        showCrashReport(win, result);
+        String text = CrashAnalyzer.describe(result);
+        boolean bad = result != null && result.found();
+        VBox card = Dialogs.msgCard("崩溃分析");
+        Label body = Ui.label(text, 13, bad ? Theme.redDark : Theme.text);
+        body.setWrapText(true);
+        VBox.setMargin(body, new Insets(13, 0, 17, 0));
+        VBox uploadHost = new VBox(8);
+        uploadHost.setVisible(false);
+        uploadHost.setManaged(false);
+        var actions = Ui.buttonRow(12);
+        actions.setAlignment(Pos.CENTER_RIGHT);
+        actions.getChildren().addAll(
+                LogShare.uploadButton(win, this::diagUploadText,
+                        () -> "TCraft-诊断日志-" + java.time.LocalDateTime.now()
+                                .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".log",
+                        uploadHost),
+                Ui.button("关闭", Ui.BTN_NORMAL, win::closeModal));
+        card.getChildren().addAll(body, actions, uploadHost);
+        win.showModal(card);
+    }
+
+    private String diagUploadText() {
+        StringBuilder sb = new StringBuilder();
+        for (String[] item : diagAll) {
+            sb.append(Redact.apply(diagDesensitize(item[0]))).append('\n');
+        }
+        return sb.toString();
     }
 
     private static final String[] OPT_GROUPS = {"画面", "声音", "操作", "聊天与语言"};

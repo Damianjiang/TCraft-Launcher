@@ -253,7 +253,6 @@ public final class Ui {
         private final javafx.scene.transform.Rotate chevronRot =
                 new javafx.scene.transform.Rotate(0, 7, 7);
         private Timeline chevronAnim;
-        private final DropShadow glow = new DropShadow(11, 0, 2, Color.web(Theme.accent.toString(), 0.16));
         private boolean collapsed;
         private boolean collapsible;
         private Timeline toggleAnim;
@@ -262,8 +261,8 @@ public final class Ui {
 
         public Card(String title) {
             if (title == null) title = "";
-            setBackground(glassFill(14));
-            setBorder(glassBorder(14));
+            setBackground(glassFill(12));
+            setBorder(glassBorder(12));
             setAlignment(Pos.TOP_LEFT);
             setMaxWidth(Double.MAX_VALUE);
             setMinWidth(0);
@@ -303,7 +302,7 @@ public final class Ui {
             shine.setBackground(new Background(new BackgroundFill(
                     new LinearGradient(0, 0, 0, 1, true, CycleMethod.NO_CYCLE,
                             new Stop(0, Color.web("#ffffff", 0.26)), new Stop(0.55, Color.web("#ffffff", 0.04)),
-                            new Stop(1, Color.TRANSPARENT)), new CornerRadii(13, 13, 0, 0, false), Insets.EMPTY)));
+                            new Stop(1, Color.TRANSPARENT)), new CornerRadii(11, 11, 0, 0, false), Insets.EMPTY)));
             shine.setVisible(!title.isEmpty());
             getChildren().add(shine);
 
@@ -314,20 +313,10 @@ public final class Ui {
                 });
             }
 
-            // Fixed shadow on hover; do not animate radius so no per-frame blur re-render.
-            addEventHandler(javafx.scene.input.MouseEvent.MOUSE_ENTERED, e -> {
-                hovered = true;
-                if (!Performance.lowEnd()) setEffect(glow);
-                titleLabel.setTextFill(Theme.accentText());
-            });
-            addEventHandler(javafx.scene.input.MouseEvent.MOUSE_EXITED, e -> {
-                hovered = false;
-                setEffect(null);
-                titleLabel.setTextFill(Theme.text);
-            });
+            // Keep the same shadow on hover so the card does not deepen on enter.
+            addEventHandler(javafx.scene.input.MouseEvent.MOUSE_ENTERED, e -> titleLabel.setTextFill(Theme.accentText()));
+            addEventHandler(javafx.scene.input.MouseEvent.MOUSE_EXITED, e -> titleLabel.setTextFill(Theme.text));
         }
-
-        private boolean hovered;
 
         public void add(Node... nodes) {
             content.getChildren().addAll(nodes);
@@ -396,7 +385,6 @@ public final class Ui {
             double liveHeight = content.isManaged() ? content.getHeight() : 0;
             boolean wasAnimating = toggleAnim != null;
             stopToggleAnimation();
-            setEffect(null);
             applyCss();
             content.applyCss();
             // measure against the card width, prefHeight subtracts the content padding
@@ -430,7 +418,6 @@ public final class Ui {
                 else {
                     resetContentHeight();
                     content.setClip(null);
-                    if (hovered && !Performance.lowEnd()) setEffect(glow);
                     toggleAnim = null;
                 }
             });
@@ -466,7 +453,6 @@ public final class Ui {
             resetContentHeight();
             content.setCache(false);
             content.setClip(null);
-            if (hovered && !Performance.lowEnd()) setEffect(glow);
         }
 
         private void updateChevron() {
@@ -589,8 +575,8 @@ public final class Ui {
             }
         }
         lab.setTextFill(textColor);
-        pane.setBackground(fill(baseBg, 4));
-        pane.setBorder(type == BTN_THEME ? null : border(baseBorder, 4, 1));
+        pane.setBackground(fill(baseBg, 6));
+        pane.setBorder(type == BTN_THEME ? null : border(baseBorder, 6, 1));
         int inMs = 100;
         int outMs = type == BTN_THEME ? 100 : 200;
         pane.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_ENTERED, e -> {
@@ -903,7 +889,7 @@ public final class Ui {
                 continue;
             }
             Node rowIcon = (row.icon == null || row.icon.isBlank()) ? null : Theme.icon(row.icon, 16, Theme.text);
-            ListItem item = new ListItem(rowIcon, Lang.t(row.title), null, 34);
+            ListItem item = new ListItem(rowIcon, Lang.t(row.title), null, 36);
             item.setOnMouseClicked(e -> {
                 if (!row.keepOpen) closeMenuCard(activeMenu);
                 if (row.action != null) row.action.run();
@@ -924,12 +910,12 @@ public final class Ui {
 
     private static VBox menuCardShell(double width) {
         VBox card = new VBox(0);
-        card.setPadding(new Insets(8));
+        card.setPadding(new Insets(7));
         // Real width is filled in by showMenuCard.
         card.setMinWidth(width);
-        card.setBackground(fill(popupBg(), 10));
-        card.setBorder(border(Color.color(Theme.text.getRed(), Theme.text.getGreen(), Theme.text.getBlue(), 0.10), 10, 1));
-        card.setEffect(Theme.shadow(18, 3, 0.35, Theme.text));
+        card.setBackground(fill(popupBg(), 12));
+        card.setBorder(border(Color.color(Theme.text.getRed(), Theme.text.getGreen(), Theme.text.getBlue(), 0.08), 12, 1));
+        card.setEffect(Theme.shadow(20, 4, 0.28, Theme.text));
         return card;
     }
 
@@ -1126,16 +1112,16 @@ public final class Ui {
         view.setManaged(false);
         view.resizeRelocate(pad, pad, w, viewH);
         Rectangle clip = new Rectangle(w, viewH);
-        clip.setArcWidth(20);
-        clip.setArcHeight(20);
+        clip.setArcWidth(24);
+        clip.setArcHeight(24);
         view.setClip(clip);
 
         // Shadow uses its own backing layer.
         javafx.scene.layout.Region back = new javafx.scene.layout.Region();
         back.setManaged(false);
         back.resizeRelocate(pad, pad, w, viewH);
-        back.setBackground(fill(popupBg(), 10));
-        back.setEffect(Theme.shadow(18, 3, 0.35, Theme.text));
+        back.setBackground(fill(popupBg(), 12));
+        back.setEffect(Theme.shadow(20, 4, 0.28, Theme.text));
         root.getChildren().add(back);
 
         root.getChildren().add(view);
@@ -1745,6 +1731,109 @@ public final class Ui {
         tl.play();
     }
 
+    public static final class MultiSelect extends StackPane {
+        private final Label summary = new Label();
+        private final String[] items;
+        private final boolean[] checked;
+        private final Runnable onChange;
+        private javafx.stage.Popup popup;
+        private long closedAt;
+
+        public MultiSelect(String[] items, Runnable onChange) {
+            this.items = items == null ? new String[0] : items.clone();
+            this.checked = new boolean[this.items.length];
+            this.onChange = onChange;
+            setMinHeight(30);
+            setPrefHeight(30);
+            setMaxHeight(30);
+            setPadding(new Insets(0, 3, 0, 3));
+            setCursor(Cursor.HAND);
+            setMaxWidth(Double.MAX_VALUE);
+            setMinWidth(0);
+            summary.setFont(Theme.font(13));
+            summary.setTextFill(Theme.text);
+            summary.setMinWidth(0);
+            summary.setMaxWidth(46);
+            summary.setAlignment(Pos.CENTER);
+            summary.setTextAlignment(javafx.scene.text.TextAlignment.CENTER);
+            summary.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
+            javafx.scene.Node arrow = Theme.icon("chevron-down", 10, Theme.gray2);
+            HBox content = new HBox(2, summary, arrow);
+            content.setAlignment(Pos.CENTER);
+            getChildren().add(content);
+            applyStyle(false);
+            refreshSummary();
+            addEventHandler(javafx.scene.input.MouseEvent.MOUSE_ENTERED, e -> applyStyle(true));
+            addEventHandler(javafx.scene.input.MouseEvent.MOUSE_EXITED, e -> {
+                if (popup == null || !popup.isShowing()) applyStyle(false);
+            });
+            setOnMouseClicked(e -> togglePopup());
+        }
+
+        private void applyStyle(boolean hover) {
+            setBackground(fill(hover ? Theme.brush7 : Theme.fieldBg, 3));
+            setBorder(border(hover ? Theme.accentLight : Theme.accentPale, 3, 1));
+        }
+
+        private void togglePopup() {
+            if (popup != null && popup.isShowing()) {
+                closeMenuCard(popup);
+                return;
+            }
+            if (System.currentTimeMillis() - closedAt < 250) return;
+            VBox box = new VBox(0);
+            box.setPadding(new Insets(2, 4, 2, 4));
+            for (int i = 0; i < items.length; i++) {
+                final int idx = i;
+                Check check = checkBox(items[i], checked[i]);
+                check.setMaxWidth(Double.MAX_VALUE);
+                HBox row = new HBox(check);
+                row.setAlignment(Pos.CENTER_LEFT);
+                row.setPadding(new Insets(6, 8, 6, 8));
+                HBox.setHgrow(check, Priority.ALWAYS);
+                check.setOnAction(() -> {
+                    checked[idx] = check.isSelected();
+                    refreshSummary();
+                    if (onChange != null) onChange.run();
+                });
+                box.getChildren().add(row);
+            }
+            VBox card = menuCardShell(190);
+            card.getChildren().add(box);
+            javafx.stage.Popup shown = showMenuCard(this, card);
+            popup = shown;
+            applyStyle(true);
+            shown.setOnHidden(e -> {
+                applyStyle(false);
+                closedAt = System.currentTimeMillis();
+                if (activeMenu == shown) activeMenu = null;
+                if (popup == shown) popup = null;
+            });
+        }
+
+        public List<String> selected() {
+            List<String> out = new ArrayList<>();
+            for (int i = 0; i < checked.length; i++) if (checked[i]) out.add(items[i]);
+            return out;
+        }
+
+        public void clear() {
+            java.util.Arrays.fill(checked, false);
+            refreshSummary();
+        }
+
+        private void refreshSummary() {
+            List<String> sel = selected();
+            if (sel.isEmpty()) {
+                summary.setText(Lang.t("全部"));
+            } else if (sel.size() == 1) {
+                summary.setText(Lang.t(sel.get(0)));
+            } else {
+                summary.setText("+" + sel.size());
+            }
+        }
+    }
+
     public static HBox settingRow(String labelText, Node control) {
         HBox row = new HBox(12);
         row.setAlignment(Pos.CENTER_LEFT);
@@ -1780,13 +1869,13 @@ public final class Ui {
         String icon;
         switch (type) {
             case 1 -> {
-                bg = Theme.dark ? Color.web("#f57a00", Math.min(0.24, fa)) : Color.web("#ffebd7", fa);
+                bg = Theme.dark ? Color.web("#f57a00", Math.min(0.20, fa)) : Color.web("#fff1e2", fa);
                 border = Color.web("#f57a00");
                 fg = Theme.dark ? Color.web("#ffa94d") : Color.web("#d86c00");
                 icon = "triangle-alert";
             }
             case 2 -> {
-                bg = Theme.dark ? Color.web("#d82929", Math.min(0.26, fa)) : Color.web("#ffdddf", fa);
+                bg = Theme.dark ? Color.web("#d82929", Math.min(0.22, fa)) : Color.web("#ffe8e9", fa);
                 border = Theme.dark ? Color.web("#ff7b7b") : Color.web("#d82929");
                 fg = Theme.dark ? Color.web("#ff8f8f") : Color.web("#bf0b0b");
                 icon = "circle-minus";
@@ -1968,6 +2057,11 @@ public final class Ui {
                 animateCheck(0, aniMs(135), fluentIn(2), 0);
                 colorTween(this, "uiCheckBorder", boxBorderProperty(), currentBorder(), Theme.text, aniMs(150));
             }
+        }
+
+        public void setTextWidth(double width) {
+            lab.setMaxWidth(width);
+            lab.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
         }
 
         public void setOnAction(Runnable action) {
@@ -2702,11 +2796,11 @@ public final class Ui {
         Color top;
         Color bottom;
         if (Theme.dark) {
-            top = Color.web("#2b323c", Math.min(1, a + 0.10));
-            bottom = Color.web("#1d222a", Math.max(0.34, a * 0.92));
+            top = Color.web("#2b323c", Math.min(1, a + 0.07));
+            bottom = Color.web("#1d222a", Math.max(0.34, a * 0.90));
         } else {
-            top = Color.web("#ffffff", Math.min(1, a + 0.10));
-            bottom = Color.web("#ffffff", Math.max(0.08, a * 0.86));
+            top = Color.web("#ffffff", Math.min(1, a + 0.07));
+            bottom = Color.web("#ffffff", Math.max(0.08, a * 0.84));
         }
         return new Background(new BackgroundFill(
                 new LinearGradient(0, 0, 0, 1, true, CycleMethod.NO_CYCLE,
@@ -2715,7 +2809,7 @@ public final class Ui {
     }
 
     public static Border glassBorder(double radius) {
-        Color edge = Theme.dark ? Color.web("#ffffff", 0.10) : Color.web("#ffffff", 0.55);
+        Color edge = Theme.dark ? Color.web("#ffffff", 0.08) : Color.web("#ffffff", 0.45);
         return new Border(new BorderStroke(edge, BorderStrokeStyle.SOLID,
                 new CornerRadii(radius), new BorderWidths(1)));
     }
@@ -2737,6 +2831,18 @@ public final class Ui {
         tip.setShowDelay(Duration.millis(350));
         tip.setHideDelay(Duration.millis(120));
         tip.setShowDuration(Duration.seconds(20));
+        Tooltip.install(node, tip);
+        node.getProperties().put("tclTooltip", tip);
+    }
+
+    public static void rawTooltip(Node node, String text) {
+        Tooltip tip = new Tooltip(text == null ? "" : text);
+        tip.setFont(Theme.font(12));
+        tip.setWrapText(true);
+        tip.setMaxWidth(380);
+        tip.setShowDelay(Duration.millis(300));
+        tip.setHideDelay(Duration.millis(120));
+        tip.setShowDuration(Duration.seconds(30));
         Tooltip.install(node, tip);
         node.getProperties().put("tclTooltip", tip);
     }

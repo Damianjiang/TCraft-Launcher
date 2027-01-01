@@ -3276,34 +3276,30 @@ public final class MainWindow {
 
     private static final class ActiveToast {
         final VBox stack;
-        final Region progress;
-        final HBox progressTrack;
+        final javafx.scene.transform.Scale barScale;
         final String title;
         final String message;
         final int totalMs;
-        long deadlineMs;
-        double pausedRemaining = -1;
         javafx.animation.Timeline life;
         javafx.animation.Timeline entry;
         Runnable expire;
         boolean dismissed = false;
         boolean hovering = false;
         boolean dragging = false;
+        boolean paused = false;
 
-        ActiveToast(VBox stack, Region progress, HBox progressTrack,
+        ActiveToast(VBox stack, javafx.scene.transform.Scale barScale,
                     String title, String message, int totalMs) {
             this.stack = stack;
-            this.progress = progress;
-            this.progressTrack = progressTrack;
+            this.barScale = barScale;
             this.title = title;
             this.message = message == null ? "" : message;
             this.totalMs = totalMs;
-            this.deadlineMs = System.currentTimeMillis() + totalMs;
         }
 
         double remainingMs() {
-            if (pausedRemaining >= 0) return pausedRemaining;
-            return Math.max(0, deadlineMs - System.currentTimeMillis());
+            if (life == null) return totalMs;
+            return Math.max(0, totalMs - life.getCurrentTime().toMillis());
         }
 
         boolean containsScenePoint(double sceneX, double sceneY) {
@@ -3314,52 +3310,31 @@ public final class MainWindow {
 
         void startLife() {
             if (dismissed) return;
-            if (life != null) life.stop();
-            deadlineMs = System.currentTimeMillis() + totalMs;
-            pausedRemaining = -1;
-            life = new javafx.animation.Timeline(new javafx.animation.KeyFrame(
-                    javafx.util.Duration.millis(100), e -> tick()));
-            life.setCycleCount(javafx.animation.Animation.INDEFINITE);
-            life.play();
-            updateBar();
-        }
-
-        void tick() {
-            if (dismissed) {
-                if (life != null) life.stop();
-                return;
+            if (life == null) {
+                life = new javafx.animation.Timeline(new javafx.animation.KeyFrame(
+                        javafx.util.Duration.millis(totalMs),
+                        new javafx.animation.KeyValue(barScale.xProperty(), 0, Interpolator.LINEAR)));
+                life.setOnFinished(e -> {
+                    if (!dismissed && expire != null) expire.run();
+                });
             }
-            if (pausedRemaining >= 0 || dragging) return;
-            if (remainingMs() <= 0) {
-                if (expire != null) expire.run();
-                return;
-            }
-            updateBar();
-        }
-
-        void updateBar() {
-            double width = progressTrack.getWidth();
-            if (width <= 0) width = stack.getWidth() - 16;
-            if (width <= 0) return;
-            double fraction = Math.max(0, Math.min(1, remainingMs() / totalMs));
-            progress.setPrefWidth(width * fraction);
+            barScale.setX(1);
+            paused = false;
+            life.playFromStart();
         }
 
         void pauseProgress() {
-            if (pausedRemaining >= 0 || dismissed) return;
-            pausedRemaining = remainingMs();
-            if (life != null) life.stop();
-            updateBar();
+            if (paused || dismissed) return;
+            paused = true;
+            if (life != null) life.pause();
         }
 
         void resumeProgress() {
-            if (pausedRemaining < 0 || dismissed) return;
-            double remaining = Math.max(1, pausedRemaining);
-            pausedRemaining = -1;
-            deadlineMs = System.currentTimeMillis() + (long) remaining;
-            if (life == null) startLife();
+            if (!paused || dismissed) return;
+            paused = false;
+            if (life == null) return;
+            if (life.getStatus() == javafx.animation.Animation.Status.STOPPED) life.playFromStart();
             else life.play();
-            updateBar();
         }
 
         void dismiss() {
@@ -3463,12 +3438,16 @@ public final class MainWindow {
         progress.setMinHeight(2);
         progress.setPrefHeight(2);
         progress.setMaxHeight(2);
-        progress.setMaxWidth(Region.USE_PREF_SIZE);
+        progress.setMaxWidth(Double.MAX_VALUE);
         progress.setBackground(Ui.fill(c, 1));
+        javafx.scene.transform.Scale barScale = new javafx.scene.transform.Scale(1, 1, 0, 0);
+        progress.getTransforms().add(barScale);
         HBox progressTrack = new HBox(progress);
+        HBox.setHgrow(progress, Priority.ALWAYS);
         progressTrack.setAlignment(Pos.CENTER_LEFT);
         progressTrack.setMinHeight(2);
         progressTrack.setMaxHeight(2);
+        progressTrack.setMaxWidth(Double.MAX_VALUE);
         progressTrack.setMouseTransparent(true);
         progressTrack.setBackground(Ui.fill(Theme.gray6, 1));
         // the bar sits inside the rounded card, so it cannot square off a corner
@@ -3482,7 +3461,7 @@ public final class MainWindow {
         stack.setTranslateX(28);
         // Keep toasts visible when aniMs is 0
         int duration = 800 + Math.max(5, Math.min(23, (message == null ? 0 : message.length() + title.length())) * 180);
-        ActiveToast at = new ActiveToast(stack, progress, progressTrack, title, message, duration);
+        ActiveToast at = new ActiveToast(stack, barScale, title, message, duration);
         at.expire = () -> dismissToast(stack);
         stack.getProperties().put("toast", at);
         close.getProperties().put("toastClose", Boolean.TRUE);
@@ -3528,7 +3507,6 @@ public final class MainWindow {
                             new KeyValue(stack.translateXProperty(), 0, Ui.EASE_OUT_FLUENT)));
             at.entry = in;
             in.play();
-            stack.widthProperty().addListener((o, a, b) -> at.updateBar());
         };
         addRef[0].run();
         installToastDrag(card, stack, at, close);
@@ -3606,7 +3584,7 @@ public final class MainWindow {
             ActiveToast at = (ActiveToast) n.getProperties().get("toast");
             if (at == null || at.dismissed) continue;
             if (at.dragging) continue;
-            if (at.pausedRemaining >= 0) {
+            if (at.paused) {
                 // paused toast must not survive focus loss or missed hover transition
                 if (!stage.isFocused() || !at.hovering) at.resumeProgress();
                 continue;

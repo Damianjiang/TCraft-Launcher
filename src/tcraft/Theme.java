@@ -45,11 +45,11 @@ public final class Theme {
     public static final Color modalMask = Color.web("#000000", 90 / 255.0);
     public static final Color warnMask = Color.color(80 / 255.0, 0, 0, 140 / 255.0);
     public static Color fieldBg = Color.web("#ffffff", Math.min(1, (245 * 0.5 + 25) / 255));
-    public static Color listHoverBg = Color.web("#e0eafd", 190 * 0.5 / 255);
+    public static Color listHoverBg = Color.web("#e8f0fd", 190 * 0.5 / 255);
     public static Color semiTransparent = Color.web("#eaf2fe", 1 / 255.0);
     // Explicit alpha avoids RRGGBBAA.
     public static Color halfWhite = Color.color(1, 1, 1, 0x55 / 255.0);
-    public static Color brush7 = Color.web("#e0eafd");
+    public static Color brush7 = Color.web("#e8f0fd");
     public static Color redBack = Color.color(251 / 255.0, 221 / 255.0, 221 / 255.0, 0x80 / 255.0);
     public static Color darkBtnBg = Color.color(25 / 255.0, 25 / 255.0, 30 / 255.0, 214 / 255.0);
     public static Color darkBtnHover = Color.color(52 / 255.0, 52 / 255.0, 58 / 255.0, 226 / 255.0);
@@ -65,7 +65,7 @@ public final class Theme {
     public static Color red = Color.web("#ff4c4c");
     public static Color redDark = Color.web("#ce2111");
     public static Color orange = Color.web("#e8871e");
-    public static Color blueHintBg = Color.web("#dcEafd");
+    public static Color blueHintBg = Color.web("#e4effc");
 
     public static final String[] THEME_NAMES = {
             "云溪蓝", "竹露青", "松涧绿", "杏阳黄", "檀木棕", "墨夜黑", "桃霞粉", "星雾紫",

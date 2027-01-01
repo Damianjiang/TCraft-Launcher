@@ -109,6 +109,7 @@ public final class SetupSearchIndex {
         {"system", "目标文件夹"},
         {"system", "社区资源"},
         {"system", "默认资源来源"},
+        {"system", "自动翻译社区资源简介"},
         {"system", "Mod 管理样式"},
         {"system", "下载文件名格式"},
         {"system", "CurseForge Key"},
