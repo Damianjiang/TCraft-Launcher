@@ -48,7 +48,7 @@ features:
 | 查接口、事件、权限 | [API 参考](/api) · [启动器事件](/events) · [能力手册](/capabilities) |
 | 抄一个完整例子 | [完整示例与模板](/examples) |
 | 遇到问题 | [常见问题](/faq) |
-| 用户协议与隐私政策 | [用户协议](/legal/terms) · [隐私政策](/legal/privacy) |
+| 许可与政策条款 | [许可与条款](/license) · [用户协议](/legal/terms) · [隐私政策](/legal/privacy) |
 
 ## 官方入口
 

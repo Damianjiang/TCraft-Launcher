@@ -48,7 +48,7 @@ features:
 | Look up APIs, events and permissions | [API reference](/en/api) · [Launcher events](/en/events) · [Capabilities](/en/capabilities) |
 | Copy a complete example | [Examples and templates](/en/examples) |
 | Troubleshoot | [FAQ](/en/faq) |
-| Terms and privacy policy | [Terms](/legal/terms) · [Privacy policy](/legal/privacy) |
+| License and policies | [License and terms](/en/license) · [Terms](/legal/terms) · [Privacy policy](/legal/privacy) |
 
 ## Official links
 

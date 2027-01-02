@@ -48,7 +48,7 @@ features:
 | 查介面、事件、權限 | [API 參考](/zh-tw/api) · [啟動器事件](/zh-tw/events) · [能力手冊](/zh-tw/capabilities) |
 | 抄一個完整範例 | [完整範例與範本](/zh-tw/examples) |
 | 遇到問題 | [常見問題](/zh-tw/faq) |
-| 使用者條款與隱私權政策 | [使用者條款](/legal/terms) · [隱私權政策](/legal/privacy) |
+| 授權與政策條款 | [授權與條款](/zh-tw/license) · [使用者條款](/legal/terms) · [隱私權政策](/legal/privacy) |
 
 ## 官方入口
 

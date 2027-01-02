@@ -58,14 +58,17 @@ const teekConfig = defineTeekConfig({
 const base = process.env.BASE_PATH || '/TCraft-Launcher/wiki/'
 
 const legalZh = [
+  { text: '许可与条款', link: '/license' },
   { text: '用户协议', link: '/legal/terms' },
   { text: '隐私政策', link: '/legal/privacy' }
 ]
 const legalEn = [
+  { text: 'License and terms', link: '/en/license' },
   { text: 'Terms', link: '/legal/terms' },
   { text: 'Privacy', link: '/legal/privacy' }
 ]
 const legalTw = [
+  { text: '授權與條款', link: '/zh-tw/license' },
   { text: '使用者條款', link: '/legal/terms' },
   { text: '隱私權政策', link: '/legal/privacy' }
 ]
