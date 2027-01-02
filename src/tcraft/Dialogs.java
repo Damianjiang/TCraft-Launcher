@@ -1,5 +1,7 @@
 package tcraft;
 
+import tcraft.api.LauncherEvents;
+
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.geometry.Insets;
@@ -58,6 +60,66 @@ public final class Dialogs {
         win.showModal(card, onCancel == null, warn ? Theme.warnMask : null);
         // Release waiters when this dialog is replaced
         if (onCancel != null) win.setModalCloseHook(onCancel);
+    }
+
+    // TCL permission request card; null result means the dialog was replaced or dismissed externally.
+    static void permission(MainWindow win, String pluginName, String pluginVersion, String pluginId,
+                           String permissionLabel, String permissionDescription,
+                           java.util.function.Consumer<Boolean> result) {
+        VBox card = msgCard(Lang.t("权限请求"));
+        VBox body = new VBox(10);
+        body.setPadding(new Insets(15, 7, 0, 7));
+        body.setMinWidth(0);
+        Label ask = Ui.label(Lang.tf("插件「%s」请求使用以下权限：", pluginName), 13.5, Theme.text);
+        ask.setWrapText(true);
+        ask.setMinWidth(0);
+        ask.setMaxWidth(Double.MAX_VALUE);
+        Label meta = Ui.label(Lang.t("标识：") + pluginId + "  ·  " + Lang.t("版本：") + pluginVersion, 11.5, Theme.gray3);
+        meta.setWrapText(true);
+        meta.setMinWidth(0);
+        meta.setMaxWidth(Double.MAX_VALUE);
+        VBox info = new VBox(4);
+        info.setPadding(new Insets(10, 12, 10, 12));
+        info.setBackground(Ui.fill(Theme.brush7, 5));
+        info.setMinWidth(0);
+        Label name = Ui.semi(permissionLabel, 15, Theme.accentText());
+        Label desc = Ui.label(permissionDescription, 12.5, Theme.gray2);
+        desc.setWrapText(true);
+        desc.setMinWidth(0);
+        desc.setMaxWidth(Double.MAX_VALUE);
+        info.getChildren().addAll(name, desc);
+        Label note = Ui.label(Lang.t("授权后该插件可使用对应功能；可在插件详情中撤销。"), 11.5, Theme.gray3);
+        note.setWrapText(true);
+        note.setMinWidth(0);
+        note.setMaxWidth(Double.MAX_VALUE);
+        body.getChildren().addAll(ask, meta, info, note);
+        card.getChildren().add(body);
+        java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean();
+        Runnable allow = () -> {
+            win.setModalCloseHook(null);
+            if (done.compareAndSet(false, true)) {
+                win.closeModal();
+                result.accept(Boolean.TRUE);
+            }
+        };
+        Runnable deny = () -> {
+            win.setModalCloseHook(null);
+            if (done.compareAndSet(false, true)) {
+                win.closeModal();
+                result.accept(Boolean.FALSE);
+            }
+        };
+        FlowPane actions = Ui.buttonRow(12);
+        actions.setAlignment(Pos.CENTER_RIGHT);
+        actions.setPadding(new Insets(6, 7, 0, 7));
+        actions.getChildren().addAll(
+                Ui.button(Lang.t("拒绝"), Ui.BTN_NORMAL, deny),
+                Ui.button(Lang.t("允许"), Ui.BTN_HIGHLIGHT, allow));
+        card.getChildren().add(actions);
+        win.showModal(card, false);
+        win.setModalCloseHook(() -> {
+            if (done.compareAndSet(false, true)) result.accept(null);
+        });
     }
 
     private static VBox textCard(String title, String message, boolean warn) {
@@ -142,30 +204,21 @@ public final class Dialogs {
 
     public static void input(MainWindow win, String title, String hint, String defaultValue,
                              java.util.function.Consumer<String> onOk) {
-        VBox card = new VBox(0);
-        card.setPadding(new Insets(22, 22, 23, 22));
-        boolean en = Lang.mode == 1;
-        card.setPrefWidth(en ? 460 : 430);
-        card.setMinWidth(0);
-        card.setBackground(Ui.fill(Theme.dialogBg, 7));
-        card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
-        Label t = Ui.semi(title, 23, Theme.accentText());
-        t.setPadding(new Insets(0, 70, 9, 7));
-        t.setWrapText(true);
-        t.setMinWidth(0);
-        t.setMaxWidth(Double.MAX_VALUE);
-        t.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
-        Region line = Ui.line(Theme.accentDark, 2);
-        line.setMaxWidth(Double.MAX_VALUE);
-        TextField field = new TextField(defaultValue == null ? "" : defaultValue);
-        field.setFont(Theme.font(13));
-        field.setStyle("-fx-background-color: transparent; -fx-padding: 0;");
-        field.setPromptText(hint == null ? "" : Lang.t(hint));
-        HBox fieldBox = new HBox(field);
-        fieldBox.setAlignment(Pos.CENTER_LEFT);
-        fieldBox.setPadding(new Insets(8, 10, 8, 10));
-        fieldBox.setBackground(Ui.fill(Theme.fieldBg, 3));
-        VBox.setMargin(fieldBox, new Insets(13, 0, 17, 0));
+        VBox card = msgCard(title);
+        VBox body = new VBox(9);
+        body.setPadding(new Insets(15, 0, 4, 0));
+        String tip = hint == null ? "" : hint.trim();
+        if (!tip.isEmpty()) {
+            Label desc = Ui.label(tip, 12.5, Theme.gray2);
+            desc.setWrapText(true);
+            desc.setMaxWidth(Double.MAX_VALUE);
+            desc.setMinWidth(0);
+            body.getChildren().add(desc);
+        }
+        TextField field = Ui.field("");
+        field.setMaxWidth(Double.MAX_VALUE);
+        field.setText(defaultValue == null ? "" : defaultValue);
+        body.getChildren().add(field);
         Runnable submit = () -> {
             String value = field.getText();
             win.closeModal();
@@ -176,9 +229,67 @@ public final class Dialogs {
         actions.getChildren().addAll(
                 Ui.button("确定", Ui.BTN_HIGHLIGHT, submit),
                 Ui.button("取消", Ui.BTN_NORMAL, win::closeModal));
-        card.getChildren().addAll(t, line, fieldBox, actions);
+        VBox.setMargin(actions, new Insets(15, 0, 0, 0));
+        card.getChildren().addAll(body, actions);
         field.setOnAction(e -> submit.run());
         win.showModal(card);
+        Platform.runLater(() -> {
+            if (field.getScene() == null) return;
+            field.requestFocus();
+            field.selectAll();
+        });
+    }
+
+    public static void backupInfo(MainWindow win, String title, String name, String remark,
+                                  java.util.function.BiConsumer<String, String> onOk) {
+        VBox card = msgCard(title);
+        VBox body = new VBox(9);
+        body.setPadding(new Insets(15, 7, 4, 7));
+        body.setMinWidth(0);
+        TextField nameField = Ui.field("请输入备份名称");
+        nameField.setMaxWidth(Double.MAX_VALUE);
+        nameField.setText(name == null ? "" : name);
+        Label remarkHint = Ui.label("备注", 12.5, Theme.gray2);
+        VBox.setMargin(remarkHint, new Insets(6, 0, 0, 0));
+        TextField remarkField = Ui.field("可选，之后也能修改");
+        remarkField.setMaxWidth(Double.MAX_VALUE);
+        remarkField.setText(remark == null ? "" : remark);
+        Label error = Ui.label("", 12, Theme.red);
+        error.setWrapText(true);
+        error.setMinWidth(0);
+        error.setMaxWidth(Double.MAX_VALUE);
+        error.setVisible(false);
+        error.setManaged(false);
+        body.getChildren().addAll(Ui.label("备份名称", 12.5, Theme.gray2), nameField,
+                remarkHint, remarkField, error);
+        Runnable submit = () -> {
+            String n = nameField.getText() == null ? "" : nameField.getText().trim();
+            String r = remarkField.getText() == null ? "" : remarkField.getText().trim();
+            String err = InstanceBackups.validateInfo(n, r);
+            if (!err.isEmpty()) {
+                error.setText(err);
+                error.setVisible(true);
+                error.setManaged(true);
+                return;
+            }
+            win.closeModal();
+            if (onOk != null) onOk.accept(n, r);
+        };
+        FlowPane actions = Ui.buttonRow(12);
+        actions.setAlignment(Pos.CENTER_RIGHT);
+        actions.getChildren().addAll(
+                Ui.button("确定", Ui.BTN_HIGHLIGHT, submit),
+                Ui.button("取消", Ui.BTN_NORMAL, win::closeModal));
+        VBox.setMargin(actions, new Insets(15, 0, 0, 0));
+        card.getChildren().addAll(body, actions);
+        nameField.setOnAction(e -> submit.run());
+        remarkField.setOnAction(e -> submit.run());
+        win.showModal(card);
+        Platform.runLater(() -> {
+            if (nameField.getScene() == null) return;
+            nameField.requestFocus();
+            nameField.selectAll();
+        });
     }
 
     public static void accountManager(MainWindow win) {
@@ -269,6 +380,12 @@ public final class Dialogs {
                 d.accounts.add(new Data.Account(n, Data.offlineUuid(n), "Steve.png", false));
                 d.selectedAccount = d.accounts.size() - 1;
                 d.save();
+                Plugins.emit(LauncherEvents.ACCOUNT_LOGIN_SUCCESS,
+                        "name", n, "uuid", Data.offlineUuid(n), "type", "offline", "online", false);
+                Plugins.emit(LauncherEvents.ACCOUNT_ADD,
+                        "name", n, "uuid", Data.offlineUuid(n), "type", "offline", "online", false);
+                Plugins.emit(LauncherEvents.ACCOUNT_SELECT,
+                        "name", n, "uuid", Data.offlineUuid(n), "type", "offline", "index", d.selectedAccount);
                 win.refreshAccountBadge();
                 win.closeModal();
                 win.openPage(win.currentKey, false);
@@ -417,6 +534,8 @@ public final class Dialogs {
         Runnable start = () -> {
             cancelled.set(false);
             if (worker[0] != null) worker[0].interrupt();
+            Plugins.emit(LauncherEvents.ACCOUNT_LOGIN_START,
+                    "type", "msa", "account", "", "server", "microsoft");
             code.setText(Lang.t("获取中…"));
             status.setText(Lang.t("正在获取登录代码…"));
             error.setVisible(false);
@@ -450,6 +569,8 @@ public final class Dialogs {
                         status.setText(Lang.t("登录失败"));
                         code.setText(Lang.t("获取失败"));
                         String msg = ex.getMessage() == null ? "未知错误" : ex.getMessage();
+                        Plugins.emit(LauncherEvents.ACCOUNT_LOGIN_FAILED,
+                                "type", "msa", "account", "", "reason", msg);
                         error.setText(Lang.t(msg));
                         error.setVisible(true);
                         error.setManaged(true);
@@ -481,6 +602,7 @@ public final class Dialogs {
                 break;
             }
         }
+        boolean added = target == null;
         if (target == null) {
             target = new Data.Account(name, r.uuid, skin.isEmpty() ? "Steve.png" : skin, true);
             d.accounts.add(target);
@@ -495,6 +617,17 @@ public final class Dialogs {
         if (!skin.isEmpty()) target.skin = skin;
         d.selectedAccount = d.accounts.indexOf(target);
         d.save();
+        Plugins.emit(LauncherEvents.ACCOUNT_LOGIN_SUCCESS,
+                "name", name, "uuid", target.uuid == null ? "" : target.uuid,
+                "type", "msa", "online", true, "server", "microsoft", "added", added);
+        if (added) {
+            Plugins.emit(LauncherEvents.ACCOUNT_ADD,
+                    "name", name, "uuid", target.uuid == null ? "" : target.uuid,
+                    "type", "msa", "online", true);
+        }
+        Plugins.emit(LauncherEvents.ACCOUNT_SELECT,
+                "name", name, "uuid", target.uuid == null ? "" : target.uuid,
+                "type", "msa", "index", d.selectedAccount);
         win.refreshAccountBadge();
         win.closeModal();
         // Official login does not unlock themes
@@ -511,11 +644,16 @@ public final class Dialogs {
     }
 
     public static void yggdrasilCard(MainWindow win, String presetServer) {
+        yggdrasilCard(win, presetServer, "");
+    }
+
+    private static void yggdrasilCard(MainWindow win, String presetServer, String presetLoginName) {
         VBox card = msgCard("登录第三方账户");
         final Data d = Data.get();
-        VBox form = new VBox(8);
+        VBox form = new VBox(10);
         form.setPadding(new Insets(15, 7, 0, 7));
-        form.getChildren().add(Ui.hint("皮肤站 API 地址，常以 /api/yggdrasil 结尾。", 0));
+        form.getChildren().add(Ui.hint("使用皮肤站账号（邮箱）和密码登录，登录后会列出该账号下的全部角色与皮肤，可选择一个添加。", 0));
+        Label serverLabel = Ui.label("皮肤站 API 地址", 12, Theme.gray2);
         TextField server = Ui.field("认证服务器，例如 https://littleskin.cn/api/yggdrasil");
         server.setText(presetServer == null || presetServer.isBlank()
                 ? "https://littleskin.cn/api/yggdrasil" : presetServer);
@@ -530,24 +668,30 @@ public final class Dialogs {
         platformBtn.setMinHeight(32);
         platformBtn.setMaxHeight(32);
         serverRow.getChildren().addAll(server, platformBtn);
-        TextField email = Ui.field("用户名");
+        Label accountLabel = Ui.label("皮肤站账号", 12, Theme.gray2);
+        TextField email = Ui.field("邮箱 / 账号");
+        email.setText(presetLoginName == null ? "" : presetLoginName);
         email.setPrefHeight(32);
-        PasswordField password = new PasswordField();
-        password.setPromptText(Lang.t("密码"));
-        password.setFont(Theme.font(13));
+        Label passwordLabel = Ui.label("密码", 12, Theme.gray2);
+        PasswordField password = Ui.password("");
         password.setPrefHeight(32);
+        VBox serverGroup = new VBox(4, serverLabel, serverRow);
+        VBox accountGroup = new VBox(4, accountLabel, email);
+        VBox passwordGroup = new VBox(4, passwordLabel, password);
         final StackPane[] lRef = new StackPane[1];
         final java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
         Runnable submitAction = () -> {
             String srv = (server.getText() == null ? "" : server.getText().trim());
             String usr = (email.getText() == null ? "" : email.getText().trim());
-            String pwd = password.getText();
-            if (srv.isEmpty() || usr.isEmpty()) {
-                win.toast("请完整填写", "服务器地址与用户名不能为空。", 2);
+            String pwd = password.getText() == null ? "" : password.getText();
+            if (srv.isEmpty() || usr.isEmpty() || pwd.isEmpty()) {
+                win.toast("请完整填写", "服务器地址、账号与密码不能为空。", 2);
                 return;
             }
             if (lRef[0] == null || lRef[0].isDisabled()) return;
             lRef[0].setDisable(true);
+            Plugins.emit(LauncherEvents.ACCOUNT_LOGIN_START,
+                    "type", "legacy", "account", usr, "server", srv);
             Thread worker = new Thread(() -> {
                 try {
                     if (cancelled.get()) return;
@@ -561,7 +705,7 @@ public final class Dialogs {
                             throw new Yggdrasil.AuthException(0, "这个账号还没有游戏角色，请先在皮肤站创建角色");
                         }
                         profile = session.available.size() == 1
-                                ? session.available.get(0) : chooseProfile(win, session.available, cancelled::get);
+                                ? session.available.get(0) : chooseProfile(win, auth, session.available, cancelled::get);
                         if (profile == null) {
                             javafx.application.Platform.runLater(() -> {
                                 if (!cancelled.get() && lRef[0] != null) lRef[0].setDisable(false);
@@ -597,6 +741,7 @@ public final class Dialogs {
                             }
                         }
                         Data.Account target;
+                        boolean added = existing == null;
                         if (existing != null) {
                             // re-adding a role updates it instead of duplicating the row
                             target = existing;
@@ -624,6 +769,17 @@ public final class Dialogs {
                             d.selectedAccount = d.accounts.size() - 1;
                         }
                         d.save();
+                        Plugins.emit(LauncherEvents.ACCOUNT_LOGIN_SUCCESS,
+                                "name", fname, "uuid", target.uuid == null ? "" : target.uuid,
+                                "type", "legacy", "online", true, "server", fserver, "added", added);
+                        if (added) {
+                            Plugins.emit(LauncherEvents.ACCOUNT_ADD,
+                                    "name", fname, "uuid", target.uuid == null ? "" : target.uuid,
+                                    "type", "legacy", "online", true);
+                        }
+                        Plugins.emit(LauncherEvents.ACCOUNT_SELECT,
+                                "name", fname, "uuid", target.uuid == null ? "" : target.uuid,
+                                "type", "legacy", "index", d.selectedAccount);
                         win.refreshAccountBadge();
                         win.closeModal();
                         win.openPage(win.currentKey, false);
@@ -632,12 +788,20 @@ public final class Dialogs {
                 } catch (Yggdrasil.AuthException e) {
                     javafx.application.Platform.runLater(() -> {
                         if (cancelled.get()) return;
+                        Plugins.emit(LauncherEvents.ACCOUNT_LOGIN_FAILED,
+                                "type", "legacy", "account", usr,
+                                "reason", e.getMessage() == null ? "" : e.getMessage());
                         win.toast("登录失败", e.getMessage(), 3);
                         if (lRef[0] != null) lRef[0].setDisable(false);
                     });
                 } catch (Exception e) {
                     javafx.application.Platform.runLater(() -> {
-                        if (!cancelled.get() && lRef[0] != null) lRef[0].setDisable(false);
+                        if (!cancelled.get()) {
+                            Plugins.emit(LauncherEvents.ACCOUNT_LOGIN_FAILED,
+                                    "type", "legacy", "account", usr,
+                                    "reason", e.getMessage() == null ? e.toString() : e.getMessage());
+                            if (lRef[0] != null) lRef[0].setDisable(false);
+                        }
                     });
                     if (!cancelled.get()) Errors.error("第三方 Yggdrasil 登录失败", e);
                 }
@@ -645,7 +809,7 @@ public final class Dialogs {
             worker.setDaemon(true);
             worker.start();
         };
-        StackPane login = Ui.button("登录并添加", Ui.BTN_HIGHLIGHT, submitAction);
+        StackPane login = Ui.button("登录并查看角色", Ui.BTN_HIGHLIGHT, submitAction);
         lRef[0] = login;
         server.setOnAction(e -> submitAction.run());
         email.setOnAction(e -> submitAction.run());
@@ -662,56 +826,197 @@ public final class Dialogs {
         FlowPane actions = Ui.buttonRow(8);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.getChildren().addAll(Ui.button("取消", Ui.BTN_NORMAL, win::closeModal), login);
-        form.getChildren().addAll(serverRow, email, password, actions);
+        form.getChildren().addAll(serverGroup, accountGroup, passwordGroup, actions);
         card.getChildren().add(form);
         win.showModal(card);
         win.setModalCloseHook(() -> cancelled.set(true));
     }
 
-    private static Yggdrasil.Profile chooseProfile(MainWindow win, java.util.List<Yggdrasil.Profile> list,
+    private static Yggdrasil.Profile chooseProfile(MainWindow win, Yggdrasil.Server server,
+                                                     java.util.List<Yggdrasil.Profile> list,
                                                      java.util.function.BooleanSupplier cancelled)
             throws InterruptedException {
+        if (list == null || list.isEmpty()) return null;
         java.util.concurrent.atomic.AtomicReference<Yggdrasil.Profile> picked =
                 new java.util.concurrent.atomic.AtomicReference<>();
         java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean(false);
+        final Skin3D[] previewRef = {null};
+        final Runnable[] stopPoolRef = {null};
         javafx.application.Platform.runLater(() -> {
             if (cancelled.getAsBoolean()) {
                 latch.countDown();
                 return;
             }
             VBox card = msgCard("选择角色");
-            VBox box = new VBox(8);
-            box.setPadding(new Insets(15, 7, 0, 7));
-            box.getChildren().add(Ui.hint("这个账号有多个角色，选一个用来启动游戏。", 0));
-            for (Yggdrasil.Profile p : list) {
-                box.getChildren().add(Ui.button(p.name, Ui.BTN_NORMAL, () -> {
-                    picked.set(p);
-                    win.closeModal();
-                    latch.countDown();
-                }));
+            card.setPrefWidth(580);
+            card.setMinWidth(0);
+            VBox body = new VBox(10);
+            body.setPadding(new Insets(15, 7, 0, 7));
+            body.setMinWidth(0);
+            Label hint = Ui.label("这个账号有多个角色，选一个用来启动游戏。", 12.5, Theme.gray2);
+            hint.setWrapText(true);
+            hint.setMinWidth(0);
+            hint.setMaxWidth(Double.MAX_VALUE);
+
+            VBox listBox = new VBox(2);
+            listBox.setMinWidth(0);
+            listBox.setMaxWidth(Double.MAX_VALUE);
+            ScrollPane scroll = Ui.scroll(listBox);
+            scroll.setPrefViewportWidth(300);
+            scroll.setPrefViewportHeight(240);
+            scroll.setMinWidth(0);
+            scroll.setMinHeight(240);
+            scroll.setPrefHeight(240);
+            scroll.setMaxHeight(240);
+
+            Skin3D preview = new Skin3D(164, 204);
+            previewRef[0] = preview;
+            StackPane previewBox = new StackPane(preview);
+            previewBox.setAlignment(Pos.CENTER);
+            previewBox.setPrefSize(176, 216);
+            previewBox.setMinSize(176, 216);
+            previewBox.setMaxSize(176, 216);
+            previewBox.setBackground(Ui.fill(Theme.brush7, 5));
+            Label previewName = Ui.semi("", 14, Theme.text);
+            previewName.setMaxWidth(Double.MAX_VALUE);
+            previewName.setAlignment(Pos.CENTER);
+            previewName.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
+            VBox right = new VBox(6, previewBox, previewName);
+            right.setAlignment(Pos.TOP_CENTER);
+            right.setMinWidth(176);
+            right.setPrefWidth(176);
+            right.setMaxWidth(176);
+
+            HBox side = new HBox(14);
+            side.setAlignment(Pos.TOP_LEFT);
+            side.setMinWidth(0);
+            HBox.setHgrow(scroll, Priority.ALWAYS);
+            side.getChildren().addAll(scroll, right);
+
+            int count = list.size();
+            Ui.ListItem[] rows = new Ui.ListItem[count];
+            StackPane[] heads = new StackPane[count];
+            String[] skinRefs = new String[count];
+            for (int i = 0; i < count; i++) {
+                Yggdrasil.Profile p = list.get(i);
+                StackPane head = new StackPane();
+                head.setPrefSize(32, 32);
+                head.setMinSize(32, 32);
+                head.setMaxSize(32, 32);
+                head.setBackground(Ui.fill(Theme.fieldBg, 4));
+                javafx.scene.image.Image fallback = profileFallbackImage(p);
+                if (fallback != null) head.getChildren().add(Theme.headImage(fallback, 32));
+                heads[i] = head;
+                Ui.ListItem row = new Ui.ListItem(head, p.name, null, 44);
+                rows[i] = row;
+                listBox.getChildren().add(row);
+            }
+
+            final int[] current = {0};
+            final StackPane[] confirmRef = {null};
+            final java.util.concurrent.ExecutorService[] poolRef = {null};
+            Runnable stopPool = () -> {
+                java.util.concurrent.ExecutorService p = poolRef[0];
+                poolRef[0] = null;
+                if (p != null) p.shutdownNow();
+            };
+            stopPoolRef[0] = stopPool;
+            java.util.function.IntConsumer select = idx -> {
+                if (idx < 0 || idx >= count) return;
+                current[0] = idx;
+                for (int i = 0; i < count; i++) rows[i].setSelected(i == idx);
+                String ref = skinRefs[idx];
+                if (ref != null && !ref.isBlank()) {
+                    preview.setSkinFile(ref);
+                } else {
+                    javafx.scene.image.Image fallback = profileFallbackImage(list.get(idx));
+                    if (fallback != null) preview.setSkin(fallback);
+                }
+                previewName.setText(list.get(idx).name);
+                if (confirmRef[0] != null) confirmRef[0].setDisable(false);
+            };
+            for (int i = 0; i < count; i++) {
+                final int idx = i;
+                rows[i].setOnMouseClicked(e -> {
+                    if (!closed.get()) select.accept(idx);
+                });
             }
             StackPane cancel = Ui.button("取消", Ui.BTN_NORMAL, () -> {
                 win.closeModal();
                 latch.countDown();
             });
-            FlowPane actions = Ui.buttonRow(10, cancel);
+            StackPane confirm = Ui.button("确定", Ui.BTN_HIGHLIGHT, () -> {
+                int idx = current[0];
+                if (idx < 0 || idx >= count) return;
+                picked.set(list.get(idx));
+                closed.set(true);
+                preview.dispose();
+                stopPool.run();
+                win.closeModal();
+                latch.countDown();
+            });
+            confirmRef[0] = confirm;
+            select.accept(0);
+            FlowPane actions = Ui.buttonRow(10, cancel, confirm);
             actions.setAlignment(Pos.CENTER_RIGHT);
-            box.getChildren().add(actions);
-            card.getChildren().add(box);
+            body.getChildren().addAll(hint, side, actions);
+            card.getChildren().add(body);
             // Do not trigger login cancel when replacing the login dialog
             win.setModalCloseHook(null);
             win.showModal(card);
             // Closing via mask or ESC also releases waiters
-            win.setModalCloseHook(latch::countDown);
+            win.setModalCloseHook(() -> {
+                closed.set(true);
+                preview.dispose();
+                stopPool.run();
+                latch.countDown();
+            });
+            java.util.concurrent.ExecutorService pool = Threads.idlePool(3, "TCL-ProfileSkin");
+            poolRef[0] = pool;
+            for (int i = 0; i < count; i++) {
+                final int idx = i;
+                final Yggdrasil.Profile p = list.get(i);
+                pool.execute(() -> {
+                    if (closed.get()) return;
+                    String ref;
+                    try {
+                        ref = Skins.fetchThirdParty(server, p, p.name);
+                    } catch (Exception e) {
+                        return;
+                    }
+                    if (ref == null || ref.isBlank() || closed.get()) return;
+                    final String skinRef = ref;
+                    javafx.application.Platform.runLater(() -> {
+                        if (closed.get()) return;
+                        skinRefs[idx] = skinRef;
+                        javafx.scene.image.Image img = Theme.loadImage(skinRef);
+                        if (img != null && !img.isError()) {
+                            heads[idx].getChildren().setAll(Theme.headImage(img, 32));
+                        }
+                        if (current[0] == idx) preview.setSkinFile(skinRef);
+                    });
+                });
+            }
         });
         latch.await(120, java.util.concurrent.TimeUnit.SECONDS);
-        if (picked.get() == null) {
+        if (picked.get() == null && !cancelled.getAsBoolean()) {
             javafx.application.Platform.runLater(() -> {
+                closed.set(true);
+                if (previewRef[0] != null) previewRef[0].dispose();
+                if (stopPoolRef[0] != null) stopPoolRef[0].run();
                 win.setModalCloseHook(null);
                 if (win.hasOpenModal()) win.closeModal();
             });
         }
         return picked.get();
+    }
+
+    private static javafx.scene.image.Image profileFallbackImage(Yggdrasil.Profile p) {
+        String gender = defaultGender(formatUuid(p.id));
+        javafx.scene.image.Image img = Theme.loadImage(gender + ".png");
+        if (img == null || img.isError()) img = Theme.loadImage("Steve.png");
+        return img;
     }
 
     public static void nideCard(MainWindow win) {
@@ -724,9 +1029,7 @@ public final class Dialogs {
         code.setPrefHeight(32);
         TextField email = Ui.field("用户名");
         email.setPrefHeight(32);
-        PasswordField password = new PasswordField();
-        password.setPromptText(Lang.t("密码"));
-        password.setFont(Theme.font(13));
+        PasswordField password = Ui.password("密码");
         password.setPrefHeight(32);
         Label link = Ui.label("注册账号", 12, Theme.accentText());
         link.setCursor(javafx.scene.Cursor.HAND);
@@ -757,6 +1060,8 @@ public final class Dialogs {
                 return;
             }
             lRef[0].setDisable(true);
+            Plugins.emit(LauncherEvents.ACCOUNT_LOGIN_START,
+                    "type", "nide", "account", usr, "server", c);
             Thread worker = new Thread(() -> {
                 try {
                     if (cancelled.get()) return;
@@ -790,6 +1095,14 @@ public final class Dialogs {
                         // Keep the server code to build the registration link
                         if (!c.isEmpty()) d.set("CacheNideServer", c);
                         d.save();
+                        Plugins.emit(LauncherEvents.ACCOUNT_LOGIN_SUCCESS,
+                                "name", fname, "uuid", fuuid, "type", "nide", "online", true,
+                                "server", c, "added", true);
+                        Plugins.emit(LauncherEvents.ACCOUNT_ADD,
+                                "name", fname, "uuid", fuuid, "type", "nide", "online", true);
+                        Plugins.emit(LauncherEvents.ACCOUNT_SELECT,
+                                "name", fname, "uuid", fuuid, "type", "nide",
+                                "index", d.selectedAccount);
                         win.refreshAccountBadge();
                         win.closeModal();
                         win.openPage(win.currentKey, false);
@@ -798,12 +1111,20 @@ public final class Dialogs {
                 } catch (Yggdrasil.AuthException e) {
                     javafx.application.Platform.runLater(() -> {
                         if (cancelled.get()) return;
+                        Plugins.emit(LauncherEvents.ACCOUNT_LOGIN_FAILED,
+                                "type", "nide", "account", usr,
+                                "reason", e.getMessage() == null ? "" : e.getMessage());
                         win.toast("登录失败", e.getMessage(), 3);
                         if (lRef[0] != null) lRef[0].setDisable(false);
                     });
                 } catch (Exception e) {
                     javafx.application.Platform.runLater(() -> {
-                        if (!cancelled.get() && lRef[0] != null) lRef[0].setDisable(false);
+                        if (!cancelled.get()) {
+                            Plugins.emit(LauncherEvents.ACCOUNT_LOGIN_FAILED,
+                                    "type", "nide", "account", usr,
+                                    "reason", e.getMessage() == null ? e.toString() : e.getMessage());
+                            if (lRef[0] != null) lRef[0].setDisable(false);
+                        }
                     });
                     if (!cancelled.get()) Errors.error("统一通行证登录失败", e);
                 }
@@ -1377,6 +1698,10 @@ public final class Dialogs {
         hint.setWrapText(true);
         hint.setMaxWidth(Double.MAX_VALUE);
         hint.setMinWidth(0);
+        Label more = Ui.label("同一皮肤站账号可添加多个角色，重复登录并选择其他角色添加后，在列表中点击即可切换。", 12.5, Theme.gray2);
+        more.setWrapText(true);
+        more.setMaxWidth(Double.MAX_VALUE);
+        more.setMinWidth(0);
 
         VBox list = new VBox(2);
         list.setMinWidth(0);
@@ -1412,19 +1737,19 @@ public final class Dialogs {
         }
 
         ScrollPane scroll = Ui.scroll(list);
-        scroll.setPrefViewportHeight(Math.min(300, Math.max(60, count * 46 + groups.size() * 20)));
+        scroll.setPrefViewportHeight(Math.min(220, Math.max(60, count * 46 + groups.size() * 20)));
 
         StackPane open = Ui.button("打开平台", Ui.BTN_THEME, () -> openPlatform(win, source.server));
-        StackPane add = Ui.button("添加账户", Ui.BTN_NORMAL, () -> {
+        StackPane add = Ui.button("添加其他角色", Ui.BTN_NORMAL, () -> {
             win.closeModal();
-            yggdrasilCard(win, source.server);
+            yggdrasilCard(win, source.server, source.loginName);
         });
         FlowPane actions = Ui.buttonRow(10);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.getChildren().addAll(open, add,
                 Ui.button("关闭", Ui.BTN_NORMAL, win::closeModal));
 
-        body.getChildren().addAll(hint, scroll, actions);
+        body.getChildren().addAll(hint, more, scroll, actions);
         card.getChildren().add(body);
         win.showModal(card);
     }
@@ -1435,6 +1760,11 @@ public final class Dialogs {
         if (index < 0) return;
         d.selectedAccount = index;
         d.save();
+        Plugins.emit(LauncherEvents.ACCOUNT_SELECT,
+                "name", account.name == null ? "" : account.name,
+                "uuid", account.uuid == null ? "" : account.uuid,
+                "type", account.userType == null ? "offline" : account.userType,
+                "index", index);
         win.closeModal();
         win.refreshAccountBadge();
         win.openPage(win.currentKey, false);

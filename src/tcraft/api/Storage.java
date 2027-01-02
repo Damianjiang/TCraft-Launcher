@@ -12,18 +12,21 @@ public final class Storage {
         this.host = host;
     }
 
-    /// Returns the stored string, or `defaultValue` when the key is absent.
+    // Returns the stored string, or `defaultValue` when the key is absent.
     public String get(String key, String defaultValue) {
+        require();
         return host.storageGet(key, defaultValue);
     }
 
-    /// Returns the stored string, or an empty string when the key is absent.
+    // Returns the stored string, or an empty string when the key is absent.
     public String get(String key) {
+        require();
         return host.storageGet(key, "");
     }
 
-    /// Parses the stored value; returns `defaultValue` when absent or malformed.
+    // Parses the stored value; returns `defaultValue` when absent or malformed.
     public int getInt(String key, int defaultValue) {
+        require();
         try {
             return Integer.parseInt(host.storageGet(key, String.valueOf(defaultValue)));
         } catch (Exception e) {
@@ -31,8 +34,9 @@ public final class Storage {
         }
     }
 
-    /// Parses the stored value; returns `defaultValue` when absent or malformed.
+    // Parses the stored value; returns `defaultValue` when absent or malformed.
     public long getLong(String key, long defaultValue) {
+        require();
         try {
             return Long.parseLong(host.storageGet(key, String.valueOf(defaultValue)));
         } catch (Exception e) {
@@ -40,8 +44,9 @@ public final class Storage {
         }
     }
 
-    /// Parses the stored value; returns `defaultValue` when absent or malformed.
+    // Parses the stored value; returns `defaultValue` when absent or malformed.
     public double getDouble(String key, double defaultValue) {
+        require();
         try {
             return Double.parseDouble(host.storageGet(key, String.valueOf(defaultValue)));
         } catch (Exception e) {
@@ -49,22 +54,31 @@ public final class Storage {
         }
     }
 
-    /// Returns true only when the stored text equals `true`, ignoring case.
-    ///
-    /// A missing key supplies `defaultValue`; other unparsable text becomes false.
+    // Returns true only when the stored text equals `true`, ignoring case.
+    //
+    // A missing key supplies `defaultValue`; other unparsable text becomes false.
     public boolean getBool(String key, boolean defaultValue) {
+        require();
         return Boolean.parseBoolean(host.storageGet(key, String.valueOf(defaultValue)));
     }
 
-    /// Stores the string form of `value`; `null` becomes an empty string.
-    ///
-    /// The change stays in memory until `save` is called.
+    // Stores the string form of `value`; `null` becomes an empty string.
+    //
+    // The change stays in memory until `save` is called.
     public void set(String key, Object value) {
+        require();
         host.storageSet(key, value == null ? "" : String.valueOf(value));
     }
 
-    /// Persists the current values to disk.
+    // Persists the current values to disk.
     public void save() {
+        require();
         host.storageSave();
+    }
+
+    private void require() {
+        if (!host.requestPermission(Permissions.STORAGE)) {
+            throw new PermissionDeniedException(Permissions.STORAGE);
+        }
     }
 }

@@ -905,6 +905,13 @@ public final class Ui {
         return showMenuCard(anchor, card);
     }
 
+    public static javafx.stage.Popup menuCardAt(javafx.scene.Node anchor, double screenX, double screenY,
+                                                MenuRow... rows) {
+        VBox card = menuCardShell(210);
+        card.getChildren().addAll(menuRows(rows).getChildren());
+        return showMenuCardAt(anchor, new javafx.geometry.BoundingBox(screenX, screenY, 0, 0), card);
+    }
+
     // Room for the shadow.
     private static final double MENU_SHADOW_PAD = 14;
 
@@ -958,13 +965,22 @@ public final class Ui {
     }
 
     private static javafx.stage.Popup showMenuCard(javafx.scene.Node anchor, VBox card) {
+        javafx.geometry.Bounds ab = anchor.localToScreen(anchor.getBoundsInLocal());
+        if (ab == null) ab = new javafx.geometry.BoundingBox(0, 0, 0, 0);
+        return presentMenuCard(anchor, ab, card, false);
+    }
+
+    private static javafx.stage.Popup showMenuCardAt(javafx.scene.Node anchor, javafx.geometry.Bounds point, VBox card) {
+        return presentMenuCard(anchor, point, card, true);
+    }
+
+    private static javafx.stage.Popup presentMenuCard(javafx.scene.Node anchor, javafx.geometry.Bounds ab,
+                                                      VBox card, boolean atPoint) {
         javafx.stage.Popup popup = new javafx.stage.Popup();
         popup.setAutoHide(true);
         popup.setHideOnEscape(true);
         card.getProperties().put("popup", popup);
 
-        javafx.geometry.Bounds ab = anchor.localToScreen(anchor.getBoundsInLocal());
-        if (ab == null) ab = new javafx.geometry.BoundingBox(0, 0, 0, 0);
         javafx.geometry.Rectangle2D screen = screenOf(ab);
         javafx.stage.Window owner = anchor.getScene() == null ? null : anchor.getScene().getWindow();
         javafx.geometry.Rectangle2D area = menuArea(owner, screen);
@@ -977,7 +993,7 @@ public final class Ui {
         box.visual.getProperties().put("menuAnchor", anchor);
         popup.getContent().add(box.visual);
 
-        double[] xy = placeMenu(box, ab, area);
+        double[] xy = atPoint ? placeMenuAtPoint(box, ab, area) : placeMenu(box, ab, area);
         if (owner != null) popup.show(owner, xy[0], xy[1]);
         else popup.show(anchor, xy[0], xy[1]);
 
@@ -1082,6 +1098,18 @@ public final class Ui {
         return new double[]{
                 Math.max(area.getMinX() + 4, Math.min(xRight, area.getMaxX() - box.vw - 4)),
                 Math.max(area.getMinY() + 4, Math.min(yBelow, area.getMaxY() - box.vh - 4))};
+    }
+
+    private static double[] placeMenuAtPoint(MenuBox box, javafx.geometry.Bounds point,
+                                             javafx.geometry.Rectangle2D area) {
+        double panelH = box.vh - MENU_SHADOW_PAD * 2;
+        double vx = point.getMinX();
+        if (vx + box.w > area.getMaxX() - 4) vx = point.getMinX() - box.w;
+        double vy = point.getMinY();
+        if (vy + panelH > area.getMaxY() - 4) vy = point.getMinY() - panelH;
+        vx = Math.max(area.getMinX() + 4, Math.min(vx, area.getMaxX() - box.w - 4));
+        vy = Math.max(area.getMinY() + 4, Math.min(vy, area.getMaxY() - panelH - 4));
+        return new double[]{vx - MENU_SHADOW_PAD, vy - MENU_SHADOW_PAD};
     }
 
     private static void attachThemeCss(javafx.scene.Node visual) {
@@ -1243,9 +1271,12 @@ public final class Ui {
 
     // Inline buttons do not bubble events.
     public static StackPane listAction(String icon, double size, double iconSize, String tooltip, Runnable action) {
-        StackPane pane = iconButton(icon, size, iconSize, tooltip, action);
-        pane.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_CLICKED,
-                javafx.scene.input.MouseEvent::consume);
+        StackPane pane = iconButton(icon, size, iconSize, tooltip, null);
+        pane.setOnMouseClicked(e -> {
+            if (e.getButton() != javafx.scene.input.MouseButton.PRIMARY) return;
+            e.consume();
+            if (action != null && !pane.isDisabled()) action.run();
+        });
         return pane;
     }
 
@@ -1822,6 +1853,17 @@ public final class Ui {
             refreshSummary();
         }
 
+        // Restore a saved selection; names not present in this list are ignored
+        public void setSelected(List<String> names) {
+            java.util.Arrays.fill(checked, false);
+            if (names != null) {
+                for (int i = 0; i < items.length; i++) {
+                    if (names.contains(items[i])) checked[i] = true;
+                }
+            }
+            refreshSummary();
+        }
+
         private void refreshSummary() {
             List<String> sel = selected();
             if (sel.isEmpty()) {
@@ -1902,6 +1944,21 @@ public final class Ui {
         int speed = Data.get().getInt("UiAnimSpeed", 100);
         if (speed <= 0) return 0;
         return Math.max(1, (int) Math.round(ms * speed / 100.0));
+    }
+
+    static javafx.animation.Timeline animateSelectBar(javafx.scene.layout.Region bar, boolean show) {
+        int dur = aniMs(show ? 200 : 150);
+        if (dur <= 0) return null;
+        javafx.animation.Timeline t = new javafx.animation.Timeline(
+                new javafx.animation.KeyFrame(javafx.util.Duration.ZERO,
+                        new javafx.animation.KeyValue(bar.opacityProperty(), bar.getOpacity()),
+                        new javafx.animation.KeyValue(bar.translateYProperty(), bar.getTranslateY())),
+                new javafx.animation.KeyFrame(javafx.util.Duration.millis(dur),
+                        new javafx.animation.KeyValue(bar.opacityProperty(), show ? 1 : 0),
+                        new javafx.animation.KeyValue(bar.translateYProperty(), show ? 0 : 22,
+                                show ? Interpolator.EASE_OUT : Interpolator.EASE_IN)));
+        t.play();
+        return t;
     }
 
     private static javafx.animation.Transition colorTween(Node owner, Object slot,
@@ -2369,6 +2426,10 @@ public final class Ui {
             // Extra 12+32 padding here would clip the prompt text on narrow windows.
             // Theme.font handles UI font scaling; no fixed font size in CSS.
             field.setStyle("-fx-background-color: transparent;"
+                    + "-fx-border-color: transparent;"
+                    + "-fx-border-width: 0;"
+                    + "-fx-focus-color: transparent;"
+                    + "-fx-faint-focus-color: transparent;"
                     + "-fx-text-fill: " + web(Theme.text) + ";"
                     + "-fx-prompt-text-fill: " + web(Theme.gray4) + ";"
                     + "-fx-padding: 4 4 4 4;"

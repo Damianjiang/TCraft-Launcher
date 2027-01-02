@@ -19,6 +19,12 @@ public final class SystemInfo {
         this.host = host;
     }
 
+    private void require(String permission) {
+        if (!host.requestPermission(permission)) {
+            throw new PermissionDeniedException(permission);
+        }
+    }
+
     public String osName() {
         return System.getProperty("os.name", "");
     }
@@ -44,10 +50,12 @@ public final class SystemInfo {
     }
 
     public String userName() {
+        require(Permissions.SYSTEM);
         return System.getProperty("user.name", "");
     }
 
     public String hostName() {
+        require(Permissions.SYSTEM);
         try {
             return InetAddress.getLocalHost().getHostName();
         } catch (Exception e) {
@@ -56,14 +64,17 @@ public final class SystemInfo {
     }
 
     public Path home() {
+        require(Permissions.SYSTEM);
         return Path.of(System.getProperty("user.home", "."));
     }
 
     public Path workingDir() {
+        require(Permissions.SYSTEM);
         return Path.of(System.getProperty("user.dir", "."));
     }
 
     public Path tempDir() {
+        require(Permissions.SYSTEM);
         return Path.of(System.getProperty("java.io.tmpdir", "."));
     }
 
@@ -89,15 +100,18 @@ public final class SystemInfo {
 
     /// Reads one system environment variable.
     public String env(String name) {
+        require(Permissions.SYSTEM);
         return System.getenv().getOrDefault(name, "");
     }
 
     public Map<String, String> env() {
+        require(Permissions.SYSTEM);
         return Map.copyOf(System.getenv());
     }
 
     /// Reads one JVM system property.
     public String property(String key) {
+        require(Permissions.SYSTEM);
         return System.getProperty(key, "");
     }
 
@@ -123,21 +137,25 @@ public final class SystemInfo {
 
     /// Opens an http(s) URL in the default browser.
     public boolean openUrl(String url) {
+        require(Permissions.OPENLINK);
         return tcraft.Shell.openUrl(url);
     }
 
     /// Opens a file or folder with the operating system's default handler.
     public boolean open(Path path) {
+        require(Permissions.OPENLINK);
         return path != null && tcraft.Shell.openFile(path.toString());
     }
 
     /// Opens a folder in the system file manager.
     public boolean openFolder(Path path) {
+        require(Permissions.OPENLINK);
         return path != null && tcraft.Shell.openFolder(path.toString());
     }
 
     /// Reads text from the system clipboard.
     public String clipboard() {
+        require(Permissions.CLIPBOARD);
         try {
             Object value = Toolkit.getDefaultToolkit().getSystemClipboard()
                     .getData(DataFlavor.stringFlavor);
@@ -149,6 +167,7 @@ public final class SystemInfo {
 
     /// Writes text to the system clipboard.
     public void clipboard(String text) {
+        require(Permissions.CLIPBOARD);
         try {
             Toolkit.getDefaultToolkit().getSystemClipboard()
                     .setContents(new StringSelection(text == null ? "" : text), null);
@@ -159,6 +178,7 @@ public final class SystemInfo {
 
     /// Shows a launcher toast; safe to call from a worker thread.
     public void notify(String title, String message) {
+        require(Permissions.TOAST);
         host.toast(title, message, 1);
     }
 

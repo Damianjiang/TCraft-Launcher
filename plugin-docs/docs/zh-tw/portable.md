@@ -1,18 +1,20 @@
 ---
-title: 可攜外掛（API v2）
+title: 可攜外掛（TPS 宣告式）
 description: TCraft Launcher 電腦版與 Android 版共用的宣告式外掛套件，2 MiB 上限、權限宣告。
 ---
 
-# 可攜外掛（API v2）
+# 可攜外掛（TPS 宣告式）
 
-可攜外掛是純宣告式套件，不含可執行程式碼，電腦版與 Android 版依同一份欄位、限額與文案渲染。
+可攜外掛是純宣告式套件，不含可執行程式碼，電腦版與 Android 版依同一套 TCraft 外掛通用標準（TPS，目前 `tps-2027.1`）的欄位、限額與文案渲染。
 
-## 兩種 API
+## 標準與套件形態
 
-| 版本 | 形態 | 可用端 |
+清單必須宣告 `"standard": "tps-2027.1"`：含 `main` 的套件按程式外掛載入，不含 `main` 的套件按宣告式可攜外掛載入。
+
+| 形態 | 識別方式 | 可用端 |
 | --- | --- | --- |
-| `api = 1` | 桌面 JavaFX 程式外掛 | 僅電腦版，Android 版辨識為「僅桌面」，不可啟用 |
-| `api = 2` | 可攜宣告式外掛 | 電腦版與 Android 版均可安裝、啟用、停用、刪除 |
+| 桌面 JavaFX 程式外掛 | `standard` + `main` | 僅電腦版，Android 版辨識為「僅桌面」，不可啟用 |
+| 可攜宣告式外掛 | `standard` 且無 `main` | 電腦版與 Android 版均可安裝、啟用、停用、刪除 |
 
 可攜外掛不得出現 `.jar`、`.class`、`.exe`、`.dll`、`.so`、`.bat`、`.sh` 等可執行檔案，只允許宣告式動作。
 
@@ -58,7 +60,7 @@ plugins/.data/<id>/store.properties   # 鍵值儲存
   "version": "1.0.0",
   "author": "TCraftLauncher 開發組",
   "description": { "zh_CN": "演示便携插件", "zh_TW": "示範可攜外掛", "en": "Portable plugin demo" },
-  "api": 2,
+  "standard": "tps-2027.1",
   "icon": "assets/icon.png",
   "permissions": ["storage", "clipboard", "openlink", "toast"],
   "pages": [
@@ -66,6 +68,9 @@ plugins/.data/<id>/store.properties   # 鍵值儲存
   ],
   "commands": [
     { "name": "demo.hello", "description": { "zh_CN": "打招呼", "zh_TW": "問候", "en": "Say hello" }, "action": { "type": "toast", "text": "Hello" } }
+  ],
+  "events": [
+    { "name": "game.crash", "action": { "type": "toast", "title": "遊戲崩潰", "text": "{{event.instance}}：{{event.reason}}" } }
   ]
 }
 ```
@@ -75,14 +80,15 @@ plugins/.data/<id>/store.properties   # 鍵值儲存
 | `id` | 是 | 2–64 位，`[A-Za-z0-9][A-Za-z0-9._-]*`，全域唯一 |
 | `name` | 是 | 字串或三語物件；物件缺少 `zh_CN` 時取任一非空欄 |
 | `version` | 是 | 非空，建議語意化版本 |
-| `api` | 是 | 可攜外掛固定為 `2` |
-| `main` | 禁止 | 可攜外掛不得出現 `main`，出現即拒絕匯入 |
+| `standard` | 是 | 必須為 `tps-2027.1` |
+| `main` | 禁止 | 可攜外掛不得出現 `main`，出現即按程式外掛校驗 |
 | `author` | 否 | 預設 `TCraftLauncher 開發組` |
 | `description` | 否 | 支援三語物件 |
 | `icon` | 否 | 相對圖片路徑（png/jpg/jpeg/webp/gif）；電腦版另接受內建圖示名 |
 | `permissions` | 否 | 取值見下文，預設為空 |
 | `pages` | 是 | 1–8 個，`id` 符合 `[a-z0-9][a-z0-9._-]{0,31}`，`file` 必須在套件內 |
 | `commands` | 否 | 0–16 個，`name` 符合 `[a-z0-9][a-z0-9._-]{0,63}`，全域唯一 |
+| `events` | 否 | 0–64 個，`name` 為事件名稱或 `*`，`action` 為宣告式動作；完整事件表見 [啟動器事件](/zh-tw/events) |
 
 ## 三語物件規則
 
@@ -146,6 +152,8 @@ plugins/.data/<id>/store.properties   # 鍵值儲存
 - <code v-pre>{{store.key}}</code>：外掛儲存值。
 - <code v-pre>{{input.id}}</code>：目前頁面輸入框的值。
 - <code v-pre>{{plugin.name}}</code>、<code v-pre>{{plugin.version}}</code>、<code v-pre>{{launcher.version}}</code>。
+- <code v-pre>{{event.name}}</code>、<code v-pre>{{event.time}}</code>、<code v-pre>{{event.platform}}</code>、<code v-pre>{{event.standard}}</code>：僅事件動作內可用。
+- <code v-pre>{{event.鍵名}}</code>：事件酬載中的對應欄位，例如 <code v-pre>{{event.instance}}</code>、<code v-pre>{{event.reason}}</code>。
 
 數字、布林按原樣轉字串，`null` 與缺失為空字串；單欄替換結果最長 2000 字元。
 
@@ -164,14 +172,20 @@ plugins/.data/<id>/store.properties   # 鍵值儲存
 | `store.clear` | `key?`（預設清空） | `storage` |
 | `http` | `url`、`method?`（`GET`/`POST`）、`body?`、`store?`、`refresh?`、`page?` | `network`（`store?` 另需 `storage`） |
 
-靜態校驗：頁面 `source`、控制項動作、指令動作中出現的動作類型，所需權限必須已在 `permissions` 宣告；缺少即拒絕匯入，錯誤文案帶權限名。未知動作類型也拒絕匯入。
+靜態校驗：頁面 `source`、控制項動作、指令動作與事件動作中出現的動作類型，所需權限必須已在 `permissions` 宣告；缺少即拒絕匯入，錯誤文案帶權限名。未知動作類型也拒絕匯入。
+
+執行授權：電腦版第一次執行需要權限的動作，或開啟帶 `source` 的頁面時，會彈出 TCL 授權框；選「允許」記住目前外掛版本，選「拒絕」阻斷該操作，更新版本後會重新詢問。可在「更多 → 外掛」詳情查看各權限狀態並「重設權限」。未授權的 <code v-pre>{{store.key}}</code> 顯示為空字串；自動重新整理只在已授權時請求網路。
+
+## 事件動作
+
+`events` 陣列中的每一項在符合的事件到來時執行 `action`，動作類型與上表一致，在介面執行緒執行；失敗會寫入日誌並觸發 `plugin.error`（`operation` 為 `event.action`）。完整事件名稱、酬載欄位與範例見 [啟動器事件與通用外掛標準](/zh-tw/events)。
 
 ## 雙端行為差異
 
 | 行為 | 電腦版 | Android 版 |
 | --- | --- | --- |
-| 辨識 `api=1` | 按原有 JavaFX 載入 | 顯示「僅桌面」，禁止啟用 |
-| 辨識 `api=2` | 解析頁面並註冊側欄頁面、指令 | 同左 |
+| 辨識程式外掛 | 宣告 `standard` 且含 `main` | 顯示「僅桌面」，禁止啟用 |
+| 辨識可攜外掛 | 宣告 `standard` 且無 `main` | 同左 |
 | 匯入 `zip` | 檔案選擇器 / 拖入 | 系統檔案選擇器（`application/zip`、`application/octet-stream`） |
 | 匯入前預覽 | 名稱、版本、辨識碼、格式、權限、覆蓋提示 | 同 `id` 已存在時提示覆蓋，不顯示詳細資訊 |
 | 管理操作 | 啟用 / 停用 / 刪除 / 查看指令 | 同左 |
@@ -209,6 +223,7 @@ plugins/.data/<id>/store.properties   # 鍵值儲存
 | 頁面檔案缺失 | `pages.file` 指向的檔案不在套件內 |
 | 頁面格式無效 | 頁面 JSON 結構或欄位不合法 |
 | 未宣告權限： | 動作所需權限未寫入 `permissions` |
+| 權限被拒絕 | 使用者拒絕授權，或目前外掛版本未授權該權限 |
 | 不允許的動作： | 動作類型未知 |
 | 外掛儲存已滿 | 儲存總量超過 64 KiB |
 | 不允許的位址 | URL 協定或內容被拒絕 |

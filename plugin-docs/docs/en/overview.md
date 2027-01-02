@@ -1,86 +1,88 @@
 ---
 title: Plugin system overview
-description: Plugin formats, capabilities, directory layout, loading flow and thread model for TCraft Launcher.
+description: What plugins are, the two plugin forms, where they live, how they load and how permissions work in TCraft Launcher.
 ---
 
 # Plugin system overview
 
-A plugin is a Java directory or jar with a `plugin.json` manifest. It can add pages, buttons, commands, dialogs and events, or operate directly on the JavaFX scene graph. `api = 2` portable plugins are declarative packages with no executable code; desktop and Android render the same pages and commands natively. See [Portable plugins (API v2)](/en/portable).
+Read this page first to learn what a plugin is, where it lives and how to tell that it loaded; then follow [Getting started](/en/guide) to build one.
 
-## Capabilities
+## What a plugin is
 
-| Capability | Entry point | Location / notes |
+A plugin is a folder (or jar) with a `plugin.json` manifest. Once installed it can:
+
+- add its own page to the left column of More
+- add buttons to the title bar, home page, utilities page or bottom-right corner
+- register commands that run from global search
+- listen to launcher events (page switch, game launch, crash and more)
+- access network, files, processes, clipboard and desktop after permission
+
+Every plugin follows the TCraft Plugin Standard (TPS, current version `tps-2027.1`).
+
+## Two kinds of plugins
+
+| | Portable plugin | Code plugin |
 | --- | --- | --- |
-| Portable plugin | Page JSON, commands and declarative actions | Shared by desktop and Android, see [Portable plugins](/en/portable) |
-| Full page | `ctx.ui().page(...)` | More, left column |
-| Title-bar button | `ctx.ui().titleButton(...)` | Top-right of the window |
-| Home button | `ctx.ui().launchButton(...)` | Home, plugin extensions |
-| Tool button | `ctx.ui().toolButton(...)` | More → Utilities |
-| Floating button | `ctx.ui().floatButton(...)` | Bottom-right |
-| Command | `ctx.commands().register(...)` | Search, details, plugin buttons |
-| Dialogs and file picker | `ctx.dialogs()` | Message, confirm, input, native picker |
-| Network | `ctx.network()` | HTTP, downloads, WebSocket, TCP, UDP |
-| Files | `ctx.files()` | Text/byte I/O, walk, copy, delete, zip |
-| System | `ctx.system()` | Environment, clipboard, open file, notifications |
-| Processes | `ctx.processes()` | Run commands, timeouts, stdout/stderr |
-| Desktop | `ctx.desktop()` | Screenshots, mouse, keyboard, key combinations |
-| Scheduler | `ctx.scheduler()` | Background tasks, delays, polling, UI callbacks |
-| JSON | `ctx.json()` | Parse, serialize, safe access |
-| Launcher | `ctx.launcher()` | Instance list, selection, launch |
-| Events | `ctx.events()` | Lifecycle events, cross-plugin broadcast |
-| Arbitrary layout | `ctx.stage()` | Direct access to `Stage` / `Scene` |
+| `main` in the manifest | No | Yes |
+| Written with | JSON only | Java + JavaFX |
+| Runs on | Desktop and Android | Desktop only |
+| Can do | Pages, buttons, toasts, copy, open links, storage, network requests | Everything portable does, plus any JavaFX UI, files, processes and desktop control |
+| Best for | Complete beginners | Developers who know Java |
 
-::: warning Security boundary
-Plugins have full permissions. The launcher isolates class loaders only; it does not restrict behaviour. Install trusted plugins only.
-:::
+See [Portable plugins](/en/portable) and [API reference](/en/api) for details.
 
-## Plugin directory
+## Where plugins live
 
-Plugins live in `.tcl/plugins/` and support two forms.
-
-### Directory plugin
+Plugins live in `.tcl/plugins/`:
 
 ```text
-.tcl/plugins/demo.hello/
-├── plugin.json          # required
-├── hello.jar            # at least one jar
-├── lib/                 # optional dependencies
-│   └── some-lib.jar
-├── icon.png             # optional list icon
-└── thumbnail.png        # optional details cover
+.tcl/plugins/
+├── demo.hello/            # directory plugin: one folder per plugin
+│   ├── plugin.json        # required manifest
+│   ├── hello.jar          # code plugin jar, at least one
+│   ├── lib/               # optional dependency jars
+│   ├── icon.png           # optional list icon
+│   └── thumbnail.png      # optional details cover
+└── single.jar             # single-jar plugin: plugin.json at the jar root
 ```
 
-### Single-jar plugin
-
-The manifest sits at the jar root and is expanded into a directory on import:
-
-```text
-demo-hello.jar
-├── plugin.json
-└── demo/HelloPlugin.class
-```
-
-Open More → Plugins to refresh, import, enable or disable, inspect details, run commands, open the folder or delete.
+Manage them in More → Plugins: refresh, import, enable or disable, details, run commands, open folder and delete.
+Importing a `.zip` or `.jar` expands it to `.tcl/plugins/<id>/` automatically.
 
 ## Loading flow
 
-1. About 1.2 seconds after launch, scan `.tcl/plugins/` in directory-name order.
-2. Read `plugin.json` and validate `id`, `main` and the API version.
-3. Create an isolated `URLClassLoader` with the launcher as its parent.
-4. Instantiate the `main` class and call `onLoad(ctx)`.
-5. Call `onEnable()` only when the plugin is enabled manually.
-6. On disable or unload, call `onDisable()` and close pages, commands, events, schedulers, network connections, child processes and the class loader.
+1. After the launcher finishes starting, it scans `.tcl/plugins/` in name order.
+2. It reads `plugin.json` and checks `id`, `standard`, `main` and, for portable plugins, the page files.
+3. Code plugins get an isolated class loader, the `main` class is instantiated and `onLoad(ctx)` is called.
+   Portable plugins register their declared pages, commands and events.
+4. On disable or delete, the plugin's pages, commands and events are removed, and schedulers, network connections and child processes are cleaned up.
+
+## How to confirm loading
+
+- The plugin shows Enabled under More → Plugins.
+- Its page appears in the left column of More, or its buttons appear in the title bar or home page.
+- The log `.tcl/log/launcher.log` contains:
+
+```text
+[09:19:51] [插件][demo.hello] 已加载 Hello 插件 1.0.0
+```
+
+When loading fails, the row shows Load failed; open the details to see the reason, such as a malformed manifest, a wrong class name or a missing permission declaration.
 
 ::: tip Thread model
 Callbacks and events run on the JavaFX thread. Put long work in `ctx.scheduler().async(...)` and update UI through `ctx.scheduler().ui(...)`.
 :::
 
-## Confirm loading
+## Permissions and security
 
-The plugin loaded successfully when `.tcl/log/launcher.log` contains:
+- Storage, network, files, running commands, clipboard, opening links, toasts, switching or launching instances, reading system info and desktop control each ask once with a TCL permission prompt.
+- Allow is remembered for the current plugin version; Deny skips the operation; updating the plugin version asks again.
+- Plugin details show each permission's state and offer Reset permissions.
+- Code plugins share the launcher process and can bypass the prompt with native Java, so install trusted plugins only.
 
-```text
-[09:19:51] [plugin][demo.hello] loaded Hello Plugin 1.0.0
-```
+## Next steps
 
-The plugin page appears in the left column of More, and More → Plugins shows Enabled. Failures are reported as exceptions.
+- [Getting started](/en/guide)
+- [plugin.json manifest](/en/manifest)
+- [API reference](/en/api)
+- [FAQ](/en/faq)

@@ -50,16 +50,36 @@ public final class InstanceMeta {
             }
             Path json = versions.resolve(current).resolve(current + ".json").normalize();
             if (!json.startsWith(versions) || !Files.isRegularFile(json)) break;
+            String parent = "";
             try {
                 var root = Json.obj(Json.parse(Files.readString(json, StandardCharsets.UTF_8)));
-                String parent = Json.str(root, "inheritsFrom", "").trim();
-                if (parent.isEmpty() || parent.equals(current)) break;
-                current = parent;
+                parent = Json.str(root, "inheritsFrom", "").trim();
             } catch (Exception e) {
                 break;
             }
+            if (!parent.isEmpty() && !parent.equals(current)) {
+                current = parent;
+                continue;
+            }
+            // Private clones created by instance upgrades end with "-<n>"; resolve them to the shared base
+            String base = cloneBase(versions, current);
+            if (base.isEmpty()) break;
+            current = base;
         }
         return current;
+    }
+
+    private static String cloneBase(Path versions, String id) {
+        int dash = id.lastIndexOf('-');
+        if (dash <= 0 || dash + 1 >= id.length()) return "";
+        for (int i = dash + 1; i < id.length(); i++) {
+            char c = id.charAt(i);
+            if (c < '0' || c > '9') return "";
+        }
+        String base = id.substring(0, dash);
+        Path json = versions.resolve(base).resolve(base + ".json").normalize();
+        if (!json.startsWith(versions) || !Files.isRegularFile(json)) return "";
+        return base;
     }
 
     public static Path setupIni(Data.Instance ins) {

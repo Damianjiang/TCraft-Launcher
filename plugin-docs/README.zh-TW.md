@@ -1,6 +1,6 @@
 **繁體中文** · [简体中文](README.md) · [English](README.en.md)
 
-# TCraft Launcher 外掛開發者文件
+# TCraft Launcher 開發文件站
 
 ## 目錄結構
 

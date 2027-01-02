@@ -1,16 +1,15 @@
 ---
 title: API 參考
-description: TCraft Launcher JavaFX 外掛 API v1：頁面、指令、網路、檔案、程序、桌面與啟動器整合。
+description: TCraft Launcher JavaFX 程式外掛 API（TCraft 外掛通用標準）：頁面、指令、網路、檔案、程序、桌面與啟動器整合。
 ---
 
 # API 參考
 
-::: warning 本頁 API v1 僅電腦版
-本頁描述的是 `api = 1` 的 JavaFX 程式碼外掛介面，僅電腦版可用；安卓端辨識為「僅桌面」，不可啟用。
-電腦版與安卓版共用的宣告式外掛見 [可攜外掛（API v2）](/zh-tw/portable)。
+::: warning TCraft 外掛通用標準（TPS）
+本頁描述 TCraft 外掛通用標準 `tps-2027.1` 下的 JavaFX 程式外掛介面。程式外掛僅電腦版可用；Android 端辨識為「僅桌面」，不可啟用。電腦版與 Android 版共用的宣告式外掛見 [可攜外掛](/zh-tw/portable)，完整事件清單見 [啟動器事件](/zh-tw/events)。
 :::
 
-外掛 API 位於 `tcraft.api` 包，API 版本 `1`。外掛編譯時只需要 `TCraftLauncher.jar` 和 JavaFX 17。
+外掛 API 位於 `tcraft.api` 包，標準版本常數為 `Protocol.VERSION`（目前 `tps-2027.1`），外掛可透過 `PluginContext.STANDARD` 或 `ctx.standardVersion()` 取得目前標準版本。外掛編譯時只需要 `TCraftLauncher-<版本>.jar`（如 `TCraftLauncher-1.4.10.jar`）和 JavaFX 17。
 
 ```java
 import tcraft.api.*;
@@ -83,6 +82,7 @@ public class MyPlugin implements TcraftPlugin {
 | `info()` | `PluginInfo` | 清單資訊快照 |
 | `id()` / `name()` / `version()` | `String` | 清單欄位 |
 | `launcherVersion()` | `String` | 目前啟動器版本 |
+| `standardVersion()` | `String` | 目前外掛標準 `tps-2027.1`，與 `PluginContext.STANDARD` 同值 |
 | `dataDir()` | `Path` | `.tcl/plugins/.data/<id>/` |
 | `ui()` | `Ui` | 介面擴充套件 |
 | `commands()` | `Commands` | 指令註冊與執行 |
@@ -349,19 +349,27 @@ ctx.commands().run("demo.hello", "引數");
 ## Events
 
 ```java
-ctx.events().on("game.launch", e -> ctx.log("啟動 " + e.string("instance")));
+ctx.events().on(LauncherEvents.GAME_CRASH, e -> {
+    ctx.log("崩潰：" + e.string("instance") + " / " + e.string("reason"));
+});
+ctx.events().once(LauncherEvents.APP_START, e -> ctx.log("啟動完成"));
+ctx.events().onAny(e -> ctx.log("事件：" + e.name + " @ " + e.platform()));
 ctx.events().emit("myplugin.refresh", java.util.Map.of("reason", "manual"));
 ```
 
-| 事件 | data 鍵 | 觸發時機 |
-| --- | --- | --- |
-| `app.start` | `version` | 外掛載入完成、主介面就緒 |
-| `page.open` | `page` | 每次頁面顯示 |
-| `game.launch` | `instance`、`version` | 點選啟動、真正開始前 |
-| `plugin.install` | `id` | 外掛匯入並載入完成 |
+| 成員 | 說明 |
+| --- | --- |
+| `on(name, handler)` | 訂閱事件；回呼在介面主執行緒執行，停用或卸載時自動移除 |
+| `once(name, handler)` | 只接收一次，觸發前自動移除 |
+| `onAny(handler)` | 訂閱 `*`，接收所有內建與自訂事件 |
+| `off(name, handler)` / `off(name)` | 移除單一或該事件的全部訂閱 |
+| `offAny(handler)` | 移除萬用字元訂閱 |
+| `names()` | 回傳目前標準的內建事件名稱清單 |
+| `emit(name, data)` / `emit(name)` | 向所有啟用外掛廣播自訂事件 |
 
-`Event` 提供 `name`、`data()`、`string(key)`、`bool(key)`、`integer(key, def)`、`list(key)`。
-外掛解除安裝時監聽會自動取消。
+`Event` 封裝包含 `name`、`standard()`、`platform()`、`time()`、`data()`、`envelope()`，以及 `string(key)`、`bool(key)`、`integer(key, def)`、`longValue(key, def)`、`number(key, def)`、`list(key)`。電腦版 `platform()` 為 `desktop`，Android 版為 `android`。
+
+事件名稱、全部酬載欄位、觸發時機、可攜外掛事件寫法與崩潰監聽範例統一列在 [啟動器事件與通用外掛標準](/zh-tw/events)。外掛卸載時監聽會自動取消，事件酬載不會包含帳號密碼或權杖。
 
 ## Dialogs
 
@@ -396,6 +404,25 @@ root.getChildren().add(badge);
 
 這種方式可以改任何佈局、樣式和互動，但也可能影響啟動器內建介面。請給節點設定唯一的 style class 或 id，並在 `onDisable()` 中清理自己新增的節點。
 
+## 權限與授權
+
+受限 API 使用前要先在 `plugin.json` 的 `permissions` 宣告；首次呼叫會彈出 TCL 授權框，拒絕時拋出 `tcraft.api.PermissionDeniedException`（`permission()` 傳回權限名），操作不會執行。
+
+| API | 權限 |
+| --- | --- |
+| `ctx.storage()` | `storage` |
+| `ctx.network()` | `network`（`download` 另需 `files`） |
+| `ctx.files()` | `files` |
+| `ctx.processes()` | `processes` |
+| `ctx.desktop()` | `desktop`（`screenshot` 另需 `files`） |
+| `ctx.system().clipboard()` / `clipboard(text)` | `clipboard` |
+| `ctx.system().openUrl` / `open` / `openFolder` | `openlink` |
+| `ctx.toast()`、`ctx.launcher().toast()`、`ctx.system().notify()` | `toast` |
+| `ctx.launcher().select` / `launch` | `launcher` |
+| `ctx.system()` 使用者名稱、主機名稱、路徑、環境變數、系統屬性 | `system` |
+
+一般不用自己寫授權 UI：直接呼叫 API 即可自動檢查並詢問。需要提前判斷或主動申請時，用 `ctx.permissions().has("storage")`、`request("storage")`、`require("storage")`；`declared()` 傳回清單宣告的權限。授權決定按外掛版本儲存，改版本後重新詢問；外掛詳情的「重設權限」可清除記錄。
+
 ## 安全邊界
 
-外掛與啟動器同程序，擁有和啟動器相同的檔案、網路、程序和桌面權限；啟動器只隔離類載入器，不提供安全沙箱。安裝前確認來源可信。涉及刪除檔案、執行指令、控制滑鼠鍵盤、上傳資料時，外掛必須自己彈出確認，並把危險操作限制在使用者明確選擇的範圍內。
+權限彈窗只攔截 `tcraft.api` 介面與可攜動作，不是完整沙箱。程式碼外掛仍與啟動器同程序，可以直接呼叫原生 Java API 繞過；安裝前確認來源可信。涉及刪除檔案、執行指令、控制滑鼠鍵盤、上傳資料時，外掛仍應自行確認，並把危險操作限制在使用者明確選擇的範圍內。

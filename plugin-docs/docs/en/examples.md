@@ -14,7 +14,7 @@ The package contains `plugin.json` and `hello.jar`. After import you get a Hello
 Source: [HelloPlugin.java](https://damianjiang.github.io/TCraft-Launcher/wiki/examples/HelloPlugin.java){target="_blank"} ·
 Manifest: [plugin.json](https://damianjiang.github.io/TCraft-Launcher/wiki/examples/plugin.json){target="_blank"}
 
-## Portable example (API v2)
+## Portable example (TPS declarative)
 
 [Download portable-plugin.zip](/examples/portable-plugin.zip){target="_blank"}
 
@@ -27,7 +27,7 @@ portable/
 └── assets/icon.png
 ```
 
-The package contains the `demo.hello` command (toast); the page writes a counter to storage, copies text, opens a website, shows a toast and saves an input value. Fields, limits and actions are in [Portable plugins (API v2)](/en/portable).
+The package contains the `demo.hello` command (toast); the page writes a counter to storage, copies text, opens a website, shows a toast and saves an input value. Each feature asks for permission with a TCL prompt on first use. Fields, limits and actions are in [Portable plugins](/en/portable); event declarations are in [Launcher events](/en/events).
 
 ## Template 1: Hello plugin (minimal runnable)
 
@@ -42,9 +42,12 @@ The package contains the `demo.hello` command (toast); the page writes a counter
   "description": "Plugin integration demo: page, buttons, command, dialogs, storage and events.",
   "icon": "puzzle",
   "main": "HelloPlugin",
-  "api": 1
+  "standard": "tps-2027.1",
+  "permissions": ["storage"]
 }
 ```
+
+Declare permissions in `permissions` before calling restricted APIs such as `ctx.storage()` or `ctx.network()`; see [Permissions](/en/manifest#permissions).
 
 `HelloPlugin.java`
 
@@ -195,7 +198,8 @@ With the manifest auto-command:
   "name": "Launch statistics",
   "version": "1.0.0",
   "main": "StatsPlugin",
-  "api": 1,
+  "standard": "tps-2027.1",
+  "permissions": ["storage"],
   "onInstall": ["stats.launch"]
 }
 ```
@@ -224,11 +228,11 @@ my-plugin/
 └── my-plugin.jar
 ```
 
-Compress to a zip and choose it under More → Plugins → Import plugin, or copy the directory to `.tcl/plugins/<id>/` and click Refresh. Compilation commands are in [Write your first plugin](/en/guide).
+Compress to a zip and choose it under More → Plugins → Import plugin, or copy the directory to `.tcl/plugins/<id>/` and click Refresh. Compilation commands are in [Getting started](/en/guide).
 
 ## Debug checklist
 
-- [ ] `.tcl/log/launcher.log` contains `[plugin][<id>] loaded ...`
+- [ ] `.tcl/log/launcher.log` contains `[插件][<id>] 已加载 ...`
 - [ ] The plugin page appears in the More sidebar and opens without errors
 - [ ] More → Plugins shows Enabled
 - [ ] Title bar / tool / home / floating buttons appear where expected

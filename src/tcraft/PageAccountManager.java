@@ -1,5 +1,7 @@
 package tcraft;
 
+import tcraft.api.LauncherEvents;
+
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Cursor;
@@ -139,6 +141,10 @@ public class PageAccountManager implements Page {
             final String reason = error;
             javafx.application.Platform.runLater(() -> {
                 refreshing.remove(a);
+                Plugins.emit(LauncherEvents.ACCOUNT_REFRESH,
+                        "name", who == null ? "" : who,
+                        "success", loaded != null,
+                        "error", reason == null ? "" : reason);
                 if (loaded != null) {
                     a.skin = loaded;
                     data.save();
@@ -301,6 +307,12 @@ public class PageAccountManager implements Page {
         if (index < 0 || index >= data.accounts.size()) return;
         data.selectedAccount = index;
         data.save();
+        Data.Account selected = data.accounts.get(index);
+        Plugins.emit(LauncherEvents.ACCOUNT_SELECT,
+                "name", selected.name == null ? "" : selected.name,
+                "uuid", selected.uuid == null ? "" : selected.uuid,
+                "type", selected.userType == null ? "offline" : selected.userType,
+                "index", index);
         for (int i = 0; i < rows.size(); i++) {
             RowRef r = rows.get(i);
             if (r == null) continue;
@@ -349,12 +361,26 @@ public class PageAccountManager implements Page {
         Dialogs.confirm(win, "删除账户", Lang.tf("确定要删除账户 %s 吗？此操作不可撤销。", a.name), () -> {
             int i = data.accounts.indexOf(a);
             if (i < 0) return;
+            int oldSelected = data.selectedAccount;
             data.accounts.remove(i);
             if (i < data.selectedAccount) data.selectedAccount--;
             else if (i == data.selectedAccount && data.selectedAccount >= data.accounts.size()) {
                 data.selectedAccount = Math.max(0, data.accounts.size() - 1);
             }
             data.save();
+            Plugins.emit(LauncherEvents.ACCOUNT_REMOVE,
+                    "name", a.name == null ? "" : a.name,
+                    "uuid", a.uuid == null ? "" : a.uuid,
+                    "type", a.userType == null ? "offline" : a.userType,
+                    "index", i);
+            if (oldSelected == i && data.selectedAccount >= 0 && data.selectedAccount < data.accounts.size()) {
+                Data.Account now = data.accounts.get(data.selectedAccount);
+                Plugins.emit(LauncherEvents.ACCOUNT_SELECT,
+                        "name", now.name == null ? "" : now.name,
+                        "uuid", now.uuid == null ? "" : now.uuid,
+                        "type", now.userType == null ? "offline" : now.userType,
+                        "index", data.selectedAccount);
+            }
             refreshSilently();
             win.toast("账户已删除", a.name, 1);
         }, true);

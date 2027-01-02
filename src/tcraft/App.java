@@ -63,6 +63,7 @@ public class App extends Application {
         // Rebuild the proxy-aware client once Data is ready.
         Data.get().applyProxy();
         Data.get().log("数据目录：" + Resources.home());
+        InstanceUpgrade.repairLegacy();
         if (Boolean.getBoolean("tcl.time")) {
             Data.get().log("阶段：主题与语言 " + (System.nanoTime() - tPhase) / 1_000_000 + " ms");
         }
@@ -200,7 +201,10 @@ public class App extends Application {
                 new KeyFrame(Duration.millis(4200), e -> {
                     Plugins.get().loadAll();
                     window.onPluginsChanged();
-                    Plugins.get().fire("app.start", java.util.Map.of("version", Build.VERSION));
+                    Plugins.emit(tcraft.api.LauncherEvents.APP_START,
+                            "version", Build.VERSION,
+                            "standard", tcraft.api.Protocol.VERSION,
+                            "platform", tcraft.api.Protocol.PLATFORM_DESKTOP);
                 }),
                 new KeyFrame(Duration.millis(5200), e -> {
                     final long revBefore = Data.get().versionRevision();
@@ -312,7 +316,7 @@ public class App extends Application {
                         return;
                     }
                     Data data = Data.get();
-                    data.selectedInstance = data.instances.indexOf(chosen);
+                    data.selectInstance(data.instances.indexOf(chosen));
                     data.save();
                     window.openPage("launch", false);
                     PauseTransition delay = new PauseTransition(Duration.millis(900));

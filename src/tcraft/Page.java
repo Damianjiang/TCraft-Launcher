@@ -26,6 +26,10 @@ public interface Page {
         return null;
     }
 
+    default boolean handleBack() {
+        return false;
+    }
+
     default void onHide() {
     }
 }

@@ -38,7 +38,7 @@
 - 實例隔離：Mod、存檔、資源包、光影按版本分開放
 - 帳戶：微軟 / 離線 / 外置 Authlib，Java 8、17、21、25 都能用
 - 下載：原版、Forge、NeoForge、Fabric、OptiFine，還有 Mod、整合包、資源包、光影、世界
-- 連線：EasyTier 組網，api=2 可攜外掛和桌面通用
+- 連線：EasyTier 組網，TPS 可攜外掛和桌面通用
 - 介面：桌布、主題、字體、音樂、皮膚，簡中 / 繁中 / English 三語
 
 ## 下載

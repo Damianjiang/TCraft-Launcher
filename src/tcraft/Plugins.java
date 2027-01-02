@@ -4,10 +4,12 @@ import javafx.application.Platform;
 import javafx.scene.Node;
 import tcraft.api.CommandContext;
 import tcraft.api.Event;
+import tcraft.api.LauncherEvents;
 import tcraft.api.PageView;
 import tcraft.api.PluginContext;
 import tcraft.api.PluginHost;
 import tcraft.api.PluginInfo;
+import tcraft.api.Protocol;
 import tcraft.api.TcraftPlugin;
 
 import java.io.IOException;
@@ -36,8 +38,6 @@ import java.util.zip.ZipFile;
 // Plugin manager for dir plugins and single jars.
 public final class Plugins {
 
-    public static final int API_VERSION = PluginContext.API_VERSION;
-    public static final int PORTABLE_API = Portable.PORTABLE_API;
     private static final Plugins INSTANCE = new Plugins();
     private static final int MAX_ENTRIES = 4096;
     private static final long MAX_BYTES = 512L * 1024 * 1024;
@@ -46,6 +46,17 @@ public final class Plugins {
 
     public static Plugins get() {
         return INSTANCE;
+    }
+
+    // Fires a built-in event with key/value payload pairs.
+    public static void emit(String event, Object... pairs) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        if (pairs != null) {
+            for (int i = 0; i + 1 < pairs.length; i += 2) {
+                data.put(String.valueOf(pairs[i]), pairs[i + 1]);
+            }
+        }
+        INSTANCE.fire(event, data);
     }
 
     public static final class CommandInfo {
@@ -125,15 +136,17 @@ public final class Plugins {
         String main;
         boolean hasMain;
         String website = "";
-        int api = 1;
+        String standard = "";
+        boolean portable;
         List<String> onInstall = new ArrayList<>();
         final List<String> permissions = new ArrayList<>();
         final List<Portable.PageRef> pages = new ArrayList<>();
         final List<Portable.CommandRef> commands = new ArrayList<>();
+        final List<Portable.EventRef> events = new ArrayList<>();
 
         PluginInfo info(Path dataDir) {
             return new PluginInfo(id, name, version, author, description, icon, main, website,
-                    api, dataDir, permissions);
+                    standard, dataDir, permissions, portable);
         }
     }
 
@@ -158,7 +171,7 @@ public final class Plugins {
         final List<String> commandNames = new ArrayList<>();
         final List<Listener> listeners = new CopyOnWriteArrayList<>();
         Properties store;
-        // portable runtime; null for api 1 plugins
+        // portable runtime; null for code plugins
         Portable.Runtime portable;
         private PluginInfo info;
 
@@ -190,21 +203,25 @@ public final class Plugins {
 
         @Override
         public void addToolButton(Node node) {
+            requireLoaded();
             if (node != null) toolButtons.add(node);
         }
 
         @Override
         public void addTitleButton(Node node) {
+            requireLoaded();
             if (node != null) titleButtons.add(node);
         }
 
         @Override
         public void addLaunchButton(Node node) {
+            requireLoaded();
             if (node != null) launchButtons.add(node);
         }
 
         @Override
         public void addFloatButton(Node node) {
+            requireLoaded();
             if (node != null) floatButtons.add(node);
         }
 
@@ -343,8 +360,20 @@ public final class Plugins {
         @Override
         public void listen(String event, Consumer<Event> handler) {
             if (event == null || event.isBlank() || handler == null) return;
-            if (ctx == null) return;
+            if (ctx == null && portable == null) return;
             listeners.add(new Listener(event.trim(), handler));
+        }
+
+        @Override
+        public void unlisten(String event, Consumer<Event> handler) {
+            if (event == null || event.isBlank()) return;
+            String name = event.trim();
+            listeners.removeIf(l -> l.event.equals(name) && (handler == null || l.handler == handler));
+        }
+
+        @Override
+        public void emit(String event, Map<String, Object> data) {
+            Plugins.get().fire(event, data);
         }
 
         @Override
@@ -374,6 +403,16 @@ public final class Plugins {
         @Override
         public String launcherVersion() {
             return Build.VERSION;
+        }
+
+        @Override
+        public boolean hasPermission(String permission) {
+            return PluginPermissions.hasPermission(this, permission);
+        }
+
+        @Override
+        public boolean requestPermission(String permission) {
+            return PluginPermissions.request(this, permission);
         }
 
         // registration is only valid while the plugin is loaded
@@ -577,6 +616,8 @@ public final class Plugins {
                 lp.state = "disabled";
                 continue;
             }
+            // Keep manifest errors instead of overwriting them by trying to load a rejected plugin.
+            if ("failed".equals(lp.state)) continue;
             load(lp, true);
         }
     }
@@ -590,15 +631,24 @@ public final class Plugins {
             bad.manifest.id = "_bad_" + source.getFileName();
             bad.manifest.name = source.getFileName().toString();
             bad.manifest.version = "";
-            bad.manifest.api = 0;
             bad.state = "failed";
-            bad.error = "读取 plugin.json 失败：" + Log.describe(e);
+            bad.error = Lang.t("读取 plugin.json 失败：") + Log.describe(e);
             seen.put(bad.manifest.id, bad);
             return;
         }
-        if (m == null) return;
+        if (m == null) {
+            // A jar without plugin.json would otherwise vanish from the list without a reason
+            LoadedPlugin bad = new LoadedPlugin(new Manifest(), source, directory, orderSeq++);
+            bad.manifest.id = "_bad_" + source.getFileName();
+            bad.manifest.name = source.getFileName().toString();
+            bad.manifest.version = "";
+            bad.state = "failed";
+            bad.error = Lang.t("压缩包内没有 plugin.json");
+            seen.put(bad.manifest.id, bad);
+            return;
+        }
         try {
-            if (m.api == Portable.PORTABLE_API) {
+            if (m.portable) {
                 Map<String, byte[]> files = directory
                         ? Portable.readDirFiles(source) : Portable.readZipFiles(source);
                 Portable.validateManifest(m, files);
@@ -615,7 +665,7 @@ public final class Plugins {
         if (seen.containsKey(m.id)) {
             LoadedPlugin bad = new LoadedPlugin(m, source, directory, orderSeq++);
             bad.state = "failed";
-            bad.error = "插件 id 重复：" + m.id + "（已被 " + seen.get(m.id).source.getFileName() + " 使用）";
+            bad.error = Lang.tf("插件 id 重复：%s（已被 %s 使用）", m.id, seen.get(m.id).source.getFileName());
             seen.put(m.id + "@" + source.getFileName(), bad);
             return;
         }
@@ -631,12 +681,34 @@ public final class Plugins {
     private void load(LoadedPlugin lp, boolean enabling) {
         unload(lp);
         lp.error = "";
-        if (lp.manifest.api == Portable.PORTABLE_API) {
-            if (enabling) Portable.attach(lp);
+        if (lp.manifest.portable) {
+            if (enabling) {
+                try {
+                    Map<String, byte[]> files = lp.directory
+                            ? Portable.readDirFiles(lp.source) : Portable.readZipFiles(lp.source);
+                    Portable.validateManifest(lp.manifest, files);
+                    Portable.attach(lp);
+                } catch (Throwable t) {
+                    // Re-check on enable: a failed manifest must not become loaded by retrying
+                    lp.enabled = false;
+                    lp.state = "failed";
+                    lp.error = t.getMessage() == null ? Log.describe(t) : t.getMessage();
+                    log(lp.manifest.id, "加载失败：" + lp.error);
+                    cleanup(lp);
+                    emit(LauncherEvents.PLUGIN_FAILED, "id", lp.manifest.id, "name", lp.manifest.name,
+                            "error", lp.error);
+                    return;
+                }
+            }
             lp.state = enabling ? "loaded" : "disabled";
             lp.enabled = enabling;
             Data.get().set("Plugin." + lp.manifest.id + ".enabled", enabling);
             log(lp.manifest.id, "已加载 " + lp.manifest.name + " " + lp.manifest.version);
+            if (enabling) {
+                emit(LauncherEvents.PLUGIN_LOADED, "id", lp.manifest.id, "name", lp.manifest.name,
+                        "version", lp.manifest.version, "standard", lp.info().standard,
+                        "portable", true);
+            }
             return;
         }
         try {
@@ -668,12 +740,19 @@ public final class Plugins {
             lp.enabled = enabling;
             Data.get().set("Plugin." + lp.manifest.id + ".enabled", enabling);
             log(lp.manifest.id, "已加载 " + lp.manifest.name + " " + lp.manifest.version);
+            if (enabling) {
+                emit(LauncherEvents.PLUGIN_LOADED, "id", lp.manifest.id, "name", lp.manifest.name,
+                        "version", lp.manifest.version, "standard", lp.info().standard,
+                        "portable", false);
+            }
         } catch (Throwable t) {
             lp.enabled = false;
             lp.state = "failed";
             lp.error = Log.describe(t);
             log(lp.manifest.id, "加载失败：" + lp.error);
             cleanup(lp);
+            emit(LauncherEvents.PLUGIN_FAILED, "id", lp.manifest.id, "name", lp.manifest.name,
+                    "error", lp.error);
         }
     }
 
@@ -700,6 +779,7 @@ public final class Plugins {
     }
 
     private void unload(LoadedPlugin lp) {
+        boolean wasLoaded = "loaded".equals(lp.state);
         Portable.detach(lp);
         if (lp.instance != null) {
             try {
@@ -710,14 +790,16 @@ public final class Plugins {
         }
         if (lp.ctx != null) {
             try {
-                tcraft.api.Storage s = lp.ctx.storage();
-                s.save();
+                lp.storageSave();
             } catch (Throwable ignored) {
             }
         }
         cleanup(lp);
         lp.instance = null;
         lp.state = "disabled";
+        if (wasLoaded) {
+            emit(LauncherEvents.PLUGIN_UNLOADED, "id", lp.manifest.id, "name", lp.manifest.name);
+        }
     }
 
     private void cleanup(LoadedPlugin lp) {
@@ -758,22 +840,36 @@ public final class Plugins {
 
 
     public void setEnabled(String id, boolean enabled) {
-        LoadedPlugin lp = find(id);
+        setEnabled(find(id), enabled);
+    }
+
+    // Target the exact entry: a duplicate id can have a failed row next to the real one
+    public void setEnabled(LoadedPlugin lp, boolean enabled) {
         if (lp == null) return;
+        String id = lp.manifest.id;
         Data.get().set("Plugin." + id + ".enabled", enabled);
         if (enabled) {
             lp.enabled = true;
             load(lp, true);
+            if ("loaded".equals(lp.state)) {
+                emit(LauncherEvents.PLUGIN_ENABLED, "id", id, "name", lp.manifest.name,
+                        "standard", lp.info().standard);
+            }
         } else {
             lp.enabled = false;
             unload(lp);
+            emit(LauncherEvents.PLUGIN_DISABLED, "id", id, "name", lp.manifest.name);
         }
         refreshUi();
     }
 
     public void reload(String id) {
-        LoadedPlugin lp = find(id);
+        reload(find(id));
+    }
+
+    public void reload(LoadedPlugin lp) {
         if (lp == null) return;
+        String id = lp.manifest.id;
         if (lp.enabled || "failed".equals(lp.state)) {
             // a failed plugin is retried as enabled so onEnable runs again
             load(lp, true);
@@ -781,6 +877,8 @@ public final class Plugins {
             // never load code for a plugin the user disabled
             unload(lp);
         }
+        emit(LauncherEvents.PLUGIN_RELOAD, "id", id, "name", lp.manifest.name,
+                "state", lp.state, "error", lp.error == null ? "" : lp.error);
         refreshUi();
     }
 
@@ -795,8 +893,12 @@ public final class Plugins {
 
     // Call onUninstall and release the jar lock before delete.
     public boolean prepareRemove(String id) {
-        LoadedPlugin lp = find(id);
+        return prepareRemove(find(id));
+    }
+
+    public boolean prepareRemove(LoadedPlugin lp) {
         if (lp == null) return false;
+        String id = lp.manifest.id;
         if (lp.instance != null) {
             try {
                 lp.instance.onUninstall(lp.ctx);
@@ -807,11 +909,19 @@ public final class Plugins {
         lp.enabled = false;
         unload(lp);
         lp.state = "removed";
+        emit(LauncherEvents.PLUGIN_UNINSTALL, "id", id, "name", lp.manifest.name,
+                "version", lp.manifest.version);
         return true;
     }
 
     public void finishRemove(String id) {
-        plugins.removeIf(p -> p.manifest.id.equals(id));
+        finishRemove(find(id));
+    }
+
+    public void finishRemove(LoadedPlugin lp) {
+        if (lp == null) return;
+        plugins.remove(lp);
+        PluginPermissions.reset(lp.manifest.id);
         refreshUi();
     }
 
@@ -920,8 +1030,13 @@ public final class Plugins {
             Node node = def.builder.apply(view);
             if (node != null) page.getChildren().add(node);
         } catch (Throwable t) {
-            log(def.owner, "页面渲染失败：" + Log.describe(t));
-            page.getChildren().add(Ui.hint(Lang.t("插件页面渲染失败：") + Log.describe(t), 3));
+            String message = t instanceof tcraft.api.PermissionDeniedException denied
+                    ? Lang.t("权限被拒绝") + "：" + PluginPermissions.label(denied.permission())
+                    : Log.describe(t);
+            log(def.owner, "页面渲染失败：" + message);
+            emit(LauncherEvents.PLUGIN_ERROR, "id", def.owner, "operation", "page.render",
+                    "page", key, "message", message);
+            page.getChildren().add(Ui.hint(Lang.t("插件页面渲染失败：") + message, 3));
         }
     }
 
@@ -930,12 +1045,20 @@ public final class Plugins {
     }
 
     public void openPage(String key) {
-        if (win == null) return;
-        if (Platform.isFxApplicationThread()) {
-            win.openPage(key, true);
-        } else {
-            Platform.runLater(() -> win.openPage(key, true));
-        }
+        if (win == null || key == null || key.isBlank()) return;
+        Runnable task = () -> {
+            String name = key.startsWith("plugin:") ? key.substring("plugin:".length()) : key;
+            if (!pages.containsKey(name)) {
+                win.openPage(key, true);
+                return;
+            }
+            // Plugin pages are sections of the More page; openPage alone would fall back to launch
+            win.data.otherSection = "plugin:" + name;
+            if ("other".equals(win.currentKey)) win.refreshRight(true);
+            else win.openPage("other", true);
+        };
+        if (Platform.isFxApplicationThread()) task.run();
+        else Platform.runLater(task);
     }
 
 
@@ -954,22 +1077,31 @@ public final class Plugins {
             cmd.handler.accept(new CommandContext(name, args == null ? "" : args,
                     cmd.owner, owner));
         } catch (Throwable t) {
-            log(cmd.owner, "命令执行失败 " + name + "：" + Log.describe(t));
-            if (win != null) win.toast("命令执行失败", name + Lang.t("：") + Log.describe(t), 3);
+            String message = Log.describe(t);
+            if (t instanceof tcraft.api.PermissionDeniedException denied) {
+                message = Lang.t("权限被拒绝") + "：" + PluginPermissions.label(denied.permission());
+            }
+            log(cmd.owner, "命令执行失败 " + name + "：" + message);
+            emit(LauncherEvents.PLUGIN_ERROR, "id", cmd.owner, "operation", "command.run",
+                    "command", name, "message", message);
+            if (win != null) win.toast("命令执行失败", name + Lang.t("：") + message, 3);
         }
     }
 
     public void fire(String event, Map<String, Object> data) {
-        if (event == null) return;
+        if (event == null || event.isBlank()) return;
+        // Snapshot payload once on the emitting thread; nested maps/lists are read-only.
+        Event envelope = new Event(event, data == null ? Map.of() : data, Protocol.VERSION,
+                Protocol.PLATFORM_DESKTOP, System.currentTimeMillis());
         Runnable task = () -> {
             List<LoadedPlugin> owners = new ArrayList<>(plugins);
             for (LoadedPlugin p : owners) {
                 // disabled and unloaded plugins must not receive events
-                if (!"loaded".equals(p.state) || p.ctx == null) continue;
+                if (!"loaded".equals(p.state) || (p.ctx == null && p.portable == null)) continue;
                 for (Listener l : p.listeners) {
-                    if (!l.event.equals(event)) continue;
+                    if (!l.event.equals(event) && !l.event.equals(LauncherEvents.WILDCARD)) continue;
                     try {
-                        l.handler.accept(new Event(event, data));
+                        l.handler.accept(envelope);
                     } catch (Throwable t) {
                         log(p.manifest.id, "事件处理失败 " + event + "：" + Log.describe(t));
                     }
@@ -977,46 +1109,42 @@ public final class Plugins {
             }
         };
         if (Platform.isFxApplicationThread()) task.run();
-        else Platform.runLater(task);
+        else {
+            try {
+                Platform.runLater(task);
+            } catch (IllegalStateException ignored) {
+            }
+        }
     }
 
 
     // Read package info without writing to disk.
     public PluginInfo inspect(Path source) throws IOException {
         String lower = source.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
-        if (lower.endsWith(".zip") && peekZipApi(source) == Portable.PORTABLE_API) {
-            Map<String, byte[]> files = Portable.readZipFiles(source);
-            Manifest m = Portable.parseManifest(files);
-            Portable.validateManifest(m, files);
-            return m.info(null);
-        }
         if (Files.isDirectory(source)) {
             Manifest m = readManifestFromDir(source);
-            if (m.api == Portable.PORTABLE_API) {
+            if (m.portable) {
                 Portable.validateManifest(m, Portable.readDirFiles(source));
             } else {
                 validate(m);
             }
             return m.info(null);
         }
+        if (!lower.endsWith(".zip") && !lower.endsWith(".jar")) {
+            throw new IOException(Lang.t("仅支持 .zip 或 .jar 插件包"));
+        }
+        Manifest m;
         try (ZipFile zf = new ZipFile(source.toFile())) {
             ZipEntry entry = manifestEntry(zf);
             if (entry == null) throw new IOException(Lang.t("压缩包内没有 plugin.json"));
-            Manifest m = readManifest(zf.getInputStream(entry));
+            m = readManifest(zf.getInputStream(entry));
+        }
+        if (m.portable) {
+            Portable.validateManifest(m, Portable.readZipFiles(source));
+        } else {
             validate(m);
-            return m.info(null);
         }
-    }
-
-    private int peekZipApi(Path source) throws IOException {
-        try (ZipFile zf = new ZipFile(source.toFile())) {
-            ZipEntry entry = manifestEntry(zf);
-            if (entry == null) return 1;
-            Map<String, Object> root = Json.obj(Json.parse(
-                    new String(Io.read(zf.getInputStream(entry), MANIFEST_MAX), StandardCharsets.UTF_8)));
-            Object api = root.get("api");
-            return api instanceof Number ? ((Number) api).intValue() : 1;
-        }
+        return m.info(null);
     }
 
     // Background-safe: unpack into plugins/<id> without loading.
@@ -1036,7 +1164,7 @@ public final class Plugins {
             if (entry == null) throw new IOException(Lang.t("压缩包内没有 plugin.json"));
             manifestText = new String(Io.read(zf.getInputStream(entry), MANIFEST_MAX), StandardCharsets.UTF_8);
             m = readManifest(manifestText);
-            portable = m.api == Portable.PORTABLE_API;
+            portable = m.portable;
             if (portable) {
                 portableFiles = Portable.readZipFiles(source);
                 Portable.validateManifest(m, portableFiles);
@@ -1056,7 +1184,7 @@ public final class Plugins {
         Io.deleteTreeOrThrow(staging);
         Files.createDirectories(staging);
         try {
-            if (lower.endsWith(".jar")) {
+            if (lower.endsWith(".jar") && !portable) {
                 if (Files.size(source) > MAX_BYTES) throw new IOException(Lang.t("插件包超过上限（512MB）"));
                 Files.copy(source, staging.resolve(safeFileName(raw)), StandardCopyOption.REPLACE_EXISTING);
                 Files.writeString(staging.resolve("plugin.json"), manifestText, StandardCharsets.UTF_8);
@@ -1148,7 +1276,7 @@ public final class Plugins {
     public void afterInstall(String id) {
         loadAll();
         LoadedPlugin lp = find(id);
-        if (lp != null && "loaded".equals(lp.state) && lp.manifest.api != Portable.PORTABLE_API) {
+        if (lp != null && "loaded".equals(lp.state) && !lp.manifest.portable) {
             try {
                 lp.instance.onInstall(lp.ctx);
             } catch (Throwable t) {
@@ -1158,7 +1286,10 @@ public final class Plugins {
                 runCommand(cmd, "");
             }
         }
-        fire("plugin.install", Map.of("id", id));
+        String pid = lp == null ? id : lp.manifest.id;
+        String name = lp == null ? id : lp.manifest.name;
+        String version = lp == null ? "" : lp.manifest.version;
+        emit(LauncherEvents.PLUGIN_INSTALL, "id", pid, "name", name, "version", version);
         refreshUi();
     }
 
@@ -1200,8 +1331,6 @@ public final class Plugins {
 
     private Manifest readManifest(String text) throws IOException {
         Manifest m = Portable.parseManifest(text);
-        // api 1 plugins historically fell back to the id when name was omitted
-        if (m.name.isEmpty() && m.api != Portable.PORTABLE_API) m.name = m.id;
         Map<String, Object> root = Json.obj(Json.parse(text));
         m.thumbnail = Json.str(root, "thumbnail", "").trim();
         if (m.thumbnail.isEmpty()) m.thumbnail = Json.str(root, "preview", "").trim();
@@ -1216,9 +1345,17 @@ public final class Plugins {
         }
         if (m.name.isEmpty()) throw new IOException(Lang.t("plugin.json 缺少 name"));
         if (m.version.isEmpty()) throw new IOException(Lang.t("plugin.json 缺少 version"));
+        if (m.standard == null || m.standard.isBlank()) {
+            throw new IOException(Lang.t("plugin.json 缺少 standard"));
+        }
+        if (!Protocol.isSupported(m.standard)) {
+            throw new IOException(Lang.tf("不支持的插件标准：%s", m.standard));
+        }
         if (m.main.isEmpty()) throw new IOException(Lang.t("plugin.json 缺少 main"));
-        if (m.api > API_VERSION) {
-            throw new IOException(Lang.tf("插件需要 API %d，当前客户端仅支持 %d", m.api, API_VERSION));
+        for (String permission : m.permissions) {
+            if (!PluginPermissions.known(permission)) {
+                throw new IOException(Lang.t("不支持的权限：") + permission);
+            }
         }
     }
 

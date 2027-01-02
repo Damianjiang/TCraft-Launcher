@@ -41,6 +41,8 @@ import javafx.scene.shape.Rectangle;
 import javafx.scene.text.Text;
 import javafx.scene.transform.Rotate;
 import javafx.stage.Stage;
+import tcraft.api.LauncherEvents;
+import tcraft.api.Protocol;
 import javafx.util.Duration;
 
 import java.net.URL;
@@ -77,6 +79,8 @@ public final class MainWindow {
     public StackPane rightHost;
     public StackPane toastLayer;
     public StackPane launchLayer;
+    private StackPane sideLayer;
+    private SideProgressPanel sidePanel;
     public ImportPanel importPanel;
     public StackPane modalLayer;
     public StackPane searchLayer;
@@ -1091,6 +1095,8 @@ public final class MainWindow {
 
     private boolean stageWasHidden;
     private volatile boolean gameStopRequested;
+    private volatile long gameLaunchStartedAt;
+    private volatile Data.Instance gameSessionInstance;
 
     // All launch failures and abnormal exits show the full native log in a crash dialog.
     // Rule matching used to return silently, so JVM fast-exit and early waitForWindow failures
@@ -1105,11 +1111,17 @@ public final class MainWindow {
             StringBuilder sb = new StringBuilder();
             java.nio.file.Path run = GameLauncher.runDirOf(ins);
             // Crash analysis setting gates the conclusion block only; the native log dialog always shows.
+            CrashAnalyzer.Result analysis = null;
             if (data.crashAnalysisEnabled()) {
-                CrashAnalyzer.Result r = CrashAnalyzer.analyzeInstance(run, 600);
+                analysis = CrashAnalyzer.analyzeInstance(run, 600);
                 sb.append("===== ").append(Lang.t("崩溃分析")).append(" =====\n")
-                        .append(CrashAnalyzer.describe(r)).append('\n');
+                        .append(CrashAnalyzer.describe(analysis)).append('\n');
             }
+            CrashAnalyzer.Hit top = analysis == null || analysis.hits().isEmpty() ? null : analysis.hits().get(0);
+            String crashReason = top == null ? stage : Lang.t(top.cause());
+            String crashAdvice = top == null ? "" : Lang.t(top.advice());
+            String crashEvidence = top == null ? "" : top.evidence();
+            java.nio.file.Path crashFile = CrashAnalyzer.newestCrashReport(run);
             String nativeText = CrashAnalyzer.nativeReport(run);
             if (!nativeText.isEmpty()) {
                 sb.append("===== ").append(Lang.t("游戏原生崩溃日志")).append(" =====\n").append(nativeText);
@@ -1123,6 +1135,19 @@ public final class MainWindow {
                 sb.append(Lang.t("没有匹配到已知的崩溃特征。"))
                         .append('\n').append(Lang.t("这份日志里也没有错误级别的行。"));
             }
+            String logTail = String.join("\n", captured);
+            if (logTail.length() > 12000) logTail = logTail.substring(logTail.length() - 12000);
+            Plugins.emit(LauncherEvents.GAME_CRASH,
+                    "instance", ins == null || ins.name == null ? "" : ins.name,
+                    "version", ins == null || ins.version == null ? "" : ins.version,
+                    "stage", stage == null ? "" : stage,
+                    "exitCode", exitCode,
+                    "reason", crashReason,
+                    "advice", crashAdvice,
+                    "evidence", crashEvidence,
+                    "crashReport", crashFile == null ? "" : crashFile.toString(),
+                    "log", logTail,
+                    "message", headline);
             Errors.crash(headline, sb.toString());
         }, "TCL-CrashReport");
         t.setDaemon(true);
@@ -1153,6 +1178,22 @@ public final class MainWindow {
         return gameAlive();
     }
 
+    public boolean isLaunching() {
+        return launching;
+    }
+
+    SideProgressPanel openSidePanel(String title, String subject, Runnable cancelAction) {
+        if (launching || sidePanel != null || sideLayer == null) return null;
+        SideProgressPanel panel = new SideProgressPanel(this, sideLayer, title, subject, cancelAction);
+        sidePanel = panel;
+        panel.show();
+        return panel;
+    }
+
+    void sidePanelClosed(SideProgressPanel panel) {
+        if (sidePanel == panel) sidePanel = null;
+    }
+
     // Run once after restart; only tagged MC java processes are considered.
     public void recoverRunningGame() {
         Threads.start("TCL-Game-Detect", () -> {
@@ -1181,8 +1222,17 @@ public final class MainWindow {
         pendingLaunchProcess = null;
         launchWindowReady = true;
         gameStopRequested = false;
-        final Data.Instance crashIns = data.instance();
+        final Data.Instance crashIns = gameSessionInstance != null ? gameSessionInstance : data.instance();
+        gameSessionInstance = crashIns;
+        if (gameLaunchStartedAt <= 0) gameLaunchStartedAt = System.currentTimeMillis();
         data.log("游戏进程已启动，PID " + process.pid());
+        Plugins.emit(LauncherEvents.GAME_STARTED,
+                "instance", crashIns == null || crashIns.name == null ? "" : crashIns.name,
+                "version", crashIns == null || crashIns.version == null ? "" : crashIns.version,
+                "loader", crashIns == null ? "" : InstanceMeta.loader(crashIns),
+                "loaderVersion", crashIns == null || crashIns.loaderVersion == null ? "" : crashIns.loaderVersion,
+                "folder", crashIns == null ? "" : Isolation.run(crashIns).toString(),
+                "pid", process.pid());
         // UiMusicStop/UiMusicStart pause and resume music around the game
         if (data.getBool("UiMusicStop", false)) Music.pauseForGame();
         else if (data.getBool("UiMusicStart", false)) Music.resumeAfterGame();
@@ -1203,6 +1253,8 @@ public final class MainWindow {
         } else if (effectiveVisibility == 0) {
             Platform.runLater(() -> {
                 data.log("已根据设置，在启动后关闭启动器");
+                Plugins.emit(LauncherEvents.APP_EXIT, "version", Build.VERSION,
+                        "standard", Protocol.VERSION, "platform", Protocol.PLATFORM_DESKTOP);
                 Platform.exit();
             });
         } else if (effectiveVisibility == 5) {
@@ -1220,9 +1272,24 @@ public final class MainWindow {
             final int exit = code;
             Platform.runLater(() -> {
                 gameProcess = null;
+                boolean stoppedByUser = gameStopRequested;
+                boolean normalExit = exit == 0 || stoppedByUser;
+                Data.Instance session = crashIns != null ? crashIns : gameSessionInstance;
+                long durationMs = gameLaunchStartedAt > 0 ? System.currentTimeMillis() - gameLaunchStartedAt : 0L;
+                gameLaunchStartedAt = 0;
+                gameSessionInstance = null;
+                Plugins.emit(LauncherEvents.GAME_EXIT,
+                        "instance", session == null || session.name == null ? "" : session.name,
+                        "version", session == null || session.version == null ? "" : session.version,
+                        "exitCode", exit,
+                        "normal", normalExit,
+                        "stoppedByUser", stoppedByUser,
+                        "durationMs", durationMs);
                 if (stageWasHidden) {
-                    if (closeOnExit) {
+                    if (closeOnExit && normalExit) {
                         data.log("已根据设置，在游戏退出后关闭启动器");
+                        Plugins.emit(LauncherEvents.APP_EXIT, "version", Build.VERSION,
+                                "standard", Protocol.VERSION, "platform", Protocol.PLATFORM_DESKTOP);
                         Platform.exit();
                         return;
                     }
@@ -1234,7 +1301,6 @@ public final class MainWindow {
                 if (stage.isIconified() && effectiveVisibility == 4) stage.setIconified(false);
                 if (data.getBool("UiMusicStop", false)) Music.resumeAfterGame();
                 else if (data.getBool("UiMusicStart", false)) Music.pauseForGame();
-                boolean normalExit = exit == 0 || gameStopRequested;
                 if (normalExit) GameLauncher.clearLaunchMarker(crashIns);
                 gameStopRequested = false;
                 data.log("游戏进程已退出，返回码 " + exit);
@@ -1259,6 +1325,10 @@ public final class MainWindow {
                     gameStopRequested = true;
                     p.destroy();
                 } else handle.destroy();
+                Data.Instance current = gameSessionInstance != null ? gameSessionInstance : data.instance();
+                Plugins.emit(LauncherEvents.GAME_STOP,
+                        "instance", current == null || current.name == null ? "" : current.name,
+                        "pid", handle.pid());
                 recoveredGame = null;
                 data.log("已请求关闭 Minecraft 进程");
                 toast("已关闭", "运行中的 Minecraft！", 1);
@@ -2084,6 +2154,11 @@ public final class MainWindow {
         launchLayer.addEventFilter(MouseEvent.MOUSE_RELEASED, this::blockLaunchOutsideClick);
         launchLayer.addEventFilter(MouseEvent.MOUSE_CLICKED, this::blockLaunchOutsideClick);
         b.getChildren().add(launchLayer);
+        sideLayer = new StackPane();
+        sideLayer.setVisible(false);
+        sideLayer.setPickOnBounds(false);
+        sideLayer.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
+        b.getChildren().add(sideLayer);
 
         applyPanelBackground();
         applyBackground();
@@ -2131,7 +2206,7 @@ public final class MainWindow {
             return;
         }
         switchToken++;
-        commitPage(page, key);
+        commitPage(page, key, key);
         enterPage(currentPage, false);
         applyNav(key);
     }
@@ -2344,6 +2419,14 @@ public final class MainWindow {
         right.setTranslateY(0);
         resetBlocks(right);
         syncSubView();
+        refreshHeaderTitle();
+    }
+
+    private void refreshHeaderTitle() {
+        if (titleInner == null || currentPage == null || subViewActive || !titleInnerShown) return;
+        String sub = subPageTitle(currentKey);
+        if (sub == null || sub.equals(titleInnerLabel.getText())) return;
+        switchTitleInner(sub);
     }
 
     private void syncLeftSelection(String key) {
@@ -2415,7 +2498,7 @@ public final class MainWindow {
         final String nextKey = key;
         boolean anim = animate && pageAnimOn() && pageHost != null && currentPage != null;
         if (!anim) {
-            commitPage(page, key);
+            commitPage(page, key, oldKey);
             enterPage(currentPage, !samePage && !suppressPageEnter && !firstShow);
         } else {
             stopEnterAnims();
@@ -2423,7 +2506,7 @@ public final class MainWindow {
             PauseTransition swap = new PauseTransition(Duration.millis(Math.max(1, Ui.aniMs(110))));
             swap.setOnFinished(e -> {
                 if (token != switchToken) return;
-                commitPage(nextPage, nextKey);
+                commitPage(nextPage, nextKey, oldKey);
                 if (curLeft != null) setOpacitySafe(curLeft, 0);
                 if (curRight != null) setOpacitySafe(curRight, 0);
                 leftHost.setMouseTransparent(true);
@@ -2465,15 +2548,19 @@ public final class MainWindow {
         return "launch";
     }
 
-    private void commitPage(Page page, String key) {
+    private void commitPage(Page page, String key, String previous) {
         try {
+            if (previous != null && !previous.equals(key)) {
+                Plugins.emit(LauncherEvents.PAGE_CLOSE, "page", previous, "next", key);
+            }
             hidePage(currentPage);
                 lastHiddenPage = null;
             applyPage(page);
             currentPage = page;
             java.util.Map<String, Object> opened = new java.util.HashMap<>();
             opened.put("page", key);
-            Plugins.get().fire("page.open", opened);
+            opened.put("previous", previous == null ? "" : previous);
+            Plugins.get().fire(LauncherEvents.PAGE_OPEN, opened);
         } catch (Exception e) {
             data.log("页面构建失败：" + key + " → " + e);
             Errors.error(Lang.t("打开页面「") + key + Lang.t("」失败"), e);
@@ -3034,6 +3121,12 @@ public final class MainWindow {
             case "versions":
                 return Lang.t("版本选择");
             case "instanceSetup": {
+                String sec = data.instanceSection;
+                if ("savesinfo".equals(sec) || "savesdatapack".equals(sec)) {
+                    String world = data.savesCurrentTitle;
+                    return world == null || world.trim().isEmpty()
+                            ? Lang.t("存档") : Lang.tf("存档 - %s", world);
+                }
                 Data.Instance ins = data.instance();
                 return Lang.tf("版本设置 - %s", ins == null ? Lang.t("未知版本") : ins.name);
             }
@@ -3165,6 +3258,7 @@ public final class MainWindow {
     }
 
     private void pageBack() {
+        if (currentPage != null && currentPage.handleBack()) return;
         if (subViewActive && currentPage instanceof PageDownload dl) {
             dl.exitSelectPage();
             return;
@@ -4647,7 +4741,8 @@ public final class MainWindow {
             final Data.Instance target = ins;
             // Instance names are not looked up
             entries.add(new Object[]{ins.name, "实例 · " + ins.version, "box", (Runnable) () -> {
-                data.selectedInstance = data.instances.indexOf(target);
+                data.selectInstance(data.instances.indexOf(target));
+                data.instanceSection = "overview";
                 data.save();
                 if (data.getBool("UiHiddenFunctionInstanceModify", false)) launchGame();
                 else openPage("instanceSetup", true);
@@ -4983,11 +5078,6 @@ public final class MainWindow {
     public void launchGame(String serverIp) {
         if (launching) return;
         if (!loginRequirementOk()) return;
-        java.util.Map<String, Object> ev = new java.util.HashMap<>();
-        Data.Instance eventInstance = data.instance();
-        ev.put("instance", eventInstance == null ? "" : eventInstance.name);
-        ev.put("version", eventInstance == null ? "" : eventInstance.version);
-        Plugins.get().fire("game.launch", ev);
         this.launchServerIp = serverIp;
         if (launchServerIp == null && data.instance() != null) {
             String auto = data.getInstance("ServerEnter", "").trim();
@@ -4999,6 +5089,16 @@ public final class MainWindow {
         launchWindowReady = false;
         launchWindowSignal = false;
         Data.Instance ins = data.instance();
+        gameSessionInstance = ins;
+        gameLaunchStartedAt = System.currentTimeMillis();
+        java.util.Map<String, Object> ev = new java.util.HashMap<>();
+        ev.put("instance", ins == null ? "" : ins.name);
+        ev.put("version", ins == null ? "" : ins.version);
+        ev.put("folder", ins == null ? "" : Isolation.run(ins).toString());
+        ev.put("loader", ins == null ? "" : InstanceMeta.loader(ins));
+        ev.put("loaderVersion", ins == null || ins.loaderVersion == null ? "" : ins.loaderVersion);
+        ev.put("server", launchServerIp == null ? "" : launchServerIp);
+        Plugins.get().fire(LauncherEvents.GAME_LAUNCH, ev);
         launchLayer.getChildren().clear();
         launchLayer.setVisible(true);
         launchLayer.setPickOnBounds(true);
@@ -5361,6 +5461,7 @@ public final class MainWindow {
                             if (launchStep != null) launchStep.setText(Lang.t("启动失败"));
                             toast("启动失败", "游戏已退出", 2);
                             closeLaunchPanel();
+                            emitLaunchFailedEvent(ins, "before_window", exit, "游戏进程在窗口出现前退出");
                             reportGameCrash(ins, Lang.t("游戏进程在窗口出现前退出"), exit);
                         });
                     }
@@ -5373,6 +5474,7 @@ public final class MainWindow {
                         if (launchStep != null) launchStep.setText(Lang.t("启动失败"));
                         toast("启动失败", "游戏已退出", 2);
                         closeLaunchPanel();
+                        emitLaunchFailedEvent(ins, "before_window", exit, "游戏进程在窗口出现前退出");
                         reportGameCrash(ins, Lang.t("游戏进程在窗口出现前退出"), exit);
                         return;
                     }
@@ -5398,6 +5500,7 @@ public final class MainWindow {
                 if (ex instanceof java.util.concurrent.CancellationException || stale(token)) return;
                 String msg = ex.getMessage() == null ? "未知错误" : ex.getMessage();
                 data.launchLog("启动失败：" + msg);
+                emitLaunchFailedEvent(ins, "launch", -1, msg);
                 Errors.alert("Minecraft 启动失败", ex);
                 Platform.runLater(() -> {
                     if (stale(token)) return;
@@ -5463,6 +5566,15 @@ public final class MainWindow {
         if (launchPercent != null) launchPercent.setText(String.format("%.1f %%", value * 100));
     }
 
+    private void emitLaunchFailedEvent(Data.Instance ins, String stage, int exitCode, String message) {
+        Plugins.emit(LauncherEvents.GAME_LAUNCH_FAILED,
+                "instance", ins == null || ins.name == null ? "" : ins.name,
+                "version", ins == null || ins.version == null ? "" : ins.version,
+                "stage", stage == null ? "" : stage,
+                "exitCode", exitCode,
+                "message", message == null ? "" : message);
+    }
+
     public void cancelLaunch() {
         if (!launching) return;
         launchCancelled = true;
@@ -5471,11 +5583,16 @@ public final class MainWindow {
         Process process = pendingLaunchProcess;
         if (process == null && launchWindowReady) process = gameProcess;
         pendingLaunchProcess = null;
-        if (process != null && process.isAlive()) {
+        Data.Instance current = gameSessionInstance != null ? gameSessionInstance : data.instance();
+        String name = current == null || current.name == null ? "" : current.name;
+        boolean stoppedProcess = process != null && process.isAlive();
+        if (stoppedProcess) {
             // cancel must stop spawned game, not just close panel
             gameStopRequested = true;
+            Plugins.emit(LauncherEvents.GAME_STOP, "instance", name, "pid", process.pid());
             terminateLaunchProcess(process);
         }
+        Plugins.emit(LauncherEvents.GAME_LAUNCH_CANCELLED, "instance", name, "stoppedProcess", stoppedProcess);
         data.log("已取消启动");
         toast("已取消启动", process == null ? "启动流程已取消" : "启动进程已停止", 0);
         closeLaunchPanel();
@@ -5608,6 +5725,8 @@ public final class MainWindow {
     public void closeWindow() {
         if (closing) return;
         closing = true;
+        Plugins.emit(LauncherEvents.APP_EXIT, "version", Build.VERSION,
+                "standard", Protocol.VERSION, "platform", Protocol.PLATFORM_DESKTOP);
         data.log("关闭启动器");
         saveWindowBounds();
         Timeline exit = new Timeline(

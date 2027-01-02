@@ -1,24 +1,22 @@
 package tcraft.api;
 
-import javafx.scene.Node;
-
+import java.util.Map;
 import java.util.function.Consumer;
-import java.util.function.Function;
 
 // Launcher bridge; plugins should not call it directly.
 public interface PluginHost {
 
     PluginInfo info();
 
-    void addPage(String id, String title, String icon, Function<PageView, Node> builder);
+    void addPage(String id, String title, String icon, java.util.function.Function<PageView, javafx.scene.Node> builder);
 
-    void addToolButton(Node node);
+    void addToolButton(javafx.scene.Node node);
 
-    void addTitleButton(Node node);
+    void addTitleButton(javafx.scene.Node node);
 
-    void addLaunchButton(Node node);
+    void addLaunchButton(javafx.scene.Node node);
 
-    void addFloatButton(Node node);
+    void addFloatButton(javafx.scene.Node node);
 
     void addCommand(String name, String description, Consumer<CommandContext> handler);
 
@@ -30,7 +28,7 @@ public interface PluginHost {
 
     void confirm(String title, String text, Runnable onOk, boolean danger);
 
-    void custom(Node node);
+    void custom(javafx.scene.Node node);
 
     void closeModal();
 
@@ -44,6 +42,13 @@ public interface PluginHost {
 
     void listen(String event, Consumer<Event> handler);
 
+    // Removes matching listeners for the event; a null handler removes all of them.
+    void unlisten(String event, Consumer<Event> handler);
+
+    // Broadcasts a launcher or plugin custom event.
+    default void emit(String event, Map<String, Object> data) {
+    }
+
     void log(String message);
 
     void launchGame();
@@ -53,4 +58,13 @@ public interface PluginHost {
     javafx.stage.Stage stage();
 
     String launcherVersion();
+
+    // Runtime permission bridge; returns false when denied or unavailable.
+    default boolean hasPermission(String permission) {
+        return false;
+    }
+
+    default boolean requestPermission(String permission) {
+        return false;
+    }
 }

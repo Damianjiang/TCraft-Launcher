@@ -25,9 +25,11 @@ public final class Processes {
     private static final java.nio.charset.Charset OUTPUT_CHARSET = outputCharset();
 
     private final List<Process> running = new CopyOnWriteArrayList<>();
+    private final PluginContext ctx;
     private volatile boolean closed;
 
     Processes(PluginContext ctx) {
+        this.ctx = ctx;
     }
 
     /// Starts a shell command line and returns the live process.
@@ -45,6 +47,9 @@ public final class Processes {
         if (command == null || command.isEmpty()) throw new IllegalArgumentException("command is empty");
         // a disabled plugin must not spawn new processes
         if (closed) throw new IllegalStateException("processes API is closed");
+        if (!ctx.permissions().request(Permissions.PROCESSES)) {
+            throw new PermissionDeniedException(Permissions.PROCESSES);
+        }
         ProcessBuilder builder = new ProcessBuilder(new ArrayList<>(command));
         if (workDir != null) builder.directory(workDir.toFile());
         if (environment != null) builder.environment().putAll(environment);

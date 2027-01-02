@@ -76,6 +76,7 @@ public class PageSetup implements Page {
                 {"4", "Java", "coffee", "java"},
                 {"5", "日志", "scroll-text", "log"},
                 {"7", "存储与清理", "trash-2", "cache"},
+                {"9", "备份还原", "archive", "backups"},
                 {"8", "网络", "network", "network"},
                 {"6", "更多", "tool-case", "more"}
         };
@@ -234,6 +235,7 @@ public class PageSetup implements Page {
 
     @Override
     public Node right() {
+        if ("backups".equals(data.setupSection)) return new BackupManagerView(win, null, null, 0).node();
         ScrollPane scroll = Ui.scroll(new StackPane());
         VBox page = new VBox();
         page.setPadding(new Insets(22, 28, 30, 28));
@@ -1665,7 +1667,9 @@ public class PageSetup implements Page {
         found.add(orderHint);
         if (!data.hasJavaScanCache()) {
             // First scan runs in background; refresh on completion.
-            found.add(Ui.label("正在扫描本机的 Java…", 12.5, Theme.gray2));
+            Ui.Loading load = new Ui.Loading(200, 84, Lang.t("正在扫描本机的 Java…"));
+            load.start();
+            found.add(load);
             Threads.start("TCL-JavaScan", () -> {
                 data.scanJavaRuntimes();
                 javafx.application.Platform.runLater(() -> {

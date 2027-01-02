@@ -1,5 +1,7 @@
 package tcraft;
 
+import tcraft.api.LauncherEvents;
+
 import javafx.animation.PauseTransition;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -286,8 +288,9 @@ public class PageInstance implements Page {
             List<Data.Instance> modded = new ArrayList<>();
             List<Data.Instance> normal = new ArrayList<>();
             for (Data.Instance ins : pageItems) {
+                String loader = InstanceMeta.loader(ins);
                 if (ins.favorite) fav.add(ins);
-                else if (ins.loader != null && !"原版".equals(ins.loader) && !ins.loader.isEmpty()) modded.add(ins);
+                else if (loader != null && !"原版".equals(loader) && !loader.isEmpty()) modded.add(ins);
                 else normal.add(ins);
             }
             addGroup(all, "收藏夹", fav);
@@ -442,7 +445,7 @@ public class PageInstance implements Page {
             refreshList();
             return;
         }
-        data.selectedInstance = index;
+        data.selectInstance(index);
         data.save();
         if (selectMode) {
             win.toast("版本选择", Lang.t("已选择 ") + ins.name, 1);
@@ -450,6 +453,7 @@ public class PageInstance implements Page {
         } else if (data.getBool("UiHiddenFunctionInstanceModify", false)) {
             win.launchGame();
         } else {
+            data.instanceSection = "overview";
             win.openInstanceSetup();
         }
     }
@@ -467,7 +471,7 @@ public class PageInstance implements Page {
                 win.toast("实例列表已更新", "请重新选择实例。", 2);
                 return;
             }
-            data.selectedInstance = index;
+            data.selectInstance(index);
             data.save();
             win.launchGame();
         }));
@@ -479,12 +483,23 @@ public class PageInstance implements Page {
                     win.toast("实例列表已更新", "请重新选择实例。", 2);
                     return;
                 }
-                data.selectedInstance = index;
+                data.selectInstance(index);
                 data.instanceSection = "overview";
                 data.save();
                 win.openInstanceSetup();
             }));
         }
+        rows.add(Ui.MenuRow.of("升级游戏与加载器", "arrow-up", () -> {
+            int index = indexOfInstance(data, ins);
+            if (index < 0) {
+                win.toast("实例列表已更新", "请重新选择实例。", 2);
+                return;
+            }
+            data.selectInstance(index);
+            data.instanceSection = "upgrade";
+            data.save();
+            win.openInstanceSetup();
+        }));
         rows.add(Ui.MenuRow.of("重命名", "pencil", () -> renameInstance(ins)));
         rows.add(Ui.MenuRow.of("复制实例", "copy", () -> duplicateInstance(ins)));
         rows.add(Ui.MenuRow.of("备份为压缩包", "archive", () -> backupInstance(ins)));
@@ -497,17 +512,32 @@ public class PageInstance implements Page {
         rows.add(Ui.MenuRow.of(ins.favorite ? "取消收藏" : "加入收藏夹", "heart", () -> {
             ins.favorite = !ins.favorite;
             data.save();
-            rebuild();
+            Plugins.emit(LauncherEvents.INSTANCE_FAVORITE,
+                    "name", ins.name == null ? "" : ins.name,
+                    "favorite", ins.favorite);
+            refreshList();
         }));
         rows.add(Ui.MenuRow.separator());
         rows.add(Ui.MenuRow.of("删除", "trash-2", () -> {
             java.nio.file.Path dir = Isolation.deletableDir(ins);
             boolean shared = versionDirShared(ins, dir);
-            String extra = dir != null
-                    ? shared
-                    ? Lang.t("\n该版本目录仍被其他实例使用，只删除实例配置，不删除磁盘文件。")
-                    : Lang.tf("\n同时删除磁盘目录（不可恢复）：\n%s", dir)
-                    : Lang.t("\n当前未开启版本隔离，共享游戏目录不会被删除。");
+            java.nio.file.Path runDir = Isolation.run(ins).toAbsolutePath().normalize();
+            boolean runShared = runDirShared(ins, runDir);
+            String extra;
+            if (dir != null) {
+                if (shared) {
+                    extra = runShared
+                            ? Lang.t("\n该版本目录仍被其他实例使用，只删除实例配置，不删除磁盘文件，备份保留。")
+                            : Lang.t("\n该版本目录仍被其他实例作为依赖使用，只删除实例配置和本实例的备份，不删除磁盘文件。");
+                } else {
+                    extra = Lang.tf("\n同时删除磁盘目录（不可恢复）：\n%s", dir)
+                            + Lang.t("\n该实例的备份也会一并删除。");
+                }
+            } else {
+                extra = Lang.t("\n当前未开启版本隔离，共享游戏目录不会被删除。")
+                        + (runShared ? Lang.t("\n该实例与其它实例共用目录，备份会保留。")
+                        : Lang.t("\n该实例的备份也会一并删除。"));
+            }
             Dialogs.confirm(win, "删除实例",
                     Lang.tf("确定要删除实例「%s」吗？%s", ins.name, extra), () -> {
                         int removed = data.instances.indexOf(ins);
@@ -515,19 +545,55 @@ public class PageInstance implements Page {
                         data.instances.remove(removed);
                         if (removed < data.selectedInstance) data.selectedInstance--;
                         else if (removed == data.selectedInstance && data.selectedInstance >= data.instances.size()) {
-                            data.selectedInstance = Math.max(0, data.instances.size() - 1);
+                            data.selectInstance(Math.max(0, data.instances.size() - 1));
                         }
                         data.save();
-                        // recursive delete off the FX thread
-                        if (dir != null && !shared) {
-                            Threads.start("TCL-Instance-Delete", () -> Io.deleteTree(dir));
+                        Plugins.emit(LauncherEvents.INSTANCE_DELETE,
+                                "name", ins.name == null ? "" : ins.name,
+                                "version", ins.version == null ? "" : ins.version,
+                                "folder", dir == null ? "" : dir.toString());
+                        if (!runShared || (dir != null && !shared)) {
+                            Threads.start("TCL-Instance-Delete", () -> {
+                                Exception err = null;
+                                if (!runShared) {
+                                    try {
+                                        InstanceBackups.deleteManaged(runDir);
+                                    } catch (Exception e) {
+                                        err = e;
+                                    }
+                                }
+                                if (dir != null && !shared) {
+                                    Exception de = Io.deleteTreeChecked(dir);
+                                    if (de != null && err == null) err = de;
+                                }
+                                if (err != null) {
+                                    final String fail = err.getMessage() == null ? err.toString() : err.getMessage();
+                                    javafx.application.Platform.runLater(() -> win.toast(
+                                            "目录清理失败", fail, 2));
+                                }
+                            });
                         }
                         rebuild();
-                        win.toast("实例已删除",
-                                shared ? Lang.t("版本目录仍被其他实例使用，未删除磁盘文件") : ins.name, 1);
+                        win.toast("实例已删除", shared
+                                ? (runShared
+                                ? Lang.t("版本目录仍被其他实例使用，未删除磁盘文件，备份已保留")
+                                : Lang.t("版本目录仍被其他实例使用，未删除磁盘文件，已清理本实例备份"))
+                                : ins.name, 1);
                     }, true);
         }));
         return rows;
+    }
+
+    static boolean runDirShared(Data.Instance ins, java.nio.file.Path runDir) {
+        if (ins == null || runDir == null) return false;
+        for (Data.Instance other : Data.get().instances) {
+            if (other == ins) continue;
+            try {
+                if (Data.samePath(Isolation.run(other), runDir)) return true;
+            } catch (Exception ignored) {
+            }
+        }
+        return false;
     }
 
     // Another instance in the same game folder still uses this version or inherits it; keep its files
@@ -638,8 +704,12 @@ public class PageInstance implements Page {
                     return;
                 }
             }
+            String oldName = ins.name;
             ins.name = n;
             data.save();
+            Plugins.emit(LauncherEvents.INSTANCE_RENAME,
+                    "name", n,
+                    "oldName", oldName == null ? "" : oldName);
             rebuild();
             win.toast("已重命名", n, 1);
         });
@@ -706,13 +776,21 @@ public class PageInstance implements Page {
                     Io.copyDirectory(src, dest);
                     rewriteVersionJson(dest, ins.version, name);
                     javafx.application.Platform.runLater(() -> {
-                        Data.Instance copy = new Data.Instance(name, name, ins.loader, ins.loaderVersion,
+                        Data.Instance copy = new Data.Instance(name, name, InstanceMeta.loader(ins), ins.loaderVersion,
                                 ins.description, ins.icon, System.currentTimeMillis(), false, targetFolder,
                                 isolated ? Isolation.ON : Isolation.OFF);
                         copy.addedAt = System.currentTimeMillis();
                         data.instances.add(copy);
-                        data.selectedInstance = data.instances.size() - 1;
+                        data.selectInstance(data.instances.size() - 1);
                         data.save();
+                        Plugins.emit(LauncherEvents.INSTANCE_CREATE,
+                                "name", copy.name == null ? "" : copy.name,
+                                "version", copy.version == null ? "" : copy.version,
+                                "loader", copy.loader == null ? "" : copy.loader,
+                                "loaderVersion", copy.loaderVersion == null ? "" : copy.loaderVersion,
+                                "folder", copy.folder == null ? "" : copy.folder,
+                                "source", ins.name == null ? "" : ins.name,
+                                "action", "copy");
                         data.log("[TCL] 已复制实例：" + src + " → " + dest);
                         rebuild();
                         win.toast("实例已复制为", name, 1);
@@ -795,7 +873,7 @@ public class PageInstance implements Page {
     }
 
     private void exportInstance(Data.Instance ins) {
-        data.selectedInstance = data.instances.indexOf(ins);
+        data.selectInstance(data.instances.indexOf(ins));
         data.instanceSection = "export";
         data.save();
         win.openInstanceSetup();
@@ -1082,6 +1160,13 @@ public class PageInstance implements Page {
                 imported.icon = InstanceMeta.icon(imported);
                 imported.addedAt = System.currentTimeMillis();
                 data.instances.add(imported);
+                Plugins.emit(LauncherEvents.INSTANCE_CREATE,
+                        "name", imported.name == null ? "" : imported.name,
+                        "version", imported.version == null ? "" : imported.version,
+                        "loader", imported.loader == null ? "" : imported.loader,
+                        "loaderVersion", imported.loaderVersion == null ? "" : imported.loaderVersion,
+                        "folder", imported.folder == null ? "" : imported.folder,
+                        "action", "import");
             });
         } catch (Exception e) {
             return e.getMessage() == null ? e.toString() : e.getMessage();

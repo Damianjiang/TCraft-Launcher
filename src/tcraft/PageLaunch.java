@@ -198,7 +198,7 @@ public class PageLaunch implements Page {
             } else {
                 // Always launch the instance shown on the button
                 int index = data.instances.indexOf(instance);
-                if (index >= 0) data.selectedInstance = index;
+                if (index >= 0) data.selectInstance(index);
                 win.launchGame();
             }
         });
@@ -284,6 +284,7 @@ public class PageLaunch implements Page {
         if (hasInstance) {
             setup.setOnMouseClicked(e -> {
                 closeLaunchMenu(popup);
+                data.instanceSection = "overview";
                 win.openInstanceSetup();
             });
         } else {

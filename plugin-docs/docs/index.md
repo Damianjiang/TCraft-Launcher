@@ -3,73 +3,52 @@ layout: home
 
 hero:
   name: "TCraft Launcher "
-  text: 插件开发文档站
-  tagline: Java + JavaFX 扩展页面、命令、网络、文件、进程与桌面控制。
+  text: 开发文档站
+  tagline: 启动器说明、插件开发、API 参考与政策条款，都在这一个站里。
   image:
     src: /logo.png
     alt: TCraft Launcher
   actions:
     - theme: brand
-      text: 五分钟上手
+      text: 新手入门
       link: /guide
     - theme: alt
       text: API 参考
       link: /api
 
 features:
-  - icon: ▤
-    title: 页面与按钮
-    details: 在「更多」添加 JavaFX 页面，使用四个按钮位。
-  - icon: ⇄
-    title: 网络
-    details: HTTP、下载、WebSocket、TCP、UDP，连接随插件关闭。
-  - icon: ⚙
-    title: 系统与进程
-    details: 文件、环境变量、剪贴板、子进程、超时与输出捕获。
-  - icon: ⌨
-    title: 桌面控制
-    details: 截图、鼠标、键盘、组合键，适合自动化操作。
-  - icon: ⏱
-    title: 后台任务
-    details: 每插件独立调度器，async、delay、repeat、UI 回调。
-  - icon: ⌘
-    title: 命令与事件
-    details: 命令、弹窗、自定义事件、插件间广播与生命周期清理。
+  - icon: 🚀
+    title: 第一次写插件
+    details: 从「新手入门」开始，两条路线任选一条，照着做就能跑起来。
   - icon: 🧩
-    title: 便携插件
-    details: 声明式页面与命令，电脑版与安卓版共用，按声明权限运行。
+    title: 不会 Java 也能写
+    details: 便携插件只写 JSON，电脑版和安卓版都能用。
+  - icon: ☕
+    title: 会 Java 更自由
+    details: 代码插件直接写 JavaFX，页面、按钮、命令、网络与桌面控制都能用。
+  - icon: 📚
+    title: 查手册
+    details: 清单字段、API、事件、权限和完整示例，用到哪页翻哪页。
 ---
 
-## 是什么
+## 先选一条路
 
-插件分两类：API v1 是桌面 JavaFX 代码插件，仅电脑版；API v2 是便携声明式插件，电脑版与安卓版共用。
+- **只想装插件用**：在启动器「更多 → 插件」点「导入插件」，选 `.zip` 或 `.jar` 即可；想自己做一个，看 [新手入门](/guide)。
+- **不会 Java**：走「便携插件」路线，只写 JSON，电脑版和安卓版通用，见 [便携插件](/portable)。
+- **会 Java**：走「代码插件」路线，用 JavaFX 画页面、加按钮，见 [新手入门](/guide)。
 
-## 最短路径
+## 文档地图
 
-1. 写 `plugin.json`，声明 `id`、`name`、`version` 与 `main`/`api`。
-2. v1 实现 `TcraftPlugin.onLoad(PluginContext ctx)`；v2 编写页面 JSON 与命令声明。
-3. 打成 zip 在「更多 → 插件」导入；日志出现 `[插件][id] 已加载` 即完成。
-
-## 能力速查
-
-| 能力 | API | 位置 |
-| --- | --- | --- |
-| 页面 | `ctx.ui().page(...)` | 「更多」左栏 |
-| 标题栏按钮 | `ctx.ui().titleButton(...)` | 窗口右上角 |
-| 首页按钮 | `ctx.ui().launchButton(...)` | 首页「插件扩展」 |
-| 工具按钮 | `ctx.ui().toolButton(...)` | 「更多 → 实用工具」 |
-| 悬浮按钮 | `ctx.ui().floatButton(...)` | 窗口右下角 |
-| 命令 | `ctx.commands().register(...)` | 全局搜索、插件详情、按钮 |
-| 弹窗 | `ctx.dialogs()` | 消息、确认、输入、原生文件选择 |
-| 网络 | `ctx.network()` | HTTP、下载、WebSocket、TCP、UDP |
-| 文件 | `ctx.files()` | 读写、遍历、复制、删除、zip |
-| 系统 | `ctx.system()` | 环境变量、剪贴板、打开文件、通知 |
-| 进程 | `ctx.processes()` | 执行命令、超时、stdout/stderr |
-| 桌面 | `ctx.desktop()` | 截图、鼠标、键盘、组合键 |
-| 调度 | `ctx.scheduler()` | 后台任务、延时、轮询、UI 回调 |
-| 启动器 | `ctx.launcher()` | 实例列表、选择、启动 |
-| 事件 | `ctx.events()` | 生命周期事件、插件间广播 |
-| 便携插件 | 页面 JSON 与声明式动作 | 电脑版与安卓版共用，见 [便携插件](/portable) |
+| 想做什么 | 看哪页 |
+| --- | --- |
+| 三分钟了解插件是什么 | [插件系统概览](/overview) |
+| 做出第一个插件 | [新手入门](/guide) |
+| 写便携插件（不用 Java） | [便携插件](/portable) |
+| 查清单字段 | [plugin.json 清单](/manifest) |
+| 查接口、事件、权限 | [API 参考](/api) · [启动器事件](/events) · [能力手册](/capabilities) |
+| 抄一个完整例子 | [完整示例与模板](/examples) |
+| 遇到问题 | [常见问题](/faq) |
+| 用户协议与隐私政策 | [用户协议](/legal/terms) · [隐私政策](/legal/privacy) |
 
 ## 官方入口
 
@@ -79,5 +58,5 @@ features:
 - [进阶参考](/references)
 
 ::: warning 安全边界
-插件与启动器同进程，权限不受限。只安装可信来源的插件。
+受限功能（存储、网络、文件、运行命令等）第一次使用时会弹出 TCL 权限确认，点「拒绝」就不会执行；但代码插件和启动器在同一个进程里，能绕过权限弹窗直接调用 Java，所以只安装可信来源的插件。
 :::

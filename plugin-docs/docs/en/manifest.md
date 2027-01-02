@@ -7,27 +7,30 @@ description: Fields, validation rules, icons and package forms for the TCraft La
 
 `plugin.json` is the only required entry file. It is UTF-8 and lives at the plugin root, or at the root of a single jar / zip (optionally inside one subdirectory).
 
-::: warning Two API versions
-- `api = 1`: desktop JavaFX code plugin, desktop only; Android marks it Desktop only and cannot enable it.
-- `api = 2`: portable declarative plugin, runs on desktop and Android; fields, limits and actions are in [Portable plugins (API v2)](/en/portable).
+::: warning TCraft Plugin Standard (TPS)
+Plugin manifests use the TCraft Plugin Standard (TPS), current `tps-2027.1`. Every manifest must declare `"standard": "tps-2027.1"`: packages with `main` load as desktop code plugins, packages without `main` load as declarative portable plugins.
 
-The fields, validation and import limits below describe `api = 1` code plugins.
+- Code plugin: desktop JavaFX plugin, desktop only; Android marks it Desktop only and cannot enable it.
+- Portable plugin: declarative package shared by desktop and Android; see [Portable plugins](/en/portable).
+
+A missing or unsupported `standard` is rejected during validation. The fields, validation and import limits below describe code plugins.
 :::
 
-## Fields (API v1)
+## Fields (code plugins)
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `id` | string | Yes | Globally unique ID, 2–64 chars, letters, digits, `.`, `_`, `-`, starts with a letter or digit |
 | `name` | string | Yes | Display name in the plugin list and the More sidebar |
 | `version` | string | Yes | Version, semantic version recommended (`1.0.0`) |
+| `standard` | string | Yes | TCraft Plugin Standard version, currently only `tps-2027.1` |
 | `main` | string | Yes | Fully qualified entry class implementing `tcraft.api.TcraftPlugin` |
-| `api` | number | No | Target API version, default `1`; versions above the client are rejected |
 | `author` | string | No | Author shown in the list and details |
 | `description` | string | No | One-line description in details |
 | `icon` | string | No | Built-in icon name (`puzzle`, `star`, `package`) or a relative image path in the plugin root |
 | `thumbnail` | string | No | Details thumbnail, relative path in the plugin root; `preview` is an alias |
 | `website` | string | No | Project homepage, reserved and shown in details |
+| `permissions` | string[] | No | Restricted API permissions the plugin needs; declare only what you use. Empty by default; values below |
 | `onInstall` | string[] | No | Commands run after the first import; they must already be registered in `onLoad` |
 
 Unknown fields are ignored for future extension.
@@ -39,8 +42,8 @@ Unknown fields are ignored for future extension.
   "id": "demo.hello",
   "name": "Hello Plugin",
   "version": "1.0.0",
-  "main": "HelloPlugin",
-  "api": 1
+  "standard": "tps-2027.1",
+  "main": "HelloPlugin"
 }
 ```
 
@@ -57,21 +60,46 @@ Unknown fields are ignored for future extension.
   "thumbnail": "assets/cover.png",
   "main": "com.example.stats.StatsPlugin",
   "website": "https://example.com/stats",
-  "api": 1,
+  "standard": "tps-2027.1",
+  "permissions": ["network", "storage"],
   "onInstall": ["stats.welcome"]
 }
 ```
 
-## Validation (API v1)
+## Validation (code plugins)
 
 Checked before loading:
 
 - `id` is non-empty and follows the naming rule; one plugin per `id`, later duplicates are marked Load failed.
-- `name`, `version` and `main` are non-empty.
-- `api` does not exceed the client version (currently `1`).
+- `name`, `version`, `standard` and `main` are non-empty.
+- `standard` is a supported standard (`tps-2027.1`); other values report an unsupported plugin standard.
 - The `main` class can be instantiated and implements `TcraftPlugin`.
+- Every entry in `permissions` must be a supported permission id; unknown values reject loading.
 
-Any failure still shows the plugin under More → Plugins as Load failed, with the reason in details. For `api = 2`, see [Portable plugins (API v2)](/en/portable) and [Permissions and actions](/en/portable#permissions-and-actions).
+Any failure still shows the plugin under More → Plugins as Load failed, with the reason in details. Portable validation is covered in [Portable plugins](/en/portable) and [Permissions and actions](/en/portable#permissions-and-actions). See [Launcher events](/en/events) for the full event list and subscriptions.
+
+## Permissions
+
+List only the permissions you actually use. Undeclared permissions are rejected without a prompt. The first time a declared permission is used, a TCL permission card appears; Allow is remembered for the current plugin version, Deny skips the operation, and updating the version asks again. Details show the status and offer Reset permissions.
+
+| Permission | Allows |
+| --- | --- |
+| `storage` | Read and write the plugin's own settings and storage |
+| `network` | HTTP requests, downloads, WebSocket, TCP and UDP |
+| `files` | Read, write, move or delete local files (downloads and screenshots also need it) |
+| `processes` | Start command-line or other local programs |
+| `desktop` | Screen capture, mouse movement, simulated keyboard input |
+| `clipboard` | Read and write the system clipboard |
+| `openlink` | Open links, files or folders with the system browser or default program |
+| `toast` | Show hints and notifications inside the launcher |
+| `launcher` | Switch instances or launch the game |
+| `system` | Read the username, host name, paths, environment variables or system properties |
+
+When denied, restricted APIs throw `tcraft.api.PermissionDeniedException` and do nothing. Portable plugins support only five of them; see [Portable plugins](/en/portable#permissions-and-actions).
+
+::: warning
+The prompt only guards `tcraft.api` calls and is not a full sandbox: code plugins still run in the launcher process and can bypass it with native Java APIs. Install code plugins from trusted sources only.
+:::
 
 ## Icons and thumbnails
 
@@ -96,7 +124,7 @@ Without an explicit value, the launcher tries:
 
 `thumbnail` also accepts `preview`. Image paths cannot start with `/` or contain `..`; thumbnails appear only in details and do not increase list row height.
 
-## Directory plugin and single jar (API v1)
+## Directory plugin and single jar (code plugins)
 
 | Form | Loading | Description |
 | --- | --- | --- |
@@ -106,13 +134,13 @@ Without an explicit value, the launcher tries:
 
 ### Import limits
 
-API v1 code plugins:
+Code plugins:
 
 - Up to 4096 files and 512 MB uncompressed.
 - `../` path traversal is rejected.
 - An existing `id` prompts to overwrite, which uninstalls the old plugin and removes its directory first.
 
-API v2 portable plugins: zip and uncompressed size ≤ 2 MiB each, ≤ 256 files, no executables or path traversal. See [Portable plugins (API v2)](/en/portable#package-layout-and-install-paths).
+Portable plugins: zip and uncompressed size ≤ 2 MiB each, ≤ 256 files, no executables or path traversal. See [Portable plugins](/en/portable#package-layout-and-install-paths).
 
 ## Dependency jars
 

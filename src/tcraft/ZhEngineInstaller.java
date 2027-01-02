@@ -1,5 +1,7 @@
 package tcraft;
 
+import tcraft.api.LauncherEvents;
+
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -298,13 +300,15 @@ public final class ZhEngineInstaller {
         line.setMaxWidth(Double.MAX_VALUE);
 
         Label body = Ui.label(Lang.t("正在读取引擎信息…"), 14, Theme.text);
-        body.setPadding(new Insets(13, 10, 12, 7));
+        body.setPadding(new Insets(0, 10, 0, 7));
+        VBox.setMargin(body, new Insets(13, 0, 14, 0));
         ProgressBar bar = new ProgressBar(-1);
         bar.setMaxWidth(Double.MAX_VALUE);
         bar.setPrefHeight(6);
 
         var actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
+        VBox.setMargin(actions, new Insets(16, 0, 0, 0));
         StackPane cancel = Ui.button(Lang.t("以后再说"), Ui.BTN_NORMAL, () -> {
             dismissPromptForever();
             cancelled.set(true);
@@ -382,6 +386,7 @@ public final class ZhEngineInstaller {
 
         var actions = Ui.buttonRow(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
+        VBox.setMargin(actions, new Insets(16, 0, 0, 0));
         StackPane cancel = Ui.button(Lang.t("以后再说"), Ui.BTN_NORMAL, () -> {
             if (missing) dismissPromptForever();
             win.setModalCloseHook(null);
@@ -463,6 +468,10 @@ public final class ZhEngineInstaller {
                             Lang.t("正在后台建立词库索引…"), 1);
                 });
                 ZhEngine.reloadAsync(() -> Platform.runLater(() -> {
+                    Plugins.emit(LauncherEvents.ENGINE_INSTALLED,
+                            "version", m.version,
+                            "terms", ZhEngine.termCount(),
+                            "projects", ZhEngine.projectCount());
                     win.toast(Lang.t("中文引擎已加载"),
                             "v" + m.version + " · " + Lang.tf("%d 个词条 · %d 个项目",
                                     ZhEngine.termCount(), ZhEngine.projectCount()), 1);

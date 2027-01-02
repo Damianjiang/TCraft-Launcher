@@ -9,7 +9,7 @@ description: Common TCraft Launcher plugin questions about loading, imports, Jav
 
 1. Open More → Plugins and make sure the state is not Disabled.
 2. Confirm the directory is `.tcl/plugins/<id>/` and contains `plugin.json` plus the jar referenced by `main`.
-3. Check `.tcl/log/launcher.log` for `[plugin][<id>] load failed` and a stack trace; click Refresh to rescan. Plugins load asynchronously after the launcher appears, so the first visit may be early.
+3. Check `.tcl/log/launcher.log` for `[插件][<id>] 加载失败` and a stack trace; click Refresh to rescan. Plugins load asynchronously after the launcher appears, so the first visit may be early.
 
 ## Zip import fails
 
@@ -32,7 +32,7 @@ The class must `implements TcraftPlugin`, be `public` and have a no-argument con
 The plugin jar must be compiled for Java 17:
 
 ```bash
-javac --release 17 -cp TCraftLauncher.jar -d out src/com/example/MyPlugin.java
+javac --release 17 -cp TCraftLauncher-1.4.10.jar -d out src/com/example/MyPlugin.java
 ```
 
 Compiling with JDK 21/25 and `--release 17` is fine; do not use `--release 21`.
@@ -53,7 +53,7 @@ On Windows a jar held by the class loader cannot be deleted. Disable the plugin 
 
 ## Can plugins use the network, run commands, access files or control the mouse?
 
-Yes. `ctx.network()` supports HTTP/downloads/WebSocket/TCP/UDP, `ctx.processes()` runs commands and reads output, `ctx.desktop()` takes screenshots and controls mouse and keyboard; plugins share the launcher's permissions with no sandbox. Before deletion, uploads or keyboard/mouse control, confirm with `ctx.dialogs().confirmDanger(...)`, and read or write only your own data directory and files the user explicitly chose.
+Yes. `ctx.network()` supports HTTP/downloads/WebSocket/TCP/UDP, `ctx.processes()` runs commands and reads output, and `ctx.desktop()` takes screenshots and controls mouse and keyboard. Declare the needed permissions in `permissions` first; the first call shows a TCL permission card and denying throws `PermissionDeniedException`. The prompt only guards API calls, and code plugins still run in the same process without a full sandbox. Before deletion, uploads or keyboard/mouse control, confirm with `ctx.dialogs().confirmDanger(...)`, and read or write only your own data directory and files the user explicitly chose.
 
 ## Why does networking freeze the UI?
 
@@ -86,4 +86,4 @@ A plugin marketplace and online index are still planned.
 
 ## Do the examples run directly?
 
-Yes. Every example uses the public `tcraft.api` API; compile it as described in [Quick start](/en/guide). If documentation and launcher differ, the `tcraft.api` classes in `TCraftLauncher.jar` are authoritative.
+Yes. Every example uses the public `tcraft.api` API; compile it as described in [Quick start](/en/guide). If documentation and launcher differ, the `tcraft.api` classes in the launcher JAR are authoritative.

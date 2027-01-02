@@ -1,5 +1,7 @@
 package tcraft;
 
+import tcraft.api.LauncherEvents;
+
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -88,7 +90,7 @@ public final class Downloader {
             try {
                 String actual = install(task, version, loader, data, win, gameDirOverride, loaderVersion, inst);
                 task.progress = 1;
-                task.state = Tasks.State.DONE;
+Tasks.finish(task, Tasks.State.DONE);
                 task.stage = "安装完成";
                 task.speed = "";
                 task.remainingFiles = 0;
@@ -110,7 +112,7 @@ public final class Downloader {
             } catch (Throwable e) {
                 // Catch Error too so the task never stays RUNNING forever
                 if (task.canceled) {
-                    task.state = Tasks.State.CANCELED;
+Tasks.finish(task, Tasks.State.CANCELED);
                     task.stage = "已取消";
                     task.speed = "";
                     task.remainingFiles = 0;
@@ -118,7 +120,7 @@ public final class Downloader {
                     if (freshVersionDir) Io.deleteTree(versionPath);
                     data.log("已取消安装 " + version.id);
                 } else {
-                    task.state = Tasks.State.FAILED;
+Tasks.finish(task, Tasks.State.FAILED);
                     task.error = e.getMessage();
                     task.stage = "安装失败";
                     if (freshVersionDir) Io.deleteTree(versionPath);
@@ -501,12 +503,21 @@ public final class Downloader {
                 break;
             }
         }
+        boolean createdInstance = selected < 0;
         if (selected < 0) {
             data.instances.add(instance);
             selected = data.instances.size() - 1;
         }
-        data.selectedInstance = selected;
+        data.selectInstance(selected);
         data.save();
+        Data.Instance actual = createdInstance ? instance : data.instances.get(selected);
+        String event = createdInstance ? LauncherEvents.INSTANCE_CREATE : LauncherEvents.INSTANCE_UPDATE;
+        Plugins.emit(event,
+                "name", actual.name == null ? "" : actual.name,
+                "version", actual.version == null ? "" : actual.version,
+                "loader", actual.loader == null ? "" : actual.loader,
+                "loaderVersion", actual.loaderVersion == null ? "" : actual.loaderVersion,
+                "folder", actual.folder == null ? "" : actual.folder);
         return actualVersion;
     }
 
@@ -1522,7 +1533,7 @@ public final class Downloader {
         };
     }
 
-    private static String downloadOptiFineJar(Tasks.Task task, String mc, Path game, String chosen) throws Exception {
+    static String downloadOptiFineJar(Tasks.Task task, String mc, Path game, String chosen) throws Exception {
         Map<String, String> files = Loaders.optifineFiles(mc);
         String file = files.getOrDefault(chosen, "");
         if (file.isEmpty()) throw new IOException(Lang.t("找不到 OptiFine ") + chosen + Lang.t(" 的文件名"));

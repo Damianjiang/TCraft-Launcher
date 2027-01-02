@@ -552,7 +552,7 @@ public final class Updates {
 
         task.onCancel = () -> {
             poller.stop();
-            task.state = Tasks.State.CANCELED;
+Tasks.finish(task, Tasks.State.CANCELED);
             win.closeModal();
             updating = false;
         };
@@ -616,7 +616,7 @@ public final class Updates {
                 verify(file, release, release.source, () -> task.canceled);
                 if (task.canceled) return;
                 UpgradeState.pending(Build.VERSION, ver, release.versions, release.changelog);
-                task.state = Tasks.State.DONE;
+Tasks.finish(task, Tasks.State.DONE);
                 // Install from a worker while the window closes.
                 if (!windowAlive(win)) {
                     Data.get().flushSave();
@@ -680,7 +680,7 @@ public final class Updates {
                         win.toast("已取消", Lang.t("更新下载已取消"), 1);
                         return;
                     }
-                    task.state = Tasks.State.FAILED;
+Tasks.finish(task, Tasks.State.FAILED);
                     task.error = e.getMessage() == null ? Log.describe(e) : e.getMessage();
                     Data.get().log("更新下载失败：" + Log.describe(e));
                     // No failure dialog when the user closed the window; leave a log trace.

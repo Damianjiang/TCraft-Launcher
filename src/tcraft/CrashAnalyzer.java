@@ -106,6 +106,19 @@ public final class CrashAnalyzer {
         return analyze(lines);
     }
 
+    public static Path newestCrashReport(Path runDir) {
+        if (runDir == null) return null;
+        Path crashDir = runDir.resolve("crash-reports");
+        if (!Files.isDirectory(crashDir)) return null;
+        try (var s = Files.list(crashDir)) {
+            return s.filter(Files::isRegularFile)
+                    .max(java.util.Comparator.comparingLong(p -> p.toFile().lastModified()))
+                    .orElse(null);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
     // Native crash log: full crash-reports file plus the tail of logs/latest.log, verbatim.
     // No rule analysis or rewriting; the crash dialog shows, copies and exports it as is.
     public static String nativeReport(Path runDir) {

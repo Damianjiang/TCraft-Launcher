@@ -1,11 +1,16 @@
 package tcraft;
 
+import tcraft.api.LauncherEvents;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 public final class Tasks {
+
+    private static final AtomicLong NEXT_ID = new AtomicLong();
 
     public enum State { RUNNING, DONE, FAILED, CANCELED }
 
@@ -20,6 +25,7 @@ public final class Tasks {
     }
 
     public static class Task {
+        public final String id = "task-" + NEXT_ID.incrementAndGet();
         public final String title;
         public final long created = System.currentTimeMillis();
         public volatile State state = State.RUNNING;
@@ -45,6 +51,8 @@ public final class Tasks {
             if (!cancelGuard.compareAndSet(false, true)) return;
             canceled = true;
             stage = "正在取消…";
+            Plugins.emit(LauncherEvents.TASK_CANCEL_REQUESTED, "id", id,
+                    "title", title == null ? "" : title);
             if (onCancel != null) onCancel.run();
         }
     }
@@ -58,6 +66,37 @@ public final class Tasks {
     public void add(Task task) {
         list.add(0, task);
         trim();
+        Plugins.emit(LauncherEvents.TASK_ADDED, "id", task.id,
+                "title", task.title == null ? "" : task.title,
+                "state", task.state.name().toLowerCase(java.util.Locale.ROOT),
+                "progress", task.progress,
+                "stage", task.stage == null ? "" : task.stage);
+    }
+
+    // Central completion hook so plugins see every task finish, fail, or cancel.
+    public static void finish(Task task, State state) {
+        if (task == null || state == null) return;
+        State previous = task.state;
+        if (previous == state) return;
+        task.state = state;
+        String event = switch (state) {
+            case DONE -> LauncherEvents.TASK_COMPLETE;
+            case FAILED -> LauncherEvents.TASK_FAILED;
+            case CANCELED -> LauncherEvents.TASK_CANCELED;
+            default -> "";
+        };
+        if (event.isEmpty()) return;
+        // Defer one tick so callers finish updating stage and error before the snapshot is sent.
+        Runnable notify = () -> Plugins.emit(event, "id", task.id,
+                "title", task.title == null ? "" : task.title,
+                "state", state.name().toLowerCase(java.util.Locale.ROOT),
+                "progress", task.progress,
+                "stage", task.stage == null ? "" : task.stage,
+                "error", task.error == null ? "" : task.error);
+        try {
+            javafx.application.Platform.runLater(notify);
+        } catch (IllegalStateException ignored) {
+        }
     }
 
     // Failed and canceled count as finished; keep at most 40.

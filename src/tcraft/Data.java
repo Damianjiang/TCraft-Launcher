@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 import java.util.UUID;
+import tcraft.api.LauncherEvents;
 
 public final class Data {
 
@@ -248,6 +249,8 @@ public final class Data {
     public String otherSection = "about";
     public String setupSection = "launch";
     public String instanceSection = "overview";
+    public String savesCurrent = "";
+    public String savesCurrentTitle = "";
     public final List<String> log = new LogRing(2000);
     public final LogRing launchLog = new LogRing(500);
     private volatile long lastVersionRefresh;
@@ -285,6 +288,7 @@ public final class Data {
         cleanupConfigTmp();
         pruneInstances();
         if (instances.isEmpty()) seedInstances();
+        refreshInstanceLoaders();
         if (folders.isEmpty()) folders.add(new FolderItem("当前文件夹", gameDir));
         // Java selected by the exe shell has top priority
         String forcedJava = System.getProperty("tcraft.java", "");
@@ -1132,6 +1136,26 @@ public final class Data {
         return instances.get(selectedInstance);
     }
 
+    public void selectInstance(int index) {
+        int previous;
+        int current;
+        Instance ins;
+        synchronized (this) {
+            previous = selectedInstance;
+            current = index;
+            if (instances.isEmpty()) current = 0;
+            else if (current < 0) current = 0;
+            else if (current >= instances.size()) current = instances.size() - 1;
+            selectedInstance = current;
+            if (previous == current || instances.isEmpty()) return;
+            ins = instances.get(current);
+        }
+        Plugins.emit(LauncherEvents.INSTANCE_SELECT, "index", current, "previousIndex", previous,
+                "name", ins.name == null ? "" : ins.name,
+                "version", ins.version == null ? "" : ins.version,
+                "loader", ins.loader == null ? "" : ins.loader);
+    }
+
     public McVersion firstOf(String type) {
         return versions.stream().filter(v -> type.equals(v.type)).findFirst().orElse(null);
     }
@@ -1351,18 +1375,27 @@ public final class Data {
         return text.length() > 1024 * 1024 ? text.substring(0, 1024 * 1024) : text;
     }
 
-    public synchronized void set(String key, Object value) {
-        props.setProperty(key, clampValue(value));
-        changeSeq++;
-        saveDirty = true;
-        if (saveTask != null) return;
-        saveTask = new java.util.TimerTask() {
-            @Override
-            public void run() {
-                flushPendingSave();
+    public void set(String key, Object value) {
+        String next = clampValue(value);
+        String previous;
+        synchronized (this) {
+            previous = props.getProperty(key, "");
+            props.setProperty(key, next);
+            changeSeq++;
+            saveDirty = true;
+            if (saveTask == null) {
+                saveTask = new java.util.TimerTask() {
+                    @Override
+                    public void run() {
+                        flushPendingSave();
+                    }
+                };
+                saveTimer.schedule(saveTask, 600);
             }
-        };
-        saveTimer.schedule(saveTask, 600);
+        }
+        if (!previous.equals(next)) {
+            Plugins.emit(LauncherEvents.SETTINGS_CHANGE, "key", key, "value", next, "previous", previous);
+        }
     }
 
     private void flushPendingSave() {
@@ -1446,7 +1479,16 @@ public final class Data {
     }
 
     public void setInstance(String key, Object value) {
-        set(instanceKey(key), value);
+        String fullKey = instanceKey(key);
+        Instance current = instance();
+        String previous = get(fullKey, "");
+        set(fullKey, value);
+        String next = clampValue(value);
+        if (!previous.equals(next)) {
+            Plugins.emit(LauncherEvents.INSTANCE_SETTINGS_CHANGE,
+                    "instance", current == null || current.name == null ? "" : current.name,
+                    "key", key, "value", next, "previous", previous);
+        }
     }
 
     public void load() {
@@ -1629,6 +1671,24 @@ public final class Data {
         }
         migrateLegacyIsolation();
         selectedInstance = getInt("instance.selected", 0);
+    }
+
+    private void refreshInstanceLoaders() {
+        for (Instance ins : instances) {
+            String folder = ins.folder == null || ins.folder.isEmpty() ? gameDir : ins.folder;
+            String version = ins.version == null ? "" : ins.version.trim();
+            if (version.isEmpty() || version.contains("..") || version.indexOf('/') >= 0
+                    || version.indexOf('\\') >= 0) continue;
+            try {
+                Path base = Paths.get(folder).toAbsolutePath().normalize();
+                Path versions = base.resolve("versions").normalize();
+                Path dir = versions.resolve(version).normalize();
+                if (!dir.startsWith(versions)) continue;
+                String detected = InstanceMeta.detectLoader(dir);
+                if (!detected.isEmpty() && !detected.equals(ins.loader)) ins.loader = detected;
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private void loadFoldersFromProps() {

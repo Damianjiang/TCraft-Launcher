@@ -1,3 +1,8 @@
+---
+title: 完整示例与模板
+description: 可导入的 TCraft Launcher 插件示例、便携插件示例与可复制代码。
+---
+
 # 完整示例与模板
 
 ## 直接导入的示例插件
@@ -9,7 +14,7 @@
 源码：[HelloPlugin.java](https://damianjiang.github.io/TCraft-Launcher/wiki/examples/HelloPlugin.java){target="_blank"} ·
 清单：[plugin.json](https://damianjiang.github.io/TCraft-Launcher/wiki/examples/plugin.json){target="_blank"}
 
-## 便携示例（API v2）
+## 便携示例（TPS 声明式）
 
 [下载 portable-plugin.zip](/examples/portable-plugin.zip){target="_blank"}
 
@@ -22,7 +27,7 @@ portable/
 └── assets/icon.png
 ```
 
-包内包含命令 `demo.hello`（toast）；页面有计数写入存储、复制文案、打开官网、提示、输入框提交写存储。字段、限额与动作见 [便携插件（API v2）](/portable)。
+包内包含命令 `demo.hello`（toast）；页面有计数写入存储、复制文案、打开官网、提示、输入框提交写存储。首次使用这些动作时会弹出 TCL 授权框。字段、限额与动作见 [便携插件](/portable)，事件声明见 [启动器事件](/events)。
 
 ## 模板一：Hello 插件（最小可运行）
 
@@ -37,9 +42,12 @@ portable/
   "description": "插件系统联调示例：页面、按钮、命令、弹窗、存储与事件。",
   "icon": "puzzle",
   "main": "HelloPlugin",
-  "api": 1
+  "standard": "tps-2027.1",
+  "permissions": ["storage"]
 }
 ```
+
+调用 `ctx.storage()`、`ctx.network()` 等受限 API 时，要先把对应权限写进 `permissions`，详见 [权限声明](/manifest#权限声明)。
 
 `HelloPlugin.java`
 
@@ -190,7 +198,8 @@ public void onLoad(PluginContext ctx) {
   "name": "启动统计",
   "version": "1.0.0",
   "main": "StatsPlugin",
-  "api": 1,
+  "standard": "tps-2027.1",
+  "permissions": ["storage"],
   "onInstall": ["stats.launch"]
 }
 ```
@@ -219,7 +228,7 @@ my-plugin/
 └── my-plugin.jar
 ```
 
-压缩成 zip 后在「更多 → 插件 → 导入插件」选择，或把目录复制到 `.tcl/plugins/<id>/` 后点「刷新」。编译命令见[五分钟写出第一个插件](/guide#_3-编译)。
+压缩成 zip 后在「更多 → 插件 → 导入插件」选择，或把目录复制到 `.tcl/plugins/<id>/` 后点「刷新」。编译命令见[新手入门](/guide#_3-编译)。
 
 ## 调试清单
 

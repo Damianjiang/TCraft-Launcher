@@ -3,73 +3,52 @@ layout: home
 
 hero:
   name: "TCraft Launcher "
-  text: Plugin documentation
-  tagline: Extend pages, commands, networking, files, processes and desktop control with Java + JavaFX.
+  text: Documentation
+  tagline: Launcher guides, plugin development, API reference and policies, all in one place.
   image:
     src: /logo.png
     alt: TCraft Launcher
   actions:
     - theme: brand
-      text: Five-minute start
+      text: Getting started
       link: /en/guide
     - theme: alt
       text: API reference
       link: /en/api
 
 features:
-  - icon: ▤
-    title: Pages and buttons
-    details: Add JavaFX pages under More, using the four button slots.
-  - icon: ⇄
-    title: Networking
-    details: HTTP, downloads, WebSocket, TCP and UDP; connections close with the plugin.
-  - icon: ⚙
-    title: System and processes
-    details: Files, environment variables, clipboard, child processes, timeouts and output capture.
-  - icon: ⌨
-    title: Desktop control
-    details: Screenshots, mouse, keyboard and key combinations for automation.
-  - icon: ⏱
-    title: Background tasks
-    details: One scheduler per plugin with async, delay, repeat and UI callbacks.
-  - icon: ⌘
-    title: Commands and events
-    details: Commands, dialogs, custom events, cross-plugin broadcast and lifecycle cleanup.
+  - icon: 🚀
+    title: Your first plugin
+    details: Start with Getting started, pick one of the two paths and follow the steps.
   - icon: 🧩
-    title: Portable plugins
-    details: Declarative pages and commands shared by desktop and Android, limited to declared permissions.
+    title: No Java required
+    details: Portable plugins are pure JSON and run on both desktop and Android.
+  - icon: ☕
+    title: Java gives you more
+    details: Code plugins use JavaFX directly for pages, buttons, commands, networking and desktop control.
+  - icon: 📚
+    title: Look things up
+    details: Manifest fields, API, events, permissions and complete examples, one page at a time.
 ---
 
-## What it is
+## Pick a path
 
-Plugins come in two kinds: API v1 is a desktop JavaFX code plugin, desktop only; API v2 is a portable declarative plugin shared by desktop and Android.
+- **Just want to install plugins**: open More → Plugins in the launcher and click Import plugin to pick a `.zip` or `.jar`. To build your own, read [Getting started](/en/guide).
+- **Do not write Java**: take the portable plugin path, pure JSON that works on desktop and Android. See [Portable plugins](/en/portable).
+- **Know Java**: take the code plugin path and draw pages with JavaFX. See [Getting started](/en/guide).
 
-## Shortest path
+## Docs map
 
-1. Write `plugin.json` with `id`, `name`, `version` and `main`/`api`.
-2. v1 implements `TcraftPlugin.onLoad(PluginContext ctx)`; v2 writes page JSON and command declarations.
-3. Pack a zip and import under More → Plugins; when the log contains `[plugin][id] loaded`, the plugin is loaded.
-
-## Capability overview
-
-| Capability | API | Location |
-| --- | --- | --- |
-| Page | `ctx.ui().page(...)` | More, left column |
-| Title-bar button | `ctx.ui().titleButton(...)` | Top-right of the window |
-| Home button | `ctx.ui().launchButton(...)` | Home, plugin extensions |
-| Tool button | `ctx.ui().toolButton(...)` | More → Utilities |
-| Floating button | `ctx.ui().floatButton(...)` | Bottom-right of the window |
-| Command | `ctx.commands().register(...)` | Global search, plugin details, buttons |
-| Dialogs | `ctx.dialogs()` | Message, confirm, input, native file picker |
-| Network | `ctx.network()` | HTTP, downloads, WebSocket, TCP, UDP |
-| Files | `ctx.files()` | Read/write, walk, copy, delete, zip |
-| System | `ctx.system()` | Environment, clipboard, open file, notifications |
-| Processes | `ctx.processes()` | Run commands, timeouts, stdout/stderr |
-| Desktop | `ctx.desktop()` | Screenshots, mouse, keyboard, key combinations |
-| Scheduler | `ctx.scheduler()` | Background tasks, delays, polling, UI callbacks |
-| Launcher | `ctx.launcher()` | Instance list, selection, launch |
-| Events | `ctx.events()` | Lifecycle events, cross-plugin broadcast |
-| Portable plugin | Page JSON and declarative actions | Shared by desktop and Android, see [Portable plugins](/en/portable) |
+| I want to | Read |
+| --- | --- |
+| Understand plugins in three minutes | [Plugin system overview](/en/overview) |
+| Build my first plugin | [Getting started](/en/guide) |
+| Write a portable plugin (no Java) | [Portable plugins](/en/portable) |
+| Look up manifest fields | [plugin.json manifest](/en/manifest) |
+| Look up APIs, events and permissions | [API reference](/en/api) · [Launcher events](/en/events) · [Capabilities](/en/capabilities) |
+| Copy a complete example | [Examples and templates](/en/examples) |
+| Troubleshoot | [FAQ](/en/faq) |
+| Terms and privacy policy | [Terms](/legal/terms) · [Privacy policy](/legal/privacy) |
 
 ## Official links
 
@@ -79,5 +58,5 @@ Plugins come in two kinds: API v1 is a desktop JavaFX code plugin, desktop only;
 - [Advanced reference](/en/references)
 
 ::: warning Security boundary
-Plugins run in the launcher process with unrestricted permissions. Install only plugins from trusted sources.
+Restricted features (storage, network, files, running commands and more) show a TCL permission prompt on first use, and Deny blocks the call. Code plugins still share the launcher process and can bypass the prompt with native Java, so install trusted plugins only.
 :::

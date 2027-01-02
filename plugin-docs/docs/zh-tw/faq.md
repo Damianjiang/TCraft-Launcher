@@ -9,7 +9,7 @@ description: TCraft Launcher 外掛常見問題：載入、匯入、Java 版本�
 
 1. 開啟「更多 → 外掛」，確認狀態不是「已停用」。
 2. 確認外掛目錄是 `.tcl/plugins/<id>/`，內含 `plugin.json` 和 `main` 指向的 jar。
-3. 查看 `.tcl/log/launcher.log` 裡的 `[外掛][<id>] 載入失敗` 與異常堆疊；點「重新整理」重新掃描。外掛非同步載入，首次進入可能尚未完成。
+3. 查看 `.tcl/log/launcher.log` 裡的 `[插件][<id>] 加载失败` 與異常堆疊；點「重新整理」重新掃描。外掛非同步載入，首次進入可能尚未完成。
 
 ## 匯入 zip 失敗
 
@@ -32,7 +32,7 @@ description: TCraft Launcher 外掛常見問題：載入、匯入、Java 版本�
 外掛 jar 必須用 Java 17 編譯：
 
 ```bash
-javac --release 17 -cp TCraftLauncher.jar -d out src/com/example/MyPlugin.java
+javac --release 17 -cp TCraftLauncher-1.4.10.jar -d out src/com/example/MyPlugin.java
 ```
 
 JDK 21/25 編譯時指定 `--release 17` 也可以；不要用 `--release 21`。
@@ -53,7 +53,7 @@ Windows 下 jar 被類載入器持有控制代碼時無法刪除。先停用外�
 
 ## 外掛能聯網、執行指令、訪問檔案或控制滑鼠嗎
 
-可以。`ctx.network()` 支援 HTTP/下載/WebSocket/TCP/UDP，`ctx.processes()` 執行指令並讀取輸出，`ctx.desktop()` 截圖、移動滑鼠、點選和輸入；外掛與啟動器同權限，沒有沙箱。涉及刪除、上傳、鍵鼠操作時先用 `ctx.dialogs().confirmDanger(...)` 確認，只讀寫自己的資料目錄和使用者明確選擇的檔案。
+可以。`ctx.network()` 支援 HTTP/下載/WebSocket/TCP/UDP，`ctx.processes()` 執行指令並讀取輸出，`ctx.desktop()` 截圖、移動滑鼠、點選和輸入。使用前要在清單 `permissions` 宣告所需權限，首次呼叫會彈出 TCL 授權框，拒絕時拋出 `PermissionDeniedException`。權限彈窗只攔截 API 呼叫，程式碼外掛仍同程序執行、沒有完整沙箱；涉及刪除、上傳、鍵鼠操作時先用 `ctx.dialogs().confirmDanger(...)` 確認，只讀寫自己的資料目錄和使用者明確選擇的檔案。
 
 ## 為什麼回呼裡直接聯網會卡住介面
 
@@ -86,4 +86,4 @@ Windows 下 jar 被類載入器持有控制代碼時無法刪除。先停用外�
 
 ## 文件裡的示例能直接執行嗎
 
-可以。示例基於 `tcraft.api` 公開 API，按[快速開始](/zh-tw/guide)編譯即可。文件與啟動器不一致時，以 `TCraftLauncher.jar` 中的 `tcraft.api` 類為準。
+可以。示例基於 `tcraft.api` 公開 API，按[快速開始](/zh-tw/guide)編譯即可。文件與啟動器不一致時，以啟動器 JAR 中的 `tcraft.api` 類為準。

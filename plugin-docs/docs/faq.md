@@ -1,3 +1,8 @@
+---
+title: 常见问题
+description: TCraft Launcher 插件常见问题：加载、导入、Java 版本、空白页面、权限与发布。
+---
+
 # 常见问题
 
 ## 插件没有出现在「更多」里
@@ -27,7 +32,7 @@
 插件 jar 必须用 Java 17 编译：
 
 ```bash
-javac --release 17 -cp TCraftLauncher.jar -d out src/com/example/MyPlugin.java
+javac --release 17 -cp TCraftLauncher-1.4.10.jar -d out src/com/example/MyPlugin.java
 ```
 
 JDK 21/25 编译时指定 `--release 17` 也可以；不要用 `--release 21`。
@@ -48,7 +53,7 @@ Windows 下 jar 被类加载器持有句柄时无法删除。先禁用插件再�
 
 ## 插件能联网、执行命令、访问文件或控制鼠标吗
 
-可以。`ctx.network()` 支持 HTTP/下载/WebSocket/TCP/UDP，`ctx.processes()` 执行命令并读取输出，`ctx.desktop()` 截图、移动鼠标、点击和输入；插件与启动器同权限，没有沙箱。涉及删除、上传、键鼠操作时先用 `ctx.dialogs().confirmDanger(...)` 确认，只读写自己的数据目录和用户明确选择的文件。
+可以。`ctx.network()` 支持 HTTP/下载/WebSocket/TCP/UDP，`ctx.processes()` 执行命令并读取输出，`ctx.desktop()` 截图、移动鼠标、点击和输入。使用前要在清单 `permissions` 声明所需权限，首次调用会弹出 TCL 授权框，拒绝时抛出 `PermissionDeniedException`。权限弹窗只拦截 API 调用，代码插件仍同进程运行、没有完整沙箱；涉及删除、上传、键鼠操作时先用 `ctx.dialogs().confirmDanger(...)` 确认，只读写自己的数据目录和用户明确选择的文件。
 
 ## 为什么回调里直接联网会卡住界面
 
@@ -81,4 +86,4 @@ Windows 下 jar 被类加载器持有句柄时无法删除。先禁用插件再�
 
 ## 文档里的示例能直接运行吗
 
-可以。示例基于 `tcraft.api` 公开 API，按[快速开始](/guide)编译即可。文档与启动器不一致时，以 `TCraftLauncher.jar` 中的 `tcraft.api` 类为准。
+可以。示例基于 `tcraft.api` 公开 API，按[快速开始](/guide)编译即可。文档与启动器不一致时，以启动器 JAR 中的 `tcraft.api` 类为准。

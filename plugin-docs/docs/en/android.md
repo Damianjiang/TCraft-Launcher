@@ -19,16 +19,17 @@ The current version is **1.0.26 beta**. Launching, version installation, instanc
 | Downloads | Vanilla game, mods, modpacks, resource packs, shaders, worlds |
 | Accounts | Microsoft login, offline accounts, external login |
 | Other | Wallpaper and themes, download tasks, logs, crash analysis |
-| Plugins | Supports `api=2` portable plugins; `api=1` code plugins are desktop only |
+| Plugins | Declarative portable plugins; JavaFX code plugins are desktop only |
 
 The beta may have issues. Include the version, device model, Android version and logs when reporting.
 
 ## Plugins
 
-- `api = 2` portable plugins: import, enable, disable and delete on desktop and Android; pages and commands render natively and only use declared permissions.
-- `api = 1` code plugins: desktop only; Android marks them Desktop only and cannot enable them.
+- Portable declarative plugins: `"standard": "tps-2027.1"` without `main`; import, enable, disable and delete on desktop and Android, with pages and commands rendered natively under declared permissions.
+- JavaFX code plugins: `"standard": "tps-2027.1"` with `main`; desktop only, Android marks them Desktop only and cannot enable them.
+- Event standard: both clients share the [TCraft Plugin Standard and event list](/en/events) with the same names, envelope and payload fields. Android event emission is not connected yet and will follow in a later update; portable `events` declarations can already follow the same standard.
 
-Fields, limits and actions are in [Portable plugins (API v2)](/en/portable); interfaces and limits follow the actual client version.
+Fields, limits and actions are in [Portable plugins](/en/portable); interfaces and limits follow the actual client version.
 
 ## Branches
 

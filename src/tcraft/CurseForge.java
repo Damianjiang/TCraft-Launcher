@@ -101,7 +101,7 @@ public final class CurseForge {
         String key = apiKey();
         StringBuilder url = new StringBuilder(base()).append("/mods/search?gameId=432&classId=").append(classId)
                 .append("&sortField=2&sortOrder=desc&pageSize=").append(limit)
-                .append("&offset=").append(Math.max(0, offset));
+                .append("&index=").append(Math.max(0, offset));
         if (categoryId > 0) url.append("&categoryId=").append(categoryId);
         if (gameVersion != null && !gameVersion.isEmpty()) {
             url.append("&gameVersion=").append(URLEncoder.encode(gameVersion, StandardCharsets.UTF_8));

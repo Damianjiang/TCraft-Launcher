@@ -1,8 +1,9 @@
 package tcraft;
 
+import tcraft.api.LauncherEvents;
+
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.geometry.Rectangle2D;
 import javafx.scene.Node;
 import javafx.scene.control.*;
 import javafx.scene.image.Image;
@@ -12,9 +13,7 @@ import javafx.scene.paint.Color;
 import javafx.scene.shape.Rectangle;
 import javafx.stage.FileChooser;
 
-import java.io.BufferedOutputStream;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -38,8 +37,7 @@ public class PageInstanceSetup implements Page {
 
     private final MainWindow win;
     private final Data data = Data.get();
-    private VBox leftList;
-    private int rightBuildGen;
+    volatile int rightBuildGen;
 
     private java.nio.file.Path instanceRoot() {
         Data.Instance ins = data.instance();
@@ -63,11 +61,60 @@ public class PageInstanceSetup implements Page {
 
     @Override
     public String sectionKey() {
-        return data.instanceSection;
+        String sec = normSection(data.instanceSection);
+        return "modsdisabled".equals(sec) ? "mods" : sec;
+    }
+
+    int buildGen() {
+        return rightBuildGen;
+    }
+
+    void refreshPage() {
+        win.refreshRight();
+    }
+
+    void updateFiles(List<Path> files, List<ResourceVersion> versions) {
+        List<UpdateItem> items = new ArrayList<>();
+        for (int i = 0; i < files.size() && i < versions.size(); i++) {
+            if (files.get(i) != null && versions.get(i) != null) {
+                items.add(new UpdateItem(files.get(i), versions.get(i)));
+            }
+        }
+        applyAllUpdates(items);
+    }
+
+    private static boolean isSavesSection(String key) {
+        return "savesinfo".equals(key) || "savesdatapack".equals(key);
+    }
+
+    @Override
+    public boolean handleBack() {
+        String sec = normSection(data.instanceSection);
+        if ("savesdatapack".equals(sec)) {
+            data.instanceSection = "savesinfo";
+            win.reloadPage();
+            return true;
+        }
+        if ("savesinfo".equals(sec)) {
+            data.instanceSection = "saves";
+            win.reloadPage();
+            return true;
+        }
+        return false;
+    }
+
+    private static String normSection(String key) {
+        if (key == null || key.isEmpty()) return "overview";
+        return switch (key) {
+            case "upgrade" -> "install";
+            case "shaders" -> "shaderpacks";
+            default -> key;
+        };
     }
 
     @Override
     public Node left() {
+        if (isSavesSection(normSection(data.instanceSection))) return savesLeft();
         VBox panel = new VBox(0);
         panel.setPadding(new Insets(14, 12, 10, 12));
         panel.setMaxWidth(Double.MAX_VALUE);
@@ -79,61 +126,80 @@ public class PageInstanceSetup implements Page {
             head.setPadding(new Insets(2, 2, 8, 2));
             panel.getChildren().add(head);
         }
-        leftList = new VBox(0);
+        VBox leftList = new VBox(0);
+        leftList.getChildren().add(sectionLabel("游戏本体"));
         leftList.getChildren().addAll(
-                nav("概览", "box", "overview"),
-                nav("诊断", "activity", "diagnostics"),
-                nav("游戏选项", "sliders-horizontal", "options"),
-                nav("历史", "history", "history"),
-                nav("设置", "settings", "settings"),
-                nav("Mod 管理", "puzzle", "mods"),
-                nav("资源包", "palette", "resourcepacks"),
-                nav("光影", "sun", "shaders"),
-                nav("更新", "refresh-cw", "updates"),
-                nav("存档", "map", "saves"),
-                nav("存档数据包", "file-box", "savesdatapack"),
-                nav("截图", "image", "screenshots"),
-                nav("原理图", "layers", "schematics"),
-                nav("服务器", "server", "server"),
-                nav("嵌套依赖", "boxes", "jarinjar"),
-                nav("整合包清单", "package", "complist"),
-                nav("导出", "upload", "export")
-        );
-        Region gap = new Region();
-        gap.setMinHeight(6);
-        leftList.getChildren().add(gap);
+                nav("概览", "grid-2x2", "overview", false),
+                nav("设置", "settings", "settings", false),
+                nav("修改", "wrench", "install", true),
+                nav("导出", "package", "export", true),
+                nav("备份还原", "archive", "backups", false));
+        leftList.getChildren().add(sectionLabel("游戏资源"));
         leftList.getChildren().addAll(
-                clickable("安装新版本", "download", () -> win.openPage("download", true)),
-                clickable("复制实例", "copy", this::copyInstance),
-                clickable("备份与恢复", "archive", this::backupRestoreMenu)
-        );
+                nav("存档", "globe", "saves", true),
+                nav("截图", "image", "screenshots", true),
+                nav("模组", "puzzle", "mods", true),
+                nav("资源包", "layers", "resourcepacks", true),
+                nav("光影包", "sun", "shaderpacks", true),
+                nav("投影原理图", "file-box", "schematics", true),
+                nav("服务器", "server", "server", true));
         ScrollPane scroll = Ui.scroll(leftList);
         VBox.setVgrow(scroll, Priority.ALWAYS);
         panel.getChildren().add(scroll);
-        Ui.ListItem back = new Ui.ListItem(Theme.icon("arrow-left", 16, Theme.text), "返回", null, 34);
-        back.setOnMouseClicked(e -> win.openPage("instance", true));
-        panel.getChildren().add(back);
         return panel;
     }
 
-    private Node nav(String title, String icon, String key) {
+    private Node savesLeft() {
+        VBox panel = new VBox(0);
+        panel.setPadding(new Insets(14, 12, 10, 12));
+        panel.setMaxWidth(Double.MAX_VALUE);
+        panel.setMaxHeight(Double.MAX_VALUE);
+        VBox leftList = new VBox(0);
+        leftList.getChildren().addAll(
+                nav("存档信息", "info", "savesinfo", false),
+                nav("数据包", "archive", "savesdatapack", false));
+        leftList.getChildren().add(sectionLabel("快捷操作"));
+        leftList.getChildren().add(clickable("打开文件夹", "folder-open", () -> {
+            Path dir = instanceRoot().resolve("saves");
+            try {
+                Files.createDirectories(dir);
+            } catch (Exception ignored) {
+            }
+            Shell.openFolder(dir.toString());
+        }));
+        ScrollPane scroll = Ui.scroll(leftList);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+        panel.getChildren().add(scroll);
+        return panel;
+    }
+
+    private Label sectionLabel(String text) {
+        Label lab = Ui.label(text, 12, Theme.text);
+        lab.setOpacity(0.55);
+        VBox.setMargin(lab, new Insets(10, 5, 4, 13));
+        return lab;
+    }
+
+    private Node nav(String title, String icon, String key, boolean refresh) {
         Ui.ListItem item = new Ui.ListItem(Theme.icon(icon, 17, Theme.text), title, null, 34);
-        item.setUserData(key); // Used by refreshRight to sync the left selection
-        item.setSelected(key.equals(data.instanceSection));
+        item.setUserData(key);
+        item.setSelected(key.equals(normSection(data.instanceSection)));
         item.setOnMouseClicked(e -> {
-            if (key.equals(data.instanceSection)) return;
+            if (key.equals(normSection(data.instanceSection))) return;
+            boolean leftChanges = isSavesSection(key) != isSavesSection(data.instanceSection);
             data.instanceSection = key;
-            win.refreshRight(true);
+            if (leftChanges) win.reloadPage();
+            else win.refreshRight(true);
         });
         if ("settings".equals(key)) {
             StackPane reset = Ui.iconButton("rotate-ccw", 22, 13, "初始化本页设置", this::resetSettings);
             reset.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_CLICKED, e -> e.consume());
             item.addAction(reset);
         }
-        if ("mods".equals(key) || "saves".equals(key) || "screenshots".equals(key)) {
-            StackPane refresh = Ui.iconButton("refresh-cw", 22, 13, "刷新", () -> win.refreshRightWithLoading());
-            refresh.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_CLICKED, e -> e.consume());
-            item.addAction(refresh);
+        if (refresh) {
+            StackPane reload = Ui.iconButton("refresh-cw", 22, 13, "刷新", () -> win.refreshRightWithLoading());
+            reload.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_CLICKED, e -> e.consume());
+            item.addAction(reload);
         }
         return item;
     }
@@ -178,32 +244,101 @@ public class PageInstanceSetup implements Page {
     @Override
     public Node right() {
         final int gen = ++rightBuildGen;
+        String sec = normSection(data.instanceSection);
+        boolean modable = data.instance() != null && hasModLoader(data.instance());
+        if ("mods".equals(sec) && !modable) sec = "modsdisabled";
+        data.instanceSection = "modsdisabled".equals(sec) ? "mods" : sec;
+        switch (sec) {
+            case "mods", "resourcepacks", "shaderpacks", "schematics" -> {
+                return compPage(sec, gen);
+            }
+            case "savesdatapack" -> {
+                return savesDatapackPage(gen);
+            }
+            case "backups" -> {
+                return buildBackupsPage(gen);
+            }
+            default -> {
+            }
+        }
         ScrollPane scroll = Ui.scroll(new StackPane());
         VBox page = new VBox();
         page.setPadding(new Insets(22, 28, 30, 28));
         page.setFillWidth(true);
         page.setMaxWidth(Double.MAX_VALUE);
         scroll.setContent(page);
-        switch (data.instanceSection) {
+        switch (sec) {
+            case "install" -> buildUpgrade(page, gen);
             case "diagnostics" -> buildDiagnostics(page);
             case "options" -> buildOptions(page);
             case "history" -> buildHistory(page);
             case "settings" -> buildSettings(page);
-            case "mods" -> buildMods(page, gen);
+            case "modsdisabled" -> buildModDisabled(page);
             case "updates" -> buildUpdates(page);
-            case "resourcepacks" -> buildPacks(page, "resourcepacks", "资源包", gen);
-            case "shaders" -> buildPacks(page, "shaderpacks", "光影", gen);
-            case "saves" -> buildSaves(page, gen);
-            case "savesdatapack" -> buildSavesDatapack(page, gen);
-            case "screenshots" -> buildScreenshots(page, gen);
-            case "schematics" -> buildSchematics(page);
-            case "server" -> buildServer(page);
+            case "saves" -> buildSavesNew(page, gen);
+            case "savesinfo" -> buildSaveInfoNew(page, gen);
+            case "screenshots" -> buildScreenshotsNew(page, gen);
+            case "server" -> buildServerNew(page);
             case "jarinjar" -> buildJarInJar(page);
             case "complist" -> buildCompManifest(page);
             case "export" -> buildExport(page);
-            default -> buildOverview(page);
+            default -> buildOverviewNew(page);
         }
         return scroll;
+    }
+
+    private Node compPage(String sec, int gen) {
+        String kind = switch (sec) {
+            case "resourcepacks" -> "resourcepacks";
+            case "shaderpacks" -> "shaderpacks";
+            case "schematics" -> "schematics";
+            default -> "mods";
+        };
+        Path root = instanceRoot().resolve(kind);
+        PageCompManager mgr = new PageCompManager(win, this, gen, kind, root);
+        Node node = mgr.node();
+        Ui.dropFiles(node, mgr::acceptDrop);
+        return node;
+    }
+
+    private Node savesDatapackPage(int gen) {
+        Path save = saveDirOfCurrent();
+        if (save == null) {
+            VBox page = new VBox();
+            page.setPadding(new Insets(25, 10, 25, 10));
+            Ui.Card card = Ui.card(null);
+            card.setMaxWidth(Region.USE_PREF_SIZE);
+            card.setContentPadding(new Insets(0));
+            Label text = Ui.label("请先在存档信息中选择一个存档。", 13, Theme.gray2);
+            text.setWrapText(true);
+            StackPane btn = Ui.button("查看存档列表", Ui.BTN_THEME, () -> {
+                data.instanceSection = "saves";
+                win.reloadPage();
+            });
+            VBox box = new VBox(14, text, btn);
+            box.setPadding(new Insets(18, 20, 14, 20));
+            box.setAlignment(Pos.CENTER);
+            card.add(box);
+            page.getChildren().add(card);
+            return Ui.scroll(page);
+        }
+        PageCompManager mgr = new PageCompManager(win, this, gen, "datapacks", save.resolve("datapacks"));
+        Node node = mgr.node();
+        Ui.dropFiles(node, mgr::acceptDrop);
+        return node;
+    }
+
+    private Path saveDirOfCurrent() {
+        String cur = data.savesCurrent;
+        if (cur == null || cur.isEmpty()) return null;
+        try {
+            Path p = Paths.get(cur).toAbsolutePath().normalize();
+            Path saves = instanceRoot().resolve("saves").toAbsolutePath().normalize();
+            if (!p.startsWith(saves) || !Files.isDirectory(p)) return null;
+            return p;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     @Override
@@ -223,110 +358,263 @@ public class PageInstanceSetup implements Page {
         return card;
     }
 
-    private void buildOverview(VBox page) {
+    private void buildUpgrade(VBox page, int gen) {
         Data.Instance ins = data.instance();
         if (ins == null) {
             page.getChildren().add(Ui.hint("当前没有选中的实例。", 1));
             return;
         }
-        HBox hero = new HBox(18);
-        hero.setAlignment(Pos.CENTER_LEFT);
-        hero.setMaxWidth(Double.MAX_VALUE);
-        hero.setPadding(new Insets(4, 0, 16, 0));
-        StackPane iconBox = new StackPane(Ui.image(InstanceMeta.icon(ins), 64, 64, true));
-        iconBox.setMinSize(64, 64);
-        VBox info = new VBox(4);
-        Label name = Ui.bold(ins.name, 25, Theme.text);
-        Label sub = Ui.label(ins.subtitle(), 12.5, Theme.gray2);
-        HBox tags = new HBox(6);
-        tags.getChildren().add(tag(ins.version, Theme.accent));
-        if (ins.loader != null && !ins.loader.isEmpty() && !"原版".equals(ins.loader)) {
-            tags.getChildren().add(tag(ins.loader + (ins.loaderVersion == null || ins.loaderVersion.isEmpty() ? "" : " " + ins.loaderVersion), Theme.green));
+        header(page, "修改", "一键升级游戏版本与加载器版本，保留模组、配置与存档。");
+        String mc = InstanceMeta.gameVersion(ins);
+        if (mc == null || mc.trim().isEmpty()) mc = ins.version == null ? "" : ins.version.trim();
+        final String curMc = mc;
+        final String loader = InstanceUpgrade.currentLoader(ins);
+        final String loaderVer = InstanceUpgrade.currentLoaderVersion(ins, loader);
+        final String curTitle = InstanceUpgrade.display(curMc, loader, loaderVer);
+        final boolean isolated = Isolation.on(ins);
+        final boolean busy = InstanceUpgrade.isRunning(ins);
+        final boolean vanilla = Data.Instance.VANILLA.equals(loader);
+
+        Ui.Card info = addCard(page, "实例信息");
+        info.add(row("游戏版本", curMc.isEmpty() ? "未知版本" : curMc),
+                row("加载器", vanilla ? "原版" : loader + (loaderVer.isEmpty() ? "" : " " + loaderVer)),
+                row("版本隔离", Isolation.describe(ins)),
+                row("游戏目录", instanceRoot().toString()));
+
+        String prevVersion = InstanceUpgrade.prevVersion(ins);
+        if (!prevVersion.isEmpty()) {
+            Ui.Card record = addCard(page, "升级记录");
+            String prevTitle = InstanceUpgrade.prevTitle(ins);
+            Label line = Ui.label((prevTitle.isEmpty() ? prevVersion : prevTitle) + "  →  " + curTitle, 13.5, Theme.text);
+            line.setWrapText(true);
+            record.add(line);
+            String backup = InstanceUpgrade.backupPath(ins);
+            if (!backup.isEmpty()) {
+                Label saved = Ui.label(Lang.t("已保存到 ") + backup, 12, Theme.gray2);
+                saved.setWrapText(true);
+                record.add(saved);
+            }
+            StackPane rollback = Ui.button("回退到旧版本", Ui.BTN_NORMAL, () -> {
+                String target = prevTitle.isEmpty() ? prevVersion : prevTitle;
+                Dialogs.confirm(win, "回退到旧版本",
+                        Lang.tf("确定要回退到 %s 吗？当前版本目录会保留，新版本里的进度不会带回旧版本。", target),
+                        () -> InstanceUpgrade.rollback(win, ins), true);
+            });
+            rollback.setMaxWidth(Region.USE_PREF_SIZE);
+            record.add(rollback);
         }
-        if (ins.favorite) tags.getChildren().add(tag(Lang.t("收藏"), Theme.orange));
-        info.getChildren().addAll(name, sub, tags);
-        hero.getChildren().addAll(iconBox, info);
 
-        hero.getChildren().add(Ui.spacer());
-        page.getChildren().add(hero);
+        if (!InstanceUpgrade.supports(loader)) {
+            page.getChildren().add(Ui.hint("当前加载器暂不支持一键升级，仅支持原版、Fabric、LegacyFabric、Forge、NeoForge、LiteLoader 与 OptiFine。", 2));
+            return;
+        }
 
-        FlowPane buttons = new FlowPane(10, 8);
-        buttons.getChildren().addAll(
-                Ui.button("启动游戏", Ui.BTN_THEME, () -> {
-                    int index = PageInstance.indexOfInstance(data, ins);
-                    if (index < 0) {
-                        win.toast("实例列表已更新", "请返回实例页重新选择。", 2);
+        // Only releases newer than or equal to the current game version are offered as targets
+        List<Data.McVersion> all = new ArrayList<>(data.versions);
+        int curIndex = -1;
+        for (int i = 0; i < all.size(); i++) {
+            if (all.get(i).id.equals(curMc)) {
+                curIndex = i;
+                break;
+            }
+        }
+        List<Data.McVersion> releases = new ArrayList<>();
+        for (int i = 0; i < all.size(); i++) {
+            if (curIndex >= 0 && i > curIndex) break;
+            Data.McVersion v = all.get(i);
+            if ("正式版".equals(v.group())) releases.add(v);
+        }
+        if (releases.isEmpty()) {
+            Ui.Card wait = addCard(page, "升级到");
+            Label waitLabel = Ui.label("正在获取 Minecraft 版本列表", 12.5, Theme.gray2);
+            waitLabel.setWrapText(true);
+            wait.add(waitLabel);
+            data.refreshVersions(false, () -> javafx.application.Platform.runLater(() -> {
+                if (gen != rightBuildGen) return;
+                if (!"instanceSetup".equals(win.currentKey) || !"install".equals(normSection(data.instanceSection))) return;
+                if (data.instance() != ins) return;
+                if (data.versionsOf("正式版").isEmpty()) {
+                    waitLabel.setText(Lang.t("获取版本列表失败：") + Lang.t("网络错误"));
+                    return;
+                }
+                win.refreshRight(false);
+            }));
+            return;
+        }
+
+        Ui.Card target = addCard(page, "升级到");
+        String[] mcIds = new String[releases.size()];
+        for (int i = 0; i < mcIds.length; i++) mcIds[i] = releases.get(i).id;
+        ComboBox<String> mcCombo = Ui.combo(mcIds, 0);
+        mcCombo.setPrefWidth(200);
+        mcCombo.setMaxWidth(240);
+        mcCombo.setDisable(busy);
+        final ComboBox<String> lvCombo = Ui.combo(new String[0], 0);
+        lvCombo.setPrefWidth(200);
+        lvCombo.setMaxWidth(240);
+        Label lvStatus = Ui.label("", 12, Theme.gray2);
+        lvStatus.setWrapText(true);
+        final Runnable[] fetchLoaders = new Runnable[1];
+        StackPane lvRetry = Ui.button("重试", Ui.BTN_NORMAL, () -> {
+            if (fetchLoaders[0] != null) fetchLoaders[0].run();
+        });
+        lvRetry.setMinHeight(28);
+        lvRetry.setMaxHeight(28);
+        HBox lvStatusRow = new HBox(8, lvStatus, lvRetry);
+        lvStatusRow.setAlignment(Pos.CENTER_LEFT);
+        lvStatusRow.setVisible(false);
+        lvStatusRow.setManaged(false);
+        Label preview = Ui.bold("", 14.5, Theme.accentText());
+        preview.setWrapText(true);
+        Label note = Ui.label("", 12, Theme.gray2);
+        note.setWrapText(true);
+
+        VBox targetBox = new VBox(8);
+        targetBox.getChildren().add(Ui.settingRow("游戏版本", mcCombo));
+        targetBox.getChildren().add(Ui.settingRow("加载器", Ui.label(vanilla ? "原版" : loader, 13, Theme.text)));
+        if (!vanilla) {
+            targetBox.getChildren().add(Ui.settingRow("加载器版本", lvCombo));
+            targetBox.getChildren().add(lvStatusRow);
+        }
+        targetBox.getChildren().addAll(preview, note);
+        target.add(targetBox);
+
+        Ui.Card options = addCard(page, "高级选项");
+        Ui.Check backupBox = Ui.checkBox("升级前自动备份旧版本", false);
+        backupBox.setSelected(isolated && data.getBool("UpgradeAutoBackup", true));
+        backupBox.setDisable(!isolated || busy);
+        backupBox.setOnAction(() -> data.set("UpgradeAutoBackup", backupBox.isSelected()));
+        options.add(backupBox);
+        if (!isolated) {
+            Label isoNote = Ui.label("未开启版本隔离：Mod 与存档在公共目录，升级不会改动它们，旧版本目录会保留。", 12, Theme.gray2);
+            isoNote.setWrapText(true);
+            options.add(isoNote);
+        }
+        Label tip = Ui.label("旧版本目录会保留，升级后可随时回退。", 12, Theme.gray2);
+        tip.setWrapText(true);
+        options.add(tip);
+        Label modTip = Ui.label("升级后旧 Mod 可能无法在新版本运行，可在 Mod 管理里检查更新。", 12, Theme.gray2);
+        modTip.setWrapText(true);
+        options.add(modTip);
+
+        final int[] fetchSeq = {0};
+        final boolean[] lvLoading = {false};
+        final Runnable[] updateState = new Runnable[1];
+        final Runnable[] startAction = new Runnable[1];
+        FlowPane actions = Ui.buttonRow(10);
+        StackPane startBtn = Ui.button("开始升级", Ui.BTN_HIGHLIGHT, () -> {
+            if (startAction[0] != null) startAction[0].run();
+        });
+        actions.getChildren().add(startBtn);
+        VBox.setMargin(actions, new Insets(0, 0, 14, 0));
+        page.getChildren().add(actions);
+
+        updateState[0] = () -> {
+            if (gen != rightBuildGen) return;
+            String selMc = mcCombo.getValue();
+            String selLv = vanilla ? "" : lvCombo.getValue();
+            boolean ready = selMc != null && !selMc.isEmpty()
+                    && (vanilla || (selLv != null && !selLv.isEmpty() && !lvLoading[0]));
+            boolean running = busy || InstanceUpgrade.isRunning(ins);
+            mcCombo.setDisable(running);
+            if (!vanilla) lvCombo.setDisable(running || lvLoading[0]);
+            backupBox.setDisable(!isolated || running);
+            if (!ready) {
+                preview.setText("");
+                note.setText(running ? Lang.t("进行中") : "");
+                startBtn.setDisable(true);
+                startBtn.setOpacity(0.55);
+                return;
+            }
+            preview.setText(curTitle + "  →  " + InstanceUpgrade.display(selMc, loader, selLv));
+            boolean same = selMc.equals(curMc) && (vanilla || selLv.equals(loaderVer));
+            boolean allow = !same && !running;
+            startBtn.setDisable(!allow);
+            startBtn.setOpacity(allow ? 1 : 0.55);
+            note.setText(running ? Lang.t("进行中") : same ? Lang.t("已是最新版本") : "");
+        };
+
+        fetchLoaders[0] = () -> {
+            if (gen != rightBuildGen) return;
+            if (vanilla) {
+                updateState[0].run();
+                return;
+            }
+            String selMc = mcCombo.getValue();
+            if (selMc == null || selMc.isEmpty()) return;
+            final int my = ++fetchSeq[0];
+            lvLoading[0] = true;
+            lvCombo.getItems().clear();
+            lvStatus.setText(Lang.tf("正在获取 %s 版本列表", loader));
+            lvStatusRow.setVisible(true);
+            lvStatusRow.setManaged(true);
+            lvRetry.setVisible(false);
+            lvRetry.setManaged(false);
+            updateState[0].run();
+            Threads.start("TCL-Upgrade-Loaders", () -> {
+                List<String> got = null;
+                String err = "";
+                try {
+                    got = new ArrayList<>(Loaders.versions(loader, selMc));
+                } catch (Exception ex) {
+                    err = ex.getMessage() == null ? Lang.t("网络错误") : ex.getMessage();
+                }
+                final List<String> list = got;
+                final String fail = err;
+                javafx.application.Platform.runLater(() -> {
+                    if (my != fetchSeq[0] || gen != rightBuildGen) return;
+                    lvLoading[0] = false;
+                    if (list == null) {
+                        lvStatus.setText(Lang.t("获取版本列表失败：") + fail);
+                        lvStatusRow.setVisible(true);
+                        lvStatusRow.setManaged(true);
+                        lvRetry.setVisible(true);
+                        lvRetry.setManaged(true);
+                        updateState[0].run();
                         return;
                     }
-                    data.selectedInstance = index;
-                    data.save();
-                    win.launchGame();
-                }),
-                Ui.button("打开文件夹", Ui.BTN_NORMAL, () -> openFolder(instanceRoot().toString())),
-                Ui.button("复制实例", Ui.BTN_NORMAL, this::copyInstance),
-                Ui.button("删除实例", Ui.BTN_RED, () -> {
-                    java.nio.file.Path dir = Isolation.deletableDir(ins);
-                    boolean shared = PageInstance.versionDirShared(ins, dir);
-                    String extra = dir != null
-                            ? shared
-                            ? Lang.t("\n该版本目录仍被其他实例使用，只删除实例配置，不删除磁盘文件。")
-                            : Lang.tf("\n同时删除磁盘目录（不可恢复）：\n%s", dir)
-                            : Lang.t("\n当前未开启版本隔离，共享游戏目录不会被删除。");
-                    Dialogs.confirm(win, "删除实例",
-                            Lang.tf("确定要删除实例「%s」吗？%s", ins.name, extra),
-                            () -> {
-                                int removed = data.instances.indexOf(ins);
-                                if (removed < 0) return;
-                                data.instances.remove(removed);
-                                if (removed < data.selectedInstance) data.selectedInstance--;
-                                else if (data.selectedInstance >= data.instances.size()) {
-                                    data.selectedInstance = Math.max(0, data.instances.size() - 1);
-                                }
-                                data.save();
-                                // recursive delete must not block FX thread
-                                if (dir != null && !shared) Threads.start("TCL-Instance-Delete", () -> {
-                                    Exception err = Io.deleteTreeChecked(dir);
-                                    if (err != null) javafx.application.Platform.runLater(() -> win.toast(
-                                            "目录清理失败", err.getMessage() == null ? dir.toString() : err.getMessage(), 2));
-                                });
-                                win.openPage("instance", true);
-                                win.toast("实例已删除", shared
-                                        ? Lang.t("版本目录仍被其他实例使用，未删除磁盘文件") : ins.name, 1);
-                            }, true);
-                })
-        );
-        VBox.setMargin(buttons, new Insets(0, 0, 16, 0));
-        page.getChildren().add(buttons);
+                    lvStatusRow.setVisible(false);
+                    lvStatusRow.setManaged(false);
+                    lvCombo.getItems().setAll(list);
+                    if (!list.isEmpty()) lvCombo.getSelectionModel().select(0);
+                    updateState[0].run();
+                });
+            });
+        };
 
-        Ui.Card stats = addCard(page, "实例信息");
-        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm");
-        stats.add(row("游戏版本", ins.version),
-                row("加载器", ins.loader == null || ins.loader.isEmpty() ? "原版" : ins.loader + (ins.loaderVersion == null || ins.loaderVersion.isEmpty() ? "" : " " + ins.loaderVersion)),
-                row("上次游玩", ins.lastPlayed <= 0 ? "从未启动" : Instant.ofEpochMilli(ins.lastPlayed).atZone(ZoneId.systemDefault()).format(fmt)),
-                row("游戏目录", instanceRoot().toString() + (Isolation.on(ins) ? Lang.t("（版本隔离）") : "")),
-                row("Java 路径", data.javaPath.isEmpty() ? "未找到" : data.javaPath));
+        startAction[0] = () -> {
+            if (gen != rightBuildGen) return;
+            String selMc = mcCombo.getValue();
+            String selLv = vanilla ? "" : lvCombo.getValue();
+            if (selMc == null || selMc.isEmpty() || lvLoading[0]) return;
+            if (!vanilla && (selLv == null || selLv.isEmpty())) return;
+            String group = "正式版";
+            for (Data.McVersion v : releases) {
+                if (v.id.equals(selMc)) {
+                    group = v.group();
+                    break;
+                }
+            }
+            boolean doBackup = isolated && backupBox.isSelected();
+            StringBuilder msg = new StringBuilder();
+            msg.append(Lang.t("当前版本")).append("：").append(curTitle).append("\n");
+            msg.append(Lang.t("目标：")).append(InstanceUpgrade.display(selMc, loader, selLv)).append("\n\n");
+            msg.append(Lang.t("会迁移 Mod、配置、存档、资源包、光影与服务器列表，旧版本目录会保留。")).append("\n");
+            if (doBackup) msg.append(Lang.t("升级前会自动备份旧版本到 TCL/Backups。")).append("\n");
+            msg.append(Lang.t("升级后旧 Mod 可能无法在新版本运行，可在 Mod 管理里检查更新。")).append("\n\n");
+            msg.append(Lang.t("确定要继续吗？"));
+            final String fMc = selMc;
+            final String fGroup = group;
+            final String fLv = selLv;
+            final boolean fBackup = doBackup;
+            Dialogs.confirm(win, "开始升级", msg.toString(), () ->
+                    InstanceUpgrade.start(win, ins, fMc, fGroup, loader, fLv, fBackup), false);
+        };
 
-        Ui.Card actions = addCard(page, "快捷操作");
-        HBox quick = new HBox(10);
-        quick.getChildren().addAll(
-                Ui.button("安装新版本", Ui.BTN_NORMAL, () -> win.openPage("download", true)),
-                Ui.button("查看存档", Ui.BTN_NORMAL, () -> {
-                    data.instanceSection = "saves";
-                    win.refreshRight();
-                }),
-                Ui.button("管理 Mod", Ui.BTN_NORMAL, () -> {
-                    data.instanceSection = "mods";
-                    win.refreshRight();
-                }),
-                Ui.button("打开日志", Ui.BTN_NORMAL, () -> win.openSetup("log")));
-        actions.add(quick);
-    }
-
-    private Node tag(String text, Color color) {
-        Label t = Ui.label(text, 11, Color.WHITE);
-        t.setPadding(new Insets(2, 8, 2, 8));
-        t.setBackground(Ui.fill(color, 8));
-        return t;
+        mcCombo.setOnAction(e -> fetchLoaders[0].run());
+        if (!vanilla) lvCombo.setOnAction(e -> updateState[0].run());
+        updateState[0].run();
+        if (!vanilla) fetchLoaders[0].run();
     }
 
     private Node row(String k, String v) {
@@ -383,14 +671,14 @@ public class PageInstanceSetup implements Page {
         Path errorLog = Resources.errorLogFile();
         if (Files.isRegularFile(errorLog)) diagAddSource("启动器错误日志（当前）", errorLog);
 
-        HBox controls = new HBox(10);
+        FlowPane controls = new FlowPane(10, 8);
         controls.setAlignment(Pos.CENTER_LEFT);
         diagSourceCombo = Ui.combo(diagSourceNames.toArray(new String[0]), 0);
         diagSourceCombo.setPrefWidth(300);
         diagSourceCombo.setOnAction(e -> diagLoadCurrent(page));
         controls.getChildren().add(diagSourceCombo);
         controls.getChildren().add(Ui.button("刷新", Ui.BTN_NORMAL, () -> {
-            win.openSetup("diagnostics");
+            win.refreshRight();
             win.toast("日志已刷新。", "", 1);
         }));
         diagChkError = Ui.checkBox("错误", true);
@@ -733,12 +1021,12 @@ public class PageInstanceSetup implements Page {
                 Ui.button("重新载入", Ui.BTN_NORMAL, () -> {
                     if (optionDirty) {
                         Dialogs.confirm(win, "重新载入", "有未保存的修改，重新载入会丢弃它们。是否继续？", () -> {
-                            win.openSetup("options");
+                            win.refreshRight();
                             win.toast("已重新载入", "", 1);
                         }, true);
                         return;
                     }
-                    win.openSetup("options");
+                    win.refreshRight();
                     win.toast("已重新载入", "", 1);
                 }),
                 Ui.button("存为预设", Ui.BTN_NORMAL, this::saveOptionPreset),
@@ -917,7 +1205,7 @@ public class PageInstanceSetup implements Page {
                     }
                     optionDirty = true;
                     win.closeModal();
-                    win.openSetup("options");
+                    win.refreshRight();
                     win.toast(Lang.t("已套用预设「") + preset.getFileName().toString().replace(".json", "") + Lang.t("」"),
                             Lang.t("共 ") + applied + Lang.t("项。记得点「保存修改」写入 options.txt。"), 1);
                 } catch (Exception ex) {
@@ -974,7 +1262,7 @@ public class PageInstanceSetup implements Page {
     }
 
     private void buildSettings(VBox page) {
-        header(page, "版本设置", "仅作用于当前实例的启动选项，每个实例各自保存。");
+        header(page, "设置", "仅作用于当前实例的启动选项，每个实例各自保存。");
         buildBasicSettings(page);
         buildJavaSettings(page);
         buildRendererCard(page);
@@ -1306,8 +1594,6 @@ public class PageInstanceSetup implements Page {
         buildDetectedJavaCard(page, compat);
     }
 
-
-
     // Per-instance game language; follows the launcher language by default, first launch only.
     private void buildGameLanguageCard(VBox page) {
         Ui.Card card = addCard(page, Lang.t("游戏语言"));
@@ -1352,7 +1638,9 @@ public class PageInstanceSetup implements Page {
         Ui.Card card = addCard(page, Lang.t("已检测 Java"));
         java.util.List<Data.JavaRuntime> runtimes = JavaCompat.runtimes();
         if (runtimes.isEmpty()) {
-            card.add(Ui.hint("正在扫描本机 Java…", 0));
+            Ui.Loading load = new Ui.Loading(200, 84, Lang.t("正在扫描本机 Java…"));
+            load.start();
+            card.add(load);
             return;
         }
         int shown = Math.min(20, runtimes.size());
@@ -1497,7 +1785,7 @@ public class PageInstanceSetup implements Page {
         UpdateScan out = new UpdateScan();
         Data.Instance ins = data.instance();
         String version = ins == null ? "" : InstanceMeta.gameVersion(ins);
-        String loader = ins == null || ins.loader == null ? "" : ins.loader.toLowerCase(java.util.Locale.ROOT);
+        String loader = ins == null ? "" : InstanceMeta.loader(ins).toLowerCase(java.util.Locale.ROOT);
         if ("legacyfabric".equals(loader)) loader = "fabric";
         List<Path> files = new ArrayList<>();
         // Capture the root once; the user may switch instances while the scan runs
@@ -1674,7 +1962,7 @@ public class PageInstanceSetup implements Page {
                 }
                 task.progress = 1;
                 task.stage = Lang.tf("完成 %d 项", done);
-                task.state = task.canceled ? Tasks.State.CANCELED : failed == 0 ? Tasks.State.DONE : Tasks.State.FAILED;
+Tasks.finish(task, task.canceled ? Tasks.State.CANCELED : failed == 0 ? Tasks.State.DONE : Tasks.State.FAILED);
                 if (failed > 0) task.error = Lang.tf("%d 项更新失败", failed);
                 int fDone = done;
                 int fFailed = failed;
@@ -1691,7 +1979,7 @@ public class PageInstanceSetup implements Page {
                 task.subs.forEach(sub -> {
                     if (sub.state == Tasks.State.RUNNING) sub.state = Tasks.State.FAILED;
                 });
-                task.state = task.canceled ? Tasks.State.CANCELED : Tasks.State.FAILED;
+Tasks.finish(task, task.canceled ? Tasks.State.CANCELED : Tasks.State.FAILED);
                 task.error = e.getMessage() == null ? "更新失败" : e.getMessage();
                 javafx.application.Platform.runLater(() ->
                         win.toast(task.canceled ? "已取消更新" : "更新失败", task.error, 3));
@@ -1701,603 +1989,10 @@ public class PageInstanceSetup implements Page {
         });
     }
 
-    private void buildMods(VBox page, int gen) {
-        Path modsDir = instanceRoot().resolve("mods");
-        Label subtitle = Ui.label(Lang.t("正在读取 Mod 列表…"), 13, Theme.text);
-        subtitle.setOpacity(0.55);
-        VBox head = new VBox(5, Ui.bold("Mod 管理", 30, Theme.text), subtitle);
-        VBox.setMargin(head, new Insets(0, 0, 18, 0));
-        page.getChildren().add(head);
-        var actions = Ui.buttonRow(10);
-        actions.getChildren().addAll(
-                Ui.button("打开 Mod 文件夹", Ui.BTN_NORMAL, () -> {
-                    try {
-                        Files.createDirectories(modsDir);
-                        openFolder(modsDir.toString());
-                    } catch (Exception e) {
-                        win.toast("无法打开", e.getMessage(), 3);
-                    }
-                }),
-                Ui.button("安装 Mod", Ui.BTN_NORMAL, () -> installMods(modsDir)),
-                Ui.button("下载 Mod", Ui.BTN_NORMAL, () -> {
-                    data.downloadCategory = "Mod";
-                    win.openPage("download", true);
-                }),
-                Ui.button("刷新", Ui.BTN_NORMAL, () -> win.refreshRightWithLoading()));
-        page.getChildren().add(actions);
-        VBox.setMargin(page.getChildren().get(page.getChildren().size() - 1), new Insets(0, 0, 12, 0));
-        Ui.Card card = addCard(page, "已安装 Mod");
-        VBox body = new VBox(0);
-        body.getChildren().add(Ui.loadingCard(Lang.t("正在读取 Mod 列表…")));
-        card.add(body);
-        Threads.start("TCL-Mods-Scan", () -> {
-            ModScan scan = scanMods(modsDir);
-            javafx.application.Platform.runLater(() -> {
-                if (gen != rightBuildGen) return;
-                subtitle.setText(Lang.tf("共 %d 个，已启用 %d 个。", scan.all.size(), scan.enabled.size()));
-                if (scan.all.isEmpty()) {
-                    Label empty = Ui.label("mods 空的～\n点「安装 Mod」或拖 .jar 进来", 12.5, Theme.gray2);
-                    empty.setWrapText(true);
-                    body.getChildren().setAll(empty);
-                    return;
-                }
-                String[] filter = {"0"};
-                int[] pageNo = {0};
-                int[] pageSize = {pageSize("UiPageSizeMods", 20)};
-                HBox filterRow = new HBox(6);
-                VBox rows = new VBox(0);
-                ComboBox<String> sizeBox = Ui.pageSizeBox(pageSize[0]);
-                sizeBox.setOnAction(e -> {
-                    pageSize[0] = Integer.parseInt(sizeBox.getValue());
-                    data.set("UiPageSizeMods", pageSize[0]);
-                    pageNo[0] = 0;
-                    renderModList(scan, filter, pageNo, pageSize, filterRow, rows, modsDir);
-                });
-                HBox sizeRow = new HBox(6, Ui.label("每页", 11.5, Theme.gray2), sizeBox);
-                VBox.setMargin(filterRow, new Insets(0, 0, 6, 0));
-                body.getChildren().setAll(filterRow, sizeRow, rows);
-                renderModList(scan, filter, pageNo, pageSize, filterRow, rows, modsDir);
-            });
-        });
-        Ui.dropFiles(page, files -> importMods(modsDir, files));
-    }
-
-    private static final class ModScan {
-        final List<Path> all = new ArrayList<>();
-        final List<Path> enabled = new ArrayList<>();
-        final List<Path> disabled = new ArrayList<>();
-    }
-
-    private ModScan scanMods(Path dir) {
-        ModScan scan = new ModScan();
-        scan.all.addAll(listModFiles(dir));
-        for (Path p : scan.all) {
-            if (isDisabledPack(p)) scan.disabled.add(p);
-            else scan.enabled.add(p);
-        }
-        return scan;
-    }
-
-    private void renderModList(ModScan scan, String[] filter, int[] pageNo, int[] pageSize,
-                               HBox filterRow, VBox rows, Path modsDir) {
-        filterRow.getChildren().clear();
-        String[] opts = {Lang.tf("全部 (%d)", scan.all.size()), Lang.tf("启用 (%d)", scan.enabled.size()),
-                Lang.tf("禁用 (%d)", scan.disabled.size())};
-        for (int i = 0; i < opts.length; i++) {
-            String label = opts[i];
-            int idx = i;
-            boolean active = filter[0].equals(String.valueOf(idx));
-            filterRow.getChildren().add(Ui.button(label, active ? Ui.BTN_THEME : Ui.BTN_NORMAL, () -> {
-                filter[0] = String.valueOf(idx);
-                pageNo[0] = 0;
-                renderModList(scan, filter, pageNo, pageSize, filterRow, rows, modsDir);
-            }));
-        }
-        List<Path> source = filter[0].equals("1") ? scan.enabled
-                : filter[0].equals("2") ? scan.disabled : scan.all;
-        int pages = Math.max(1, (source.size() + pageSize[0] - 1) / pageSize[0]);
-        pageNo[0] = Math.min(pageNo[0], pages - 1);
-        int from = pageNo[0] * pageSize[0];
-        int to = Math.min(from + pageSize[0], source.size());
-        rows.getChildren().clear();
-        for (int i = from; i < to; i++) rows.getChildren().add(modRow(modsDir, source.get(i)));
-        if (pages > 1) {
-            rows.getChildren().add(Ui.pager(pageNo[0], pages, source.size(), targetPage -> {
-                pageNo[0] = targetPage;
-                renderModList(scan, filter, pageNo, pageSize, filterRow, rows, modsDir);
-            }));
-        }
-    }
-
-    private int pageSize(String key, int fallback) {
-        int value = data.getInt(key, fallback);
-        return value > 0 && value <= 100 ? value : fallback;
-    }
-
-    private Node modRow(Path modsDir, Path mod) {
-        String name = mod.getFileName().toString();
-        boolean disabled = isDisabledPack(mod);
-        String fileDisplay = disabled ? name.substring(0, name.length() - ".disabled".length()) : name;
-        boolean wantLocalName = Data.get().getInt("ToolModLocalNameStyle", 0) == 1;
-        String cacheKey = mod.toAbsolutePath().toString();
-        String cached = wantLocalName ? MOD_NAME_CACHE.get(cacheKey) : null;
-        String display = cached != null && !cached.isBlank() ? cached.trim() : fileDisplay;
-        Node icon = modIcon(mod, disabled);
-        Ui.ListItem item = new Ui.ListItem(icon, display,
-                (disabled ? Lang.t("已禁用 · ") : "") + (display.equals(fileDisplay) ? "" : fileDisplay + " · ") + sizeOf(mod), 40);
-        if (wantLocalName && cached == null) {
-            MOD_NAME_POOL.execute(() -> {
-                String local = readLocalModName(mod);
-                if (local == null || local.isBlank()) return;
-                cacheModName(cacheKey, local.trim());
-                javafx.application.Platform.runLater(() -> {
-                    item.title.setText(local.trim());
-                    item.info.setText((disabled ? Lang.t("已禁用 · ") : "") + fileDisplay + " · " + sizeOf(mod));
-                });
-            });
-        }
-        StackPane info = Ui.listAction("info", 26, 15, "详情", () -> modDetail(mod, item.title.getText(), disabled));
-        StackPane open = Ui.listAction("folder-open", 26, 15, "打开文件位置", () -> openFolder(mod.getParent().toString()));
-        StackPane toggle = Ui.listAction("power", 26, 15, disabled ? "启用" : "禁用", () -> toggleMod(mod, disabled));
-        StackPane update = Ui.listAction("git-pull-request-arrow", 26, 15, "检查更新", () -> checkModUpdate(mod, item.title.getText()));
-        StackPane delete = Ui.listAction("trash-2", 26, 15, "删除", () -> deleteFile(mod, "Mod"));
-        item.addAction(info);
-        item.addAction(open);
-        item.addAction(toggle);
-        if (!data.getInstanceBool("DisableModUpdate", false)
-                && !data.getBool("UiHiddenFunctionModUpdate", false)) item.addAction(update);
-        item.addAction(delete);
-        item.setOnMouseClicked(e -> modDetail(mod, item.title.getText(), disabled));
-        return item;
-    }
-
-    // Reserve the slot and load the icon off the FX thread; large mods must not stall the list
-    private Node modIcon(Path mod, boolean disabled) {
-        Node fallback = Theme.icon(disabled ? "link-2-off" : "puzzle", 16,
-                disabled ? Theme.gray4 : Theme.accent);
-        StackPane box = new StackPane(fallback);
-        box.setMinSize(28, 28);
-        box.setPrefSize(28, 28);
-        box.setMaxSize(28, 28);
-        if (disabled) box.setOpacity(0.5);
-        ImageView view = new ImageView();
-        view.setFitWidth(28);
-        view.setFitHeight(28);
-        view.setPreserveRatio(true);
-        view.setSmooth(true);
-        Rectangle clip = new Rectangle(28, 28);
-        clip.setArcWidth(7);
-        clip.setArcHeight(7);
-        view.setClip(clip);
-        view.setVisible(false);
-        box.getChildren().add(view);
-        MOD_NAME_POOL.execute(() -> {
-            Image image = ModIcons.load(mod);
-            if (image == null) return;
-            javafx.application.Platform.runLater(() -> {
-                squareCrop(view, image);
-                view.setVisible(true);
-                fallback.setVisible(false);
-            });
-        });
-        return box;
-    }
-
-    // Disk reads stay off the FX thread; metadata is size-capped against hostile entries
-    private static String readZipText(java.util.zip.ZipFile zip, java.util.zip.ZipEntry entry, long max)
-            throws Exception {
-        if (entry == null) return "";
-        if (entry.getSize() > max) return "";
-        try (java.io.InputStream in = zip.getInputStream(entry)) {
-            return new String(Io.read(in, max), java.nio.charset.StandardCharsets.UTF_8);
-        }
-    }
-
     private static final long MOD_META_MAX = 2L * 1024 * 1024;
-
-    private static String readLocalModName(Path mod) {
-        String found = "";
-        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(mod.toFile())) {
-            java.util.zip.ZipEntry fabric = zip.getEntry("fabric.mod.json");
-            if (fabric != null) {
-                String text = readZipText(zip, fabric, MOD_META_MAX);
-                java.util.regex.Matcher m = java.util.regex.Pattern.compile(
-                        "\"name\"\\s*:\\s*\"([^\"]+)\"").matcher(text);
-                if (m.find()) found = m.group(1);
-            }
-            if (found.isEmpty()) {
-                java.util.zip.ZipEntry forge = zip.getEntry("META-INF/mods.toml");
-                if (forge == null) forge = zip.getEntry("META-INF/neoforge.mods.toml");
-                if (forge != null) {
-                    String text = readZipText(zip, forge, MOD_META_MAX);
-                    java.util.regex.Matcher m = java.util.regex.Pattern.compile(
-                            "(?m)^\\s*displayName\\s*=\\s*\"([^\"]+)\"").matcher(text);
-                    if (m.find()) found = m.group(1);
-                }
-            }
-            if (found.isEmpty()) {
-                java.util.zip.ZipEntry old = zip.getEntry("mcmod.info");
-                if (old != null) {
-                    String text = readZipText(zip, old, MOD_META_MAX);
-                    java.util.regex.Matcher m = java.util.regex.Pattern.compile(
-                            "\"name\"\\s*:\\s*\"([^\"]+)\"").matcher(text);
-                    if (m.find()) found = m.group(1);
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return found;
-    }
-
-    private static final java.util.Map<String, String> MOD_NAME_CACHE =
-            new java.util.concurrent.ConcurrentHashMap<>();
-    private static final int MOD_NAME_CACHE_LIMIT = 2000;
-
-    private static final java.util.concurrent.ExecutorService MOD_NAME_POOL =
-            Threads.idlePool(2, "TCL-Mod-Name");
-
-    private static void cacheModName(String key, String name) {
-        if (MOD_NAME_CACHE.size() >= MOD_NAME_CACHE_LIMIT) MOD_NAME_CACHE.clear();
-        MOD_NAME_CACHE.put(key, name);
-    }
-
-    private void installMods(Path modsDir) {
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle(Lang.t("选择要安装的 Mod"));
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("Mod 文件"),
-                "*.jar", "*.litemod", "*.zip", "*.disabled"));
-        List<File> files = chooser.showOpenMultipleDialog(win.stage);
-        if (files == null || files.isEmpty()) return;
-        importMods(modsDir, files.stream().map(File::toPath).toList());
-    }
-
-    private void importMods(Path modsDir, List<Path> files) {
-        if (files == null || files.isEmpty()) return;
-        Imports.run(win, "正在导入 Mod", "mods", modsDir, files, name ->
-                name.endsWith(".jar") || name.endsWith(".litemod") || name.endsWith(".zip"),
-                false, () -> win.refreshRight());
-    }
-
-    private void toggleMod(Path mod, boolean disabled) {
-        String name = mod.getFileName().toString();
-        String suffix = ".disabled";
-        Path target;
-        if (disabled) {
-            if (!name.endsWith(suffix)) {
-                win.toast("操作失败", Lang.t("文件状态与操作不符"), 3);
-                return;
-            }
-            target = mod.resolveSibling(name.substring(0, name.length() - suffix.length()));
-        } else {
-            if (name.endsWith(suffix)) {
-                win.toast("操作失败", Lang.t("文件状态与操作不符"), 3);
-                return;
-            }
-            target = mod.resolveSibling(name + suffix);
-        }
-        try {
-            if (Files.exists(target)) {
-                Dialogs.confirm(win, "存在文件冲突", Lang.tf("存在启用与禁用两份：\n - %s\n - %s\n\n内容不同，请删除或重命名其一。",
-                        target.getFileName(), name), () -> {
-                });
-                return;
-            }
-            Files.move(mod, target);
-            win.toast(disabled ? "已启用：" : "已禁用：", target.getFileName().toString(), 1);
-            win.refreshRight();
-        } catch (Exception e) {
-            win.toast("操作失败", e.getMessage(), 3);
-        }
-    }
-
-    private void modDetail(Path mod, String display, boolean disabled) {
-        MOD_NAME_POOL.execute(() -> {
-            String[] meta = null;
-            try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(mod.toFile())) {
-                java.util.zip.ZipEntry mcmod = zip.getEntry("mcmod.info");
-                if (mcmod != null) {
-                    var root = Json.obj(Json.parse(readZipText(zip, mcmod, MOD_META_MAX)));
-                    var first = Json.obj(Json.arr(root.get("modList")).isEmpty() ? null : Json.arr(root.get("modList")).get(0));
-                    meta = new String[]{Json.str(first, "name", display), Json.str(first, "version", ""),
-                            Json.str(first, "description", "")};
-                }
-                if (meta == null) {
-                    java.util.zip.ZipEntry fabric = zip.getEntry("fabric.mod.json");
-                    if (fabric != null) {
-                        var root = Json.obj(Json.parse(readZipText(zip, fabric, MOD_META_MAX)));
-                        meta = new String[]{Json.str(root, "name", Json.str(root, "id", display)),
-                                Json.str(root, "version", ""), Json.str(root, "description", "")};
-                    }
-                }
-            } catch (Exception e) {
-                data.log("读取 Mod 元信息失败：" + mod.getFileName() + " " + Log.describe(e));
-            }
-            String time = "";
-            try {
-                time = Files.getLastModifiedTime(mod).toInstant().atZone(ZoneId.systemDefault())
-                        .format(DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm"));
-            } catch (Exception ignored) {
-            }
-            String[] fMeta = meta;
-            String fTime = time;
-            javafx.application.Platform.runLater(() -> showModDetail(mod, display, disabled, fMeta, fTime));
-        });
-    }
-
-    private void showModDetail(Path mod, String display, boolean disabled, String[] meta, String time) {
-        VBox card = new VBox(10);
-        card.setPadding(new Insets(18, 20, 16, 20));
-        card.setPrefWidth(430);
-        card.setBackground(Ui.fill(Theme.dialogBg, 12));
-        card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
-        card.getChildren().add(Ui.bold(meta != null && !meta[0].isEmpty() ? meta[0] : display, 16, Theme.text));
-        VBox rows = new VBox(5);
-        if (meta != null && !meta[1].isEmpty()) rows.getChildren().add(Ui.label(Lang.t("版本：") + meta[1], 12.5, Theme.gray1));
-        if (meta != null && !meta[2].isEmpty()) {
-            Label desc = Ui.label(meta[2], 12, Theme.gray2);
-            desc.setWrapText(true);
-            rows.getChildren().add(desc);
-        }
-        rows.getChildren().add(Ui.label(Lang.t("文件：") + mod.getFileName(), 12, Theme.gray2));
-        rows.getChildren().add(Ui.label(Lang.tf("大小：%s · 修改于 %s", sizeOf(mod), time), 12, Theme.gray2));
-        rows.getChildren().add(Ui.label(Lang.t("状态：") + Lang.t(disabled ? "已禁用" : "已启用"), 12, Theme.gray2));
-        card.getChildren().addAll(rows, Ui.button("关闭", Ui.BTN_NORMAL, win::closeModal));
-        win.showModal(card);
-    }
-
-    private void deleteFile(Path file, String kind) {
-        Dialogs.confirm(win, Lang.tf("删除%s", Lang.t(kind)), Lang.tf("确定要删除 %s 吗？文件将移入回收站。", file.getFileName()), () -> {
-            // Recycle bin waits on PowerShell; keep it off the FX thread
-            Thread worker = new Thread(() -> {
-                boolean ok = Shell.deleteToRecycleBin(file.toString());
-                javafx.application.Platform.runLater(() -> {
-                    if (ok) {
-                        win.toast("已删除", file.getFileName().toString(), 1);
-                        win.refreshRight();
-                    } else {
-                        Dialogs.message(win, Lang.tf("删除%s失败", Lang.t(kind)),
-                                "移入回收站失败（系统回收站不可用或权限不足），文件未删除。", true, "知道了");
-                    }
-                });
-            }, "TCL-Recycle");
-            worker.setDaemon(true);
-            worker.start();
-        }, true);
-    }
-
-    private void checkModUpdate(Path mod, String display) {
-        win.toast("正在检查更新", display, 0);
-        Threads.start("TCL-ModUpdate-Check", () -> {
-            try {
-                String localHash = GameLauncher.sha1Of(mod);
-                String[] cur = Modrinth.checkUpdateBySha1(localHash);
-                if (cur == null) {
-                    javafx.application.Platform.runLater(() ->
-                            win.toast("未发现更新", Lang.tf("%s 未被 Modrinth 收录。", display), 0));
-                    return;
-                }
-                List<Object> versions = Modrinth.projectVersions(cur[0]);
-                ResourceVersion latest = versions.isEmpty() ? null
-                        : ResourceVersion.fromModrinthJson(Json.obj(versions.get(0)), "mod");
-                if (latest == null || latest.downloadUrls.isEmpty()) {
-                    javafx.application.Platform.runLater(() -> win.toast("未发现更新", display, 0));
-                    return;
-                }
-                if (latest.hash != null && latest.hash.equalsIgnoreCase(localHash)) {
-                    javafx.application.Platform.runLater(() ->
-                            win.toast("已是最新版本", display + " · " + cur[1], 1));
-                    return;
-                }
-                // Four-part concatenation needs the full key
-                javafx.application.Platform.runLater(() -> Dialogs.confirm(win, "发现更新",
-                        Lang.tf("%s 有新版本：%s\n新文件：%s\n\n新版可能跟旧存档 / Mod 打架～\n整合包别自己更 先备份存档\n\n更吗？旧文件进回收站",
-                        display, latest.title(false), latest.fileName),
-                        () -> applyModUpdate(mod, latest), true));
-            } catch (Throwable e) {
-                javafx.application.Platform.runLater(() ->
-                        win.toast("检查更新失败", e.getMessage() == null ? "网络错误" : e.getMessage(), 3));
-            }
-        });
-    }
 
     private void applyModUpdate(Path oldMod, ResourceVersion latest) {
         applyAllUpdates(List.of(new UpdateItem(oldMod, latest)));
-    }
-
-    private void buildPacks(VBox page, String folder, String label, int gen) {
-        Path root = instanceRoot();
-        Path dir = root.resolve(folder);
-        boolean isShader = folder.equals("shaderpacks");
-        Label subtitle = Ui.label(Lang.t("正在读取列表…"), 13, Theme.text);
-        subtitle.setOpacity(0.55);
-        VBox head = new VBox(5, Ui.bold(label, 30, Theme.text), subtitle);
-        VBox.setMargin(head, new Insets(0, 0, 18, 0));
-        page.getChildren().add(head);
-        VBox hints = new VBox(0);
-        page.getChildren().add(hints);
-        var actions = Ui.buttonRow(10);
-        actions.getChildren().addAll(
-                Ui.button("打开文件夹", Ui.BTN_NORMAL, () -> {
-                    try {
-                        Files.createDirectories(dir);
-                        openFolder(dir.toString());
-                    } catch (Exception e) {
-                        win.toast("无法打开", e.getMessage(), 3);
-                    }
-                }),
-                Ui.button(Lang.t("导入 ") + Lang.t(label), Ui.BTN_NORMAL, () -> installPacks(dir, label)),
-                Ui.button("刷新", Ui.BTN_NORMAL, () -> win.refreshRightWithLoading()));
-        page.getChildren().add(actions);
-        VBox.setMargin(page.getChildren().get(page.getChildren().size() - 1), new Insets(0, 0, 12, 0));
-        Ui.Card card = addCard(page, Lang.tf("%s列表", Lang.t(label)));
-        VBox body = new VBox(0);
-        body.getChildren().add(Ui.loadingCard(Lang.t("正在读取列表…")));
-        card.add(body);
-        Threads.start("TCL-Pack-Scan", () -> {
-            List<Path> packs = listPacks(dir);
-            long enabledCount = packs.stream().filter(p -> !isDisabledPack(p)).count();
-            String current = isShader ? currentShader(root) : "";
-            boolean shaderLoader = isShader && hasShaderLoader();
-            javafx.application.Platform.runLater(() -> {
-                if (gen != rightBuildGen) return;
-                subtitle.setText(Lang.tf("共 %d 个，已启用 %d 个。", packs.size(), enabledCount));
-                hints.getChildren().clear();
-                if (isShader) {
-                    if (!current.isEmpty()) {
-                        Node hint = Ui.hint(Lang.t("当前使用光影包：") + current, 0);
-                        hints.getChildren().add(hint);
-                        VBox.setMargin(hint, new Insets(0, 0, 10, 0));
-                    }
-                    if (!shaderLoader) {
-                        Node hint = Ui.hint("缺少 Iris / Oculus / OptiFine，光影包不生效。", 1);
-                        hints.getChildren().add(hint);
-                        VBox.setMargin(hint, new Insets(0, 0, 10, 0));
-                    }
-                }
-                if (packs.isEmpty()) {
-                    Label empty = Ui.label(Lang.tf("空文件夹～ %s 的 .zip 拖进来 或点「导入 %s」",
-                            Lang.t(label), Lang.t(label)), 12.5, Theme.gray2);
-                    empty.setWrapText(true);
-                    body.getChildren().setAll(empty);
-                    return;
-                }
-                int[] pageNo = {0};
-                int[] pageSize = {pageSize("UiPageSizePacks", 20)};
-                VBox rows = new VBox(0);
-                ComboBox<String> sizeBox = Ui.pageSizeBox(pageSize[0]);
-                sizeBox.setOnAction(e -> {
-                    pageSize[0] = Integer.parseInt(sizeBox.getValue());
-                    data.set("UiPageSizePacks", pageSize[0]);
-                    pageNo[0] = 0;
-                    renderPacks(root, dir, folder, label, isShader, packs, pageNo, pageSize, rows);
-                });
-                HBox sizeRow = new HBox(6, Ui.label("每页", 11.5, Theme.gray2), sizeBox);
-                body.getChildren().setAll(sizeRow, rows);
-                renderPacks(root, dir, folder, label, isShader, packs, pageNo, pageSize, rows);
-            });
-        });
-        Ui.dropFiles(page, files -> importPacks(dir, label, files));
-    }
-
-    private void renderPacks(Path root, Path dir, String folder, String label, boolean isShader,
-                              List<Path> packs, int[] pageNo, int[] pageSize, VBox rows) {
-        int pages = Math.max(1, (packs.size() + pageSize[0] - 1) / pageSize[0]);
-        pageNo[0] = Math.min(pageNo[0], pages - 1);
-        int from = pageNo[0] * pageSize[0];
-        int to = Math.min(from + pageSize[0], packs.size());
-        rows.getChildren().clear();
-        for (int i = from; i < to; i++) {
-            Path pack = packs.get(i);
-            String name = pack.getFileName().toString();
-            boolean disabled = isDisabledPack(pack);
-            boolean isFolderPack = Files.isDirectory(pack);
-            String display = disabled ? name.substring(0, name.length() - ".disabled".length()) : name;
-            String info = disabled ? "已禁用" : isFolderPack ? "文件夹包" : sizeOf(pack);
-            Ui.ListItem item = new Ui.ListItem(packIcon(pack, disabled, isFolderPack, folder), display, info, 40);
-            StackPane toggle = Ui.listAction("power", 26, 15, disabled ? "启用" : "禁用",
-                    () -> togglePack(pack, disabled, folder));
-            item.addAction(toggle);
-            if (isShader && !disabled) {
-                StackPane use = Ui.listAction("circle-check", 26, 15, "设为当前使用", () -> {
-                    Threads.start("TCL-ShaderUse", () -> {
-                        writeOption(root, "shaderPack", display);
-                        javafx.application.Platform.runLater(() -> {
-                            win.toast("已设为当前光影包", display, 1);
-                            win.refreshRight();
-                        });
-                    });
-                });
-                item.addAction(use);
-            }
-            StackPane open = Ui.listAction("folder-open", 26, 15, "打开文件位置", () -> openFolder(dir.toString()));
-            item.addAction(open);
-            if (!isFolderPack) {
-                StackPane delete = Ui.listAction("trash-2", 26, 15, "删除", () -> deleteFile(pack, label));
-                item.addAction(delete);
-            }
-            rows.getChildren().add(item);
-        }
-        if (pages > 1) {
-            rows.getChildren().add(Ui.pager(pageNo[0], pages, packs.size(), targetPage -> {
-                pageNo[0] = targetPage;
-                renderPacks(root, dir, folder, label, isShader, packs, pageNo, pageSize, rows);
-            }));
-        }
-    }
-
-    private Node packIcon(Path pack, boolean disabled, boolean isFolder, String folder) {
-        String glyph = disabled ? "link-2-off"
-                : "shaderpacks".equals(folder) ? "sun"
-                : "resourcepacks".equals(folder) ? "palette"
-                : isFolder ? "folder" : "image";
-        Node fallback = Theme.icon(glyph, 16, disabled ? Theme.gray4 : Theme.accent);
-        StackPane box = new StackPane(fallback);
-        box.setMinSize(28, 28);
-        box.setPrefSize(28, 28);
-        box.setMaxSize(28, 28);
-        if (disabled) box.setOpacity(0.5);
-        ImageView view = new ImageView();
-        view.setFitWidth(28);
-        view.setFitHeight(28);
-        view.setPreserveRatio(true);
-        view.setSmooth(true);
-        Rectangle clip = new Rectangle(28, 28);
-        clip.setArcWidth(7);
-        clip.setArcHeight(7);
-        view.setClip(clip);
-        view.setVisible(false);
-        box.getChildren().add(view);
-        Threads.start("TCL-PackIcon", () -> {
-            Image image = PackIcons.load(pack);
-            if (image == null) return;
-            javafx.application.Platform.runLater(() -> {
-                squareCrop(view, image);
-                view.setVisible(true);
-                fallback.setVisible(false);
-            });
-        });
-        return box;
-    }
-
-    private static void squareCrop(ImageView view, Image image) {
-        double w = image.getWidth();
-        double h = image.getHeight();
-        if (w <= 0 || h <= 0) return;
-        double side = Math.min(w, h);
-        view.setViewport(new Rectangle2D((w - side) / 2, (h - side) / 2, side, side));
-        view.setImage(image);
-    }
-
-    private void installPacks(Path dir, String label) {
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle(Lang.t("选择要导入的 ") + Lang.t(label));
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("Zip 压缩包"), "*.zip"));
-        List<File> files = chooser.showOpenMultipleDialog(win.stage);
-        if (files == null || files.isEmpty()) return;
-        importPacks(dir, label, files.stream().map(File::toPath).toList());
-    }
-
-    private void importPacks(Path dir, String label, List<Path> files) {
-        if (files == null || files.isEmpty()) return;
-        Imports.run(win, Lang.t("正在导入 ") + Lang.t(label), Lang.t(label), dir, files, name -> name.endsWith(".zip"),
-                true, () -> win.refreshRight());
-    }
-
-    private List<Path> listPacks(Path dir) {
-        return listDir(dir, p -> {
-            String n = p.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
-            return Files.isDirectory(p) || n.endsWith(".zip") || n.endsWith(".zip.disabled");
-        });
-    }
-
-    private List<Path> listModFiles(Path dir) {
-        return listDir(dir, p -> {
-            if (!Files.isRegularFile(p)) return false;
-            String n = p.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
-            return n.endsWith(".jar") || n.endsWith(".jar.disabled")
-                    || n.endsWith(".zip") || n.endsWith(".zip.disabled")
-                    || n.endsWith(".litemod") || n.endsWith(".litemod.disabled");
-        });
     }
 
     private List<Path> listDir(Path dir, java.util.function.Predicate<Path> filter) {
@@ -2315,212 +2010,8 @@ public class PageInstanceSetup implements Page {
         return out;
     }
 
-    private boolean isDisabledPack(Path p) {
-        return p.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".disabled");
-    }
-
-    private String currentShader(Path root) {
-        String raw = readOption(root, "shaderPack").trim();
-        if (raw.startsWith("\"") && raw.endsWith("\"") && raw.length() >= 2) {
-            raw = raw.substring(1, raw.length() - 1).trim();
-        }
-        return raw.equalsIgnoreCase("off") ? "" : raw;
-    }
-
-    private boolean hasShaderLoader() {
-        Path mods = instanceRoot().resolve("mods");
-        try {
-            if (Files.isDirectory(mods)) {
-                try (var stream = Files.list(mods)) {
-                    java.util.Iterator<Path> it = stream.limit(10000).iterator();
-                    while (it.hasNext()) {
-                        Path p = it.next();
-                        String n = p.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
-                        if (n.endsWith(".jar") && (n.contains("iris") || n.contains("oculus") || n.contains("optifine"))) {
-                            return true;
-                        }
-                    }
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return false;
-    }
-
-    private String readOption(Path root, String key) {
-        Path options = root.resolve("options.txt");
-        if (!Files.isRegularFile(options)) return "";
-        try {
-            if (Files.size(options) > 4L * 1024 * 1024) return "";
-            for (String line : Files.readAllLines(options, GameLauncher.optionsCharset(options))) {
-                int idx = line.indexOf(':');
-                if (idx > 0 && line.substring(0, idx).equals(key)) return line.substring(idx + 1);
-            }
-        } catch (Exception ignored) {
-        }
-        return "";
-    }
-
-    private void writeOption(Path root, String key, String value) {
-        Path options = root.resolve("options.txt");
-        try {
-            if (Files.exists(options) && Files.size(options) > 4L * 1024 * 1024) return;
-            java.nio.charset.Charset cs = Files.exists(options)
-                    ? GameLauncher.optionsCharset(options) : StandardCharsets.UTF_8;
-            List<String> lines = Files.exists(options)
-                    ? Files.readAllLines(options, cs) : new ArrayList<>();
-            boolean replaced = false;
-            List<String> out = new ArrayList<>();
-            for (String line : lines) {
-                int idx = line.indexOf(':');
-                if (!replaced && idx > 0 && line.substring(0, idx).equals(key)) {
-                    out.add(key + ":" + value);
-                    replaced = true;
-                } else {
-                    out.add(line);
-                }
-            }
-            if (!replaced) out.add(key + ":" + value);
-            Files.write(options, out, cs);
-        } catch (Exception e) {
-            javafx.application.Platform.runLater(() -> win.toast("写入 options.txt 失败", e.getMessage(), 3));
-        }
-    }
-
-    private void syncResourcePacks(Path root) {
-        try {
-            List<Path> packs = listPacks(root.resolve("resourcepacks"));
-            String raw = readOption(root, "resourcePacks").trim();
-            boolean legacy = raw.length() > 2 && !raw.contains("\"");
-            List<String> items = new ArrayList<>();
-            for (Path p : packs) {
-                if (isDisabledPack(p)) continue;
-                String n = p.getFileName().toString();
-                boolean isFolder = Files.isDirectory(p);
-                if (!isFolder && n.toLowerCase(java.util.Locale.ROOT).endsWith(".zip")) n = n.substring(0, n.length() - 4);
-                if (legacy) {
-                    items.add(isFolder ? n : n + ".zip");
-                } else {
-                    items.add("file/" + (isFolder ? n : n + ".zip"));
-                }
-            }
-            List<String> parts = new ArrayList<>();
-            for (String one : items) {
-                parts.add(legacy ? one : "\"" + one.replace("\"", "").replace(",", "") + "\"");
-            }
-            writeOption(root, "resourcePacks", "[" + String.join(",", parts) + "]");
-        } catch (Exception e) {
-            data.log("同步资源包到 options.txt 失败：" + Log.describe(e));
-        }
-    }
-
-    private void renameSave(Path save) {
-        Dialogs.input(win, "重命名存档", "", save.getFileName().toString(), name -> {
-            if (name == null || name.equals(save.getFileName().toString())) return;
-            String error = saveNameError(name);
-            if (error != null) {
-                win.toast("存档名不合法", error, 3);
-                return;
-            }
-            Path target;
-            try {
-                target = save.resolveSibling(name.trim()).toAbsolutePath().normalize();
-                // Normalized path must stay inside the saves folder
-                if (!target.startsWith(save.getParent().toAbsolutePath().normalize())) {
-                    win.toast("重命名失败", "目标路径超出了存档目录。", 3);
-                    return;
-                }
-            } catch (Exception ex) {
-                win.toast("存档名不合法", ex.getMessage(), 3);
-                return;
-            }
-            if (Files.exists(target)) {
-                win.toast("已存在同名存档", name, 2);
-                return;
-            }
-            try {
-                Files.move(save, target);
-                win.toast("已重命名", name, 1);
-                win.refreshRight();
-            } catch (Exception e) {
-                win.toast("重命名失败", e.getMessage(), 3);
-            }
-        });
-    }
-
-    private static String saveNameError(String name) {
-        String value = name == null ? "" : name.trim();
-        if (value.isEmpty()) return "名称不能为空。";
-        if (value.length() > 64) return "名称不能超过 64 个字符。";
-        if (value.equals(".") || value.equals("..")) return "名称不合法。";
-        for (char c : "\\/:*?\"<>|".toCharArray()) {
-            if (value.indexOf(c) >= 0) return Lang.tf("名称不能包含字符：%s", c);
-        }
-        if (value.endsWith(".") || value.endsWith(" ")) return "名称不能以点或空格结尾。";
-        String upper = value.toUpperCase(java.util.Locale.ROOT);
-        if (upper.matches("CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]")) return "这是系统保留名称。";
-        return null;
-    }
-
-    private void exportSave(Path save) {
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle(Lang.t("导出存档"));
-        chooser.setInitialFileName(save.getFileName() + ".zip");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("Zip 压缩包"), "*.zip"));
-        File file = chooser.showSaveDialog(win.stage);
-        if (file == null) return;
-        Tasks.Task task = new Tasks.Task("导出存档 · " + save.getFileName());
-        task.subs.add(new Tasks.SubTask("写入压缩包"));
-        Tasks.INSTANCE.add(task);
-        win.toast("开始导出", save.getFileName().toString(), 0);
-        Threads.start("TCL-SaveExport", () -> {
-            Path target = file.toPath();
-            Path part = target.resolveSibling(target.getFileName() + ".part");
-            try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(
-                    new FileOutputStream(part.toFile()), 64 * 1024))) {
-                zip.setLevel(1);
-                List<Path> files = new ArrayList<>();
-                try (var stream = Files.walk(save)) {
-                    stream.filter(p -> !Files.isSymbolicLink(p)).filter(Files::isRegularFile)
-                            .filter(p -> !p.toAbsolutePath().normalize().equals(part.toAbsolutePath().normalize()))
-                            .filter(p -> !p.toAbsolutePath().normalize().equals(target.toAbsolutePath().normalize()))
-                            .forEach(files::add);
-                }
-                task.remainingFiles = files.size();
-                int done = 0;
-                for (Path p : files) {
-                    if (task.canceled) throw new Exception(Lang.t("已取消"));
-                    zip.putNextEntry(new ZipEntry(save.relativize(p).toString().replace('\\', '/')));
-                    Files.copy(p, zip);
-                    zip.closeEntry();
-                    done++;
-                    task.progress = done / (double) Math.max(1, files.size());
-                    task.stage = "正在压缩 " + done + " / " + files.size();
-                    task.remainingFiles = files.size() - done;
-                }
-                Files.move(part, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                task.subs.get(0).state = Tasks.State.DONE;
-                task.state = Tasks.State.DONE;
-                task.progress = 1;
-                task.stage = "导出完成";
-                javafx.application.Platform.runLater(() -> win.toast("导出完成", file.getName(), 1));
-            } catch (Exception e) {
-                try {
-                    Files.deleteIfExists(part);
-                } catch (Exception ignored) {
-                }
-                task.subs.forEach(sub -> {
-                    if (sub.state == Tasks.State.RUNNING) sub.state = Tasks.State.FAILED;
-                });
-                task.state = task.canceled ? Tasks.State.CANCELED : Tasks.State.FAILED;
-                task.stage = e.getMessage() == null ? "导出失败" : e.getMessage();
-                javafx.application.Platform.runLater(() -> win.toast("导出失败", task.stage, 3));
-            } finally {
-            }
-        });
-    }
-
     private void deleteSave(Path save) {
+        final String deletedPath = save.toAbsolutePath().normalize().toString();
         Dialogs.confirm(win, "删除存档", Lang.tf("确定要删除存档 %s 吗？\n该世界将永久丢失，无法恢复。", save.getFileName()), () -> {
             Threads.start("TCL-SaveDelete", () -> {
                 String error = null;
@@ -2531,8 +2022,12 @@ public class PageInstanceSetup implements Page {
                     if (fError != null) {
                         win.toast("删除失败", fError, 3);
                     } else {
+                        if (deletedPath.equals(data.savesCurrent)) {
+                            data.savesCurrent = "";
+                            data.savesCurrentTitle = "";
+                        }
                         win.toast("已删除存档", save.getFileName().toString(), 1);
-                        win.refreshRight();
+                        if ("instanceSetup".equals(win.currentKey)) win.refreshRight();
                     }
                 });
             });
@@ -2548,305 +2043,6 @@ public class PageInstanceSetup implements Page {
         });
     }
 
-    private void togglePack(Path file, boolean disabled, String folder) {
-        String name = file.getFileName().toString();
-        String suffix = ".disabled";
-        Path target;
-        if (disabled) {
-            if (!name.endsWith(suffix)) {
-                win.toast("操作失败", Lang.t("文件状态与操作不符"), 3);
-                return;
-            }
-            target = file.resolveSibling(name.substring(0, name.length() - suffix.length()));
-        } else {
-            if (name.endsWith(suffix)) {
-                win.toast("操作失败", Lang.t("文件状态与操作不符"), 3);
-                return;
-            }
-            target = file.resolveSibling(name + suffix);
-        }
-        if (Files.exists(target)) {
-            win.toast("目标路径已存在文件", target.getFileName().toString(), 2);
-            return;
-        }
-        Threads.start("TCL-PackToggle", () -> {
-            String error = null;
-            try {
-                Files.move(file, target);
-                if ("resourcepacks".equals(folder)) syncResourcePacks(instanceRoot());
-            } catch (Exception ex) {
-                error = ex.getMessage();
-            }
-            final String fError = error;
-            javafx.application.Platform.runLater(() -> {
-                if (fError != null) {
-                    win.toast("操作失败", fError, 3);
-                    return;
-                }
-                win.toast(disabled ? "已启用" : "已禁用", target.getFileName().toString(), 1);
-                win.refreshRight();
-            });
-        });
-    }
-
-    private String sizeOf(Path p) {
-        try {
-            long size = Files.size(p);
-            if (size > 1024 * 1024) return String.format(java.util.Locale.ROOT, "%.1f MB", size / 1024.0 / 1024);
-            return size / 1024 + " KB";
-        } catch (Exception e) {
-            return "";
-        }
-    }
-
-    private void buildSaves(VBox page, int gen) {
-        Path savesDir = instanceRoot().resolve("saves");
-        Label subtitle = Ui.label(Lang.t("正在读取存档…"), 13, Theme.text);
-        subtitle.setOpacity(0.55);
-        VBox head = new VBox(5, Ui.bold("存档", 30, Theme.text), subtitle);
-        VBox.setMargin(head, new Insets(0, 0, 18, 0));
-        page.getChildren().add(head);
-        var actions = Ui.buttonRow(10);
-        actions.getChildren().addAll(
-                Ui.button("打开存档文件夹", Ui.BTN_NORMAL, () -> {
-                    try {
-                        Files.createDirectories(savesDir);
-                        openFolder(savesDir.toString());
-                    } catch (Exception e) {
-                        win.toast("无法打开", e.getMessage(), 3);
-                    }
-                }),
-                Ui.button("刷新", Ui.BTN_NORMAL, () -> win.refreshRightWithLoading()));
-        page.getChildren().add(actions);
-        VBox.setMargin(page.getChildren().get(page.getChildren().size() - 1), new Insets(0, 0, 12, 0));
-        Ui.Card card = addCard(page, "世界列表");
-        VBox body = new VBox(0);
-        body.getChildren().add(Ui.loadingCard(Lang.t("正在读取存档…")));
-        card.add(body);
-        Threads.start("TCL-Saves-Scan", () -> {
-            List<Path> saves = listSaves(savesDir);
-            javafx.application.Platform.runLater(() -> {
-                if (gen != rightBuildGen) return;
-                subtitle.setText(Lang.tf("共 %d 个世界。", saves.size()));
-                if (saves.isEmpty()) {
-                    Label empty = Ui.label("还没存档～ 游戏里建个世界 这儿就有了", 12.5, Theme.gray2);
-                    empty.setWrapText(true);
-                    body.getChildren().setAll(empty);
-                    buildSaveBackups(page, gen);
-                    return;
-                }
-                DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm");
-                int[] pageSize = {pageSize("UiPageSizeSaves", 20)};
-                int[] pageNo = {0};
-                VBox rows = new VBox(1);
-                ComboBox<String> sizeBox = Ui.pageSizeBox(pageSize[0]);
-                sizeBox.setOnAction(e -> {
-                    pageSize[0] = Integer.parseInt(sizeBox.getValue());
-                    data.set("UiPageSizeSaves", pageSize[0]);
-                    pageNo[0] = 0;
-                    renderSaves(saves, fmt, pageNo, pageSize, rows);
-                });
-                HBox sizeRow = new HBox(6, Ui.label("每页", 11.5, Theme.gray2), sizeBox);
-                body.getChildren().setAll(sizeRow, rows);
-                renderSaves(saves, fmt, pageNo, pageSize, rows);
-                buildSaveBackups(page, gen);
-            });
-        });
-    }
-
-    private List<Path> listSaves(Path savesDir) {
-        List<Path> saves = new ArrayList<>();
-        try {
-            if (Files.isDirectory(savesDir)) {
-                try (var s = Files.list(savesDir)) {
-                    s.filter(Files::isDirectory).limit(10000)
-                            .forEach(saves::add);
-                    saves.sort(Comparator.comparing(p -> p.getFileName().toString().toLowerCase(java.util.Locale.ROOT)));
-                }
-            }
-        } catch (Exception e) {
-            data.log("读取存档列表失败：" + Log.describe(e));
-        }
-        return saves;
-    }
-
-    private void renderSaves(List<Path> saves, DateTimeFormatter fmt, int[] pageNo, int[] pageSize, VBox rows) {
-        int pages = Math.max(1, (saves.size() + pageSize[0] - 1) / pageSize[0]);
-        pageNo[0] = Math.min(pageNo[0], pages - 1);
-        int from = pageNo[0] * pageSize[0];
-        int to = Math.min(from + pageSize[0], saves.size());
-        rows.getChildren().clear();
-        for (int i = from; i < to; i++) {
-            Path save = saves.get(i);
-            String time = "";
-            try {
-                time = Files.getLastModifiedTime(save).toInstant().atZone(ZoneId.systemDefault()).format(fmt);
-            } catch (Exception ignored) {
-            }
-            String fTime = time;
-            Ui.ListItem item = new Ui.ListItem(Theme.icon("map", 16, Theme.text), save.getFileName().toString(), Lang.t("最后修改 ") + time, 40);
-            StackPane info = Ui.listAction("info", 26, 15, "世界详情", () -> showWorldInfo(save));
-            StackPane open = Ui.listAction("folder-open", 26, 15, "打开存档文件夹", () -> openFolder(save.toString()));
-            StackPane rename = Ui.listAction("pencil", 26, 15, "重命名存档", () -> renameSave(save));
-            StackPane backup = Ui.listAction("archive", 26, 15, "备份存档", () -> backupSave(save));
-            StackPane export = Ui.listAction("upload", 26, 15, "导出为 .zip", () -> exportSave(save));
-            StackPane delete = Ui.listAction("trash-2", 26, 15, "删除存档", () -> deleteSave(save));
-            item.addAction(info);
-            item.addAction(open);
-            item.addAction(rename);
-            item.addAction(backup);
-            item.addAction(export);
-            item.addAction(delete);
-            item.setOnMouseClicked(e -> openFolder(save.toString()));
-            item.getProperties().put("time", fTime);
-            rows.getChildren().add(item);
-        }
-        if (pages > 1) {
-            rows.getChildren().add(Ui.pager(pageNo[0], pages, saves.size(), targetPage -> {
-                pageNo[0] = targetPage;
-                renderSaves(saves, fmt, pageNo, pageSize, rows);
-            }));
-        }
-    }
-
-    private void buildSaveBackups(VBox page, int gen) {
-        Path dir = instanceRoot().resolve("backups").resolve("saves");
-        Ui.Card card = addCard(page, "存档备份");
-        VBox body = new VBox(0);
-        body.getChildren().add(Ui.loadingCard(Lang.t("正在读取备份…")));
-        card.add(body);
-        Threads.start("TCL-SaveBackup-Scan", () -> {
-            List<Path> backups = scanSaveBackups(dir);
-            javafx.application.Platform.runLater(() -> {
-                if (gen != rightBuildGen) return;
-                body.getChildren().clear();
-                renderSaveBackups(body, dir, backups);
-            });
-        });
-    }
-
-    private List<Path> scanSaveBackups(Path dir) {
-        List<Path> backups = new ArrayList<>();
-        try {
-            if (Files.isDirectory(dir)) {
-                try (var s = Files.list(dir)) {
-                    s.filter(p -> p.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".zip"))
-                            .limit(10000)
-                            .forEach(backups::add);
-                    backups.sort(Comparator.comparingLong((Path p) -> p.toFile().lastModified()).reversed());
-                }
-            }
-        } catch (Exception e) {
-            data.log("读取备份列表失败：" + Log.describe(e));
-        }
-        return backups;
-    }
-
-    private void renderSaveBackups(VBox body, Path dir, List<Path> backups) {
-        var actions = Ui.buttonRow(10);
-        actions.setAlignment(Pos.CENTER_LEFT);
-        actions.getChildren().addAll(
-                Ui.button("打开备份文件夹", Ui.BTN_NORMAL, () -> {
-                    try {
-                        Files.createDirectories(dir);
-                        openFolder(dir.toString());
-                    } catch (Exception e) {
-                        win.toast("无法打开", e.getMessage(), 3);
-                    }
-                }),
-                Ui.label(Lang.tf("共 %d 份备份。", backups.size()), 11.5, Theme.gray2));
-        body.getChildren().add(actions);
-        if (backups.isEmpty()) {
-            body.getChildren().add(Ui.label("还没备份～ 点存档右边那个按钮就行", 12.5, Theme.gray2));
-            return;
-        }
-        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm");
-        int limit = Math.min(backups.size(), 12);
-        for (int i = 0; i < limit; i++) {
-            Path zip = backups.get(i);
-            String time = "";
-            long size = 0;
-            try {
-                time = Files.getLastModifiedTime(zip).toInstant().atZone(ZoneId.systemDefault()).format(fmt);
-                size = Files.size(zip);
-            } catch (Exception ignored) {
-            }
-            Ui.ListItem item = new Ui.ListItem(Theme.icon("archive", 16, Theme.text),
-                    zip.getFileName().toString(), time + " · " + readableSize(size), 40);
-            item.addAction(Ui.listAction("rotate-ccw", 26, 15, "还原为新存档", () -> restoreBackup(zip)));
-            item.addAction(Ui.listAction("trash-2", 26, 15, "删除备份", () ->
-                    Dialogs.confirm(win, "删除备份", Lang.tf("确定要删除备份 %s 吗？", zip.getFileName()), () -> {
-                        try {
-                            Files.deleteIfExists(zip);
-                            win.openSetup("saves");
-                            win.toast("备份已删除", "", 1);
-                        } catch (Exception e) {
-                            win.toast("删除失败", e.getMessage(), 3);
-                        }
-                    }, true)));
-            body.getChildren().add(item);
-        }
-    }
-
-    private static String readableSize(long bytes) {
-        if (bytes < 1024) return bytes + " B";
-        if (bytes < 1024L * 1024) return String.format(java.util.Locale.ROOT, "%.1f KB", bytes / 1024.0);
-        if (bytes < 1024L * 1024 * 1024) return String.format(java.util.Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024));
-        return String.format(java.util.Locale.ROOT, "%.1f GB", bytes / (1024.0 * 1024 * 1024));
-    }
-
-    private void showWorldInfo(Path save) {
-        VBox card = new VBox(10);
-        card.setPadding(new Insets(20, 22, 16, 22));
-        card.setPrefWidth(470);
-        card.setBackground(Ui.fill(Theme.dialogBg, 12));
-        card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
-        Label title = Ui.semi("世界详情", 18, Theme.accentText());
-        Label path = Ui.label(save.getFileName().toString(), 12, Theme.gray2);
-        VBox rows = new VBox(8);
-        try {
-            Map<String, Object> level = LevelDat.data(LevelDat.read(save.resolve("level.dat")));
-            String mode = switch ((int) LevelDat.number(level, "GameType", 0)) {
-                case 1 -> "创造";
-                case 2 -> "冒险";
-                case 3 -> "旁观";
-                default -> "生存";
-            };
-            String difficulty = switch ((int) LevelDat.number(level, "Difficulty", 2)) {
-                case 0 -> "和平";
-                case 1 -> "简单";
-                case 3 -> "困难";
-                default -> "普通";
-            };
-            String version = "";
-            Object ver = level.get("Version");
-            if (ver instanceof Map<?, ?> m && m.get("Name") != null) version = String.valueOf(m.get("Name"));
-            long last = LevelDat.number(level, "LastPlayed", 0);
-            String lastText = last > 0 ? DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
-                    .format(java.time.Instant.ofEpochMilli(last).atZone(ZoneId.systemDefault())) : "";
-            rows.getChildren().addAll(
-                    infoRow("世界名称", LevelDat.text(level, "LevelName", save.getFileName().toString())),
-                    infoRow("种子", String.valueOf(LevelDat.number(level, "RandomSeed", 0))),
-                    infoRow("游戏模式", Lang.t(mode) + " · " + Lang.t(difficulty)
-                            + (LevelDat.number(level, "hardcore", 0) == 1 ? " · " + Lang.t("极限") : "")),
-                    infoRow("允许作弊", LevelDat.number(level, "allowCommands", 0) == 1 ? "是" : "否"),
-                    infoRow("游戏版本", version.isEmpty() ? "未知" : version),
-                    infoRow("上次游玩", lastText.isEmpty() ? "未知" : lastText));
-        } catch (Exception e) {
-            rows.getChildren().add(Ui.label(Lang.t("读取 level.dat 失败：") + e.getMessage(), 12.5, Theme.red));
-        }
-        var actions = Ui.buttonRow(10);
-        actions.setAlignment(Pos.CENTER_RIGHT);
-        actions.getChildren().addAll(
-                Ui.button("打开文件夹", Ui.BTN_NORMAL, () -> openFolder(save.toString())),
-                Ui.button("关闭", Ui.BTN_THEME, () -> {
-                    win.setModalCloseHook(null);
-                    win.closeModal();
-                }));
-        card.getChildren().addAll(title, path, rows, actions);
-        win.showModal(card, true);
-    }
-
     private HBox infoRow(String name, String value) {
         Label key = Ui.label(name, 12, Theme.gray2);
         key.setMinWidth(88);
@@ -2857,391 +2053,6 @@ public class PageInstanceSetup implements Page {
         HBox row = new HBox(10, key, text);
         row.setAlignment(Pos.CENTER_LEFT);
         return row;
-    }
-
-    private void backupSave(Path save) {
-        Path dir = instanceRoot().resolve("backups").resolve("saves");
-        String stamp = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(java.time.LocalDateTime.now());
-        String base = save.getFileName() + "-" + stamp;
-        Path target = dir.resolve(base + ".zip");
-        int n = 1;
-        while (Files.exists(target)) {
-            target = dir.resolve(base + "-" + n + ".zip");
-            n++;
-        }
-        Path finalTarget = target;
-        Path part = finalTarget.resolveSibling(finalTarget.getFileName() + ".part");
-        win.toast("正在备份", save.getFileName().toString(), 0);
-        Threads.start("TCL-Save-Backup", () -> {
-            try {
-                Files.createDirectories(dir);
-                try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(
-                        new FileOutputStream(part.toFile()), 64 * 1024))) {
-                    zip.setLevel(1);
-                    try (var walk = Files.walk(save)) {
-                        var files = walk.filter(Files::isRegularFile)
-                                .filter(p -> !Files.isSymbolicLink(p)).iterator();
-                        while (files.hasNext()) {
-                            Path p = files.next();
-                            String name = save.relativize(p).toString().replace('\\', '/');
-                            zip.putNextEntry(new ZipEntry(save.getFileName() + "/" + name));
-                            Files.copy(p, zip);
-                            zip.closeEntry();
-                        }
-                    }
-                }
-                Io.moveAtomic(part, finalTarget);
-                javafx.application.Platform.runLater(() -> {
-                    win.openSetup("saves");
-                    win.toast("备份完成", finalTarget.getFileName().toString(), 1);
-                });
-            } catch (Exception e) {
-                try {
-                    Files.deleteIfExists(part);
-                } catch (Exception ignored) {
-                }
-                javafx.application.Platform.runLater(() -> win.toast("备份失败", e.getMessage(), 3));
-            }
-        });
-    }
-
-    private void restoreBackup(Path zip) {
-        Dialogs.confirm(win, "还原存档",
-                Lang.tf("把 %s 解成新存档 / 不覆盖现有世界～ 继续？", zip.getFileName()), () -> {
-                    Path savesDir = instanceRoot().resolve("saves");
-                    String base = zip.getFileName().toString();
-                    if (base.toLowerCase(java.util.Locale.ROOT).endsWith(".zip")) {
-                        base = base.substring(0, base.length() - 4);
-                    }
-                    String stamp = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(java.time.LocalDateTime.now());
-                    Path dest = savesDir.resolve(base + "-还原-" + stamp);
-                    int n = 1;
-                    while (Files.exists(dest)) {
-                        dest = savesDir.resolve(base + "-还原-" + stamp + "-" + n);
-                        n++;
-                    }
-                    Path finalDest = dest;
-                    Threads.start("TCL-Save-Restore", () -> {
-                        try {
-                            Path restoreBase = finalDest.toAbsolutePath().normalize();
-                            Files.createDirectories(restoreBase);
-                            long total = 0;
-                            int count = 0;
-                            try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(zip.toFile())) {
-                                var entries = zf.entries();
-                                while (entries.hasMoreElements()) {
-                                    ZipEntry entry = entries.nextElement();
-                                    String name = entry.getName().replace('\\', '/');
-                                    while (name.startsWith("/")) name = name.substring(1);
-                                    if (name.isEmpty() || name.endsWith("/")) continue;
-                                    if (++count > 200000) throw new java.io.IOException(Lang.t("备份条目过多"));
-                                    int slash = name.indexOf('/');
-                                    String rel = slash >= 0 ? name.substring(slash + 1) : name;
-                                    Path target = restoreBase.resolve(rel).normalize();
-                                    if (!target.startsWith(restoreBase)) continue;
-                                    Files.createDirectories(target.getParent());
-                                    try (var in = zf.getInputStream(entry);
-                                         var out = Files.newOutputStream(target)) {
-                                        byte[] buffer = new byte[8192];
-                                        int read;
-                                        while ((read = in.read(buffer)) > 0) {
-                                            total += read;
-                                            if (total > 8L * 1024 * 1024 * 1024) {
-                                                throw new java.io.IOException(Lang.t("备份解压后体积过大"));
-                                            }
-                                            out.write(buffer, 0, read);
-                                        }
-                                    }
-                                }
-                            }
-                            if (!Files.exists(restoreBase.resolve("level.dat"))) {
-                                throw new java.io.IOException("备份中缺少 level.dat");
-                            }
-                            javafx.application.Platform.runLater(() -> {
-                                win.openSetup("saves");
-                                win.toast("已还原为新存档", finalDest.getFileName().toString(), 1);
-                            });
-                        } catch (Exception e) {
-                            try (var walk = Files.walk(finalDest)) {
-                                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
-                                    try {
-                                        Files.deleteIfExists(p);
-                                    } catch (Exception ignored) {
-                                    }
-                                });
-                            } catch (Exception ignored) {
-                            }
-                            javafx.application.Platform.runLater(() -> win.toast("还原失败", e.getMessage(), 3));
-                        }
-                    });
-                });
-    }
-
-    private void buildScreenshots(VBox page, int gen) {
-        Path dir = instanceRoot().resolve("screenshots");
-        VBox shell = new VBox(0);
-        shell.getChildren().add(Ui.loadingCard(Lang.t("正在读取截图…")));
-        page.getChildren().add(shell);
-        Threads.start("TCL-Shots-Scan", () -> {
-            List<Path> allShots = listFiles(dir, ".png", ".jpg", ".jpeg");
-            allShots.sort(Comparator.comparingLong((Path p) -> {
-                try {
-                    return Files.getLastModifiedTime(p).toMillis();
-                } catch (Exception e) {
-                    return 0L;
-                }
-            }).reversed());
-            int range = data.getInt("UiShotRange", 0);
-            List<Path> shots = new ArrayList<>(allShots);
-            if (range > 0) {
-                long now = System.currentTimeMillis();
-                long threshold;
-                if (range == 1) {
-                    threshold = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
-                } else {
-                    long span = range == 2 ? 7 * 86400_000L : 30 * 86400_000L;
-                    threshold = now - span;
-                }
-                long cut = threshold;
-                shots.removeIf(p -> {
-                    try {
-                        return Files.getLastModifiedTime(p).toMillis() < cut;
-                    } catch (Exception e) {
-                        return false;
-                    }
-                });
-            }
-            final List<Path> fAll = allShots;
-            final List<Path> fShots = shots;
-            javafx.application.Platform.runLater(() -> {
-                if (gen != rightBuildGen) return;
-                page.getChildren().clear();
-                buildScreenshotsContent(page, dir, fAll, fShots);
-            });
-        });
-    }
-
-    private void buildScreenshotsContent(VBox page, Path dir, List<Path> allShots, List<Path> shots) {
-        int range = data.getInt("UiShotRange", 0);
-        header(page, "截图", Lang.tf("共 %d 张截图。", shots.size()));
-        ComboBox<String> timeBox = Ui.combo(new String[]{"全部时间", "今天", "近 7 天", "近 30 天"}, range);
-        timeBox.setOnAction(e -> {
-            int i = timeBox.getSelectionModel().getSelectedIndex();
-            if (i < 0) return;
-            data.set("UiShotRange", i);
-            win.refreshRightWithLoading();
-        });
-        var actions = Ui.buttonRow(10);
-        actions.setAlignment(Pos.CENTER_LEFT);
-        java.util.Set<Path> selected = new java.util.HashSet<>();
-        StackPane[] deleteRef = new StackPane[1];
-        StackPane deleteSelected = Ui.button("删除选中", Ui.BTN_RED, () -> {
-            List<Path> targets = new ArrayList<>(selected);
-            if (targets.isEmpty()) return;
-            Dialogs.confirm(win, "删除选中", Lang.tf("将把选中的 %d 张截图移入回收站？", targets.size()), () -> {
-                deleteRef[0].setDisable(true);
-                Threads.start("TCL-Shot-Delete", () -> {
-                    int failed = 0;
-                    for (Path p : targets) {
-                        if (!Shell.deleteToRecycleBin(p.toString())) failed++;
-                    }
-                    int fFailed = failed;
-                    javafx.application.Platform.runLater(() -> {
-                        selected.clear();
-                        win.refreshRightWithLoading();
-                        win.toast(fFailed == 0 ? "已删除选中截图" : "部分截图删除失败",
-                                fFailed == 0 ? "" : Lang.tf("%d 张未能删除", fFailed), fFailed == 0 ? 1 : 2);
-                    });
-                });
-            }, true);
-        });
-        deleteSelected.setDisable(true);
-        deleteRef[0] = deleteSelected;
-        actions.getChildren().addAll(
-                Ui.button("打开截图文件夹", Ui.BTN_NORMAL, () -> {
-                    try {
-                        Files.createDirectories(dir);
-                        openFolder(dir.toString());
-                    } catch (Exception e) {
-                        win.toast("无法打开", e.getMessage(), 3);
-                    }
-                }),
-                timeBox,
-                Ui.button("刷新", Ui.BTN_NORMAL, () -> win.refreshRightWithLoading()));
-        if (!allShots.isEmpty()) {
-            actions.getChildren().add(deleteSelected);
-            actions.getChildren().add(Ui.button("清空截图", Ui.BTN_RED, () ->
-                    Dialogs.confirm(win, "清空截图", Lang.tf("将删除全部 %d 张截图，此操作不可撤销。", allShots.size()), () -> {
-                        Threads.start("TCL-Shot-Clear", () -> {
-                            int failed = 0;
-                            for (Path p : allShots) {
-                                try {
-                                    Files.deleteIfExists(p);
-                                } catch (Exception e) {
-                                    failed++;
-                                }
-                            }
-                            int fFailed = failed;
-                            javafx.application.Platform.runLater(() -> {
-                                win.refreshRightWithLoading();
-                                win.toast(fFailed == 0 ? "已清空截图" : "部分截图删除失败",
-                                        fFailed == 0 ? "" : Lang.tf("%d 张未能删除", fFailed), fFailed == 0 ? 1 : 2);
-                            });
-                        });
-                    }, true)));
-        }
-        page.getChildren().add(actions);
-        VBox.setMargin(page.getChildren().get(page.getChildren().size() - 1), new Insets(0, 0, 12, 0));
-        if (shots.isEmpty()) {
-            Ui.Card card = addCard(page, "截图列表");
-            card.add(Ui.label(allShots.isEmpty()
-                    ? "还没截图～ 游戏里按 F2 就出现在这儿"
-                    : "该时间段没有截图。", 12.5, Theme.gray2));
-            return;
-        }
-        Ui.Card card = addCard(page, "截图列表");
-        int[] pageSize = {pageSize("UiPageSizeShots", 20)};
-        VBox content = new VBox(6);
-        ComboBox<String> sizeBox = Ui.pageSizeBox(pageSize[0]);
-        HBox sizeRow = new HBox(6, Ui.label("每页", 11.5, Theme.gray2), sizeBox);
-        card.add(sizeRow);
-        card.add(content);
-        int[] pageNo = {0};
-        Runnable[] render = new Runnable[1];
-        sizeBox.setOnAction(e -> {
-            pageSize[0] = Integer.parseInt(sizeBox.getValue());
-            data.set("UiPageSizeShots", pageSize[0]);
-            pageNo[0] = 0;
-            render[0].run();
-        });
-        render[0] = () -> {
-            selected.clear();
-            deleteSelected.setDisable(true);
-            int pages = Math.max(1, (shots.size() + pageSize[0] - 1) / pageSize[0]);
-            pageNo[0] = Math.min(pageNo[0], pages - 1);
-            int from = pageNo[0] * pageSize[0];
-            int to = Math.min(from + pageSize[0], shots.size());
-            FlowPane flow = new FlowPane(12, 12);
-            flow.setPadding(new Insets(4));
-            for (int i = from; i < to; i++) {
-                Path shot = shots.get(i);
-                VBox box = new VBox(5);
-                box.setPrefWidth(180);
-                try {
-                    ImageView iv = new ImageView(cachedScreenshot(shot));
-                    iv.setFitWidth(170);
-                    iv.setFitHeight(96);
-                    Rectangle clip = new Rectangle(170, 96);
-                    clip.setArcWidth(8);
-                    clip.setArcHeight(8);
-                    iv.setClip(clip);
-                    Ui.Check pick = Ui.checkBox("", false);
-                    pick.setOnAction(() -> {
-                        if (pick.isSelected()) selected.add(shot);
-                        else selected.remove(shot);
-                        deleteSelected.setDisable(selected.isEmpty());
-                    });
-                    StackPane pickHost = new StackPane(pick);
-                    pickHost.setOnMouseClicked(e -> e.consume());
-                    StackPane image = new StackPane(iv, pickHost);
-                    StackPane.setAlignment(pickHost, Pos.TOP_RIGHT);
-                    StackPane.setMargin(pickHost, new Insets(5));
-                    box.getChildren().add(image);
-                } catch (Exception ignored) {
-                }
-                Label name = Ui.label(shot.getFileName().toString(), 11, Theme.gray2);
-                name.setMaxWidth(170);
-                box.getChildren().add(name);
-                box.setCursor(javafx.scene.Cursor.HAND);
-                StackPane rowBtns = new StackPane();
-                HBox btns = new HBox(6);
-                btns.setAlignment(Pos.CENTER);
-                StackPane open = Ui.listAction("search", 24, 14, "预览截图", () -> previewScreenshot(shot));
-                StackPane setBg = Ui.listAction("image", 24, 14, "设为启动器背景", () -> setScreenshotAsBackground(shot));
-                StackPane copy = Ui.listAction("copy", 24, 14, "复制图片", () -> copyScreenshotToClipboard(shot));
-                StackPane del = Ui.listAction("trash-2", 24, 14, "删除截图", () -> {
-                    selected.remove(shot);
-                    deleteSelected.setDisable(selected.isEmpty());
-                    deleteFile(shot, "截图");
-                });
-                btns.getChildren().addAll(open, setBg, copy, del);
-                rowBtns.getChildren().add(btns);
-                box.getChildren().add(rowBtns);
-                box.setOnMouseClicked(e -> previewScreenshot(shot));
-                box.setPadding(new Insets(6));
-                box.setBackground(Ui.fill(Theme.cardBg, 8));
-                flow.getChildren().add(box);
-            }
-            content.getChildren().setAll(flow);
-            if (pages > 1) {
-                content.getChildren().add(Ui.pager(pageNo[0], pages, shots.size(), targetPage -> {
-                    pageNo[0] = targetPage;
-                    render[0].run();
-                }));
-            }
-        };
-        render[0].run();
-    }
-
-    private void previewScreenshot(Path shot) {
-        javafx.scene.image.Image img;
-        try {
-            img = new javafx.scene.image.Image(shot.toUri().toString(), 0, 0, true, true, false);
-        } catch (Exception e) {
-            win.toast("无法读取截图", e.getMessage(), 3);
-            return;
-        }
-        if (img.isError() || img.getWidth() <= 0 || img.getHeight() <= 0) {
-            win.toast("无法读取截图", shot.getFileName().toString(), 3);
-            return;
-        }
-        VBox card = new VBox(12);
-        card.setPadding(new Insets(18, 20, 14, 20));
-        card.setBackground(Ui.fill(Theme.dialogBg, 12));
-        card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
-        Label title = Ui.semi(shot.getFileName().toString(), 16, Theme.text);
-        title.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
-        ImageView big = new ImageView(img);
-        big.setPreserveRatio(true);
-        big.setSmooth(true);
-        FlowPane actions = new FlowPane(10, 8);
-        actions.setAlignment(Pos.CENTER_RIGHT);
-        actions.getChildren().addAll(
-                Ui.button("设为背景", Ui.BTN_HIGHLIGHT, () -> setScreenshotAsBackground(shot)),
-                Ui.button("复制图片", Ui.BTN_NORMAL, () -> copyImageToClipboard(img, shot.getFileName().toString())),
-                Ui.button("打开原图", Ui.BTN_NORMAL, () -> openFolder(shot.toString())),
-                Ui.button("删除", Ui.BTN_RED, () -> {
-                    win.setModalCloseHook(null);
-                    win.closeModal();
-                    deleteFile(shot, "截图");
-                    win.refreshRightWithLoading();
-                }),
-                Ui.button("关闭", Ui.BTN_NORMAL, () -> {
-                    win.setModalCloseHook(null);
-                    win.closeModal();
-                }));
-        card.getChildren().addAll(title, big, actions);
-        win.showModal(card, true);
-        // card follows the window, width hugs the scaled image
-        win.keepModalFitted(card, () -> {
-            double[] vp = win.modalViewport();
-            double maxW = Math.max(240, vp[0] - 56);
-            double maxH = Math.max(200, vp[1] - 56);
-            double scale = Math.min(1, Math.min(maxW / img.getWidth(),
-                    Math.max(90, maxH - 116) / img.getHeight()));
-            double imgW = Math.max(160, img.getWidth() * scale);
-            double imgH = Math.max(90, img.getHeight() * scale);
-            double cardW = Math.min(maxW, Math.max(260, imgW + 40));
-            card.setMinWidth(Math.min(cardW, 260));
-            card.setPrefWidth(cardW);
-            card.setMaxWidth(cardW);
-            card.setMaxHeight(maxH);
-            card.setPrefHeight(javafx.scene.layout.Region.USE_COMPUTED_SIZE);
-            big.setFitWidth(imgW);
-            big.setFitHeight(imgH);
-            title.setMaxWidth(cardW - 40);
-            actions.setPrefWrapLength(cardW - 40);
-        });
     }
 
     private void copyScreenshotToClipboard(Path shot) {
@@ -3269,35 +2080,6 @@ public class PageInstanceSetup implements Page {
         win.toast("已复制图片", name, 1);
     }
 
-    private void setScreenshotAsBackground(Path shot) {
-        try {
-            if (shot == null || Files.size(shot) > 32L * 1024 * 1024) {
-                win.toast("无法设为背景", "截图不存在或超过 32MB。", 3);
-                return;
-            }
-        } catch (Exception e) {
-            win.toast("无法设为背景", e.getMessage(), 3);
-            return;
-        }
-        Path dir = Paths.get(data.gameDir, "TCL", "Pictures");
-        Path target = dir.resolve("壁纸-" + shot.getFileName());
-        win.setModalCloseHook(null);
-        win.closeModal();
-        Threads.start("TCL-Shot-Bg", () -> {
-            try {
-                Files.createDirectories(dir);
-                Files.copy(shot, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                javafx.application.Platform.runLater(() -> {
-                    // use this file, the reset path would fall back to the built-in wallpaper
-                    win.applyWallpaperFile(target);
-                    win.toast("已设为背景", shot.getFileName().toString(), 1);
-                });
-            } catch (Exception e) {
-                javafx.application.Platform.runLater(() -> win.toast("设置背景失败", e.getMessage(), 3));
-            }
-        });
-    }
-
     private static final java.util.LinkedHashMap<String, javafx.scene.image.Image> SCREENSHOT_CACHE =
             new java.util.LinkedHashMap<>(32, 0.75f, true);
     private static final int SCREENSHOT_CACHE_LIMIT = Resources.lowMemory() ? 16 : 32;
@@ -3321,238 +2103,6 @@ public class PageInstanceSetup implements Page {
     private final java.util.List<Servers.Entry> serverList = new ArrayList<>();
     // Block writes when servers.dat fails to read; an empty list must not overwrite the file.
     private boolean serverListSafe = true;
-    private final java.util.List<Label> serverStatusLabels = new ArrayList<>();
-    private boolean pingLock = false;
-
-    private void buildSchematics(VBox page) {
-        Path dir = instanceRoot().resolve("schematics");
-        List<Path> files = listFiles(dir, ".schematic", ".schem", ".nbt");
-        header(page, "原理图", Lang.tf("共 %d 个文件。", files.size()));
-        var actions = Ui.buttonRow(10);
-        actions.setAlignment(Pos.CENTER_LEFT);
-        actions.getChildren().addAll(
-                Ui.button("导入原理图", Ui.BTN_THEME, () -> importSchematics(dir)),
-                Ui.button("打开文件夹", Ui.BTN_NORMAL, () -> {
-                    try {
-                        Files.createDirectories(dir);
-                        openFolder(dir.toString());
-                    } catch (Exception e) {
-                        win.toast("无法打开", e.getMessage(), 3);
-                    }
-                }),
-                Ui.button("刷新", Ui.BTN_NORMAL, () -> win.refreshRightWithLoading()));
-        page.getChildren().add(actions);
-        VBox.setMargin(page.getChildren().get(page.getChildren().size() - 1), new Insets(0, 0, 12, 0));
-        if (files.isEmpty()) {
-            Ui.Card card = addCard(page, "原理图列表");
-            card.add(Ui.label("暂无原理图，支持 .schematic / .schem / .nbt。", 12.5, Theme.gray2));
-            return;
-        }
-        Ui.Card card = addCard(page, "原理图列表");
-        int[] pageSize = {pageSize("UiPageSizeSchematics", 20)};
-        int[] pageNo = {0};
-        VBox rows = new VBox(1);
-        ComboBox<String> sizeBox = Ui.pageSizeBox(pageSize[0]);
-        HBox sizeRow = new HBox(6, Ui.label("每页", 11.5, Theme.gray2), sizeBox);
-        card.add(sizeRow);
-        card.add(rows);
-        Runnable[] render = new Runnable[1];
-        sizeBox.setOnAction(e -> {
-            pageSize[0] = Integer.parseInt(sizeBox.getValue());
-            data.set("UiPageSizeSchematics", pageSize[0]);
-            pageNo[0] = 0;
-            render[0].run();
-        });
-        render[0] = () -> {
-            int pages = Math.max(1, (files.size() + pageSize[0] - 1) / pageSize[0]);
-            pageNo[0] = Math.min(pageNo[0], pages - 1);
-            int from = pageNo[0] * pageSize[0];
-            int to = Math.min(from + pageSize[0], files.size());
-            rows.getChildren().clear();
-            DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm");
-            for (int i = from; i < to; i++) {
-                Path file = files.get(i);
-                String info = "";
-                try {
-                    info = readableSize(Files.size(file)) + " · "
-                            + Files.getLastModifiedTime(file).toInstant().atZone(ZoneId.systemDefault()).format(fmt);
-                } catch (Exception ignored) {
-                }
-                Ui.ListItem item = new Ui.ListItem(Theme.icon("layers", 16, Theme.text),
-                        file.getFileName().toString(), info, 40);
-                item.addAction(Ui.listAction("folder-open", 26, 15, "打开所在文件夹",
-                        () -> openFolder(dir.toString())));
-                item.addAction(Ui.listAction("trash-2", 26, 15, "删除原理图", () -> deleteFile(file, "原理图")));
-                rows.getChildren().add(item);
-            }
-            if (pages > 1) {
-                rows.getChildren().add(Ui.pager(pageNo[0], pages, files.size(), targetPage -> {
-                    pageNo[0] = targetPage;
-                    render[0].run();
-                }));
-            }
-        };
-        render[0].run();
-    }
-
-    private void importSchematics(Path dir) {
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle(Lang.t("导入原理图"));
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(
-                Lang.t("原理图文件"), "*.schematic", "*.schem", "*.nbt"));
-        List<File> chosen = chooser.showOpenMultipleDialog(win.stage);
-        if (chosen == null || chosen.isEmpty()) return;
-        win.toast("正在导入", Lang.tf("%d 个文件", chosen.size()), 0);
-        Threads.start("TCL-Schematic-Import", () -> {
-            int ok = 0;
-            int fail = 0;
-            for (File file : chosen) {
-                try {
-                    Files.createDirectories(dir);
-                    Path target = dir.resolve(file.getName());
-                    String name = file.getName();
-                    int dot = name.lastIndexOf('.');
-                    String base = dot < 0 ? name : name.substring(0, dot);
-                    String ext = dot < 0 ? "" : name.substring(dot);
-                    int n = 1;
-                    while (Files.exists(target)) {
-                        target = dir.resolve(base + " (" + n + ")" + ext);
-                        n++;
-                    }
-                    Files.copy(file.toPath(), target);
-                    ok++;
-                } catch (Exception e) {
-                    fail++;
-                }
-            }
-            int fOk = ok;
-            int fFail = fail;
-            javafx.application.Platform.runLater(() -> {
-                win.refreshRight();
-                win.toast(fFail == 0 ? "导入完成" : "部分导入失败",
-                        Lang.tf("成功 %d 个，失败 %d 个", fOk, fFail), fFail == 0 ? 1 : 2);
-            });
-        });
-    }
-
-    private void buildServer(VBox page) {
-        header(page, "服务器", "在游戏中添加的多人服务器会显示在这里。");
-        try {
-            // Read into a temp list first; clearing before a failed read would overwrite the file with an empty list.
-            java.util.List<Servers.Entry> read = Servers.listRead(instanceRoot());
-            serverList.clear();
-            serverList.addAll(read);
-            serverListSafe = true;
-        } catch (Exception e) {
-            serverListSafe = false;
-            win.toast("读取服务器列表失败", e.getMessage(), 3);
-        }
-        var actions = Ui.buttonRow(10);
-        actions.getChildren().addAll(
-                Ui.button("添加服务器", Ui.BTN_HIGHLIGHT, this::addServerDialog),
-                Ui.button("刷新状态", Ui.BTN_NORMAL, this::pingAll),
-                Ui.button("打开游戏目录", Ui.BTN_NORMAL, () -> openFolder(instanceRoot().toString())));
-        page.getChildren().add(actions);
-        VBox.setMargin(actions, new Insets(0, 0, 12, 0));
-
-        if (serverList.isEmpty()) {
-            Ui.Card card = addCard(page, "服务器列表");
-            card.add(Ui.label("还没服务器～ 点「添加服务器」或游戏里「多人游戏」存一个", 12.5, Theme.gray2));
-            return;
-        }
-        serverStatusLabels.clear();
-        for (Servers.Entry entry : serverList) {
-            Ui.Card card = serverCard(entry);
-            page.getChildren().add(card);
-        }
-        pingAll();
-    }
-
-    private Ui.Card serverCard(Servers.Entry entry) {
-        Ui.Card card = Ui.card(null);
-        card.setMaxWidth(Double.MAX_VALUE);
-        HBox layout = new HBox(10);
-        layout.setPadding(new Insets(15, 20, 15, 20));
-        layout.setAlignment(Pos.CENTER_LEFT);
-        StackPane iconHost = new StackPane();
-        iconHost.setMinSize(48, 48);
-        iconHost.setPrefSize(48, 48);
-        iconHost.setMaxSize(48, 48);
-        javafx.scene.image.Image icon = decodeIcon(entry.icon);
-        if (icon != null) {
-            ImageView iv = new ImageView(icon);
-            iv.setFitWidth(48);
-            iv.setFitHeight(48);
-            iv.setPreserveRatio(true);
-            iconHost.getChildren().add(iv);
-        } else {
-            iconHost.getChildren().add(Theme.icon("server", 32, Theme.accentText()));
-        }
-        VBox info = new VBox(3);
-        info.setAlignment(Pos.CENTER_LEFT);
-        HBox.setHgrow(info, Priority.ALWAYS);
-        Label name = Ui.semi(entry.name == null || entry.name.isEmpty() ? "未命名服务器" : entry.name, 16, Theme.text);
-        name.setMaxWidth(Double.MAX_VALUE);
-        Label ip = Ui.label(entry.ip, 12.5, Theme.gray2);
-        ip.setOpacity(0.7);
-        ip.setMaxWidth(Double.MAX_VALUE);
-        info.getChildren().addAll(name, ip);
-        Label status = Ui.label("查询中……", 12.5, Theme.gray2);
-        status.setOpacity(0.75);
-        HBox buttons = new HBox(8);
-        buttons.setAlignment(Pos.CENTER_RIGHT);
-        buttons.getChildren().addAll(
-                Ui.iconTextButton("activity", "查询", false, () -> pingSingle(entry, status)),
-                Ui.iconTextButton("play", "进入", false, () -> launchToServer(entry)),
-                Ui.iconButton("more-vertical", 26, 15, "更多操作", () -> serverMoreMenu(entry, () -> win.openSetup("server"))));
-        layout.getChildren().addAll(iconHost, info, buttons);
-        card.add(layout);
-        HBox statusRow = new HBox(status);
-        statusRow.setPadding(new Insets(0, 20, 14, 78));
-        status.getProperties().put("entry", entry);
-        serverStatusLabels.add(status);
-        card.add(statusRow);
-        return card;
-    }
-
-    private void serverMoreMenu(Servers.Entry entry, Runnable refresh) {
-        VBox card = Dialogs.msgCard("服务器操作");
-        VBox rows = new VBox(2);
-        rows.setPadding(new Insets(15, 0, 6, 0));
-        String[][] ops = {
-                {"copy", "复制服务器地址"},
-                {"arrow-up", "上移"},
-                {"arrow-down", "下移"},
-                {"pencil", "编辑"},
-                {"trash-2", "删除"},
-        };
-        for (String[] op : ops) {
-            Ui.ListItem row = new Ui.ListItem(Theme.icon(op[0], 15, op[0].equals("trash-2") ? Theme.red : Theme.text), op[1], null, 40);
-            row.setOnMouseClicked(e -> {
-                win.closeModal();
-                switch (op[1]) {
-                    case "复制服务器地址" -> {
-                        javafx.scene.input.ClipboardContent c = new javafx.scene.input.ClipboardContent();
-                        c.putString(entry.ip == null ? "" : entry.ip);
-                        javafx.scene.input.Clipboard.getSystemClipboard().setContent(c);
-                        win.toast(Lang.t("已复制地址：") + entry.ip, "", 1);
-                    }
-                    case "上移" -> moveServer(entry, -1, refresh);
-                    case "下移" -> moveServer(entry, 1, refresh);
-                    case "编辑" -> editServerDialog(entry, refresh);
-                    case "删除" -> Dialogs.confirm(win, "删除服务器", Lang.tf("确定要删除服务器“%s”吗？", entry.name), () -> {
-                        serverList.remove(entry);
-                        saveServers();
-                        refresh.run();
-                        win.toast("服务器已删除！", "", 1);
-                    }, true);
-                }
-            });
-            rows.getChildren().add(row);
-        }
-        card.getChildren().add(rows);
-        win.showModal(card);
-    }
 
     private void saveServers() {
         if (!serverListSafe) {
@@ -3576,7 +2126,7 @@ public class PageInstanceSetup implements Page {
                 e.ip = ip.trim();
                 serverList.add(e);
                 saveServers();
-                win.openSetup("server");
+                win.refreshRight();
                 win.toast("服务器已添加！", "", 1);
             });
         });
@@ -3596,16 +2146,6 @@ public class PageInstanceSetup implements Page {
         });
     }
 
-    private void moveServer(Servers.Entry entry, int delta, Runnable refresh) {
-        int index = serverList.indexOf(entry);
-        int target = index + delta;
-        if (index < 0 || target < 0 || target >= serverList.size()) return;
-        serverList.remove(index);
-        serverList.add(target, entry);
-        saveServers();
-        refresh.run();
-    }
-
     private void launchToServer(Servers.Entry entry) {
         if (entry.ip == null || entry.ip.trim().isEmpty()) {
             win.toast("这个服务器没有填写地址。", "", 3);
@@ -3614,77 +2154,8 @@ public class PageInstanceSetup implements Page {
         win.launchGame(entry.ip.trim());
     }
 
-    private void pingSingle(Servers.Entry entry, Label status) {
-        status.setText(Lang.t("查询中……"));
-        Threads.start("TCL-Ping-One", () -> {
-            Servers.PingResult r = Servers.ping(entry.ip, 3000);
-            javafx.application.Platform.runLater(() -> applyPing(status, r));
-        });
-    }
-
-    private static final java.util.concurrent.ExecutorService PING_POOL =
-            Threads.idlePool(8, "TCL-Ping");
-
     static void shutdownPools() {
-        PING_POOL.shutdown();
-        MOD_NAME_POOL.shutdown();
-    }
-
-    private void pingAll() {
-        if (pingLock) return;
-        pingLock = true;
-        List<Label> statuses = new ArrayList<>(serverStatusLabels);
-        for (Label l : statuses) l.setText(Lang.t("查询中……"));
-        if (statuses.isEmpty()) {
-            pingLock = false;
-            return;
-        }
-        Thread t = new Thread(() -> {
-            try {
-                java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(statuses.size());
-                for (Label label : statuses) {
-                    PING_POOL.execute(() -> {
-                        try {
-                            Servers.Entry entry = (Servers.Entry) label.getProperties().get("entry");
-                            Servers.PingResult r = Servers.ping(entry.ip, 3000);
-                            javafx.application.Platform.runLater(() -> applyPing(label, r));
-                        } catch (Exception e) {
-                            javafx.application.Platform.runLater(() -> {
-                                if (label.getScene() == null) return;
-                                label.setText(Lang.t("离线（查询异常）"));
-                                label.setTextFill(Theme.gray3);
-                                label.setOpacity(0.8);
-                            });
-                        } finally {
-                            done.countDown();
-                        }
-                    });
-                }
-                done.await();
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-            } finally {
-                javafx.application.Platform.runLater(() -> pingLock = false);
-            }
-        }, "TCL-Ping-All");
-        t.setDaemon(true);
-        t.setPriority(Thread.NORM_PRIORITY - 1);
-        t.start();
-    }
-
-    private void applyPing(Label status, Servers.PingResult r) {
-        // Old labels must not write back after leaving the scene
-        if (status.getScene() == null) return;
-        if (r.online) {
-            status.setText(Lang.t("在线 · ") + r.players + "/" + r.maxPlayers + " · " + r.latency + "ms · "
-                    + r.version + "  " + (r.motd == null ? "" : r.motd));
-            status.setTextFill(Theme.text);
-            status.setOpacity(1);
-        } else {
-            status.setText(Lang.t("离线") + (r.errorMessage == null || r.errorMessage.isEmpty() ? "" : "（" + r.errorMessage + "）"));
-            status.setTextFill(Theme.gray3);
-            status.setOpacity(0.8);
-        }
+        SAVE_PATCH_POOL.shutdown();
     }
 
     private javafx.scene.image.Image decodeIcon(String icon) {
@@ -3700,92 +2171,6 @@ public class PageInstanceSetup implements Page {
             return img;
         } catch (Exception e) {
             return null;
-        }
-    }
-
-    private void buildSavesDatapack(VBox page, int gen) {
-        Path dir = instanceRoot().resolve("saves");
-        Label subtitle = Ui.label(Lang.t("正在读取数据包…"), 13, Theme.text);
-        subtitle.setOpacity(0.55);
-        VBox head = new VBox(5, Ui.bold("存档数据包", 30, Theme.text), subtitle);
-        VBox.setMargin(head, new Insets(0, 0, 18, 0));
-        page.getChildren().add(head);
-        var actions = Ui.buttonRow(10);
-        actions.getChildren().addAll(
-                Ui.button("打开存档文件夹", Ui.BTN_NORMAL, () -> openFolder(dir.toString())),
-                Ui.button("刷新", Ui.BTN_NORMAL, () -> win.refreshRightWithLoading()));
-        page.getChildren().add(actions);
-        VBox.setMargin(page.getChildren().get(page.getChildren().size() - 1), new Insets(0, 0, 12, 0));
-        Ui.Card card = addCard(page, "数据包列表");
-        VBox body = new VBox(0);
-        body.getChildren().add(Ui.loadingCard(Lang.t("正在读取数据包…")));
-        card.add(body);
-        Threads.start("TCL-SaveDatapack-Scan", () -> {
-            java.util.List<Path> packs = scanSavesDatapacks(dir);
-            javafx.application.Platform.runLater(() -> {
-                if (gen != rightBuildGen) return;
-                subtitle.setText(Lang.tf("共 %d 个数据包。", packs.size()));
-                if (packs.isEmpty()) {
-                    body.getChildren().setAll(Ui.label("还没数据包～ 丢进存档的 datapacks 就行", 12.5, Theme.gray2));
-                    return;
-                }
-                int[] pageSize = {pageSize("UiPageSizeDatapacks", 20)};
-                int[] pageNo = {0};
-                VBox rows = new VBox(0);
-                ComboBox<String> sizeBox = Ui.pageSizeBox(pageSize[0]);
-                sizeBox.setOnAction(e -> {
-                    pageSize[0] = Integer.parseInt(sizeBox.getValue());
-                    data.set("UiPageSizeDatapacks", pageSize[0]);
-                    pageNo[0] = 0;
-                    renderDatapacks(packs, pageNo, pageSize, rows);
-                });
-                HBox sizeRow = new HBox(6, Ui.label("每页", 11.5, Theme.gray2), sizeBox);
-                body.getChildren().setAll(sizeRow, rows);
-                renderDatapacks(packs, pageNo, pageSize, rows);
-            });
-        });
-    }
-
-    private java.util.List<Path> scanSavesDatapacks(Path dir) {
-        java.util.List<Path> packs = new java.util.ArrayList<>();
-        if (Files.isDirectory(dir)) {
-            try (var stream = Files.list(dir)) {
-                stream.filter(Files::isDirectory).limit(1000).forEach(world -> {
-                    Path dp = world.resolve("datapacks");
-                    if (Files.isDirectory(dp)) {
-                        try (var s2 = Files.list(dp)) {
-                            s2.filter(Files::isDirectory).limit(10000)
-                                    .forEach(p -> {
-                                        if (packs.size() < 10000) packs.add(p);
-                                    });
-                        } catch (Exception e) {
-                            data.log("读取数据包目录失败：" + Log.describe(e));
-                        }
-                    }
-                });
-            } catch (Exception e) {
-                data.log("扫描存档数据包失败：" + Log.describe(e));
-            }
-        }
-        return packs;
-    }
-
-    private void renderDatapacks(List<Path> packs, int[] pageNo, int[] pageSize, VBox rows) {
-        int pages = Math.max(1, (packs.size() + pageSize[0] - 1) / pageSize[0]);
-        pageNo[0] = Math.min(pageNo[0], pages - 1);
-        int from = pageNo[0] * pageSize[0];
-        int to = Math.min(from + pageSize[0], packs.size());
-        rows.getChildren().clear();
-        for (int i = from; i < to; i++) {
-            Path p = packs.get(i);
-            rows.getChildren().add(new Ui.ListItem(Theme.icon("file-box", 16, Theme.text),
-                    p.getFileName().toString(), null, 40));
-        }
-        if (pages > 1) {
-            rows.getChildren().add(Ui.pager(pageNo[0], pages, packs.size(), targetPage -> {
-                pageNo[0] = targetPage;
-                renderDatapacks(packs, pageNo, pageSize, rows);
-            }));
         }
     }
 
@@ -3953,7 +2338,7 @@ public class PageInstanceSetup implements Page {
                 Files.createDirectories(target.getParent());
                 Downloader.downloadFileTo(p -> task.progress = p, url, target, target.getFileName().toString());
                 task.subs.get(0).state = Tasks.State.DONE;
-                task.state = Tasks.State.DONE;
+Tasks.finish(task, Tasks.State.DONE);
                 task.progress = 1;
                 javafx.application.Platform.runLater(() -> {
                     win.toast(Lang.t("下载完成：") + target.getFileName(), "", 1);
@@ -3962,7 +2347,7 @@ public class PageInstanceSetup implements Page {
             } catch (Exception e) {
                 task.subs.get(0).state = Tasks.State.FAILED;
                 task.error = e.getMessage() == null ? "下载失败" : e.getMessage();
-                task.state = task.canceled ? Tasks.State.CANCELED : Tasks.State.FAILED;
+Tasks.finish(task, task.canceled ? Tasks.State.CANCELED : Tasks.State.FAILED);
                 javafx.application.Platform.runLater(() ->
                         win.toast(Lang.t("下载失败：") + target.getFileName(), e.getMessage(), 3));
             } finally {
@@ -4303,14 +2688,22 @@ public class PageInstanceSetup implements Page {
                 }
                 PageInstance.rewriteVersionJson(newFolder, ins.version, copyName);
                 javafx.application.Platform.runLater(() -> {
-                    Data.Instance copy = new Data.Instance(copyName, copyName, ins.loader, ins.loaderVersion,
+                    Data.Instance copy = new Data.Instance(copyName, copyName, InstanceMeta.loader(ins), ins.loaderVersion,
                             ins.description, ins.icon, System.currentTimeMillis(), false, base.toString(),
                             isolated ? Isolation.ON : Isolation.OFF);
                     copy.addedAt = System.currentTimeMillis();
                     data.instances.add(copy);
-                    data.selectedInstance = data.instances.size() - 1;
+                    data.selectInstance(data.instances.size() - 1);
                     data.save();
-                    task.state = Tasks.State.DONE;
+                    Plugins.emit(LauncherEvents.INSTANCE_CREATE,
+                            "name", copy.name == null ? "" : copy.name,
+                            "version", copy.version == null ? "" : copy.version,
+                            "loader", copy.loader == null ? "" : copy.loader,
+                            "loaderVersion", copy.loaderVersion == null ? "" : copy.loaderVersion,
+                            "folder", copy.folder == null ? "" : copy.folder,
+                            "source", ins.name == null ? "" : ins.name,
+                            "action", "copy");
+Tasks.finish(task, Tasks.State.DONE);
                     task.progress = 1;
                     task.stage = "复制完成";
                     win.toast("已复制实例", copy.name, 1);
@@ -4318,53 +2711,58 @@ public class PageInstanceSetup implements Page {
                 });
             } catch (Exception e) {
                 if (created) Io.deleteTree(newFolder);
-                task.state = task.canceled ? Tasks.State.CANCELED : Tasks.State.FAILED;
+Tasks.finish(task, task.canceled ? Tasks.State.CANCELED : Tasks.State.FAILED);
                 task.stage = e.getMessage() == null ? "复制失败" : e.getMessage();
                 javafx.application.Platform.runLater(() -> win.toast("复制失败", task.stage, 3));
             }
         });
     }
 
-    private record ExportOption(String key, String title, String rules, String showRules,
-                                boolean defaultChecked, boolean requireModLoader, boolean requireOptiFine,
-                                boolean hidden) {
+    private record ExportOptions(String name, String version, String author, String description,
+                                 boolean modrinth, boolean includeLauncher, boolean includeCustom,
+                                 boolean dontCheckHosted) {
     }
 
-    private static final ExportOption[] EXPORT_OPTIONS = {
-            new ExportOption("basic", "游戏本体", null, null, true, false, false, true),
-            new ExportOption("options", "游戏本体设置", "options.txt|configureddefaults/", null, true, false, false, false),
-            new ExportOption("personal", "游戏本体个人信息", "hotbar.nbt|command_history.txt", null, false, false, false, false),
-            new ExportOption("optifine", "OptiFine 设置", "optionsof.txt|optionsshaders.txt", null, true, false, true, false),
-            new ExportOption("mod", "Mod", "mods/|!mods/*.disabled|!mods/*.old|!mods/.connector/|coremods/|lib/", null, true, true, false, false),
-            new ExportOption("moddisabled", "已禁用的 Mod", "mods/*.disabled|mods/*.old", null, false, true, false, false),
-            new ExportOption("packdata", "整合包重要数据", "hotai/|bansoukou/|addons/|multiblocked/|modpack-update-checker/|global_packs/|global_resource_packs/|global_data_packs/|optional_data_packs/|moonlight-global-datapacks/|maps/|icon.png|mods-resourcepacks/|matmos/|resource_assorts/|resource_assorts.json|patchouli_books/|datapacks/|kubejs*/|!kubejs*/probe/|!kubejs*/exported/|!kubejs*/jsconfig.json|!kubejs*/README.txt|openloader/|worldshape/|resources/|scripts/|structures/|fontfiles/|oresources/|packmenu/|craftpresence/|pointblanks/|template*/|!template*/playerdata/|!template*/stats/", null, true, true, false, false),
-            new ExportOption("modconfig", "Mod 设置", "config/|!config/jei/world/|!config/worldedit/|config/worldedit/worldedit.properties|!config/spark/|config/spark/config.json|defaultconfigs/|journeymap/config/|journeymap/server/|TrashSlotSaveState.json|customfov.txt|gg.essential.mod/|essential/|!essential/*/|!essential/*.jar*|!essential/screenshot-checksum-caches.json|!essential/microsoft_accounts.json|paragliderSettings.nbt|local/client_config.json|local/ftbl.json|local/client/sidebar_buttons.json|local/client/ftblib.cfg|local/client/xencraft.cfg|liteloader.properties|default_reference.xml|CustomSkinLoader/CustomSkinLoader.json|!config/tacz/custom", null, true, true, false, false),
-            new ExportOption("tacz", "TaCZ 枪包", "tacz/|config/tacz/custom/", null, true, true, false, false),
-            new ExportOption("immersive", "已上传的沉浸画", "immersive_paintings/", null, true, true, false, false),
-            new ExportOption("journeys", "已绘制的地图", "journeymap/data/|xaero/|XaeroWaypoints/|XaeroWorldMap/", null, false, true, false, false),
-            new ExportOption("jei", "JEI 个人信息", "config/jei/world/", null, false, true, false, false),
-            new ExportOption("emi", "EMI 个人信息", "emi.json", null, false, true, false, false),
-            new ExportOption("patchouli", "帕秋莉手册个人信息", "patchouli_data.json", null, false, true, false, false),
-            new ExportOption("resourcepacks", "资源包", null, "resourcepacks/|texturepacks/", true, false, false, false),
-            new ExportOption("shaderpacks", "光影包", null, "shaderpacks/", true, false, false, false),
-    };
+    private static final String[] EXPORT_EXCLUDES = {
+            "!*.log", "!*.dat_old", "!*.old", "!*.BakaCoreInfo", "!log4j2.xml",
+            "!.DS_Store", "!*.DS_Store", "!desktop.ini", "!Thumbs.db", "!._*"};
 
-    private static final String[] EXPORT_EXCLUDES = {"!*.log", "!*.dat_old", "!*.BakaCoreInfo", "!log4j2.xml"};
-
-    private final java.util.Map<String, Boolean> exportChecked = new java.util.LinkedHashMap<>();
     private String exportConfiguredName = "";
     private String exportConfiguredVersion = "";
+    private String exportConfiguredAuthor = "";
+    private String exportConfiguredDescription = "";
     private String exportConfiguredPackPath = null;
     private TextField exportNameField;
     private TextField exportVersionField;
-    private final java.util.List<ExportOption> exportSubOptions = new ArrayList<>();
+    private TextField exportAuthorField;
+    private TextField exportDescriptionField;
+    private ExportFileTree exportTree;
+    private String exportTreeKey = "";
+    private java.util.Set<String> exportSelection = null;
     private boolean exportModrinth = false;
+
+    private String defaultExportAuthor() {
+        Data.Account account = data.account();
+        if (account != null && account.name != null && !account.name.isBlank()) {
+            return account.name.trim();
+        }
+        return Lang.t("TCraftLauncher 开发组");
+    }
 
     private void buildExport(VBox page) {
         Data.Instance ins = data.instance();
         if (ins == null) return;
-        header(page, "导出", "把当前实例打成整合包（Modrinth .mrpack 或普通 zip）。");
+        String defaultAuthor = defaultExportAuthor();
+        if (exportConfiguredAuthor == null || exportConfiguredAuthor.isBlank()) {
+            exportConfiguredAuthor = defaultAuthor;
+        }
+        header(page, "导出", "把当前实例打包成整合包，可选择要包含的文件与文件夹。");
         Path game = instanceRoot();
+        String treeKey = game.toAbsolutePath().normalize().toString();
+        if (!treeKey.equals(exportTreeKey)) {
+            exportTreeKey = treeKey;
+            exportSelection = null;
+        }
 
         TextField name = Ui.field("");
         name.setPromptText(ins.name);
@@ -4374,62 +2772,72 @@ public class PageInstanceSetup implements Page {
         version.setPromptText("1.0.0");
         version.setMaxWidth(280);
         version.setText(exportConfiguredVersion);
+        TextField author = Ui.field("");
+        author.setPromptText(defaultAuthor);
+        author.setMaxWidth(280);
+        author.setText(exportConfiguredAuthor);
+        TextField description = Ui.field("");
+        description.setMaxWidth(420);
+        description.setText(exportConfiguredDescription);
         exportNameField = name;
         exportVersionField = version;
+        exportAuthorField = author;
+        exportDescriptionField = description;
+        name.textProperty().addListener((o, a, b) -> exportConfiguredName = b == null ? "" : b);
+        version.textProperty().addListener((o, a, b) -> exportConfiguredVersion = b == null ? "" : b);
+        author.textProperty().addListener((o, a, b) -> exportConfiguredAuthor = b == null ? "" : b);
+        description.textProperty().addListener((o, a, b) -> exportConfiguredDescription = b == null ? "" : b);
         Ui.Card meta = addCard(page, "整合包信息");
-        meta.add(Ui.settingRow("名称", name), Ui.settingRow("版本号", version));
+        meta.add(Ui.settingRow("名称", name), Ui.settingRow("作者", author),
+                Ui.settingRow("版本号", version), Ui.settingRow("整合包描述", description));
 
-        exportSubOptions.clear();
-        addExportSubOption("saves", "存档", true);
-        addExportSubOption("resourcepacks", "资源包", true);
-        addExportSubOption("shaderpacks", "光影包", true);
-
-        Ui.Card options = addCard(page, "导出内容列表");
-        exportChecked.clear();
-        for (ExportOption opt : EXPORT_OPTIONS) {
-            if (opt.hidden()) continue; // The game itself is always included
-            boolean hasLoader = hasModLoader(ins);
-            if (opt.requireModLoader() && !hasLoader) continue;
-            if (opt.requireOptiFine() && !hasOptiFine(ins)) continue;
-            boolean visible;
-            if (opt.rules() != null) visible = true;
-            else {
-                String[] dirs = opt.showRules().split("\\|");
-                visible = false;
-                for (String d : dirs) {
-                    String first = d.replaceAll("[*?].*$", "").split("/")[0];
-                    if (Files.isDirectory(game.resolve(first))) {
-                        visible = true;
-                        break;
-                    }
-                }
-            }
-            if (!visible) continue;
-            Ui.Check cb = Ui.checkBox(opt.title(), opt.defaultChecked());
-            exportChecked.put(opt.key(), opt.defaultChecked() && visible);
-            cb.setOnAction(() -> exportChecked.put(opt.key(), cb.isSelected()));
-            options.add(cb);
-        }
-        for (ExportOption sub : exportSubOptions) {
-            Ui.Check cb = Ui.checkBox(sub.title(), true);
-            exportChecked.put(sub.key(), true);
-            cb.setOnAction(() -> exportChecked.put(sub.key(), cb.isSelected()));
-            options.add(cb);
-        }
+        Ui.Card fmt = addCard(page, "导出格式");
         Ui.Check modrinth = Ui.checkBox("导出为 Modrinth 格式（.mrpack，大文件联网引用）", exportModrinth);
         modrinth.setOnAction(() -> exportModrinth = modrinth.isSelected());
-        options.add(modrinth);
+        fmt.add(modrinth);
+        Label modrinthHint = Ui.label("未勾选时导出通用整合包（.zip）：内含清单文件，保留游戏版本与加载器信息，可被其他启动器导入。",
+                12, Theme.gray2);
+        modrinthHint.setWrapText(true);
+        fmt.add(modrinthHint);
+
+        Ui.Card options = addCard(page, "导出内容列表");
         if (exportRulesOverride != null) {
-            options.add(Ui.label(Lang.tf("导出内容列表：从配置文件中读取（%d 行）。", exportRulesOverride.size()), 12.5, Theme.gray2));
+            exportTree = null;
+            options.add(Ui.label(Lang.tf("导出内容列表：从配置文件中读取（%d 行）。", exportRulesOverride.size()),
+                    12.5, Theme.gray2));
+        } else {
+            ExportFileTree[] treeHolder = new ExportFileTree[1];
+            treeHolder[0] = new ExportFileTree(game, ins.version, exportSelection, () -> {
+                if (treeHolder[0] != null) exportSelection = treeHolder[0].selectedFiles();
+            });
+            exportTree = treeHolder[0];
+            options.add(exportTree.node());
         }
 
         Ui.Card adv = addCard(page, "高级选项");
         Ui.Check includeLauncher = Ui.checkBox("携带启动器（打包启动脚本与资源文件）", exportIncludeLauncher);
-        includeLauncher.setOnAction(() -> exportIncludeLauncher = includeLauncher.isSelected());
         adv.add(includeLauncher);
         Ui.Check includeCustom = Ui.checkBox("携带启动器个性化（背景图片/视频/音乐等）", exportIncludeLauncherCustom);
         includeCustom.setOnAction(() -> exportIncludeLauncherCustom = includeCustom.isSelected());
         adv.add(includeCustom);
+        // Launcher files only apply to the zip format, and personalization requires the launcher bundle
+        Runnable syncLauncher = () -> {
+            boolean mr = exportModrinth;
+            includeLauncher.setDisable(mr);
+            includeLauncher.setOpacity(mr ? 0.55 : 1);
+            boolean customOn = !mr && exportIncludeLauncher;
+            includeCustom.setDisable(!customOn);
+            includeCustom.setOpacity(customOn ? 1 : 0.55);
+        };
+        modrinth.setOnAction(() -> {
+            exportModrinth = modrinth.isSelected();
+            syncLauncher.run();
+        });
+        includeLauncher.setOnAction(() -> {
+            exportIncludeLauncher = includeLauncher.isSelected();
+            syncLauncher.run();
+        });
+        syncLauncher.run();
         Ui.Check dontCheck = Ui.checkBox("直接打包资源文件（不联网查托管 / 二次分发可能违规）", exportDontCheckHosted);
         dontCheck.setOnAction(() -> exportDontCheckHosted = dontCheck.isSelected());
         adv.add(dontCheck);
@@ -4448,51 +2856,38 @@ public class PageInstanceSetup implements Page {
         page.getChildren().add(actions);
     }
 
-    private void addExportSubOption(String folder, String label, boolean acceptFolder) {
-        Path dir = instanceRoot().resolve(folder);
-        if (!Files.isDirectory(dir)) return;
-        String[] blacklist = {"Quark Programmer Art.zip", "+ EuphoriaPatches_", "TCL Skin.zip"};
-        try (var stream = Files.list(dir)) {
-            stream.limit(10000).forEach(p -> {
-                String n = p.getFileName().toString();
-                for (String b : blacklist) if (n.contains(b)) return;
-                if (Files.isRegularFile(p) && (n.toLowerCase(java.util.Locale.ROOT).endsWith(".zip")
-                        || n.toLowerCase(java.util.Locale.ROOT).endsWith(".rar"))) {
-                    exportSubOptions.add(new ExportOption(folder + "/" + n, Lang.t(label) + " · " + n,
-                            globEscape(folder + "/" + n), null, true, false, false, false));
-                } else if (acceptFolder && Files.isDirectory(p)) {
-                    exportSubOptions.add(new ExportOption(folder + "/" + n, Lang.t(label) + " · " + n,
-                            globEscape(folder + "/" + n + "/"), null, true, false, false, false));
-                }
-            });
-        } catch (Exception ignored) {
-        }
-    }
-
     private boolean hasModLoader(Data.Instance ins) {
-        String loader = ins.loader == null ? "" : ins.loader;
+        if (ins == null) return false;
+        String loader = InstanceMeta.loader(ins);
         if ("Forge".equals(loader) || "NeoForge".equals(loader) || "Fabric".equals(loader)
                 || "Quilt".equals(loader) || "LegacyFabric".equals(loader)) {
             return true;
         }
         String v = versionJsonBase(ins).toLowerCase(java.util.Locale.ROOT);
         String raw = ins.version == null ? "" : ins.version.toLowerCase(java.util.Locale.ROOT);
-        return raw.contains("-forge") || raw.contains("-fabric") || raw.contains("fabric-loader-")
+        if (raw.contains("-forge") || raw.contains("-fabric") || raw.contains("fabric-loader-")
                 || raw.contains("-neoforge") || raw.contains("-quilt") || raw.contains("quilt-loader-")
                 || v.contains("-forge") || v.contains("fabric-loader-") || v.contains("-neoforge")
-                || v.contains("quilt-loader-");
-    }
-
-    private boolean hasOptiFine(Data.Instance ins) {
-        if ("OptiFine".equals(ins.loader)) return true;
-        String raw = ins.version == null ? "" : ins.version.toLowerCase(java.util.Locale.ROOT);
-        return raw.contains("optifine")
-                || versionJsonBase(ins).toLowerCase(java.util.Locale.ROOT).contains("optifine");
+                || v.contains("quilt-loader-")) {
+            return true;
+        }
+        Path mods = Isolation.run(ins).resolve("mods");
+        if (!Files.isDirectory(mods)) return false;
+        try (var stream = Files.list(mods)) {
+            return stream.anyMatch(Files::isRegularFile);
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private static String globToRegex(String pattern) {
         StringBuilder sb = new StringBuilder();
-        for (char c : pattern.toCharArray()) {
+        for (int i = 0; i < pattern.length(); i++) {
+            char c = pattern.charAt(i);
+            if (c == '\\' && i + 1 < pattern.length()) {
+                sb.append(java.util.regex.Pattern.quote(String.valueOf(pattern.charAt(++i))));
+                continue;
+            }
             switch (c) {
                 case '*' -> sb.append(".*");
                 case '?' -> sb.append('.');
@@ -4504,7 +2899,12 @@ public class PageInstanceSetup implements Page {
     }
 
     private static String globEscape(String s) {
-        return s.replace("*", "[*]").replace("?", "[?]");
+        StringBuilder sb = new StringBuilder();
+        for (char c : s.toCharArray()) {
+            if (c == '*' || c == '?' || c == '[' || c == ']' || c == '\\') sb.append('\\');
+            sb.append(c);
+        }
+        return sb.toString();
     }
 
     private static boolean matchesRules(java.util.List<String> rules, String relativePath) {
@@ -4533,9 +2933,22 @@ public class PageInstanceSetup implements Page {
                 ? (nameField.getPromptText() == null ? ins.name : nameField.getPromptText()) : nameField.getText().trim();
         String packVersion = versionField.getText() == null || versionField.getText().trim().isEmpty()
                 ? "1.0.0" : versionField.getText().trim();
+        String packAuthor = exportAuthorField == null || exportAuthorField.getText() == null
+                || exportAuthorField.getText().trim().isEmpty()
+                ? defaultExportAuthor() : exportAuthorField.getText().trim();
+        String packDescription = exportDescriptionField == null || exportDescriptionField.getText() == null
+                ? "" : exportDescriptionField.getText().trim();
         Path game = instanceRoot();
 
+        final boolean ruleMode = ruleOverride != null;
         final java.util.List<String> effRules = buildExportRules(ruleOverride);
+        final java.util.Set<String> pickedFiles = ruleMode ? null
+                : (exportTree != null ? exportTree.selectedFiles() : new java.util.LinkedHashSet<>());
+        if (!ruleMode && (pickedFiles == null || pickedFiles.isEmpty())
+                && !(exportIncludeLauncher && !exportModrinth)) {
+            win.toast("请选择要导出的内容", "在文件列表中勾选至少一个文件或文件夹。", 2);
+            return;
+        }
 
         java.io.File target = chooseExportTarget(nameField, versionField, packName, packVersion,
                 ruleOverride, startExportBypass);
@@ -4545,6 +2958,13 @@ public class PageInstanceSetup implements Page {
             win.toast("已有导出任务", "请等待当前导出结束", 2);
             return;
         }
+        // Snapshot every option on the FX thread so later clicks cannot change an export in progress
+        boolean snapModrinth = exportModrinth;
+        boolean snapIncludeLauncher = exportIncludeLauncher && !snapModrinth;
+        boolean snapIncludeCustom = exportIncludeLauncherCustom && snapIncludeLauncher;
+        ExportOptions opt = new ExportOptions(packName, packVersion, packAuthor, packDescription,
+                snapModrinth, snapIncludeLauncher, snapIncludeCustom, exportDontCheckHosted);
+
         Tasks.Task task = new Tasks.Task("导出整合包：" + packName);
         task.subs.add(new Tasks.SubTask("复制导出内容"));
         task.subs.add(new Tasks.SubTask("联网查询文件信息"));
@@ -4552,8 +2972,6 @@ public class PageInstanceSetup implements Page {
         Tasks.INSTANCE.add(task);
         win.toast("开始导出", packName, 0);
 
-        final String fPackName = packName;
-        final String fPackVersion = packVersion;
         final java.io.File fTarget = target;
         task.pendingText = "打开所在文件夹";
         Path targetParent = fTarget.toPath().toAbsolutePath().getParent();
@@ -4568,22 +2986,37 @@ public class PageInstanceSetup implements Page {
                 cache = Files.createTempDirectory("tcl-export-");
                 Path overrides = cache.resolve("modpack").resolve("overrides");
                 Files.createDirectories(overrides);
-                java.util.List<Path> hostedCandidates = copyExportPayload(game, overrides, effRules, task);
+                boolean lookupHosted = opt.modrinth() && !opt.dontCheckHosted();
+                java.util.List<Path> hostedCandidates = copyExportPayload(game, overrides, effRules, pickedFiles, task, lookupHosted);
 
-                java.util.Map<Path, String> downloadUrls = resolveHostedDownloads(hostedCandidates, task);
+                java.util.Map<Path, String> downloadUrls;
+                if (lookupHosted) {
+                    downloadUrls = resolveHostedDownloads(hostedCandidates, task);
+                } else {
+                    task.subs.get(1).state = Tasks.State.DONE;
+                    downloadUrls = new java.util.LinkedHashMap<>();
+                    if (opt.dontCheckHosted()) {
+                        data.launchLog("导出：已选择直接打包资源文件，跳过联网托管查询");
+                    }
+                }
 
                 Path payloadRoot = cache.resolve("modpack");
-                copyExtraFiles(payloadRoot);
-                if (exportIncludeLauncher) packLauncherFiles(payloadRoot);
-                if (exportIncludeLauncherCustom) packLauncherCustom(payloadRoot);
+                if (!opt.modrinth()) copyExtraFiles(payloadRoot);
+                if (opt.includeLauncher()) packLauncherFiles(payloadRoot);
+                if (opt.includeCustom()) packLauncherCustom(payloadRoot);
 
                 task.subs.get(2).state = Tasks.State.RUNNING;
-                writeExportManifest(cache, overrides, downloadUrls, fPackName, fPackVersion, ins, effRules);
+                writeExportManifest(cache, overrides, downloadUrls, ins, opt);
 
                 Path packRoot = cache.resolve("modpack");
                 writeExportArchive(packRoot, partialZip, fTarget.toPath(), task);
                 task.subs.get(2).state = Tasks.State.DONE;
-                task.state = Tasks.State.DONE;
+                Plugins.emit(LauncherEvents.INSTANCE_EXPORT,
+                        "name", ins.name == null ? "" : ins.name,
+                        "version", ins.version == null ? "" : ins.version,
+                        "path", fTarget.getAbsolutePath(),
+                        "format", opt.modrinth() ? "mrpack" : "zip");
+Tasks.finish(task, Tasks.State.DONE);
                 task.progress = 1;
                 javafx.application.Platform.runLater(() -> {
                     win.toast("导出完成", fTarget.getName(), 1);
@@ -4597,7 +3030,7 @@ public class PageInstanceSetup implements Page {
                     if (sub.state == Tasks.State.RUNNING) sub.state = Tasks.State.FAILED;
                 });
                 task.error = e.getMessage() == null ? "未知错误" : e.getMessage();
-                task.state = task.canceled ? Tasks.State.CANCELED : Tasks.State.FAILED;
+Tasks.finish(task, task.canceled ? Tasks.State.CANCELED : Tasks.State.FAILED);
                 javafx.application.Platform.runLater(() ->
                         win.toast(task.canceled ? "导出已取消" : "导出失败", task.error, 3));
             } finally {
@@ -4608,9 +3041,20 @@ public class PageInstanceSetup implements Page {
     }
 
     private void writeExportManifest(Path cache, Path overrides, java.util.Map<Path, String> downloadUrls,
-                                     String packName, String packVersion, Data.Instance ins,
-                                     java.util.List<String> effRules) throws Exception {
-        if (exportModrinth) {
+                                     Data.Instance ins, ExportOptions opt) throws Exception {
+        String mc = vanillaName(ins);
+        if (mc == null || mc.isBlank()) throw new java.io.IOException(Lang.t("无法获取游戏版本信息，导出已中止"));
+        String loaderName = InstanceUpgrade.currentLoader(ins);
+        String loaderVer = InstanceUpgrade.currentLoaderVersion(ins, loaderName);
+        if (loaderVer == null) loaderVer = "";
+        loaderVer = loaderVer.trim();
+        if (loaderVer.isEmpty()) {
+            String parsed = parseLoaderVersion(ins.version);
+            if (parsed == null) parsed = parseLoaderVersion(versionJsonBase(ins));
+            if (parsed != null) loaderVer = parsed.trim();
+        }
+        if (!mc.isEmpty() && loaderVer.startsWith(mc + "-")) loaderVer = loaderVer.substring(mc.length() + 1);
+        if (opt.modrinth()) {
             StringBuilder filesJson = new StringBuilder("[");
             boolean first = true;
             for (Map.Entry<Path, String> e : downloadUrls.entrySet()) {
@@ -4618,80 +3062,135 @@ public class PageInstanceSetup implements Page {
                 if (!first) filesJson.append(",");
                 first = false;
                 String relative = overrides.relativize(file).toString().replace('\\', '/');
+                String lowerRel = relative.toLowerCase(java.util.Locale.ROOT);
+                boolean optional = lowerRel.endsWith(".disabled") || lowerRel.endsWith(".old");
+                String env = optional
+                        ? "{\"client\":\"optional\",\"server\":\"optional\"}"
+                        : "{\"client\":\"required\",\"server\":\"required\"}";
                 filesJson.append("{\"path\":").append(Json.quote(relative))
                         .append(",\"hashes\":{\"sha1\":").append(Json.quote(sha1Hex(file)))
                         .append(",\"sha512\":").append(Json.quote(sha512Hex(file)))
-                        .append("},\"env\":{\"client\":\"required\",\"server\":\"required\"},\"downloads\":[")
+                        .append("},\"env\":").append(env).append(",\"downloads\":[")
                         .append(Json.quote(e.getValue()))
                         .append("],\"fileSize\":").append(Files.size(file)).append("}");
                 Files.deleteIfExists(file);
             }
             filesJson.append("]");
-            StringBuilder deps = new StringBuilder("{\"minecraft\":").append(Json.quote(vanillaName(ins)));
-            String loaderName = ins.loader == null ? "" : ins.loader;
-            String loaderVersionText = ((ins.version == null ? "" : ins.version) + " "
-                    + versionJsonBase(ins)).toLowerCase(java.util.Locale.ROOT);
-            if (loaderName.isEmpty() || "原版".equals(loaderName)) {
-                if (loaderVersionText.contains("-neoforge")) loaderName = "NeoForge";
-                else if (loaderVersionText.contains("-forge")) loaderName = "Forge";
-                else if (loaderVersionText.contains("quilt-loader-")) loaderName = "Quilt";
-                else if (loaderVersionText.contains("fabric-loader-")) loaderName = "Fabric";
-            }
-            String loaderVer = loaderVersion(ins);
-            if (loaderVer != null && !loaderVer.isBlank()) {
+            StringBuilder deps = new StringBuilder("{\"minecraft\":").append(Json.quote(mc));
+            if (!loaderVer.isEmpty()) {
                 if ("Forge".equals(loaderName)) deps.append(",\"forge\":").append(Json.quote(loaderVer));
                 else if ("NeoForge".equals(loaderName)) deps.append(",\"neoforge\":").append(Json.quote(loaderVer));
                 else if ("Quilt".equals(loaderName)) deps.append(",\"quilt-loader\":").append(Json.quote(loaderVer));
-                else if ("Fabric".equals(loaderName) || "LegacyFabric".equals(loaderName)) {
-                    deps.append(",\"fabric-loader\":").append(Json.quote(loaderVer));
-                }
+                else if ("Fabric".equals(loaderName)) deps.append(",\"fabric-loader\":").append(Json.quote(loaderVer));
             }
             deps.append("}");
-            String index = new StringBuilder("{\"game\":\"minecraft\",\"formatVersion\":1,\"versionId\":")
-                    .append(Json.quote(packVersion))
-                    .append(",\"name\":").append(Json.quote(packName))
-                    .append(",\"files\":").append(filesJson)
+            StringBuilder index = new StringBuilder("{\"game\":\"minecraft\",\"formatVersion\":1,\"versionId\":")
+                    .append(Json.quote(opt.version()))
+                    .append(",\"name\":").append(Json.quote(opt.name()));
+            if (!opt.description().isEmpty()) {
+                index.append(",\"summary\":").append(Json.quote(opt.description()));
+            }
+            index.append(",\"files\":").append(filesJson)
                     .append(",\"dependencies\":").append(deps)
-                    .append("}").toString();
-            Files.writeString(cache.resolve("modpack").resolve("modrinth.index.json"), index, StandardCharsets.UTF_8);
+                    .append("}");
+            Files.writeString(cache.resolve("modpack").resolve("modrinth.index.json"), index.toString(), StandardCharsets.UTF_8);
         } else {
-            StringBuilder conf = new StringBuilder();
-            for (String r : effRules) conf.append(r).append(System.lineSeparator());
-            Files.writeString(cache.resolve("modpack").resolve("TCraft-Export-Config.txt"), conf.toString(), StandardCharsets.UTF_8);
+            writeMcbbsManifest(cache.resolve("modpack"), mc, loaderName, loaderVer, opt);
         }
+    }
+
+    private void writeMcbbsManifest(Path packRoot, String mc, String loaderName, String loaderVer, ExportOptions opt)
+            throws java.io.IOException {
+        String author = opt.author().isEmpty() ? Lang.t("TCraftLauncher 开发组") : opt.author();
+        String addonId = switch (loaderName == null ? "" : loaderName) {
+            case "Forge" -> "forge";
+            case "NeoForge" -> "neoforge";
+            case "Fabric" -> "fabric";
+            case "LegacyFabric" -> "legacyfabric";
+            case "LiteLoader" -> "liteloader";
+            case "Quilt" -> "quilt";
+            default -> "";
+        };
+        StringBuilder addons = new StringBuilder("[{\"id\":\"game\",\"version\":").append(Json.quote(mc)).append("}");
+        if (!addonId.isEmpty() && !loaderVer.isEmpty()) {
+            addons.append(",{\"id\":").append(Json.quote(addonId))
+                    .append(",\"version\":").append(Json.quote(loaderVer)).append("}");
+        }
+        addons.append("]");
+        StringBuilder meta = new StringBuilder();
+        meta.append("{\n");
+        meta.append("  \"manifestType\": \"minecraftModpack\",\n");
+        meta.append("  \"manifestVersion\": 2,\n");
+        meta.append("  \"name\": ").append(Json.quote(opt.name())).append(",\n");
+        meta.append("  \"version\": ").append(Json.quote(opt.version())).append(",\n");
+        meta.append("  \"author\": ").append(Json.quote(author)).append(",\n");
+        meta.append("  \"description\": ").append(Json.quote(opt.description())).append(",\n");
+        meta.append("  \"url\": \"\",\n");
+        meta.append("  \"forceUpdate\": false,\n");
+        meta.append("  \"origin\": [],\n");
+        meta.append("  \"addons\": ").append(addons).append(",\n");
+        meta.append("  \"libraries\": [],\n");
+        meta.append("  \"files\": [],\n");
+        meta.append("  \"settings\": {\"install_mods\": true, \"install_resourcepack\": true},\n");
+        meta.append("  \"launchInfo\": {\"minMemory\": 0, \"supportJava\": [], \"launchArgument\": [], \"javaArgument\": []}\n");
+        meta.append("}");
+        Files.writeString(packRoot.resolve("mcbbs.packmeta"), meta.toString(), StandardCharsets.UTF_8);
+        // Second manifest for launchers that import the classic manifest layout
+        String curseId = switch (loaderName == null ? "" : loaderName) {
+            case "Forge" -> "forge-";
+            case "NeoForge" -> "neoforge-";
+            case "Fabric" -> "fabric-";
+            default -> "";
+        };
+        StringBuilder modLoaders = new StringBuilder();
+        if (!curseId.isEmpty() && !loaderVer.isEmpty()) {
+            modLoaders.append("[{\"id\":").append(Json.quote(curseId + loaderVer)).append(",\"primary\":true}]");
+        } else {
+            modLoaders.append("[]");
+        }
+        StringBuilder curse = new StringBuilder();
+        curse.append("{\"manifestType\":\"minecraftModpack\",\"manifestVersion\":1")
+                .append(",\"name\":").append(Json.quote(opt.name()))
+                .append(",\"version\":").append(Json.quote(opt.version()))
+                .append(",\"author\":").append(Json.quote(author))
+                .append(",\"overrides\":\"overrides\"")
+                .append(",\"minecraft\":{\"version\":").append(Json.quote(mc))
+                .append(",\"modLoaders\":").append(modLoaders).append("}")
+                .append(",\"files\":[]}");
+        Files.writeString(packRoot.resolve("manifest.json"), curse.toString(), StandardCharsets.UTF_8);
     }
 
     private java.util.Map<Path, String> resolveHostedDownloads(java.util.List<Path> hostedCandidates,
                                                                Tasks.Task task) throws Exception {
         task.subs.get(1).state = Tasks.State.RUNNING;
         java.util.Map<Path, String> downloadUrls = new java.util.LinkedHashMap<>();
-        if (exportDontCheckHosted) {
-            data.launchLog("导出：已选择直接打包资源文件，跳过联网托管查询");
-        } else if (!hostedCandidates.isEmpty()) {
+        if (!hostedCandidates.isEmpty()) {
             try {
-                StringBuilder hashes = new StringBuilder("[");
                 java.util.Map<String, Path> byHash = new java.util.LinkedHashMap<>();
-                boolean first = true;
-                for (Path file : hostedCandidates) {
-                    String sha1 = sha1Hex(file);
-                    byHash.put(sha1, file);
-                    if (!first) hashes.append(",");
-                    first = false;
-                    hashes.append("\"").append(sha1).append("\"");
-                }
-                hashes.append("]");
-                String body = "{\"hashes\": " + hashes + ", \"algorithm\": \"sha1\"}";
-                java.util.Map<String, Object> root = Json.obj(Json.parse(Modrinth.post(
-                        "https://api.modrinth.com/v2/version_files", body)));
-                for (Map.Entry<String, Path> e : byHash.entrySet()) {
-                    Map<String, Object> hit = Json.obj(root.get(e.getKey()));
-                    if (hit.isEmpty()) continue;
-                    String confirmed = Json.str(Json.obj(hit.get("hashes")), "sha1", "");
-                    if (!confirmed.equalsIgnoreCase(e.getKey())) continue;
-                    List<Object> files = Json.arr(hit.get("files"));
-                    if (files.isEmpty()) continue;
-                    String url = Json.str(Json.obj(files.get(0)), "url", "");
-                    if (!url.isEmpty()) downloadUrls.put(e.getValue(), url);
+                for (Path file : hostedCandidates) byHash.put(sha1Hex(file), file);
+                java.util.List<String> hashes = new ArrayList<>(byHash.keySet());
+                for (int from = 0; from < hashes.size(); from += 200) {
+                    int to = Math.min(hashes.size(), from + 200);
+                    StringBuilder batch = new StringBuilder("[");
+                    for (int i = from; i < to; i++) {
+                        if (i > from) batch.append(",");
+                        batch.append("\"").append(hashes.get(i)).append("\"");
+                    }
+                    batch.append("]");
+                    String body = "{\"hashes\": " + batch + ", \"algorithm\": \"sha1\"}";
+                    java.util.Map<String, Object> root = Json.obj(Json.parse(Modrinth.post(
+                            "https://api.modrinth.com/v2/version_files", body)));
+                    for (int i = from; i < to; i++) {
+                        String hash = hashes.get(i);
+                        Map<String, Object> hit = Json.obj(root.get(hash));
+                        if (hit.isEmpty()) continue;
+                        String confirmed = Json.str(Json.obj(hit.get("hashes")), "sha1", "");
+                        if (!confirmed.equalsIgnoreCase(hash)) continue;
+                        List<Object> files = Json.arr(hit.get("files"));
+                        if (files.isEmpty()) continue;
+                        String url = Json.str(Json.obj(files.get(0)), "url", "");
+                        if (!url.isEmpty()) downloadUrls.put(byHash.get(hash), url);
+                    }
                 }
             } catch (Exception e) {
                 // release waiters on cancel as well
@@ -4726,7 +3225,8 @@ public class PageInstanceSetup implements Page {
     }
 
     private java.util.List<Path> copyExportPayload(Path game, Path overrides, java.util.List<String> effRules,
-                                                  Tasks.Task task) throws java.io.IOException {
+                                                  java.util.Set<String> pickedFiles, Tasks.Task task,
+                                                  boolean collectHosted) throws java.io.IOException {
         task.subs.get(0).state = Tasks.State.RUNNING;
         java.util.List<Path> hostedCandidates = new ArrayList<>();
         final int[] copied = {0};
@@ -4740,7 +3240,9 @@ public class PageInstanceSetup implements Page {
                         "structureCacheV1/", ".fabric/", ".git/", "avatar-cache/", "cosmetic-cache/"}) {
                     if (relative.startsWith(skip)) return;
                 }
-                if (!matchesRules(effRules, relative)) return;
+                if (pickedFiles != null) {
+                    if (!pickedFiles.contains(relative)) return;
+                } else if (!matchesRules(effRules, relative)) return;
                 try {
                     Path dest = overrides.resolve(relative);
                     Files.createDirectories(dest.getParent());
@@ -4750,7 +3252,7 @@ public class PageInstanceSetup implements Page {
                     String lower = relative.toLowerCase(java.util.Locale.ROOT);
                     boolean hostedFolder = lower.contains("mods") || lower.contains("packs")
                             || lower.contains("openloader") || lower.contains("resource");
-                    if (!exportIncludeLauncher && hostedFolder
+                    if (collectHosted && hostedFolder
                             && (lower.endsWith(".zip") || lower.endsWith(".rar") || lower.endsWith(".jar")
                             || lower.endsWith(".disabled") || lower.endsWith(".old"))) {
                         hostedCandidates.add(dest);
@@ -4795,31 +3297,8 @@ public class PageInstanceSetup implements Page {
     }
 
     private java.util.List<String> buildExportRules(java.util.List<String> ruleOverride) {
-        java.util.List<String> rules = new ArrayList<>();
-        rules.add("");
-        rules.add("# 修改下方的规则以控制需要导出的内容。");
-        rules.add("# 以 ! 开头以反选。可以使用 *、?、[] 通配符。靠后的行覆盖靠前的。");
-        rules.add("");
-        for (ExportOption opt : EXPORT_OPTIONS) {
-            if (opt.hidden()) continue;
-            Boolean checked = exportChecked.get(opt.key());
-            if (checked == null || !checked) continue;
-            if (opt.rules() == null) continue;
-            rules.add("# " + opt.title());
-            for (String r : opt.rules().split("\\|")) rules.add(r);
-            rules.add("");
-        }
-        for (ExportOption sub : exportSubOptions) {
-            Boolean checked = exportChecked.get(sub.key());
-            if (checked == null || !checked) continue;
-            rules.add("# " + sub.title());
-            rules.add(sub.rules());
-            rules.add("");
-        }
-        for (String ex : EXPORT_EXCLUDES) rules.add(ex);
-        // two-arg overload prevents infinite recursion
         if (ruleOverride != null) return new ArrayList<>(ruleOverride);
-        return rules;
+        return currentExportRules();
     }
 
     private java.io.File chooseExportTarget(TextField nameField, TextField versionField, String packName,
@@ -4842,12 +3321,31 @@ public class PageInstanceSetup implements Page {
         if (target != null) return target;
         FileChooser chooser = new FileChooser();
         chooser.setTitle(Lang.t("选择导出位置"));
-        chooser.setInitialFileName(packName + " " + packVersion);
+        StringBuilder safeName = new StringBuilder();
+        for (char c : (packName + " " + packVersion).toCharArray()) {
+            safeName.append("\\/:*?\"<>|".indexOf(c) >= 0 || c < 32 || c == 127 ? '_' : c);
+        }
+        String wantExt = exportModrinth ? ".mrpack" : ".zip";
+        chooser.setInitialFileName(safeName.toString().trim() + wantExt);
         if (exportModrinth) {
             chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("Modrinth 整合包文件"), "*.mrpack"));
         }
         chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("压缩文件"), "*.zip"));
-        return chooser.showSaveDialog(win.stage);
+        java.io.File picked = chooser.showSaveDialog(win.stage);
+        if (picked == null) return null;
+        String fileName = picked.getName();
+        String lower = fileName.toLowerCase(java.util.Locale.ROOT);
+        if (exportModrinth && lower.endsWith(".zip")) {
+            fileName = fileName.substring(0, fileName.length() - 4) + ".mrpack";
+        } else if (!exportModrinth && lower.endsWith(".mrpack")) {
+            fileName = fileName.substring(0, fileName.length() - 6) + ".zip";
+        } else if (!lower.endsWith(wantExt)) {
+            fileName = fileName + wantExt;
+        }
+        if (!fileName.equals(picked.getName())) {
+            picked = new java.io.File(picked.getParentFile(), fileName);
+        }
+        return picked;
     }
 
     private static String vanillaName(Data.Instance ins) {
@@ -4864,17 +3362,6 @@ public class PageInstanceSetup implements Page {
             if (i > 0) return v.substring(0, i);
         }
         return v;
-    }
-
-    private static String loaderVersion(Data.Instance ins) {
-        String declared = ins.loaderVersion == null ? "" : ins.loaderVersion.trim();
-        if (!declared.isEmpty() && ins.loader != null && !ins.loader.isEmpty()
-                && !"原版".equals(ins.loader)) {
-            return declared;
-        }
-        String parsed = parseLoaderVersion(ins.version);
-        if (parsed != null) return parsed;
-        return parseLoaderVersion(versionJsonBase(ins));
     }
 
     private static String parseLoaderVersion(String version) {
@@ -4920,223 +3407,15 @@ public class PageInstanceSetup implements Page {
         return java.util.HexFormat.of().formatHex(md.digest());
     }
 
-    private void backupInstance() {
+    private Node buildBackupsPage(int gen) {
         Data.Instance ins = data.instance();
-        if (ins == null) return;
-        Path backups = baseRoot().resolve("TCL").resolve("Backups");
-        try {
-            Files.createDirectories(backups);
-        } catch (Exception ignored) {
+        if (ins == null) {
+            VBox page = new VBox();
+            page.setPadding(new Insets(22, 28, 30, 28));
+            page.getChildren().add(Ui.hint("当前没有选中的实例。", 1));
+            return Ui.scroll(page);
         }
-        String stamp = java.time.LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle(Lang.t("备份实例"));
-        chooser.setInitialDirectory(backups.toFile());
-        chooser.setInitialFileName(ins.name + "-" + stamp + ".zip");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("Zip 压缩包"), "*.zip"));
-        File file = chooser.showSaveDialog(win.stage);
-        if (file == null) return;
-        win.toast("开始备份", file.getName(), 0);
-        exportTo(file, "备份实例 · " + ins.name);
-    }
-
-    // Backup and restore entry; both actions live here.
-    private void backupRestoreMenu() {
-        if (data.instance() == null) return;
-        VBox card = Dialogs.msgCard("备份与恢复");
-        Label info = Ui.label("整个实例都备份～ 缓存 / 日志 / 令牌不收",
-                13, Theme.text);
-        info.setWrapText(true);
-        info.setMinWidth(0);
-        info.setMaxWidth(Double.MAX_VALUE);
-        VBox body = new VBox(12);
-        body.setPadding(new Insets(15, 7, 0, 7));
-        body.setMinWidth(0);
-        body.getChildren().add(info);
-        var actions = Ui.buttonRow(10,
-                Ui.button("备份实例", Ui.BTN_THEME, () -> {
-                    win.closeModal();
-                    backupInstance();
-                }),
-                Ui.button("从备份还原", Ui.BTN_HIGHLIGHT, () -> {
-                    win.closeModal();
-                    chooseRestore();
-                }),
-                Ui.button("取消", Ui.BTN_NORMAL, win::closeModal));
-        body.getChildren().add(actions);
-        card.getChildren().add(body);
-        win.showModal(card);
-    }
-
-    private void chooseRestore() {
-        Path backups = baseRoot().resolve("TCL").resolve("Backups");
-        try {
-            Files.createDirectories(backups);
-        } catch (Exception ignored) {
-        }
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle(Lang.t("选择实例备份"));
-        chooser.setInitialDirectory(backups.toFile());
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("Zip 压缩包"), "*.zip"));
-        File file = chooser.showOpenDialog(win.stage);
-        if (file == null) return;
-        final Path zip = file.toPath().toAbsolutePath().normalize();
-        Threads.start("TCL-Restore-Inspect", () -> {
-            try {
-                InstanceBackup.Inspect info = InstanceBackup.inspect(zip);
-                javafx.application.Platform.runLater(() -> confirmRestore(zip, info));
-            } catch (Throwable e) {
-                String msg = e.getMessage() == null ? "" : e.getMessage();
-                javafx.application.Platform.runLater(() -> win.toast("还原失败", msg, 3));
-            }
-        });
-    }
-
-    private void confirmRestore(Path zip, InstanceBackup.Inspect info) {
-        if (!info.valid) {
-            win.toast("选择的不是实例备份", "请选由「备份实例」生成的 zip 压缩包。", 3);
-            return;
-        }
-        String source = info.instance.isEmpty() ? "" : Lang.tf("备份来源实例：%s", info.instance) + "\n";
-        String msg = source
-                + Lang.tf("将覆盖 %d 个文件，其余文件保留。", info.files)
-                + "\n\n"
-                + (info.servers ? Lang.t("包含服务器列表，会一并还原。")
-                        : Lang.t("不含服务器列表，当前列表保留。"))
-                + "\n" + Lang.t("还原前会另存 servers.dat。")
-                + "\n\n" + Lang.t("确定要还原吗？");
-        Dialogs.confirm(win, "还原实例", msg, () -> doRestore(zip), true);
-    }
-
-    private void doRestore(Path zip) {
-        // Resolve on the FX thread so switching instances cannot redirect the restore.
-        final Path game = instanceRoot();
-        final Path backups = baseRoot().resolve("TCL").resolve("Backups");
-        final String name = data.instance() == null ? "" : data.instance().name;
-        Tasks.Task task = new Tasks.Task("还原实例 · " + name);
-        task.subs.add(new Tasks.SubTask("解压备份"));
-        Tasks.INSTANCE.add(task);
-        win.toast("开始还原", zip.getFileName().toString(), 0);
-        Threads.start("TCL-Restore", () -> {
-            try {
-                Files.createDirectories(backups);
-                Path currentServers = game.resolve("servers.dat");
-                Path rollback = null;
-                if (Files.isRegularFile(currentServers)) {
-                    rollback = backups.resolve("servers-回滚-" + InstanceBackup.stamp() + ".dat");
-                    Files.copy(currentServers, rollback,
-                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                }
-                final Path rb = rollback;
-                InstanceBackup.RestoreResult res = InstanceBackup.restore(zip, game,
-                        (done, total, label) -> {
-                            task.progress = done / (double) Math.max(1, total);
-                            task.stage = "正在还原 " + done + " / " + total;
-                        }, () -> task.canceled);
-                int serverCount = 0;
-                boolean serverOk = true;
-                if (res.servers) {
-                    try {
-                        serverCount = Servers.listRead(game).size();
-                    } catch (Exception e) {
-                        serverOk = false;
-                        if (rb != null) {
-                            Files.copy(rb, currentServers,
-                                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                        } else {
-                            // No server list before restore: delete the broken file to return to "no list".
-                            Files.deleteIfExists(currentServers);
-                        }
-                    }
-                }
-                final int count = serverCount;
-                final boolean ok = serverOk;
-                task.state = Tasks.State.DONE;
-                task.subs.get(0).state = Tasks.State.DONE;
-                task.stage = "还原完成";
-                javafx.application.Platform.runLater(() -> {
-                    if (!ok) {
-                        win.toast("服务器列表还原失败",
-                                rb != null ? "已回滚 servers.dat，其余已还原。"
-                                        : "已移除无法读取的 servers.dat，实例其它文件已还原。", 3);
-                    } else if (res.servers) {
-                        win.toast("还原完成",
-                                Lang.tf("共 %d 个文件 · 服务器列表已还原 %d 项", res.files, count), 1);
-                    } else {
-                        win.toast("还原完成",
-                                Lang.tf("共 %d 个文件 · 服务器列表留着", res.files), 1);
-                    }
-                    win.refreshRight(true);
-                });
-            } catch (Throwable e) {
-                task.subs.forEach(sub -> {
-                    if (sub.state == Tasks.State.RUNNING) sub.state = Tasks.State.FAILED;
-                });
-                task.state = task.canceled ? Tasks.State.CANCELED : Tasks.State.FAILED;
-                String msg = e.getMessage() == null ? "还原失败" : e.getMessage();
-                task.stage = msg;
-                javafx.application.Platform.runLater(() -> win.toast("还原失败", msg, 3));
-            }
-        });
-    }
-
-    // Full backup: all instance files except caches, logs, backup artifacts and tokens, plus servers.dat and a marker.
-    private void exportTo(File file, String title) {
-        Tasks.Task task = new Tasks.Task(title);
-        task.subs.add(new Tasks.SubTask("写入压缩包"));
-        Tasks.INSTANCE.add(task);
-        // Resolve on the FX thread so a later instance switch cannot back up another instance
-        final Path game = instanceRoot();
-        Data.Instance ins = data.instance();
-        final String insName = ins == null ? "" : ins.name;
-        final String insVersion = ins == null || ins.version == null ? "" : ins.version;
-        Threads.start("TCL-Backup", () -> {
-            boolean complete = false;
-            Path target = file.toPath();
-            Path part = null;
-            try {
-                // Unique partial so two backups cannot delete each other's temp file
-                part = Files.createTempFile(target.toAbsolutePath().getParent(),
-                        target.getFileName() + ".", ".part");
-                final Path absPart = part.toAbsolutePath().normalize();
-                final Path absTarget = target.toAbsolutePath().normalize();
-                List<Path> files = InstanceBackup.collect(game, absTarget, absPart);
-                task.remainingFiles = files.size();
-                InstanceBackup.WriteResult result;
-                try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(
-                        new FileOutputStream(part.toFile()), 64 * 1024))) {
-                    zip.setLevel(1);
-                    result = InstanceBackup.writeEntries(zip, game, files, insName, insVersion,
-                            (done, total, label) -> {
-                                task.progress = done / (double) Math.max(1, total);
-                                task.stage = Lang.tf("正在备份 %d / %d", done, total);
-                            }, () -> task.canceled);
-                }
-                Io.moveAtomic(part, target);
-                task.state = Tasks.State.DONE;
-                task.subs.get(0).state = Tasks.State.DONE;
-                task.stage = "备份完成";
-                complete = true;
-                final InstanceBackup.WriteResult r = result;
-                javafx.application.Platform.runLater(() -> win.toast("备份完成",
-                        r.servers ? Lang.tf("共 %d 个文件，含服务器列表。", r.files)
-                                : Lang.tf("共 %d 个文件。", r.files), 1));
-            } catch (Throwable e) {
-                task.subs.forEach(sub -> {
-                    if (sub.state == Tasks.State.RUNNING) sub.state = Tasks.State.FAILED;
-                });
-                task.state = task.canceled ? Tasks.State.CANCELED : Tasks.State.FAILED;
-                task.stage = e.getMessage() == null ? "备份失败" : e.getMessage();
-                javafx.application.Platform.runLater(() -> win.toast("备份失败", task.stage, 3));
-            } finally {
-                if (!complete && part != null) {
-                    try {
-                        Files.deleteIfExists(part);
-                    } catch (Exception ignored) {
-                    }
-                }
-            }
-        });
+        return new BackupManagerView(win, ins, this, gen).node();
     }
 
     private void openFolder(String path) {
@@ -5159,7 +3438,9 @@ public class PageInstanceSetup implements Page {
         try {
             StringBuilder sb = new StringBuilder();
             sb.append("Name:").append(exportNameField == null ? "" : exportNameField.getText()).append(System.lineSeparator());
+            sb.append("Author:").append(exportAuthorField == null ? "" : exportAuthorField.getText()).append(System.lineSeparator());
             sb.append("Version:").append(exportVersionField == null ? "" : exportVersionField.getText()).append(System.lineSeparator());
+            sb.append("Description:").append(exportDescriptionField == null ? "" : exportDescriptionField.getText()).append(System.lineSeparator());
             sb.append(System.lineSeparator());
             sb.append("# 是否打包启动器本体，以便没有启动器的玩家安装整合包。").append(System.lineSeparator());
             sb.append("IncludeLauncher:").append(exportIncludeLauncher).append(System.lineSeparator());
@@ -5229,10 +3510,14 @@ public class PageInstanceSetup implements Page {
             }
             exportConfiguredName = ini.getOrDefault("Name", "");
             exportConfiguredVersion = ini.getOrDefault("Version", "");
+            exportConfiguredAuthor = ini.getOrDefault("Author", "");
+            exportConfiguredDescription = ini.getOrDefault("Description", "");
             final String packPath = ini.getOrDefault("PackPath", "").trim();
             if (exportNameField != null) {
                 exportNameField.setText(exportConfiguredName);
                 exportVersionField.setText(exportConfiguredVersion);
+                exportAuthorField.setText(exportConfiguredAuthor);
+                exportDescriptionField.setText(exportConfiguredDescription);
             }
             java.util.List<String> rules = new ArrayList<>();
             for (String line : segments.length > 1 ? segments[1].split("\r?\n") : new String[0]) rules.add(line);
@@ -5259,7 +3544,7 @@ public class PageInstanceSetup implements Page {
                 exportExtraFiles = extraFiles.isEmpty() ? null : extraFiles;
                 win.toast(Lang.t("已读取配置文件：") + file.getName(),
                         "导出内容列表已按配置文件固定，点「取消配置覆盖」恢复勾选。", 1);
-                win.openSetup("export");
+                win.refreshRight();
             };
             if (warn.length() == 0) {
                 apply.run();
@@ -5276,7 +3561,7 @@ public class PageInstanceSetup implements Page {
     private void cancelExportOverride() {
         exportRulesOverride = null;
         exportExtraFiles = null;
-        win.openSetup("export");
+        win.refreshRight();
         win.toast("已恢复手动勾选。", "", 1);
     }
 
@@ -5284,23 +3569,11 @@ public class PageInstanceSetup implements Page {
         java.util.List<String> rules = new ArrayList<>();
         rules.add("");
         rules.add("# 修改下方的规则以控制需要导出的内容。");
-        rules.add("# 以 ! 开头以反选。可以使用 *、?、[] 通配符。靠后的行覆盖靠前的。");
+        rules.add("# 以 ! 开头以反选。可以使用 *、? 通配符。靠后的行覆盖靠前的。");
         rules.add("");
-        for (ExportOption opt : EXPORT_OPTIONS) {
-            if (opt.hidden()) continue;
-            Boolean checked = exportChecked.get(opt.key());
-            if (checked == null || !checked) continue;
-            if (opt.rules() == null) continue;
-            rules.add("# " + opt.title());
-            for (String r : opt.rules().split("\\|")) rules.add(r);
-            rules.add("");
-        }
-        for (ExportOption sub : exportSubOptions) {
-            Boolean checked = exportChecked.get(sub.key());
-            if (checked == null || !checked) continue;
-            rules.add("# " + sub.title());
-            rules.add(sub.rules());
-            rules.add("");
+        if (exportTree != null) {
+            for (String path : exportTree.selectedRulePaths()) rules.add(globEscape(path));
+            for (String path : exportTree.hiddenPaths()) rules.add("!" + globEscape(path));
         }
         for (String ex : EXPORT_EXCLUDES) rules.add(ex);
         return rules;
@@ -5391,5 +3664,1462 @@ public class PageInstanceSetup implements Page {
                         win.toast(Lang.t("复制追加内容失败：") + p, e.getMessage(), 3));
             }
         }
+    }
+
+    private String fmtTime(long ms) {
+        if (ms <= 0) return Lang.t("未知");
+        return DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
+                .format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()));
+    }
+
+    private void buildOverviewNew(VBox page) {
+        Data.Instance ins = data.instance();
+        if (ins == null) {
+            page.getChildren().add(Ui.hint("当前没有选中的实例。", 1));
+            return;
+        }
+        page.setPadding(new Insets(25, 10, 10, 10));
+
+        Ui.Card head = Ui.card(null);
+        head.setContentPadding(new Insets(14, 18, 14, 18));
+        HBox hero = new HBox(14);
+        hero.setAlignment(Pos.CENTER_LEFT);
+        StackPane iconBox = new StackPane(Ui.image(InstanceMeta.icon(ins), 48, 48, true));
+        iconBox.setMinSize(48, 48);
+        VBox texts = new VBox(3);
+        Label name = Ui.bold(ins.name, 20, Theme.text);
+        String loader = InstanceMeta.loader(ins);
+        String subText = ins.version == null ? "" : ins.version;
+        if (loader != null && !loader.isEmpty() && !Data.Instance.VANILLA.equals(loader)) {
+            if (!subText.isEmpty()) subText += "  ·  ";
+            subText += loader
+                    + (ins.loaderVersion == null || ins.loaderVersion.isEmpty() ? "" : " " + ins.loaderVersion);
+        }
+        Label sub = Ui.label(subText, 12.5, Theme.gray2);
+        texts.getChildren().addAll(name, sub);
+        Region sp = Ui.spacer();
+        HBox.setHgrow(sp, Priority.ALWAYS);
+        StackPane launch = Ui.button("启动游戏", Ui.BTN_THEME, () -> {
+            int index = PageInstance.indexOfInstance(data, ins);
+            if (index < 0) {
+                win.toast("实例列表已更新", "请返回实例页重新选择。", 2);
+                return;
+            }
+            data.selectInstance(index);
+            data.save();
+            win.launchGame();
+        });
+        launch.setMinWidth(120);
+        hero.getChildren().addAll(iconBox, texts, sp, launch);
+        head.add(hero);
+        VBox.setMargin(head, new Insets(15, 0, 15, 0));
+        page.getChildren().add(head);
+
+        Ui.Card info = Ui.card("实例信息");
+        VBox rows = new VBox(6);
+        rows.setPadding(new Insets(4, 10, 4, 10));
+        String loaderName = InstanceMeta.loader(ins);
+        rows.getChildren().addAll(
+                infoRow("游戏版本", ins.version == null ? "" : ins.version),
+                infoRow("加载器", loaderName == null || loaderName.isEmpty() || Data.Instance.VANILLA.equals(loaderName)
+                        ? Lang.t("原版") : loaderName
+                        + (ins.loaderVersion == null || ins.loaderVersion.isEmpty() ? "" : " " + ins.loaderVersion)),
+                infoRow("上次游玩", ins.lastPlayed <= 0 ? Lang.t("从未启动") : fmtTime(ins.lastPlayed)),
+                infoRow("游戏目录", instanceRoot().toString()),
+                infoRow("Java 路径", data.javaPath.isEmpty() ? Lang.t("未找到") : data.javaPath));
+        info.add(rows);
+        VBox.setMargin(info, new Insets(0, 0, 15, 0));
+        page.getChildren().add(info);
+
+        Ui.Card pers = Ui.card("个性化");
+        FlowPane pbtns = new FlowPane(14, 8);
+        pbtns.setPadding(new Insets(8, 10, 4, 10));
+        StackPane favBtn = Ui.button(ins.favorite ? "取消收藏" : "加入收藏夹", Ui.BTN_NORMAL);
+        favBtn.setOnMouseClicked(e -> {
+            ins.favorite = !ins.favorite;
+            data.save();
+            Plugins.emit(LauncherEvents.INSTANCE_FAVORITE,
+                    "name", ins.name == null ? "" : ins.name,
+                    "favorite", ins.favorite);
+            if (!favBtn.getChildren().isEmpty() && favBtn.getChildren().get(0) instanceof Label lab) {
+                lab.setText(Lang.t(ins.favorite ? "取消收藏" : "加入收藏夹"));
+            }
+        });
+        pbtns.getChildren().addAll(
+                Ui.button("重命名", Ui.BTN_NORMAL, () -> Dialogs.input(win, "重命名实例", "新的实例名称", ins.name, v -> {
+                    if (v == null || v.isEmpty()) return;
+                    String oldName = ins.name;
+                    ins.name = v;
+                    data.save();
+                    Plugins.emit(LauncherEvents.INSTANCE_RENAME,
+                            "name", v,
+                            "oldName", oldName == null ? "" : oldName);
+                    win.reloadPage();
+                    win.toast("已重命名", v, 1);
+                })),
+                Ui.button("编辑描述", Ui.BTN_NORMAL, () -> Dialogs.input(win, "编辑描述", "实例描述",
+                        ins.description == null ? "" : ins.description, v -> {
+                            ins.description = v == null ? "" : v;
+                            data.save();
+                            win.reloadPage();
+                            win.toast("已保存", "", 1);
+                        })),
+                favBtn);
+        pers.add(pbtns);
+        VBox.setMargin(pers, new Insets(0, 0, 15, 0));
+        page.getChildren().add(pers);
+
+        Ui.Card shortcuts = Ui.card("快捷方式");
+        FlowPane sbtns = new FlowPane(14, 8);
+        sbtns.setPadding(new Insets(8, 10, 4, 10));
+        sbtns.getChildren().addAll(
+                Ui.button("实例文件夹", Ui.BTN_NORMAL, () -> openFolder(instanceRoot().toString())),
+                Ui.button("存档文件夹", Ui.BTN_NORMAL, () -> openInstanceSub("saves")),
+                Ui.button("模组文件夹", Ui.BTN_NORMAL, () -> openInstanceSub("mods")));
+        shortcuts.add(sbtns);
+        VBox.setMargin(shortcuts, new Insets(0, 0, 15, 0));
+        page.getChildren().add(shortcuts);
+
+        Ui.Card manage = Ui.card("管理");
+        FlowPane mbtns = new FlowPane(14, 8);
+        mbtns.setPadding(new Insets(8, 10, 4, 10));
+        mbtns.getChildren().addAll(
+                Ui.button("复制实例", Ui.BTN_NORMAL, this::copyInstance),
+                Ui.button("备份与恢复", Ui.BTN_NORMAL, () -> {
+                    data.instanceSection = "backups";
+                    win.refreshRight(true);
+                }),
+                Ui.button("导出", Ui.BTN_NORMAL, () -> {
+                    data.instanceSection = "export";
+                    win.refreshRight(true);
+                }),
+                Ui.button("诊断", Ui.BTN_NORMAL, () -> {
+                    data.instanceSection = "diagnostics";
+                    win.refreshRight(true);
+                }),
+                Ui.button("删除实例", Ui.BTN_RED, () -> {
+                    java.nio.file.Path dir = Isolation.deletableDir(ins);
+                    boolean shared = PageInstance.versionDirShared(ins, dir);
+                    java.nio.file.Path runDir = Isolation.run(ins).toAbsolutePath().normalize();
+                    boolean runShared = PageInstance.runDirShared(ins, runDir);
+                    String extra;
+                    if (dir != null) {
+                        if (shared) {
+                            extra = runShared
+                                    ? Lang.t("\n该版本目录仍被其他实例使用，只删除实例配置，不删除磁盘文件，备份保留。")
+                                    : Lang.t("\n该版本目录仍被其他实例作为依赖使用，只删除实例配置和本实例的备份，不删除磁盘文件。");
+                        } else {
+                            extra = Lang.tf("\n同时删除磁盘目录（不可恢复）：\n%s", dir)
+                                    + Lang.t("\n该实例的备份也会一并删除。");
+                        }
+                    } else {
+                        extra = Lang.t("\n当前未开启版本隔离，共享游戏目录不会被删除。")
+                                + (runShared ? Lang.t("\n该实例与其它实例共用目录，备份会保留。")
+                                : Lang.t("\n该实例的备份也会一并删除。"));
+                    }
+                    Dialogs.confirm(win, "删除实例",
+                            Lang.tf("确定要删除实例「%s」吗？%s", ins.name, extra),
+                            () -> {
+                                int removed = data.instances.indexOf(ins);
+                                if (removed < 0) return;
+                                data.instances.remove(removed);
+                                if (removed < data.selectedInstance) data.selectedInstance--;
+                                else if (data.selectedInstance >= data.instances.size()) {
+                                    data.selectInstance(Math.max(0, data.instances.size() - 1));
+                                }
+                                data.save();
+                                Plugins.emit(LauncherEvents.INSTANCE_DELETE,
+                                        "name", ins.name == null ? "" : ins.name,
+                                        "version", ins.version == null ? "" : ins.version,
+                                        "folder", dir == null ? "" : dir.toString());
+                                if (!runShared || (dir != null && !shared)) Threads.start("TCL-Instance-Delete", () -> {
+                                    Exception err = null;
+                                    if (!runShared) {
+                                        try {
+                                            InstanceBackups.deleteManaged(runDir);
+                                        } catch (Exception e) {
+                                            err = e;
+                                        }
+                                    }
+                                    if (dir != null && !shared) {
+                                        Exception de = Io.deleteTreeChecked(dir);
+                                        if (de != null && err == null) err = de;
+                                    }
+                                    if (err != null) {
+                                        final String fail = err.getMessage() == null ? err.toString() : err.getMessage();
+                                        javafx.application.Platform.runLater(() -> win.toast(
+                                                "目录清理失败", fail, 2));
+                                    }
+                                });
+                                win.openPage("instance", true);
+                                win.toast("实例已删除", shared
+                                        ? (runShared
+                                        ? Lang.t("版本目录仍被其他实例使用，未删除磁盘文件，备份已保留")
+                                        : Lang.t("版本目录仍被其他实例使用，未删除磁盘文件，已清理本实例备份"))
+                                        : ins.name, 1);
+                            }, true);
+                }));
+        manage.add(mbtns);
+        VBox.setMargin(manage, new Insets(0, 0, 25, 0));
+        page.getChildren().add(manage);
+    }
+
+    private void buildModDisabled(VBox page) {
+        page.setPadding(new Insets(25, 10, 25, 10));
+        Ui.Card card = Ui.card(null);
+        card.setMaxWidth(Region.USE_PREF_SIZE);
+        card.setContentPadding(new Insets(0));
+        VBox box = new VBox(0);
+        box.setPadding(new Insets(17, 20, 14, 20));
+        Label title = Ui.label("该实例不可使用模组", 19, Theme.accentText());
+        Region line = new Region();
+        line.setMinHeight(2);
+        line.setMaxHeight(2);
+        line.setBackground(Ui.fill(Theme.accentText(), 0));
+        Label desc = Ui.label(Lang.t("你需要先安装 Forge、Fabric 等模组加载器才能使用模组，请在下载页面安装这些实例。\n如果你已经安装过了模组加载器，那么你很可能选择了错误的实例，请点击实例选择按钮切换实例。"), 12.5, Theme.gray1);
+        desc.setWrapText(true);
+        desc.setMaxWidth(520);
+        desc.setPadding(new Insets(12, 8, 0, 8));
+        FlowPane btns = new FlowPane(10, 8);
+        btns.setAlignment(Pos.CENTER);
+        btns.setPadding(new Insets(18, 10, 6, 10));
+        btns.getChildren().addAll(
+                Ui.button("转到下载页面", Ui.BTN_THEME, () -> win.openPage("download", true)),
+                Ui.button("实例选择", Ui.BTN_NORMAL, () -> win.openPage("instance", true)));
+        box.getChildren().addAll(title, line, desc, btns);
+        card.add(box);
+        StackPane center = new StackPane(card);
+        center.setMinHeight(360);
+        center.setAlignment(Pos.CENTER);
+        page.getChildren().add(center);
+    }
+
+    private static final class SaveItem {
+        Path dir;
+        String title = "";
+        long created;
+        long modified;
+        Image icon;
+    }
+
+    private void openInstanceSub(String name) {
+        Path dir = instanceRoot().resolve(name);
+        try {
+            Files.createDirectories(dir);
+        } catch (Exception ignored) {
+        }
+        openFolder(dir.toString());
+    }
+
+    private Node saveSortButton(int[] sortMode, Runnable refresh) {
+        String[] names = {Lang.t("文件名"), Lang.t("创建时间"), Lang.t("修改时间")};
+        int idx = Math.max(0, Math.min(names.length - 1, sortMode[0]));
+        HBox[] holder = new HBox[1];
+        holder[0] = Ui.iconTextButton("arrow-up-down", Lang.tf("排序：%s", names[idx]), false, () -> {
+            Ui.MenuRow[] rs = new Ui.MenuRow[names.length];
+            for (int i = 0; i < names.length; i++) {
+                final int pick = i;
+                rs[i] = Ui.MenuRow.of(names[i], null, () -> {
+                    sortMode[0] = pick;
+                    refresh.run();
+                });
+            }
+            Ui.menuCard(holder[0], rs);
+        });
+        return holder[0];
+    }
+
+    private void openSaveDetails(Path dir) {
+        data.savesCurrent = dir.toAbsolutePath().normalize().toString();
+        data.savesCurrentTitle = saveDisplayName(dir);
+        data.instanceSection = "savesinfo";
+        win.reloadPage();
+    }
+
+    private static String saveDisplayName(Path dir) {
+        String fallback = dir.getFileName() == null ? "" : dir.getFileName().toString();
+        try {
+            Path file = dir.resolve("level.dat");
+            if (!Files.isRegularFile(file) || Files.size(file) > 4L * 1024 * 1024) return fallback;
+            Map<String, Object> level = LevelDat.data(LevelDat.read(file));
+            String name = LevelDat.text(level, "LevelName", fallback);
+            if (name != null && !name.trim().isEmpty()) return name;
+        } catch (Throwable ignored) {
+        }
+        return fallback;
+    }
+
+    private void buildSavesNew(VBox page, int gen) {
+        page.setPadding(new Insets(25, 10, 10, 10));
+        Path savesDir = instanceRoot().resolve("saves");
+        Ui.SearchBox search = Ui.searchBox(Lang.t("搜索存档"));
+        VBox.setMargin(search, new Insets(0, 0, 15, 0));
+        page.getChildren().add(search);
+
+        Ui.Card quick = Ui.card("快捷操作");
+        HBox qrow = new HBox(20);
+        qrow.setPadding(new Insets(10, 10, 4, 10));
+        qrow.getChildren().addAll(
+                Ui.button("打开文件夹", Ui.BTN_THEME, () -> {
+                    try {
+                        Files.createDirectories(savesDir);
+                    } catch (Exception ignored) {
+                    }
+                    Shell.openFolder(savesDir.toString());
+                }),
+                Ui.button("下载新存档", Ui.BTN_NORMAL, () -> {
+                    data.downloadCategory = "世界";
+                    win.openPage("download", true);
+                }),
+                Ui.button("粘贴存档", Ui.BTN_NORMAL, () -> pasteSaves(savesDir)));
+        quick.add(qrow);
+        VBox.setMargin(quick, new Insets(0, 0, 15, 0));
+        page.getChildren().add(quick);
+
+        Ui.Card listCard = Ui.card("存档列表");
+        listCard.setMinHeight(55);
+        VBox.setMargin(listCard, new Insets(0, 0, 15, 0));
+        page.getChildren().add(listCard);
+
+        StackPane sortHost = new StackPane();
+        HBox top = new HBox();
+        top.setAlignment(Pos.CENTER_RIGHT);
+        Region grow = Ui.spacer();
+        HBox.setHgrow(grow, Priority.ALWAYS);
+        top.getChildren().addAll(grow, sortHost);
+        VBox rows = new VBox();
+        rows.setPadding(new Insets(6, 8, 4, 8));
+        listCard.add(top, rows);
+        Ui.Loading savesLoading = new Ui.Loading(220, 96, Lang.t("正在读取存档"));
+        StackPane savesLoadingBox = new StackPane(savesLoading);
+        savesLoadingBox.setMinHeight(160);
+        rows.getChildren().setAll(savesLoadingBox);
+        savesLoading.start();
+
+        final List<SaveItem> all = new ArrayList<>();
+        final int[] sortMode = {0};
+        final String[] keyword = {""};
+        final boolean[] ready = {false};
+        final Runnable[] rebuild = new Runnable[1];
+        rebuild[0] = () -> {
+            if (!ready[0]) return;
+            List<SaveItem> list = new ArrayList<>();
+            String kw = keyword[0].trim().toLowerCase(java.util.Locale.ROOT);
+            for (SaveItem s : all) {
+                if (kw.isEmpty() || s.title.toLowerCase(java.util.Locale.ROOT).contains(kw)) list.add(s);
+            }
+            Comparator<SaveItem> cmp = switch (sortMode[0]) {
+                case 1 -> (a, b) -> Long.compare(b.created, a.created);
+                case 2 -> (a, b) -> Long.compare(b.modified, a.modified);
+                default -> (a, b) -> a.title.compareToIgnoreCase(b.title);
+            };
+            list.sort(cmp);
+            rows.getChildren().clear();
+            if (list.isEmpty()) {
+                rows.getChildren().add(Ui.label(all.isEmpty()
+                        ? Lang.t("还没存档～ 游戏里建个世界 这儿就有了") : Lang.t("没有匹配的存档"), 12.5, Theme.gray2));
+                return;
+            }
+            for (SaveItem s : list) rows.getChildren().add(saveRow(s));
+        };
+        final Runnable[] refreshRef = new Runnable[1];
+        final Runnable refresh = () -> {
+            sortHost.getChildren().setAll(saveSortButton(sortMode, refreshRef[0]));
+            rebuild[0].run();
+        };
+        refreshRef[0] = refresh;
+        refresh.run();
+        search.textProperty().addListener((o, a, b) -> {
+            keyword[0] = b == null ? "" : b;
+            rebuild[0].run();
+        });
+
+        Threads.start("TCL-Saves-Scan", () -> {
+            List<SaveItem> scanned = new ArrayList<>();
+            try {
+                Files.createDirectories(savesDir);
+                try (var stream = Files.list(savesDir)) {
+                    var it = stream.filter(Files::isDirectory).limit(5000).iterator();
+                    while (it.hasNext()) {
+                        Path p = it.next();
+                        SaveItem s = new SaveItem();
+                        s.dir = p;
+                        s.title = p.getFileName().toString();
+                        try {
+                            s.created = Files.readAttributes(p, java.nio.file.attribute.BasicFileAttributes.class)
+                                    .creationTime().toMillis();
+                        } catch (Exception ignored) {
+                        }
+                        try {
+                            s.modified = Files.getLastModifiedTime(p).toMillis();
+                        } catch (Exception ignored) {
+                        }
+                        Path icon = p.resolve("icon.png");
+                        try {
+                            if (Files.isRegularFile(icon) && Files.size(icon) <= 1024 * 1024) {
+                                s.icon = Images.thumbnail(Files.readAllBytes(icon), 256 * 1024, 64);
+                            }
+                        } catch (Exception ignored) {
+                        }
+                        scanned.add(s);
+                    }
+                }
+            } catch (Throwable e) {
+                data.log("读取存档列表失败：" + Log.describe(e));
+            }
+            javafx.application.Platform.runLater(() -> {
+                savesLoading.stop();
+                if (gen != rightBuildGen) return;
+                all.clear();
+                all.addAll(scanned);
+                ready[0] = true;
+                listCard.titleLabel().setText(Lang.tf("存档列表 (%d)", all.size()));
+                refresh.run();
+            });
+        });
+    }
+
+    private Node saveRow(SaveItem s) {
+        HBox row = new HBox(8);
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.setMinHeight(44);
+        row.setPrefHeight(44);
+        row.setMaxHeight(44);
+        row.setPadding(new Insets(0, 4, 0, 4));
+        row.setCursor(javafx.scene.Cursor.HAND);
+        row.setBackground(Ui.fill(Color.TRANSPARENT, 4));
+        StackPane icon = new StackPane();
+        icon.setMinSize(34, 34);
+        icon.setPrefSize(34, 34);
+        icon.setMaxSize(34, 34);
+        if (s.icon != null) {
+            ImageView view = new ImageView(s.icon);
+            view.setFitWidth(34);
+            view.setFitHeight(34);
+            view.setPreserveRatio(true);
+            view.setSmooth(true);
+            Rectangle clip = new Rectangle(34, 34);
+            clip.setArcWidth(12);
+            clip.setArcHeight(12);
+            view.setClip(clip);
+            icon.getChildren().add(view);
+        } else {
+            icon.getChildren().add(Theme.icon("map", 20, Theme.gray3));
+        }
+        icon.setMouseTransparent(true);
+        VBox texts = new VBox(1);
+        texts.setMinWidth(0);
+        texts.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(texts, Priority.ALWAYS);
+        Label title = Ui.label(s.title, 14, Theme.text);
+        title.setTextOverrun(OverrunStyle.ELLIPSIS);
+        title.setMinWidth(0);
+        title.setMaxWidth(Double.MAX_VALUE);
+        Label info = Ui.label(Lang.tf("创建于 %s · 修改于 %s", fmtTime(s.created), fmtTime(s.modified)), 12, Theme.gray4);
+        info.setTextOverrun(OverrunStyle.ELLIPSIS);
+        info.setMinWidth(0);
+        info.setMaxWidth(Double.MAX_VALUE);
+        texts.getChildren().addAll(title, info);
+        HBox actions = new HBox(0);
+        actions.setVisible(false);
+        actions.setManaged(false);
+        actions.getChildren().addAll(
+                Ui.listAction("folder-open", 25, 14, Lang.t("打开存档文件夹"), () -> Shell.openFolder(s.dir.toString())),
+                Ui.listAction("trash-2", 25, 14, Lang.t("删除存档"), () -> deleteSave(s.dir)),
+                Ui.listAction("copy", 25, 14, Lang.t("复制"), () -> {
+                    javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
+                    cc.putString(s.dir.toString());
+                    javafx.scene.input.Clipboard.getSystemClipboard().setContent(cc);
+                    win.toast(Lang.t("已复制"), s.title, 1);
+                }),
+                Ui.listAction("info", 25, 14, Lang.t("详情"), () -> openSaveDetails(s.dir)));
+        row.getChildren().addAll(icon, texts, actions);
+        row.setOnMouseEntered(e -> {
+            row.setBackground(Ui.fill(Theme.listHoverBg, 4));
+            actions.setVisible(true);
+            actions.setManaged(true);
+        });
+        row.setOnMouseExited(e -> {
+            row.setBackground(Ui.fill(Color.TRANSPARENT, 4));
+            actions.setVisible(false);
+            actions.setManaged(false);
+        });
+        row.setOnMouseClicked(e -> {
+            if (e.getButton() == javafx.scene.input.MouseButton.PRIMARY) openSaveDetails(s.dir);
+        });
+        return row;
+    }
+
+    private void pasteSaves(Path savesDir) {
+        List<File> files = javafx.scene.input.Clipboard.getSystemClipboard().getFiles();
+        if (files == null || files.isEmpty()) {
+            win.toast(Lang.t("剪贴板里没有文件"), "", 2);
+            return;
+        }
+        Threads.start("TCL-Save-Paste", () -> {
+            int copied = 0;
+            try {
+                Files.createDirectories(savesDir);
+            } catch (Exception ignored) {
+            }
+            for (File f : files) {
+                Path src = f.toPath();
+                if (!Files.isDirectory(src)) continue;
+                Path dest = savesDir.resolve(src.getFileName().toString()).normalize();
+                if (!dest.startsWith(savesDir.normalize()) || Files.exists(dest)) continue;
+                try {
+                    Io.copyDirectory(src, dest);
+                    copied++;
+                } catch (Exception ignored) {
+                }
+            }
+            final int n = copied;
+            javafx.application.Platform.runLater(() -> {
+                win.toast(n > 0 ? Lang.t("粘贴完成") : Lang.t("没有可粘贴的存档"), "", n > 0 ? 1 : 2);
+                if (n > 0 && "instanceSetup".equals(win.currentKey)) win.refreshRight();
+            });
+        });
+    }
+
+    private void buildSaveInfoNew(VBox page, int gen) {
+        page.setPadding(new Insets(25, 10, 10, 10));
+        Path save = saveDirOfCurrent();
+        if (save == null) {
+            Ui.Card card = Ui.card(null);
+            card.setMaxWidth(Region.USE_PREF_SIZE);
+            card.setContentPadding(new Insets(0));
+            VBox box = new VBox(12);
+            box.setPadding(new Insets(18, 20, 14, 20));
+            box.setAlignment(Pos.CENTER);
+            box.getChildren().addAll(Ui.label("请先在存档列表中选择一个存档。", 13, Theme.gray2),
+                    Ui.button("查看存档列表", Ui.BTN_THEME, () -> {
+                        data.instanceSection = "saves";
+                        win.reloadPage();
+                    }));
+            card.add(box);
+            StackPane center = new StackPane(card);
+            center.setMinHeight(320);
+            center.setAlignment(Pos.CENTER);
+            page.getChildren().add(center);
+            return;
+        }
+        Ui.Loading saveInfoLoading = new Ui.Loading(220, 96, Lang.t("正在读取存档信息"));
+        StackPane saveInfoBox = new StackPane(saveInfoLoading);
+        saveInfoBox.setMinHeight(220);
+        page.getChildren().add(saveInfoBox);
+        saveInfoLoading.start();
+        Threads.start("TCL-SaveInfo", () -> {
+            Map<String, Object> lvl = null;
+            Map<String, Object> pl = null;
+            SaveInfo info = null;
+            String err = null;
+            try {
+                lvl = LevelDat.data(LevelDat.read(save.resolve("level.dat")));
+                pl = loadSavePlayer(save, lvl);
+                Map<String, Object> extraGen = extraWorldGen(save, lvl);
+                long playTicks = resolvePlayTicks(save, lvl);
+                info = new SaveInfo(save, lvl, extraGen, playTicks);
+            } catch (Throwable e) {
+                err = e.getMessage() == null ? e.toString() : e.getMessage();
+            }
+            final SaveInfo finfo = info;
+            final Map<String, Object> fplayer = pl;
+            final String fErr = err;
+            javafx.application.Platform.runLater(() -> {
+                saveInfoLoading.stop();
+                if (gen != rightBuildGen) return;
+                page.getChildren().clear();
+                buildSaveInfoContent(page, save, finfo, fplayer, fErr);
+            });
+        });
+    }
+
+    private static Map<String, Object> loadSavePlayer(Path save, Map<String, Object> level) {
+        Path root = save.toAbsolutePath().normalize();
+        for (String rel : new String[]{"players/data", "playerdata"}) {
+            try {
+                Path newest = newestPlayerFile(root, rel);
+                if (newest == null) continue;
+                Map<String, Object> data = LevelDat.data(LevelDat.read(newest));
+                if (data != null && !data.isEmpty()) return data;
+            } catch (Throwable ignored) {
+            }
+        }
+        try {
+            if (level != null && level.get("Player") instanceof Map<?, ?> pm) {
+                Map<String, Object> out = new java.util.LinkedHashMap<>();
+                for (Map.Entry<?, ?> entry : pm.entrySet()) {
+                    if (entry.getKey() instanceof String key) out.put(key, entry.getValue());
+                }
+                if (!out.isEmpty()) return out;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static Path newestPlayerFile(Path root, String rel) throws Exception {
+        Path dir = root.resolve(rel).normalize();
+        if (!dir.startsWith(root) || !Files.isDirectory(dir)) return null;
+        Path newest = null;
+        long newestTime = -1;
+        try (java.util.stream.Stream<Path> st = Files.list(dir)) {
+            var it = st.filter(Files::isRegularFile)
+                    .filter(f -> f.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".dat"))
+                    .limit(256).iterator();
+            while (it.hasNext()) {
+                Path f = it.next();
+                long t = fileTime(f);
+                if (t > newestTime) {
+                    newestTime = t;
+                    newest = f;
+                }
+            }
+        }
+        return newest;
+    }
+
+    private static final class SaveInfo {
+        final boolean hasAllow;
+        final boolean hasDifficulty;
+        final boolean hasLock;
+        final boolean hasHardcore;
+        final boolean hasGameType;
+        final boolean hasGenerate;
+        final boolean hasName;
+        final int modeId;
+        final int diffId;
+        final int allow;
+        final int genFeatures;
+        final boolean hardcore;
+        final boolean locked;
+        final String levelName;
+        final String verName;
+        final long verId;
+        final Long seed;
+        final long playTicks;
+        final long lastPlayed;
+        final int[] spawn;
+
+        SaveInfo(Path save, Map<String, Object> level, Map<String, Object> extraGen, long playTicks) {
+            Map<?, ?> difficultySettings = level.get("difficulty_settings") instanceof Map<?, ?> ds ? ds : null;
+            Map<?, ?> worldGen = level.get("WorldGenSettings") instanceof Map<?, ?> wg ? wg : null;
+            Map<?, ?> genSource = worldGen;
+            if (extraGen != null && (genSource == null
+                    || (!genSource.containsKey("seed") && !genSource.containsKey("generate_features")))) {
+                genSource = extraGen;
+            }
+            hasAllow = level.containsKey("allowCommands");
+            hasDifficulty = level.containsKey("Difficulty")
+                    || (difficultySettings != null && difficultySettings.containsKey("difficulty"));
+            hasLock = level.containsKey("DifficultyLocked")
+                    || (difficultySettings != null && difficultySettings.containsKey("locked"));
+            hasHardcore = level.containsKey("hardcore")
+                    || (difficultySettings != null && difficultySettings.containsKey("hardcore"));
+            hasGameType = level.containsKey("GameType");
+            hasGenerate = level.containsKey("MapFeatures")
+                    || (worldGen != null && worldGen.containsKey("generate_features"));
+            hasName = level.containsKey("LevelName");
+            modeId = (int) LevelDat.number(level, "GameType", 0);
+            hardcore = difficultySettings != null && difficultySettings.containsKey("hardcore")
+                    ? mapNumber(difficultySettings, "hardcore", 0) == 1
+                    : LevelDat.number(level, "hardcore", 0) == 1;
+            diffId = hardcore ? 3 : difficultyOf(level, difficultySettings);
+            locked = difficultySettings != null && difficultySettings.containsKey("locked")
+                    ? mapNumber(difficultySettings, "locked", 0) == 1
+                    : LevelDat.number(level, "DifficultyLocked", 0) == 1;
+            allow = (int) LevelDat.number(level, "allowCommands", 0);
+            levelName = LevelDat.text(level, "LevelName", save.getFileName().toString());
+            String versionName = "";
+            if (level.get("Version") instanceof Map<?, ?> vm && vm.get("Name") != null) {
+                versionName = String.valueOf(vm.get("Name"));
+            }
+            verName = versionName;
+            verId = versionIdOf(level);
+            seed = seedOf(level, genSource);
+            genFeatures = genFeaturesOf(level, genSource);
+            this.playTicks = playTicks;
+            lastPlayed = LevelDat.number(level, "LastPlayed", 0);
+            spawn = spawnOf(level);
+        }
+
+        boolean anyUnsupported() {
+            return !hasAllow || !hasDifficulty || !hasLock || !hasHardcore || !hasGameType || !hasGenerate || !hasName;
+        }
+    }
+
+    private static long versionIdOf(Map<String, Object> level) {
+        if (level.get("Version") instanceof Map<?, ?> vm && vm.get("Id") instanceof Number n) {
+            long id = n.longValue();
+            if (id > 0) return id;
+        }
+        return LevelDat.number(level, "DataVersion", 0);
+    }
+
+    private static Long seedOf(Map<String, Object> level, Map<?, ?> worldGen) {
+        if (worldGen != null && worldGen.get("seed") instanceof Number n) return n.longValue();
+        if (level.get("RandomSeed") instanceof Number n) return n.longValue();
+        return null;
+    }
+
+    private static int genFeaturesOf(Map<String, Object> level, Map<?, ?> worldGen) {
+        if (worldGen != null && worldGen.get("generate_features") instanceof Number n) return n.intValue();
+        if (level.get("MapFeatures") instanceof Number n) return n.intValue();
+        return -1;
+    }
+
+    private void buildSaveInfoContent(VBox page, Path save, SaveInfo info,
+                                      Map<String, Object> player, String error) {
+        if (info == null) {
+            Ui.Card detail = Ui.card(Lang.t("详细信息"));
+            VBox rows = new VBox(6);
+            rows.setPadding(new Insets(4, 10, 4, 10));
+            rows.getChildren().add(Ui.label(Lang.t("读取 level.dat 失败：") + (error == null ? "" : error), 12.5, Theme.red));
+            detail.add(rows);
+            page.getChildren().add(detail);
+            return;
+        }
+        if (info.anyUnsupported()) page.getChildren().add(Ui.hint(Lang.t("部分设置在该存档中不可用。"), 1));
+        page.getChildren().add(buildSaveDetailCard(save, info));
+        page.getChildren().add(buildSaveSettingsCard(save, info));
+        Ui.Card playerCard = buildSavePlayerCard(player);
+        if (playerCard != null) page.getChildren().add(playerCard);
+    }
+
+    private static Map<String, Object> extraWorldGen(Path save, Map<String, Object> level) {
+        if (level == null) return null;
+        if (level.get("WorldGenSettings") instanceof Map<?, ?> wg
+                && (wg.containsKey("seed") || wg.containsKey("generate_features"))) return null;
+        Path root = save.toAbsolutePath().normalize();
+        for (String rel : new String[]{"data/minecraft/world_gen_settings.dat", "data/world_gen_settings.dat"}) {
+            Path file = root.resolve(rel).normalize();
+            if (!file.startsWith(root) || !Files.isRegularFile(file)) continue;
+            try {
+                Map<String, Object> data = LevelDat.data(LevelDat.read(file));
+                if (data.containsKey("seed") || data.containsKey("generate_features")) return data;
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static long resolvePlayTicks(Path save, Map<String, Object> level) {
+        if (level != null && level.get("PlayTime") instanceof Number n) return n.longValue();
+        Path root = save.toAbsolutePath().normalize();
+        List<Path> candidates = new ArrayList<>();
+        for (String rel : new String[]{"players/stats", "stats"}) {
+            Path statsDir = root.resolve(rel).normalize();
+            if (!statsDir.startsWith(root) || !Files.isDirectory(statsDir)) continue;
+            try (java.util.stream.Stream<Path> st = Files.list(statsDir)) {
+                st.filter(Files::isRegularFile)
+                        .filter(f -> f.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".json"))
+                        .limit(64).forEach(candidates::add);
+            } catch (Exception ignored) {
+            }
+        }
+        if (candidates.isEmpty()) return -1;
+        candidates.sort((a, b) -> Long.compare(fileTime(b), fileTime(a)));
+        for (int i = 0; i < candidates.size() && i < 8; i++) {
+            Path file = candidates.get(i);
+            try {
+                if (Files.size(file) > 4L * 1024 * 1024) continue;
+                String text = Files.readString(file, StandardCharsets.UTF_8);
+                if (text.startsWith("\uFEFF")) text = text.substring(1);
+                Map<String, Object> custom = Json.obj(Json.obj(Json.obj(Json.parse(text), "stats"), "minecraft:custom"));
+                Object ticks = custom.get("minecraft:play_time");
+                if (ticks instanceof Number n) return n.longValue();
+                Object minutes = custom.get("stat.playOneMinute");
+                if (minutes instanceof Number n) return n.longValue() * 1200L;
+            } catch (Throwable ignored) {
+            }
+        }
+        return -1;
+    }
+
+    private static long fileTime(Path file) {
+        try {
+            return Files.getLastModifiedTime(file).toMillis();
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    private Ui.Card buildSaveDetailCard(Path save, SaveInfo info) {
+        Ui.Card detail = Ui.card(Lang.t("详细信息"));
+        VBox rows = new VBox(6);
+        rows.setPadding(new Insets(4, 10, 4, 10));
+        String versionText = (info.verName.isEmpty() ? Lang.t("未知") : info.verName)
+                + (info.verId > 0 ? " (" + info.verId + ")" : "");
+        rows.getChildren().addAll(
+                infoRow(Lang.t("游戏版本"), versionText),
+                infoRow(Lang.t("世界名称"), info.levelName),
+                seedInfoRow(info.verName, info.seed),
+                infoRow(Lang.t("游戏模式"), gameModeName(info.modeId)),
+                infoRow(Lang.t("极限模式"), info.hardcore ? Lang.t("是") : Lang.t("否")),
+                infoRow(Lang.t("难度"), difficultyName(info.diffId)),
+                infoRow(Lang.t("锁定难度"), info.locked ? Lang.t("是") : Lang.t("否")),
+                infoRow(Lang.t("允许作弊"), info.allow == 1 ? Lang.t("是") : Lang.t("否")),
+                infoRow(Lang.t("生成建筑"), info.genFeatures < 0 ? Lang.t("未知")
+                        : (info.genFeatures == 1 ? Lang.t("是") : Lang.t("否"))),
+                infoRow(Lang.t("游玩时间"), formatPlayTime(info.playTicks)),
+                infoRow(Lang.t("上次游玩"), info.lastPlayed > 0 ? fmtTime(info.lastPlayed) : Lang.t("未知")),
+                infoRow(Lang.t("出生点"), info.spawn == null ? Lang.t("未知")
+                        : info.spawn[0] + ", " + info.spawn[1] + ", " + info.spawn[2]),
+                infoRow(Lang.t("路径"), save.toString()));
+        detail.add(rows);
+        VBox.setMargin(detail, new Insets(0, 0, 15, 0));
+        return detail;
+    }
+
+    private Ui.Card buildSaveSettingsCard(Path save, SaveInfo info) {
+        Ui.Card settings = Ui.card(Lang.t("存档设置"));
+        VBox box = new VBox(10);
+        box.setPadding(new Insets(4, 10, 6, 10));
+        box.getChildren().add(Ui.hint(Lang.t("修改存档设置前请先备份存档。"), 0));
+
+        TextField nameField = Ui.field("");
+        nameField.setText(info.levelName);
+        nameField.setPrefWidth(200);
+        nameField.setMaxWidth(200);
+        nameField.setDisable(!info.hasName);
+        StackPane saveName = Ui.button(Lang.t("保存"), Ui.BTN_NORMAL, () -> submitSaveName(save, info, nameField));
+        saveName.setDisable(!info.hasName);
+        HBox nameRow = new HBox(8, nameField, saveName);
+        nameRow.setAlignment(Pos.CENTER_LEFT);
+        box.getChildren().add(Ui.settingRow(Lang.t("世界名称"), nameRow));
+
+        ComboBox<String> modeBox = Ui.combo(new String[]{Lang.t("生存"), Lang.t("创造"), Lang.t("冒险"), Lang.t("旁观")},
+                Math.max(0, Math.min(3, info.modeId)));
+        modeBox.setPrefWidth(120);
+        modeBox.setDisable(!info.hasGameType);
+        modeBox.setOnAction(e -> {
+            int picked = modeBox.getSelectionModel().getSelectedIndex();
+            if (picked < 0) return;
+            LevelDat.SaveSettings req = new LevelDat.SaveSettings();
+            req.gameType = picked;
+            req.playerGameType = picked;
+            patchSaveLevel(save, req);
+        });
+        box.getChildren().add(Ui.settingRow(Lang.t("游戏模式"), modeBox,
+                Lang.t("同时修改默认模式和当前玩家的模式。")));
+
+        ComboBox<String> allowBox = Ui.combo(new String[]{Lang.t("不允许"), Lang.t("允许")}, info.allow == 1 ? 1 : 0);
+        allowBox.setPrefWidth(120);
+        allowBox.setDisable(!info.hasAllow);
+        allowBox.setOnAction(e -> {
+            int picked = allowBox.getSelectionModel().getSelectedIndex();
+            if (picked < 0) return;
+            LevelDat.SaveSettings req = new LevelDat.SaveSettings();
+            req.allowCommands = picked;
+            patchSaveLevel(save, req);
+        });
+        box.getChildren().add(Ui.settingRow(Lang.t("允许命令"), allowBox));
+
+        ComboBox<String> diffBox = Ui.combo(new String[]{Lang.t("和平"), Lang.t("简单"), Lang.t("普通"), Lang.t("困难")},
+                Math.max(0, Math.min(3, info.diffId)));
+        diffBox.setPrefWidth(120);
+        diffBox.setDisable(!info.hasDifficulty || info.hardcore);
+        diffBox.setOnAction(e -> {
+            int picked = diffBox.getSelectionModel().getSelectedIndex();
+            if (picked < 0) return;
+            LevelDat.SaveSettings req = new LevelDat.SaveSettings();
+            req.difficulty = picked;
+            patchSaveLevel(save, req);
+        });
+        box.getChildren().add(Ui.settingRow(Lang.t("难度"), diffBox));
+
+        if (!info.hardcore) {
+            Ui.Check lock = Ui.checkBox(Lang.t("锁定难度"), info.locked);
+            lock.setDisable(!info.hasLock || !info.hasDifficulty);
+            lock.setOnAction(() -> {
+                LevelDat.SaveSettings req = new LevelDat.SaveSettings();
+                req.difficultyLocked = lock.isSelected() ? 1 : 0;
+                patchSaveLevel(save, req);
+            });
+            box.getChildren().add(lock);
+        }
+
+        Ui.Check hardcoreBox = Ui.checkBox(Lang.t("极限模式"), info.hardcore);
+        hardcoreBox.setDisable(!info.hasHardcore);
+        Ui.tooltip(hardcoreBox, "启用极限模式会把难度设为困难。");
+        hardcoreBox.setOnAction(() -> {
+            boolean on = hardcoreBox.isSelected();
+            LevelDat.SaveSettings req = new LevelDat.SaveSettings();
+            req.hardcore = on ? 1 : 0;
+            if (on && info.hasDifficulty) req.difficulty = 3;
+            patchSaveLevel(save, req);
+        });
+        box.getChildren().add(hardcoreBox);
+
+        Ui.Check features = Ui.checkBox(Lang.t("生成建筑"), info.genFeatures == 1);
+        features.setDisable(!info.hasGenerate);
+        features.setOnAction(() -> {
+            LevelDat.SaveSettings req = new LevelDat.SaveSettings();
+            req.generateFeatures = features.isSelected() ? 1 : 0;
+            patchSaveLevel(save, req);
+        });
+        box.getChildren().add(features);
+
+        settings.add(box);
+        return settings;
+    }
+
+    private void submitSaveName(Path save, SaveInfo info, TextField nameField) {
+        String nv = nameField.getText() == null ? "" : nameField.getText().trim();
+        if (nv.isEmpty()) {
+            win.toast(Lang.t("修改失败"), Lang.t("名称不能为空。"), 2);
+            return;
+        }
+        if (nv.codePointCount(0, nv.length()) > 64) {
+            win.toast(Lang.t("修改失败"), Lang.t("名称不能超过 64 个字符。"), 2);
+            return;
+        }
+        if (nv.equals(info.levelName)) return;
+        LevelDat.SaveSettings req = new LevelDat.SaveSettings();
+        req.levelName = nv;
+        patchSaveLevel(save, req);
+    }
+
+    private Ui.Card buildSavePlayerCard(Map<String, Object> player) {
+        if (player == null || player.isEmpty()) return null;
+        List<Node> pr = new ArrayList<>();
+        if (player.containsKey("playerGameType")) {
+            pr.add(infoRow(Lang.t("游戏模式"), gameModeName((int) LevelDat.number(player, "playerGameType", 0))));
+        }
+        if (player.get("Health") instanceof Number n) {
+            pr.add(infoRow(Lang.t("生命值"), String.format(java.util.Locale.ROOT, "%.1f / 20", n.doubleValue())));
+        }
+        if (player.get("foodLevel") instanceof Number n) {
+            pr.add(infoRow(Lang.t("饥饿值"), Math.max(0, n.intValue()) + " / 20"));
+        }
+        if (player.get("foodSaturationLevel") instanceof Number n) {
+            pr.add(infoRow(Lang.t("饱和度"), String.format(java.util.Locale.ROOT, "%.1f", n.doubleValue())));
+        }
+        if (player.get("XpLevel") instanceof Number n) {
+            pr.add(infoRow(Lang.t("经验等级"), String.valueOf(n.intValue())));
+        }
+        String pos = posText(player.get("Pos"));
+        if (!pos.isEmpty()) pr.add(infoRow(Lang.t("位置"), pos));
+        int[] bed = spawnOf(player);
+        if (bed != null) {
+            Object dim = player.get("SpawnDimension");
+            if (dim == null && player.get("respawn") instanceof Map<?, ?> rs) dim = rs.get("dimension");
+            String dimText = dim == null ? "" : " · " + dim;
+            pr.add(infoRow(Lang.t("床 / 重生锚位置"), bed[0] + ", " + bed[1] + ", " + bed[2] + dimText));
+        }
+        String death = deathText(player.get("LastDeathLocation"));
+        if (!death.isEmpty()) pr.add(infoRow(Lang.t("上次死亡位置"), death));
+        if (pr.isEmpty()) return null;
+        Ui.Card pc = Ui.card(Lang.t("玩家信息"));
+        VBox pb = new VBox(6);
+        pb.setPadding(new Insets(4, 10, 4, 10));
+        pb.getChildren().addAll(pr);
+        pc.add(pb);
+        VBox.setMargin(pc, new Insets(15, 0, 0, 0));
+        return pc;
+    }
+
+    private static int[] spawnOf(Map<String, Object> data) {
+        if (data == null) return null;
+        if (data.get("SpawnX") instanceof Number && data.get("SpawnY") instanceof Number
+                && data.get("SpawnZ") instanceof Number) {
+            return new int[]{(int) LevelDat.number(data, "SpawnX", 0),
+                    (int) LevelDat.number(data, "SpawnY", 0), (int) LevelDat.number(data, "SpawnZ", 0)};
+        }
+        Object spawnObj = data.get("spawn");
+        if (!(spawnObj instanceof Map<?, ?>)) spawnObj = data.get("respawn");
+        if (spawnObj instanceof Map<?, ?> spawn) {
+            Object pos = spawn.get("pos");
+            if (pos instanceof int[] arr && arr.length >= 3) return new int[]{arr[0], arr[1], arr[2]};
+            if (pos instanceof List<?> list && list.size() >= 3
+                    && list.get(0) instanceof Number && list.get(1) instanceof Number
+                    && list.get(2) instanceof Number) {
+                return new int[]{(int) Math.round(((Number) list.get(0)).doubleValue()),
+                        (int) Math.round(((Number) list.get(1)).doubleValue()),
+                        (int) Math.round(((Number) list.get(2)).doubleValue())};
+            }
+        }
+        return null;
+    }
+
+    private static String coordText(double x, double y, double z) {
+        return Math.round(x) + ", " + Math.round(y) + ", " + Math.round(z);
+    }
+
+    private static String posText(Object raw) {
+        if (!(raw instanceof List<?> list) || list.size() < 3) return "";
+        if (!(list.get(0) instanceof Number) || !(list.get(1) instanceof Number)
+                || !(list.get(2) instanceof Number)) return "";
+        return coordText(((Number) list.get(0)).doubleValue(), ((Number) list.get(1)).doubleValue(),
+                ((Number) list.get(2)).doubleValue());
+    }
+
+    private static String deathText(Object raw) {
+        if (!(raw instanceof Map<?, ?> map)) return "";
+        String coords = "";
+        Object pos = map.get("pos");
+        if (pos instanceof int[] arr && arr.length >= 3) {
+            coords = arr[0] + ", " + arr[1] + ", " + arr[2];
+        } else if (pos instanceof List<?> list && list.size() >= 3) {
+            if (list.get(0) instanceof Number && list.get(1) instanceof Number && list.get(2) instanceof Number) {
+                coords = coordText(((Number) list.get(0)).doubleValue(), ((Number) list.get(1)).doubleValue(),
+                        ((Number) list.get(2)).doubleValue());
+            }
+        }
+        Object dim = map.get("dimension");
+        if (coords.isEmpty()) return "";
+        return dim == null ? coords : coords + " · " + dim;
+    }
+
+    private static String gameModeName(int id) {
+        return switch (id) {
+            case 1 -> Lang.t("创造");
+            case 2 -> Lang.t("冒险");
+            case 3 -> Lang.t("旁观");
+            case 0 -> Lang.t("生存");
+            default -> Lang.t("未知");
+        };
+    }
+
+    private static String difficultyName(int id) {
+        return switch (id) {
+            case 0 -> Lang.t("和平");
+            case 1 -> Lang.t("简单");
+            case 2 -> Lang.t("普通");
+            default -> Lang.t("困难");
+        };
+    }
+
+    private static String formatPlayTime(long ticks) {
+        if (ticks < 0) return Lang.t("未知");
+        long seconds = ticks / 20;
+        long days = seconds / 86400;
+        long hours = (seconds % 86400) / 3600;
+        long mins = (seconds % 3600) / 60;
+        long secs = seconds % 60;
+        if (days > 0) return Lang.tf("%d 天 %d 小时", days, hours);
+        if (hours > 0) return Lang.tf("%d 小时 %d 分钟", hours, mins);
+        if (mins > 0) return Lang.tf("%d 分钟", mins);
+        return Lang.tf("%d 秒", secs);
+    }
+
+    private HBox seedInfoRow(String version, Long seed) {
+        Label key = Ui.label(Lang.t("种子"), 12, Theme.gray2);
+        key.setMinWidth(88);
+        key.setPrefWidth(88);
+        Label text = Ui.label(seed == null ? Lang.t("未知") : String.valueOf(seed), 12.5, Theme.text);
+        text.setWrapText(true);
+        HBox.setHgrow(text, Priority.ALWAYS);
+        StackPane copy = Ui.iconButton("copy", 24, 13, "复制种子", () -> {
+            if (seed == null) return;
+            javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
+            cc.putString(String.valueOf(seed));
+            javafx.scene.input.Clipboard.getSystemClipboard().setContent(cc);
+            win.toast(Lang.t("已复制"), String.valueOf(seed), 1);
+        });
+        StackPane map = Ui.iconButton("map", 24, 13, "种子地图", () -> {
+            if (seed != null) openSeedMap(version, seed);
+        });
+        if (seed == null) {
+            copy.setDisable(true);
+            map.setDisable(true);
+        }
+        HBox row = new HBox(6, key, text, copy, map);
+        row.setAlignment(Pos.CENTER_LEFT);
+        return row;
+    }
+
+    private void openSeedMap(String version, long seed) {
+        String ver = version == null ? "" : version.trim();
+        boolean letters = false;
+        for (int i = 0; i < ver.length(); i++) {
+            if (Character.isLetter(ver.charAt(i))) {
+                letters = true;
+                break;
+            }
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d+)\\.(\\d+)").matcher(ver);
+        if (ver.isEmpty() || letters || !m.find()) {
+            win.toast(Lang.t("种子地图"), Lang.t(ver.isEmpty()
+                    ? "未知版本无法打开种子地图。" : "预览版或快照存档暂不支持打开种子地图。"), 2);
+            return;
+        }
+        String used = ver.startsWith("1.21") ? ver.replace('.', '_') : m.group(1) + "_" + m.group(2);
+        String url = "https://www.chunkbase.com/apps/seed-map#seed=" + seed
+                + "&platform=java_" + used + "&dimension=overworld";
+        try {
+            Shell.openUrl(url);
+        } catch (Exception e) {
+            win.toast(Lang.t("打开链接失败"), e.getMessage() == null ? "" : e.getMessage(), 2);
+        }
+    }
+
+    private static int difficultyOf(Map<String, Object> level, Map<?, ?> settings) {
+        if (settings != null && settings.get("difficulty") != null) {
+            String name = String.valueOf(settings.get("difficulty")).toLowerCase(java.util.Locale.ROOT);
+            return switch (name) {
+                case "peaceful" -> 0;
+                case "easy" -> 1;
+                case "hard" -> 3;
+                default -> 2;
+            };
+        }
+        return (int) LevelDat.number(level, "Difficulty", 2);
+    }
+
+    private static long mapNumber(Map<?, ?> map, Object key, long def) {
+        Object value = map == null ? null : map.get(key);
+        return value instanceof Number n ? n.longValue() : def;
+    }
+
+    private static final java.util.concurrent.ExecutorService SAVE_PATCH_POOL =
+            Threads.idlePool(1, "TCL-SaveInfo-Patch");
+
+    private void patchSaveLevel(Path save, LevelDat.SaveSettings changes) {
+        if (changes == null) return;
+        SAVE_PATCH_POOL.submit(() -> {
+            String error = null;
+            try {
+                LevelDat.patchSaveSettings(save.resolve("level.dat"), changes);
+                if (changes.playerGameType != null) {
+                    LevelDat.patchPlayerGameTypes(save, changes.playerGameType);
+                }
+            } catch (Exception e) {
+                error = e.getMessage() == null ? e.toString() : e.getMessage();
+            }
+            final String fError = error;
+            javafx.application.Platform.runLater(() -> {
+                if (fError != null) {
+                    win.toast(Lang.t("修改失败"), fError, 3);
+                } else {
+                    if (changes.levelName != null
+                            && save.toAbsolutePath().normalize().toString().equals(data.savesCurrent)) {
+                        data.savesCurrentTitle = changes.levelName;
+                    }
+                    win.toast(Lang.t("修改成功"), "", 1);
+                }
+                if ("instanceSetup".equals(win.currentKey)) win.refreshRight();
+            });
+        });
+    }
+
+    private void buildScreenshotsNew(VBox page, int gen) {
+        page.setPadding(new Insets(10, 25, 10, 25));
+        Path dir = instanceRoot().resolve("screenshots");
+        Ui.Card quick = Ui.card("快捷操作");
+        HBox qrow = new HBox(20);
+        qrow.setPadding(new Insets(10, 10, 4, 10));
+        qrow.getChildren().add(Ui.button("打开文件夹", Ui.BTN_THEME, () -> openInstanceSub("screenshots")));
+        quick.add(qrow);
+        VBox.setMargin(quick, new Insets(15, 0, 15, 0));
+        page.getChildren().add(quick);
+
+        FlowPane wall = new FlowPane(14, 14);
+        wall.setPadding(new Insets(4, 8, 20, 8));
+        wall.setAlignment(Pos.TOP_CENTER);
+        wall.setPrefWrapLength(760);
+        page.getChildren().add(wall);
+        Ui.Loading shotsLoading = new Ui.Loading(220, 96, Lang.t("正在读取截图"));
+        StackPane shotsLoadingBox = new StackPane(shotsLoading);
+        shotsLoadingBox.setMinHeight(180);
+        page.getChildren().add(shotsLoadingBox);
+        shotsLoading.start();
+
+        Threads.start("TCL-Shots-Scan", () -> {
+            List<Path> shots = listFiles(dir, ".png", ".jpg", ".jpeg");
+            shots.sort(Comparator.comparingLong((Path p) -> {
+                try {
+                    return Files.getLastModifiedTime(p).toMillis();
+                } catch (Exception e) {
+                    return 0L;
+                }
+            }).reversed());
+            javafx.application.Platform.runLater(() -> {
+                shotsLoading.stop();
+                if (gen != rightBuildGen) return;
+                shotsLoadingBox.setVisible(false);
+                shotsLoadingBox.setManaged(false);
+                if (shots.isEmpty()) {
+                    Ui.Card card = Ui.card(null);
+                    card.setMaxWidth(Region.USE_PREF_SIZE);
+                    card.setContentPadding(new Insets(0));
+                    VBox box = new VBox(0);
+                    box.setPadding(new Insets(17, 20, 14, 20));
+                    Label title = Ui.label(Lang.t("还没有截图"), 19, Theme.accentText());
+                    Region line = new Region();
+                    line.setMinHeight(2);
+                    line.setMaxHeight(2);
+                    line.setBackground(Ui.fill(Theme.accentText(), 0));
+                    Label desc = Ui.label(Lang.t("游戏里按 F2 截图后会出现在这里。"), 12.5, Theme.gray1);
+                    desc.setPadding(new Insets(10, 8, 0, 8));
+                    StackPane btn = Ui.button(Lang.t("打开文件夹"), Ui.BTN_THEME, () -> openInstanceSub("screenshots"));
+                    VBox.setMargin(btn, new Insets(14, 0, 4, 0));
+                    box.getChildren().addAll(title, line, desc, btn);
+                    card.add(box);
+                    StackPane center = new StackPane(card);
+                    center.setMinHeight(300);
+                    center.setAlignment(Pos.CENTER);
+                    page.getChildren().add(center);
+                    return;
+                }
+                int limit = Math.min(shots.size(), 120);
+                for (int i = 0; i < limit; i++) wall.getChildren().add(screenshotCard(shots.get(i)));
+            });
+        });
+    }
+
+    private Node screenshotCard(Path shot) {
+        VBox card = new VBox(0);
+        card.setPrefWidth(200);
+        card.setBackground(Ui.glassFill(10));
+        card.setBorder(Ui.glassBorder(10));
+        card.setPadding(new Insets(9, 9, 6, 9));
+        try {
+            ImageView view = new ImageView(cachedScreenshot(shot));
+            view.setFitWidth(182);
+            view.setFitHeight(102);
+            view.setPreserveRatio(true);
+            view.setSmooth(true);
+            StackPane imageBox = new StackPane(view);
+            imageBox.setMinSize(182, 102);
+            imageBox.setPrefSize(182, 102);
+            imageBox.setMaxSize(182, 102);
+            Rectangle clip = new Rectangle(182, 102);
+            clip.setArcWidth(8);
+            clip.setArcHeight(8);
+            imageBox.setClip(clip);
+            imageBox.setCursor(javafx.scene.Cursor.HAND);
+            imageBox.setOnMouseClicked(e -> showScreenshotPreview(shot));
+            card.getChildren().add(imageBox);
+        } catch (Exception e) {
+            Label fail = Ui.label(shot.getFileName().toString(), 11, Theme.gray3);
+            fail.setWrapText(true);
+            card.getChildren().add(fail);
+        }
+        HBox btns = new HBox(4);
+        btns.setAlignment(Pos.CENTER);
+        btns.setPadding(new Insets(5, 0, 0, 0));
+        btns.getChildren().addAll(
+                Ui.listAction("folder-open", 25, 14, Lang.t("打开"), () -> Shell.openFolder(shot.toString())),
+                Ui.listAction("trash-2", 25, 14, Lang.t("删除"), () -> {
+                    Dialogs.confirm(win, Lang.t("删除截图"), Lang.tf("确定要删除 %s 吗？", shot.getFileName()), () -> {
+                        Threads.start("TCL-Shot-Delete", () -> {
+                            boolean ok = Shell.deleteToRecycleBin(shot.toString());
+                            if (!ok) {
+                                try {
+                                    Files.deleteIfExists(shot);
+                                    ok = true;
+                                } catch (Exception ignored) {
+                                }
+                            }
+                            final boolean done = ok;
+                            javafx.application.Platform.runLater(() -> {
+                                if (done) win.toast(Lang.t("已删除"), shot.getFileName().toString(), 1);
+                                else win.toast(Lang.t("删除失败"), shot.getFileName().toString(), 3);
+                                if ("instanceSetup".equals(win.currentKey)) win.refreshRight();
+                            });
+                        });
+                    }, true);
+                }),
+                Ui.listAction("copy", 25, 14, Lang.t("复制"), () -> copyScreenshotToClipboard(shot)));
+        card.getChildren().add(btns);
+        return card;
+    }
+
+    private void showScreenshotPreview(Path shot) {
+        String name = shot.getFileName().toString();
+        Threads.start("TCL-Shot-Preview", () -> {
+            javafx.scene.image.Image img = null;
+            try {
+                img = new javafx.scene.image.Image(shot.toUri().toString(), 1920, 1440, true, true, false);
+            } catch (Exception ignored) {
+            }
+            final javafx.scene.image.Image loaded = img;
+            javafx.application.Platform.runLater(() -> {
+                if (loaded == null || loaded.isError() || loaded.getWidth() <= 0 || loaded.getHeight() <= 0) {
+                    win.toast(Lang.t("无法打开截图"), name, 3);
+                    return;
+                }
+                javafx.geometry.Rectangle2D bounds = javafx.stage.Screen.getPrimary().getVisualBounds();
+                double maxW = Math.max(240, Math.min(960, bounds.getWidth() * 0.72));
+                double maxH = Math.max(180, Math.min(680, bounds.getHeight() * 0.68));
+                double scale = Math.min(1, Math.min(maxW / loaded.getWidth(), maxH / loaded.getHeight()));
+                ImageView view = new ImageView(loaded);
+                view.setFitWidth(loaded.getWidth() * scale);
+                view.setFitHeight(loaded.getHeight() * scale);
+                view.setPreserveRatio(true);
+                view.setSmooth(true);
+                StackPane frame = new StackPane(view);
+                frame.setMinSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+                VBox card = Dialogs.msgCard(name);
+                VBox body = new VBox(12);
+                body.setPadding(new Insets(15, 7, 6, 7));
+                body.getChildren().add(frame);
+                FlowPane actions = Ui.buttonRow(12);
+                actions.setAlignment(Pos.CENTER_RIGHT);
+                actions.getChildren().addAll(
+                        Ui.button("复制图片", Ui.BTN_THEME, () -> copyScreenshotToClipboard(shot)),
+                        Ui.button("关闭", Ui.BTN_NORMAL, win::closeModal));
+                VBox.setMargin(actions, new Insets(4, 7, 0, 7));
+                card.getChildren().addAll(body, actions);
+                win.showModal(card);
+            });
+        });
+    }
+
+    private void buildServerNew(VBox page) {
+        page.setPadding(new Insets(25, 25, 15, 25));
+        try {
+            List<Servers.Entry> read = Servers.listRead(instanceRoot());
+            serverList.clear();
+            serverList.addAll(read);
+            serverListSafe = true;
+        } catch (Exception e) {
+            serverListSafe = false;
+            win.toast("读取服务器列表失败", e.getMessage(), 3);
+        }
+        final List<Runnable> pingJobs = new ArrayList<>();
+        Runnable doPingAll = () -> {
+            for (Runnable job : pingJobs) job.run();
+        };
+        Ui.Card manage = Ui.card(null);
+        manage.setContentPadding(new Insets(0));
+        FlowPane bar = new FlowPane(15, 0);
+        bar.setPadding(new Insets(8, 12, 9, 12));
+        HBox refreshAll = Ui.iconTextButton("refresh-cw", Lang.t("刷新全部"), true, doPingAll);
+        HBox addBtn = Ui.iconTextButton("plus", Lang.t("添加服务器"), false, this::addServerDialog);
+        bar.getChildren().addAll(refreshAll, addBtn);
+        manage.add(bar);
+        VBox.setMargin(manage, new Insets(0, 0, 15, 0));
+        page.getChildren().add(manage);
+
+        if (serverList.isEmpty()) {
+            Ui.Card card = Ui.card(null);
+            card.setMaxWidth(Region.USE_PREF_SIZE);
+            card.setContentPadding(new Insets(0));
+            VBox box = new VBox(0);
+            box.setPadding(new Insets(17, 20, 14, 20));
+            Label title = Ui.label("还没有服务器", 19, Theme.accentText());
+            Region line = new Region();
+            line.setMinHeight(2);
+            line.setMaxHeight(2);
+            line.setBackground(Ui.fill(Theme.accentText(), 0));
+            Label desc = Ui.label("在游戏中添加的多人服务器会显示在这里。", 12.5, Theme.gray1);
+            desc.setPadding(new Insets(10, 8, 0, 8));
+            FlowPane btns = new FlowPane(10, 8);
+            btns.setAlignment(Pos.CENTER);
+            btns.setPadding(new Insets(18, 10, 6, 10));
+            btns.getChildren().addAll(
+                    Ui.button("刷新列表", Ui.BTN_THEME, () -> win.refreshRightWithLoading()),
+                    Ui.button("添加服务器", Ui.BTN_NORMAL, this::addServerDialog));
+            box.getChildren().addAll(title, line, desc, btns);
+            card.add(box);
+            StackPane center = new StackPane(card);
+            center.setMinHeight(320);
+            center.setAlignment(Pos.CENTER);
+            page.getChildren().add(center);
+            return;
+        }
+        Ui.Card listCard = Ui.card("找到的服务器");
+        VBox rows = new VBox();
+        rows.setPadding(new Insets(4, 8, 8, 8));
+        listCard.add(rows);
+        page.getChildren().add(listCard);
+        for (Servers.Entry entry : serverList) {
+            rows.getChildren().add(serverRow(entry, pingJobs));
+        }
+        doPingAll.run();
+    }
+
+    private Node serverRow(Servers.Entry entry, List<Runnable> pingJobs) {
+        HBox row = new HBox(8);
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.setMinHeight(44);
+        row.setPrefHeight(44);
+        row.setMaxHeight(48);
+        row.setPadding(new Insets(2, 4, 2, 4));
+        row.setBackground(Ui.fill(Color.TRANSPARENT, 4));
+        StackPane icon = new StackPane();
+        icon.setMinSize(34, 34);
+        icon.setPrefSize(34, 34);
+        icon.setMaxSize(34, 34);
+        Image img = decodeIcon(entry.icon);
+        if (img != null) {
+            ImageView view = new ImageView(img);
+            view.setFitWidth(34);
+            view.setFitHeight(34);
+            view.setPreserveRatio(true);
+            Rectangle clip = new Rectangle(34, 34);
+            clip.setArcWidth(12);
+            clip.setArcHeight(12);
+            view.setClip(clip);
+            icon.getChildren().add(view);
+        } else {
+            icon.getChildren().add(Theme.icon("server", 20, Theme.gray3));
+        }
+        icon.setMouseTransparent(true);
+        VBox texts = new VBox(1);
+        texts.setMinWidth(0);
+        texts.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(texts, Priority.ALWAYS);
+        Label name = Ui.label(entry.name == null || entry.name.isEmpty() ? Lang.t("未命名服务器") : entry.name, 14, Theme.text);
+        name.setTextOverrun(OverrunStyle.ELLIPSIS);
+        name.setMinWidth(0);
+        name.setMaxWidth(Double.MAX_VALUE);
+        Label status = Ui.label("", 12, Theme.gray3);
+        status.setTextOverrun(OverrunStyle.ELLIPSIS);
+        status.setMinWidth(0);
+        status.setMaxWidth(Double.MAX_VALUE);
+        texts.getChildren().addAll(name, status);
+        Label motd = Ui.label("", 12, Theme.gray4);
+        motd.setWrapText(true);
+        motd.setMaxWidth(300);
+        motd.setMinWidth(60);
+        HBox buttons = new HBox(4);
+        buttons.setAlignment(Pos.CENTER_RIGHT);
+        StackPane playBtn = Ui.listAction("play", 25, 14, Lang.t("进入"), () -> launchToServer(entry));
+        StackPane menuBtn = Ui.listAction("settings", 25, 14, Lang.t("更多操作"), null);
+        buttons.getChildren().addAll(playBtn, menuBtn);
+        row.getChildren().addAll(icon, texts, motd, buttons);
+        Runnable job = () -> {
+            status.setText(Lang.t("查询中……"));
+            status.setTextFill(Theme.gray3);
+            Threads.start("TCL-Ping-One", () -> {
+                Servers.PingResult r = Servers.ping(entry.ip, 3000);
+                javafx.application.Platform.runLater(() -> {
+                    if (status.getScene() == null) return;
+                    if (r.online) {
+                        status.setText(Lang.t("在线") + "  " + r.players + "/" + r.maxPlayers + " · " + r.latency + "ms");
+                        status.setTextFill(Theme.green);
+                        if (r.motd != null && !r.motd.isEmpty()) motd.setText(r.motd);
+                    } else {
+                        status.setText(Lang.t("离线"));
+                        status.setTextFill(Theme.gray3);
+                    }
+                });
+            });
+        };
+        pingJobs.add(job);
+        menuBtn.setOnMouseClicked(e -> showServerMenu(menuBtn, entry, job));
+        return row;
+    }
+
+    private void showServerMenu(Node anchor, Servers.Entry entry, Runnable job) {
+        Ui.menuCard(anchor,
+                Ui.MenuRow.of(Lang.t("刷新"), "refresh-cw", job),
+                Ui.MenuRow.of(Lang.t("复制服务器地址"), "copy", () -> {
+                    javafx.scene.input.ClipboardContent cc = new javafx.scene.input.ClipboardContent();
+                    cc.putString(entry.ip == null ? "" : entry.ip);
+                    javafx.scene.input.Clipboard.getSystemClipboard().setContent(cc);
+                    win.toast(Lang.t("已复制服务器地址！"), "", 1);
+                }),
+                Ui.MenuRow.of(Lang.t("编辑"), "pencil", () -> editServerDialog(entry, () -> win.refreshRight())),
+                Ui.MenuRow.of(Lang.t("移除"), "trash-2", () -> Dialogs.confirm(win, Lang.t("删除服务器"),
+                        Lang.tf("确定要删除服务器“%s”吗？", entry.name), () -> {
+                            serverList.remove(entry);
+                            saveServers();
+                            win.refreshRight();
+                            win.toast(Lang.t("服务器已删除！"), "", 1);
+                        }, true)));
     }
 }

@@ -8,8 +8,8 @@ description: Map plugin tasks to the TCraft Launcher API, with network, process,
 Map tasks to the API; method signatures are in the [API reference](/en/api).
 
 ::: danger Permission boundary
-Plugins run inside the launcher process with the same file, network, process and desktop permissions; there is no sandbox.
-Install trusted plugins only. A plugin must confirm before deleting files, running commands, controlling keyboard/mouse or uploading data.
+The permission prompt only guards `tcraft.api` calls and portable actions. Code plugins still run in the launcher process and can bypass it with native Java APIs; there is no full sandbox, so install trusted plugins only.
+The first use of restricted APIs such as `network`, `files`, `processes` or `desktop` shows a TCL permission card; denying throws `PermissionDeniedException`. Deleting files, running commands and keyboard/mouse actions still need the plugin's own confirmation.
 :::
 
 ## Three rules
@@ -75,7 +75,7 @@ ctx.scheduler().async(() -> {
 
 ::: warning
 Never concatenate user input into a shell command. Use command lists such as `start(List.of("git", "status"))`,
-or validate against an allow-list first. Plugins have full process permissions; command injection affects the whole computer.
+or validate against an allow-list first. After `processes` is granted the plugin can run local commands; command injection affects the whole computer.
 :::
 
 ## Files and data directory

@@ -24,35 +24,53 @@ import java.util.zip.ZipOutputStream;
 /// `ctx.dataDir()` unless the user explicitly selected another path.
 public final class Files {
 
+    private final PluginHost host;
+
+    Files(PluginHost host) {
+        this.host = host;
+    }
+
+    private void require() {
+        if (!host.requestPermission(Permissions.FILES)) {
+            throw new PermissionDeniedException(Permissions.FILES);
+        }
+    }
+
     /// Reads a UTF-8 text file.
     public String readText(Path path) throws IOException {
+        require();
         return java.nio.file.Files.readString(path, StandardCharsets.UTF_8);
     }
 
     /// Reads a text file with an explicit charset.
     public String readText(Path path, Charset charset) throws IOException {
+        require();
         return java.nio.file.Files.readString(path, charset == null ? StandardCharsets.UTF_8 : charset);
     }
 
     /// Reads all lines from a UTF-8 text file.
     public List<String> readLines(Path path) throws IOException {
+        require();
         return java.nio.file.Files.readAllLines(path, StandardCharsets.UTF_8);
     }
 
     /// Writes UTF-8 text and creates missing parent directories.
     public void writeText(Path path, String text) throws IOException {
+        require();
         createParent(path);
         java.nio.file.Files.writeString(path, text == null ? "" : text, StandardCharsets.UTF_8);
     }
 
     /// Writes UTF-8 lines and creates missing parent directories.
     public void writeLines(Path path, List<String> lines) throws IOException {
+        require();
         createParent(path);
         java.nio.file.Files.write(path, lines == null ? List.of() : lines, StandardCharsets.UTF_8);
     }
 
     /// Appends UTF-8 text, creating the file when needed.
     public void appendText(Path path, String text) throws IOException {
+        require();
         createParent(path);
         java.nio.file.Files.writeString(path, text == null ? "" : text, StandardCharsets.UTF_8,
                 java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
@@ -60,32 +78,38 @@ public final class Files {
 
     /// Reads a file as bytes.
     public byte[] readBytes(Path path) throws IOException {
+        require();
         return java.nio.file.Files.readAllBytes(path);
     }
 
     /// Writes bytes and creates missing parent directories.
     public void writeBytes(Path path, byte[] data) throws IOException {
+        require();
         createParent(path);
         java.nio.file.Files.write(path, data == null ? new byte[0] : data);
     }
 
     /// Tests whether a path exists.
     public boolean exists(Path path) {
+        require();
         return java.nio.file.Files.exists(path);
     }
 
     /// Tests whether a path is a directory.
     public boolean isDirectory(Path path) {
+        require();
         return java.nio.file.Files.isDirectory(path);
     }
 
     /// Tests whether a path is a regular file.
     public boolean isRegularFile(Path path) {
+        require();
         return java.nio.file.Files.isRegularFile(path);
     }
 
     /// Lists one directory level, sorted by file name.
     public List<Path> list(Path directory) throws IOException {
+        require();
         if (!java.nio.file.Files.isDirectory(directory)) return List.of();
         try (var stream = java.nio.file.Files.list(directory)) {
             return stream.sorted(Comparator.comparing(p -> p.getFileName().toString()
@@ -95,6 +119,7 @@ public final class Files {
 
     /// Walks a directory up to `maxDepth` levels.
     public List<Path> walk(Path directory, int maxDepth) throws IOException {
+        require();
         if (!java.nio.file.Files.isDirectory(directory)) return List.of();
         try (var stream = java.nio.file.Files.walk(directory, Math.max(0, maxDepth))) {
             return stream.toList();
@@ -103,30 +128,36 @@ public final class Files {
 
     /// Creates a directory and all missing parents.
     public Path createDirectories(Path directory) throws IOException {
+        require();
         return java.nio.file.Files.createDirectories(directory);
     }
 
     /// Creates an empty file and missing parents.
     public Path createFile(Path path) throws IOException {
+        require();
         createParent(path);
         return java.nio.file.Files.createFile(path);
     }
 
     public long size(Path path) throws IOException {
+        require();
         return java.nio.file.Files.exists(path) ? java.nio.file.Files.size(path) : 0L;
     }
 
     public Instant lastModified(Path path) throws IOException {
+        require();
         return java.nio.file.Files.getLastModifiedTime(path).toInstant();
     }
 
     /// Sets the last modified time.
     public void setLastModified(Path path, Instant instant) throws IOException {
+        require();
         java.nio.file.Files.setLastModifiedTime(path, java.nio.file.attribute.FileTime.from(instant));
     }
 
     /// Copies a file or directory. Directory copies are recursive.
     public void copy(Path source, Path target, boolean replace) throws IOException {
+        require();
         if (java.nio.file.Files.isDirectory(source)) {
             copyDirectory(source, target, replace);
             return;
@@ -142,6 +173,7 @@ public final class Files {
 
     /// Moves a file or directory, creating the target parent.
     public void move(Path source, Path target, boolean replace) throws IOException {
+        require();
         createParent(target);
         if (replace) {
             java.nio.file.Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
@@ -152,11 +184,13 @@ public final class Files {
 
     /// Deletes one file or an empty directory.
     public boolean delete(Path path) throws IOException {
+        require();
         return java.nio.file.Files.deleteIfExists(path);
     }
 
     /// Deletes a file tree without following symbolic links.
     public void deleteRecursive(Path path) throws IOException {
+        require();
         if (!java.nio.file.Files.exists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
         java.nio.file.Files.walkFileTree(path, new SimpleFileVisitor<>() {
             @Override
@@ -175,17 +209,20 @@ public final class Files {
 
     /// Creates a temporary file under the system temp directory.
     public Path tempFile(String prefix, String suffix) throws IOException {
+        require();
         return java.nio.file.Files.createTempFile(prefix == null ? "tcraft-" : prefix,
                 suffix == null ? ".tmp" : suffix);
     }
 
     /// Creates a temporary directory under the system temp directory.
     public Path tempDirectory(String prefix) throws IOException {
+        require();
         return java.nio.file.Files.createTempDirectory(prefix == null ? "tcraft-" : prefix);
     }
 
     /// Creates a UTF-8 zip archive from a file or directory.
     public void zip(Path source, Path zipFile) throws IOException {
+        require();
         if (!java.nio.file.Files.exists(source)) throw new IOException("source does not exist: " + source);
         createParent(zipFile);
         Path root = source.toAbsolutePath().normalize();
@@ -223,6 +260,7 @@ public final class Files {
 
     /// Extracts a zip into a directory and rejects entries outside the target.
     public void unzip(Path zipFile, Path target) throws IOException {
+        require();
         java.nio.file.Files.createDirectories(target);
         Path root = target.toAbsolutePath().normalize();
         int entries = 0;

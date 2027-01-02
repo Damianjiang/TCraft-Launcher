@@ -4,12 +4,12 @@ import javafx.stage.Stage;
 
 import java.nio.file.Path;
 
-/// Stable entry point for a plugin. UI, commands, dialogs, storage, events,
-/// network, files, processes, desktop control, scheduler, JSON, and launcher
-/// access are exposed here.
+// Stable entry point for a plugin. UI, commands, dialogs, storage, events,
+// network, files, processes, desktop control, scheduler, JSON, and launcher
+// access are exposed here.
 public final class PluginContext {
 
-    public static final int API_VERSION = 1;
+    public static final String STANDARD = Protocol.VERSION;
 
     private final PluginHost host;
     private final Ui ui;
@@ -25,6 +25,7 @@ public final class PluginContext {
     private final Scheduler scheduler;
     private final Json json;
     private final Launcher launcher;
+    private final Permissions permissions;
     private volatile boolean closed;
 
     public PluginContext(PluginHost host) {
@@ -35,13 +36,14 @@ public final class PluginContext {
         this.storage = new Storage(host);
         this.events = new Events(host, this);
         this.network = new Network(this);
-        this.files = new Files();
+        this.files = new Files(host);
         this.system = new SystemInfo(host);
         this.processes = new Processes(this);
-        this.desktop = new Desktop();
+        this.desktop = new Desktop(host);
         this.scheduler = new Scheduler(this);
         this.json = new Json();
         this.launcher = new Launcher(host);
+        this.permissions = new Permissions(host);
     }
 
     public PluginInfo info() {
@@ -62,6 +64,10 @@ public final class PluginContext {
 
     public String launcherVersion() {
         return host.launcherVersion();
+    }
+
+    public String standardVersion() {
+        return Protocol.VERSION;
     }
 
     public Path dataDir() {
@@ -88,27 +94,27 @@ public final class PluginContext {
         return events;
     }
 
-    /// Returns HTTP, WebSocket, TCP, and UDP access.
+    // Returns HTTP, WebSocket, TCP, and UDP access.
     public Network network() {
         return network;
     }
 
-    /// Returns file-system helpers.
+    // Returns file-system helpers.
     public Files files() {
         return files;
     }
 
-    /// Returns host information, clipboard, and desktop-open helpers.
+    // Returns host information, clipboard, and desktop-open helpers.
     public SystemInfo system() {
         return system;
     }
 
-    /// Returns subprocess helpers.
+    // Returns subprocess helpers.
     public Processes processes() {
         return processes;
     }
 
-    /// Returns screen capture and mouse/keyboard control.
+    // Returns screen capture and mouse/keyboard control.
     public Desktop desktop() {
         return desktop;
     }
@@ -117,36 +123,42 @@ public final class PluginContext {
         return scheduler;
     }
 
-    /// Returns JSON parsing and serialization helpers.
+    // Returns JSON parsing and serialization helpers.
     public Json json() {
         return json;
     }
 
-    /// Returns instance selection and launch helpers.
+    // Returns instance selection and launch helpers.
     public Launcher launcher() {
         return launcher;
+    }
+
+    // Returns runtime permission checks and requests.
+    public Permissions permissions() {
+        return permissions;
     }
 
     public Stage stage() {
         return host.stage();
     }
 
-    /// Writes a message to the launcher log.
+    // Writes a message to the launcher log.
     public void log(String message) {
         host.log(message);
     }
 
-    /// Shows a launcher toast.
+    // Shows a launcher toast.
     public void toast(String title, String message) {
+        permissions.require(Permissions.TOAST);
         host.toast(title, message, 1);
     }
 
-    /// Runs another registered command.
+    // Runs another registered command.
     public void run(String command, String args) {
         host.runCommand(command, args);
     }
 
-    /// Releases network connections, subprocesses, and scheduler tasks.
+    // Releases network connections, subprocesses, and scheduler tasks.
     public void close() {
         if (closed) return;
         closed = true;
@@ -165,7 +177,7 @@ public final class PluginContext {
         }
     }
 
-    /// Indicates whether the plugin context has been closed.
+    // Indicates whether the plugin context has been closed.
     public boolean isClosed() {
         return closed;
     }

@@ -106,32 +106,24 @@ ctx.storage().save();
 
 ## Events
 
+Launcher events use the **TCraft Plugin Standard** (**TPS**, current `tps-2027.1`); desktop and Android share the same names and envelope. See [Launcher events and the plugin standard](/en/events) for every event, payload field and trigger point.
+
 ```java
-ctx.events().on("game.launch", e -> {
-    ctx.log("launching: " + e.string("instance") + " / " + e.string("version"));
+import tcraft.api.LauncherEvents;
+
+// Crash listener: reason, exit code, report path and log tail before the crash dialog opens
+ctx.events().on(LauncherEvents.GAME_CRASH, e -> {
+    ctx.log("Crash: " + e.string("instance")
+            + ", exit " + e.integer("exitCode", -1)
+            + ", reason " + e.string("reason")
+            + ", report " + e.string("crashReport"));
 });
 
-ctx.events().on("page.open", e -> {
-    ctx.log("current page: " + e.string("page"));
-});
-
-ctx.events().on("app.start", e -> {
-    ctx.log("launcher version: " + e.string("version"));
-});
-
-ctx.events().on("plugin.install", e -> {
-    ctx.log("installed: " + e.string("id"));
-});
+ctx.events().once(LauncherEvents.APP_START, e -> ctx.log("Ready: " + e.standard()));
+ctx.events().onAny(e -> ctx.log("Event " + e.name + " from " + e.platform()));
 ```
 
-| Event | Data | Description |
-| --- | --- | --- |
-| `app.start` | `version` | Plugins loaded and the main UI is ready |
-| `page.open` | `page` | Every page display; plugin pages use `plugin:<id>:<page>` |
-| `game.launch` | `instance`, `version` | Launch clicked, before the flow starts |
-| `plugin.install` | `id` | Plugin imported and loaded |
-
-All listeners unsubscribe automatically on uninstall.
+`Event` exposes `name`, `standard`, `platform`, `time` and read-only `data`, plus `string(key)`, `bool(key)`, `integer(key, def)`, `longValue(key, def)`, `number(key, def)` and `list(key)`. Subscription methods: `on`, `once`, `onAny`, `off`, `offAny`, `names`. Callbacks run on the UI thread, listeners are removed on disable or unload, and payloads never contain passwords or tokens.
 
 ### Cross-plugin broadcast
 
@@ -142,7 +134,7 @@ ctx.events().on("demo.status", e -> {
 });
 ```
 
-Custom events broadcast to every enabled plugin (including the sender); prefix names with the plugin id.
+Custom events use the same envelope and broadcast to every enabled plugin (including the sender); prefix names with the plugin id. Portable plugins declare listened events and actions in the `events` array of `plugin.json`; see [Portable plugin events](/en/events#portable-plugin-events).
 
 ## Background tasks
 

@@ -151,8 +151,8 @@ public final class Yggdrasil {
             if (account.accessToken != null && !account.accessToken.isEmpty()
                     && validate(server, account.accessToken, client)) return;
 
-            Profile self = new Profile(compact(account.uuid), account.name);
-            Session session = refresh(server, account.accessToken, client, self);
+            // Refresh must not request a profile: the stored token is already bound to this account's profile.
+            Session session = refresh(server, account.accessToken, client, null);
             account.accessToken = session.accessToken;
             if (!session.clientToken.isEmpty()) account.clientToken = session.clientToken;
             Data.get().save();

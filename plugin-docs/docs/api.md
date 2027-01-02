@@ -1,11 +1,15 @@
+---
+title: API 参考
+description: TCraft Launcher JavaFX 代码插件 API（TCraft 插件通用标准）：页面、命令、网络、文件、进程、桌面与启动器集成。
+---
+
 # API 参考
 
-::: warning 本页 API v1 仅电脑版
-本页描述的是 `api = 1` 的 JavaFX 代码插件接口，仅电脑版可用；安卓端识别为「仅桌面」，不可启用。
-电脑版与安卓版共用的声明式插件见 [便携插件（API v2）](/portable)。
+::: warning TCraft 插件通用标准（TPS）
+本页描述 TCraft 插件通用标准 `tps-2027.1` 下的 JavaFX 代码插件接口。代码插件仅电脑版可用；安卓端识别为「仅桌面」，不可启用。电脑版与安卓版共用的声明式插件见 [便携插件](/portable)，完整事件清单见 [启动器事件](/events)。
 :::
 
-插件 API 位于 `tcraft.api` 包，API 版本 `1`。插件编译时只需要 `TCraftLauncher.jar` 和 JavaFX 17。
+插件 API 位于 `tcraft.api` 包，标准版本常量为 `Protocol.VERSION`（当前 `tps-2027.1`），插件可通过 `PluginContext.STANDARD` 或 `ctx.standardVersion()` 获取当前标准版本。插件编译时只需要 `TCraftLauncher-<版本>.jar`（如 `TCraftLauncher-1.4.10.jar`）和 JavaFX 17。
 
 ```java
 import tcraft.api.*;
@@ -77,6 +81,7 @@ public class MyPlugin implements TcraftPlugin {
 | `info()` | `PluginInfo` | 清单信息快照 |
 | `id()` / `name()` / `version()` | `String` | 清单字段 |
 | `launcherVersion()` | `String` | 当前启动器版本 |
+| `standardVersion()` | `String` | 当前插件标准版本 `tps-2027.1`，常量 `PluginContext.STANDARD` 同值 |
 | `dataDir()` | `Path` | `.tcl/plugins/.data/<id>/` |
 | `ui()` | `Ui` | 界面扩展 |
 | `commands()` | `Commands` | 命令注册与执行 |
@@ -343,19 +348,27 @@ ctx.commands().run("demo.hello", "参数");
 ## Events
 
 ```java
-ctx.events().on("game.launch", e -> ctx.log("启动 " + e.string("instance")));
+ctx.events().on(LauncherEvents.GAME_CRASH, e -> {
+    ctx.log("崩溃：" + e.string("instance") + " / " + e.string("reason"));
+});
+ctx.events().once(LauncherEvents.APP_START, e -> ctx.log("启动完成"));
+ctx.events().onAny(e -> ctx.log("事件：" + e.name + " @ " + e.platform()));
 ctx.events().emit("myplugin.refresh", java.util.Map.of("reason", "manual"));
 ```
 
-| 事件 | data 键 | 触发时机 |
-| --- | --- | --- |
-| `app.start` | `version` | 插件加载完成、主界面就绪 |
-| `page.open` | `page` | 每次页面显示 |
-| `game.launch` | `instance`、`version` | 点击启动、真正开始前 |
-| `plugin.install` | `id` | 插件导入并加载完成 |
+| 成员 | 说明 |
+| --- | --- |
+| `on(name, handler)` | 订阅事件；回调在界面主线程执行，停用或卸载时自动移除 |
+| `once(name, handler)` | 只接收一次，触发前自动移除 |
+| `onAny(handler)` | 订阅 `*`，接收所有内置与自定义事件 |
+| `off(name, handler)` / `off(name)` | 移除单个或该事件的全部订阅 |
+| `offAny(handler)` | 移除通配符订阅 |
+| `names()` | 返回当前标准的内置事件名列表 |
+| `emit(name, data)` / `emit(name)` | 向所有启用插件广播自定义事件 |
 
-`Event` 提供 `name`、`data()`、`string(key)`、`bool(key)`、`integer(key, def)`、`list(key)`。
-插件卸载时监听会自动取消。
+`Event` 封装包含 `name`、`standard()`、`platform()`、`time()`、`data()`、`envelope()`，以及 `string(key)`、`bool(key)`、`integer(key, def)`、`longValue(key, def)`、`number(key, def)`、`list(key)`。电脑版 `platform()` 为 `desktop`，安卓版为 `android`。
+
+事件名、全部酬载字段、触发时机、便携插件事件写法与崩溃监听示例统一列在 [启动器事件与通用插件标准](/events)。插件卸载时监听会自动取消，事件负载不会包含账户密码或令牌。
 
 ## Dialogs
 
@@ -390,6 +403,25 @@ root.getChildren().add(badge);
 
 这种方式可以改任何布局、样式和交互，但也可能影响启动器内置界面。给节点设置唯一的 style class 或 id，并在 `onDisable()` 中清理自己添加的节点。
 
+## 权限与授权
+
+受限 API 使用前要先在 `plugin.json` 的 `permissions` 声明；首次调用会弹出 TCL 授权框，拒绝时抛出 `tcraft.api.PermissionDeniedException`（`permission()` 返回权限名），操作不会执行。
+
+| API | 权限 |
+| --- | --- |
+| `ctx.storage()` | `storage` |
+| `ctx.network()` | `network`（`download` 另需 `files`） |
+| `ctx.files()` | `files` |
+| `ctx.processes()` | `processes` |
+| `ctx.desktop()` | `desktop`（`screenshot` 另需 `files`） |
+| `ctx.system().clipboard()` / `clipboard(text)` | `clipboard` |
+| `ctx.system().openUrl` / `open` / `openFolder` | `openlink` |
+| `ctx.toast()`、`ctx.launcher().toast()`、`ctx.system().notify()` | `toast` |
+| `ctx.launcher().select` / `launch` | `launcher` |
+| `ctx.system()` 用户名、主机名、路径、环境变量、系统属性 | `system` |
+
+一般不用自己写授权 UI：直接调用 API 即可自动检查并询问。需要提前判断或主动申请时，用 `ctx.permissions().has("storage")`、`request("storage")`、`require("storage")`；`declared()` 返回清单声明的权限。授权决定按插件版本保存，改版本后重新询问；插件详情的「重置权限」可清除记录。
+
 ## 安全边界
 
-插件与启动器同进程，拥有和启动器相同的文件、网络、进程和桌面权限；启动器只隔离类加载器，不提供安全沙箱。安装前确认来源可信。涉及删除文件、执行命令、控制鼠标键盘、上传数据时，插件必须自行弹出确认，并把危险操作限制在用户明确选择的范围内。
+权限弹窗只拦截 `tcraft.api` 接口和便携动作，不是完整沙箱。代码插件仍与启动器同进程，可以直接调用原生 Java API 绕过；安装前确认来源可信。涉及删除文件、执行命令、控制鼠标键盘、上传数据时，插件仍应自行确认，并把危险操作限制在用户明确选择的范围内。

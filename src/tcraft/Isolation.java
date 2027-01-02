@@ -86,7 +86,8 @@ public final class Isolation {
     }
 
     private static boolean hasLoader(Data.Instance ins) {
-        return ins.loader != null && !ins.loader.isEmpty() && !"原版".equals(ins.loader);
+        String loader = InstanceMeta.loader(ins);
+        return loader != null && !loader.isEmpty() && !"原版".equals(loader);
     }
 
     public static String describe(Data.Instance ins) {

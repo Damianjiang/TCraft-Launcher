@@ -26,18 +26,31 @@ import java.time.Duration;
 /// moving the pointer, typing text, or sending shortcuts.
 public final class Desktop {
 
+    private final PluginHost host;
     private Robot robot;
     private int autoDelayMs = 30;
 
-    Desktop() {
+    Desktop(PluginHost host) {
+        this.host = host;
+    }
+
+    private void require() {
+        if (!host.requestPermission(Permissions.DESKTOP)) {
+            throw new PermissionDeniedException(Permissions.DESKTOP);
+        }
     }
 
     public Dimension screenSize() {
+        require();
         return Toolkit.getDefaultToolkit().getScreenSize();
     }
 
     /// Captures the primary screen and writes a PNG image.
     public Path screenshot(Path target) throws IOException {
+        require();
+        if (!host.requestPermission(Permissions.FILES)) {
+            throw new PermissionDeniedException(Permissions.FILES);
+        }
         BufferedImage image = robot().createScreenCapture(new Rectangle(screenSize()));
         Path parent = target.toAbsolutePath().getParent();
         if (parent != null) Files.createDirectories(parent);
@@ -46,21 +59,25 @@ public final class Desktop {
     }
 
     public Color pixelColor(int x, int y) {
+        require();
         return robot().getPixelColor(x, y);
     }
 
     /// Moves the pointer to absolute screen coordinates.
     public void mouseMove(int x, int y) {
+        require();
         robot().mouseMove(x, y);
     }
 
     /// Clicks the left button at the current pointer position.
     public void click() {
+        require();
         click(InputEvent.BUTTON1_DOWN_MASK);
     }
 
     /// Clicks the specified mouse button at the current pointer position.
     public void click(int buttonMask) {
+        require();
         Robot r = robot();
         r.mousePress(buttonMask);
         r.mouseRelease(buttonMask);
@@ -68,28 +85,33 @@ public final class Desktop {
 
     /// Moves the pointer and clicks the left button.
     public void click(int x, int y) {
+        require();
         mouseMove(x, y);
         click();
     }
 
     /// Double-clicks the left button at the current pointer position.
     public void doubleClick() {
+        require();
         click();
         click();
     }
 
     /// Presses a mouse button without releasing it.
     public void mousePress(int buttonMask) {
+        require();
         robot().mousePress(buttonMask);
     }
 
     /// Releases a mouse button.
     public void mouseRelease(int buttonMask) {
+        require();
         robot().mouseRelease(buttonMask);
     }
 
     /// Scrolls the wheel by the given number of notches; negative scrolls up.
     public void mouseWheel(int notches) {
+        require();
         robot().mouseWheel(notches);
     }
 
@@ -106,6 +128,7 @@ public final class Desktop {
     /// the clipboard being restored synchronously after this method returns.
     public void typeText(String text) {
         if (text == null || text.isEmpty()) return;
+        require();
         boolean simple = text.chars().allMatch(c ->
                 c >= 'a' && c <= 'z' || c >= '0' && c <= '9'
                         || c == ' ' || c == '\n' || c == '\r' || c == '\t');
@@ -156,6 +179,7 @@ public final class Desktop {
 
     /// Taps one key by name: `ENTER`, `TAB`, `ESC`, `CTRL`, `F1`, or a single character.
     public void tapKey(String key) {
+        require();
         int code = keyCode(key);
         Robot r = robot();
         r.keyPress(code);
@@ -164,17 +188,20 @@ public final class Desktop {
 
     /// Presses a key without releasing it.
     public void keyPress(String key) {
+        require();
         robot().keyPress(keyCode(key));
     }
 
     /// Releases a key.
     public void keyRelease(String key) {
+        require();
         robot().keyRelease(keyCode(key));
     }
 
     /// Presses modifiers, taps the last key, and releases the modifiers.
     public void combo(String... keys) {
         if (keys == null || keys.length == 0) return;
+        require();
         Robot r = robot();
         int[] pressed = new int[keys.length - 1];
         try {

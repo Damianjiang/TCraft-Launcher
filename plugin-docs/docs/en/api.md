@@ -1,15 +1,15 @@
 ---
 title: API reference
-description: TCraft Launcher JavaFX plugin API v1 — pages, commands, networking, files, processes, desktop and launcher integration.
+description: TCraft Launcher JavaFX code plugin API under the TCraft Plugin Standard — pages, commands, networking, files, processes, desktop and launcher integration.
 ---
 
 # API reference
 
-::: warning API v1 is desktop only
-This page describes the `api = 1` JavaFX code plugin interface, available on desktop only; Android marks it Desktop only. For the declarative format shared by both clients, see [Portable plugins (API v2)](/en/portable).
+::: warning TCraft Plugin Standard (TPS)
+This page describes the JavaFX code plugin interface under the TCraft Plugin Standard (`tps-2027.1`). Code plugins are desktop only; Android marks them Desktop only. See [Portable plugins](/en/portable) for the declarative format shared by both clients and [Launcher events](/en/events) for every event.
 :::
 
-The plugin API lives in the `tcraft.api` package, API version `1`. Compiling a plugin needs only `TCraftLauncher.jar` and JavaFX 17.
+The plugin API lives in the `tcraft.api` package. The standard version constant is `Protocol.VERSION` (`tps-2027.1`); plugins can read the current standard through `PluginContext.STANDARD` or `ctx.standardVersion()`. Compiling a plugin needs only `TCraftLauncher-<version>.jar` (for example `TCraftLauncher-1.4.10.jar`) and JavaFX 17.
 
 ```java
 import tcraft.api.*;
@@ -80,6 +80,7 @@ public class MyPlugin implements TcraftPlugin {
 | `info()` | `PluginInfo` | Manifest snapshot |
 | `id()` / `name()` / `version()` | `String` | Manifest fields |
 | `launcherVersion()` | `String` | Current launcher version |
+| `standardVersion()` | `String` | Current plugin standard `tps-2027.1`; same as `PluginContext.STANDARD` |
 | `dataDir()` | `Path` | `.tcl/plugins/.data/<id>/` |
 | `ui()` | `Ui` | UI extensions |
 | `commands()` | `Commands` | Command registration and execution |
@@ -344,19 +345,27 @@ ctx.commands().run("demo.hello", "argument");
 ## Events
 
 ```java
-ctx.events().on("game.launch", e -> ctx.log("launch " + e.string("instance")));
+ctx.events().on(LauncherEvents.GAME_CRASH, e -> {
+    ctx.log("Crash: " + e.string("instance") + " / " + e.string("reason"));
+});
+ctx.events().once(LauncherEvents.APP_START, e -> ctx.log("Ready"));
+ctx.events().onAny(e -> ctx.log("Event " + e.name + " from " + e.platform()));
 ctx.events().emit("myplugin.refresh", java.util.Map.of("reason", "manual"));
 ```
 
-| Event | Data keys | When |
-| --- | --- | --- |
-| `app.start` | `version` | Plugins loaded and the main UI is ready |
-| `page.open` | `page` | Every page display |
-| `game.launch` | `instance`, `version` | Launch clicked, before it starts |
-| `plugin.install` | `id` | Plugin imported and loaded |
+| Member | Description |
+| --- | --- |
+| `on(name, handler)` | Subscribe; runs on the UI thread, removed on disable or unload |
+| `once(name, handler)` | Receive once; removes itself before invoking |
+| `onAny(handler)` | Subscribe to `*` for every built-in and custom event |
+| `off(name, handler)` / `off(name)` | Remove one or all subscriptions for an event |
+| `offAny(handler)` | Remove wildcard subscriptions |
+| `names()` | List built-in event names in the current standard |
+| `emit(name, data)` / `emit(name)` | Broadcast a custom event to all enabled plugins |
 
-`Event` provides `name`, `data()`, `string(key)`, `bool(key)`, `integer(key, def)`, `list(key)`.
-Listeners are removed automatically on uninstall.
+`Event` exposes `name`, `standard()`, `platform()`, `time()`, `data()`, `envelope()`, plus `string(key)`, `bool(key)`, `integer(key, def)`, `longValue(key, def)`, `number(key, def)` and `list(key)`. `platform()` is `desktop` on desktop and `android` on Android.
+
+See [Launcher events and the plugin standard](/en/events) for every event name, payload field, trigger point, portable syntax and crash-listener example. Listeners are removed automatically on uninstall, and payloads never contain passwords or tokens.
 
 ## Dialogs
 
@@ -392,6 +401,25 @@ root.getChildren().add(badge);
 This can change any layout, style or interaction, and may also affect launcher UI. Give added nodes unique
 style classes or IDs and remove them in `onDisable()`.
 
+## Permissions
+
+Restricted APIs must first be declared in `plugin.json` under `permissions`, then declared again at runtime when first used; a TCL permission card appears. When denied, the call throws `tcraft.api.PermissionDeniedException` (`permission()` returns the permission id) and does not run.
+
+| API | Permission |
+| --- | --- |
+| `ctx.storage()` | `storage` |
+| `ctx.network()` | `network` (`download` also needs `files`) |
+| `ctx.files()` | `files` |
+| `ctx.processes()` | `processes` |
+| `ctx.desktop()` | `desktop` (`screenshot` also needs `files`) |
+| `ctx.system().clipboard()` / `clipboard(text)` | `clipboard` |
+| `ctx.system().openUrl` / `open` / `openFolder` | `openlink` |
+| `ctx.toast()`, `ctx.launcher().toast()`, `ctx.system().notify()` | `toast` |
+| `ctx.launcher().select` / `launch` | `launcher` |
+| `ctx.system()` username, host name, paths, env vars, system properties | `system` |
+
+You usually do not need to build your own permission UI: calling the API asks automatically. To check or request ahead of time, use `ctx.permissions().has("storage")`, `request("storage")` or `require("storage")`; `declared()` lists manifest permissions. Decisions are saved per plugin version and asked again after a version change; Reset permissions in plugin details clears them.
+
 ## Security boundary
 
-Plugins share the launcher process and have the same file, network, process and desktop permissions; the launcher isolates class loaders only and provides no sandbox. Verify the source before installing. For deleting files, running commands, controlling mouse/keyboard or uploading data, the plugin must show its own confirmation and keep dangerous operations within what the user explicitly chose.
+The permission prompt only guards `tcraft.api` calls and portable actions; it is not a full sandbox. Code plugins still run in the launcher process and can bypass it with native Java APIs. Verify the source before installing. For deleting files, running commands, controlling mouse/keyboard or uploading data, the plugin should still confirm itself and keep dangerous operations within what the user explicitly chose.

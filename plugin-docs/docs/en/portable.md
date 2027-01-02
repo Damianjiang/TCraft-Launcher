@@ -1,18 +1,20 @@
 ---
-title: Portable plugins (API v2)
+title: Portable plugins (TPS declarative)
 description: Declarative plugin packages shared by TCraft Launcher desktop and Android, with a 2 MiB limit and declared permissions.
 ---
 
-# Portable plugins (API v2)
+# Portable plugins (TPS declarative)
 
-A portable plugin is a purely declarative package with no executable code. Desktop and Android render the same fields, limits and messages.
+A portable plugin is a purely declarative package with no executable code. Desktop and Android render the same fields, limits and messages under the TCraft Plugin Standard (TPS, current `tps-2027.1`).
 
-## Two API versions
+## Standard and package forms
 
-| Version | Form | Supported clients |
+Every manifest must declare `"standard": "tps-2027.1"`: packages with `main` load as code plugins, packages without `main` load as declarative portable plugins.
+
+| Form | Detection | Supported clients |
 | --- | --- | --- |
-| `api = 1` | Desktop JavaFX code plugin | Desktop only; Android marks it Desktop only and cannot enable it |
-| `api = 2` | Portable declarative plugin | Desktop and Android can install, enable, disable and delete |
+| Desktop JavaFX code plugin | `standard` + `main` | Desktop only; Android marks it Desktop only and cannot enable it |
+| Portable declarative plugin | `standard` without `main` | Desktop and Android can install, enable, disable and delete |
 
 Portable plugins may not contain `.jar`, `.class`, `.exe`, `.dll`, `.so`, `.bat`, `.sh` or other executable files, only declarative actions.
 
@@ -58,7 +60,7 @@ Both clients use the same constants and reject anything over the limit.
   "version": "1.0.0",
   "author": "TCraftLauncher Development Group",
   "description": { "zh_CN": "演示便携插件", "zh_TW": "示範可攜外掛", "en": "Portable plugin demo" },
-  "api": 2,
+  "standard": "tps-2027.1",
   "icon": "assets/icon.png",
   "permissions": ["storage", "clipboard", "openlink", "toast"],
   "pages": [
@@ -66,6 +68,9 @@ Both clients use the same constants and reject anything over the limit.
   ],
   "commands": [
     { "name": "demo.hello", "description": { "zh_CN": "打招呼", "zh_TW": "問候", "en": "Say hello" }, "action": { "type": "toast", "text": "Hello" } }
+  ],
+  "events": [
+    { "name": "game.crash", "action": { "type": "toast", "title": "Game crashed", "text": "{{event.instance}}: {{event.reason}}" } }
   ]
 }
 ```
@@ -75,14 +80,15 @@ Both clients use the same constants and reject anything over the limit.
 | `id` | Yes | 2–64 chars, `[A-Za-z0-9][A-Za-z0-9._-]*`, globally unique |
 | `name` | Yes | String or three-language object; without `zh_CN`, any non-empty column is used |
 | `version` | Yes | Non-empty, semantic version recommended |
-| `api` | Yes | Fixed to `2` for portable plugins |
-| `main` | Forbidden | Portable plugins must not contain `main` |
+| `standard` | Yes | Must be `tps-2027.1` |
+| `main` | Forbidden | Portable plugins must not contain `main`; with `main` they validate as code plugins |
 | `author` | No | Defaults to the TCraftLauncher group name |
 | `description` | No | Three-language object supported |
 | `icon` | No | Relative image path (png/jpg/jpeg/webp/gif); desktop also accepts a built-in icon name |
 | `permissions` | No | Values below; empty by default |
 | `pages` | Yes | 1–8; `id` matches `[a-z0-9][a-z0-9._-]{0,31}`, `file` must exist in the package |
 | `commands` | No | 0–16; `name` matches `[a-z0-9][a-z0-9._-]{0,63}`, globally unique |
+| `events` | No | 0–64; `name` is an event name or `*`, `action` is a declarative action; see [Launcher events](/en/events) |
 
 ## Three-language object rules
 
@@ -146,6 +152,8 @@ String fields support <code v-pre>{{...}}</code> placeholders, replaced before r
 - <code v-pre>{{store.key}}</code>: plugin store value.
 - <code v-pre>{{input.id}}</code>: current page input value.
 - <code v-pre>{{plugin.name}}</code>, <code v-pre>{{plugin.version}}</code>, <code v-pre>{{launcher.version}}</code>.
+- <code v-pre>{{event.name}}</code>, <code v-pre>{{event.time}}</code>, <code v-pre>{{event.platform}}</code>, <code v-pre>{{event.standard}}</code>: only inside event actions.
+- <code v-pre>{{event.key}}</code>: payload field of the triggering event, for example <code v-pre>{{event.instance}}</code> or <code v-pre>{{event.reason}}</code>.
 
 Numbers and booleans are converted to strings; `null` and missing values become empty strings; a single replacement is capped at 2000 characters.
 
@@ -164,14 +172,20 @@ Exactly five permissions: `network`, `storage`, `clipboard`, `openlink`, `toast`
 | `store.clear` | `key?` (all by default) | `storage` |
 | `http` | `url`, `method?` (`GET`/`POST`), `body?`, `store?`, `refresh?`, `page?` | `network` (`storage` also for `store?`) |
 
-Static validation: any action type used by `source`, widgets or commands must have its permission declared in `permissions`, otherwise import is rejected with the permission name. Unknown action types are also rejected.
+Static validation: any action type used by page `source`, widgets, commands or events must have its permission declared in `permissions`, otherwise import is rejected with the permission name. Unknown action types are also rejected.
+
+Runtime prompt: the first time desktop runs an action that needs a permission, or opens a page with `source`, a TCL permission card appears. Allow is remembered for the current plugin version, Deny skips the operation, and updating the version asks again. Details under More → Plugins show each status and offer Reset permissions. Without storage permission, <code v-pre>{{store.key}}</code> renders as an empty string; automatic refresh requests the network only after it is allowed.
+
+## Event actions
+
+Each `events` entry runs its `action` when the matching event arrives; action types are listed above and run on the UI thread. Failures are logged and emit `plugin.error` with `operation` set to `event.action`. See [Launcher events and the plugin standard](/en/events) for names, payloads and examples.
 
 ## Desktop vs Android
 
 | Behaviour | Desktop | Android |
 | --- | --- | --- |
-| `api=1` | Loaded as a JavaFX plugin | Shows Desktop only, cannot enable |
-| `api=2` | Parses pages and registers sidebar pages and commands | Same |
+| Code plugin detection | Has `standard` and `main` | Shows Desktop only, cannot enable |
+| Portable plugin detection | Has `standard` without `main` | Same |
 | Import zip | File picker / drag and drop | System file picker (`application/zip`, `application/octet-stream`) |
 | Import preview | Name, version, ID, format, permissions, overwrite warning | Asks to overwrite when the `id` exists, without a detail preview |
 | Management | Enable / disable / delete / view commands | Same |
@@ -209,6 +223,7 @@ Runtime constraints are identical on both clients:
 | Page file missing | `pages.file` does not exist in the package |
 | Invalid page format | Invalid page JSON structure or field |
 | Permission not declared: | Action permission missing from `permissions` |
+| Permission denied | The user denied the request, or this plugin version is not allowed to use it |
 | Disallowed action: | Unknown action type |
 | Plugin storage full | Store exceeds 64 KiB |
 | Disallowed address | URL scheme or content rejected |

@@ -1,5 +1,7 @@
 package tcraft;
 
+import tcraft.api.LauncherEvents;
+
 import javafx.application.Platform;
 import javafx.stage.FileChooser;
 
@@ -113,6 +115,10 @@ public final class DataBackup {
                 ZipInfo info = exportArchive(base, target, part,
                         (done, total, label) -> Platform.runLater(
                                 () -> win.importPanel.progress(generation, done, total, label)));
+                Plugins.emit(LauncherEvents.DATA_EXPORT,
+                        "path", target == null ? "" : target.toString(),
+                        "files", info.files,
+                        "bytes", info.bytes);
                 Platform.runLater(() -> win.importPanel.finish(generation, Lang.t("导出完成"),
                         () -> win.toast(Lang.t("导出完成"),
                                 Lang.tf("已保存到 %s（%d 个文件，%s）", target, info.files, sizeText(info.bytes)), 1)));
@@ -224,6 +230,10 @@ public final class DataBackup {
                 extractArchive(zip, info, staging,
                         (done, total, label) -> Platform.runLater(
                                 () -> win.importPanel.progress(generation, done, total, label)));
+                Plugins.emit(LauncherEvents.DATA_IMPORT,
+                        "path", zip == null ? "" : zip.toString(),
+                        "files", info.files,
+                        "bytes", info.bytes);
                 Platform.runLater(() -> win.importPanel.finish(generation, Lang.t("导入完成，正在重启"),
                         () -> restart(win, staging)));
             } catch (Throwable t) {

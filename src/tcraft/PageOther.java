@@ -836,18 +836,18 @@ public class PageOther implements Page {
             final String failure = error;
             javafx.application.Platform.runLater(() -> {
                 if (task.canceled) {
-                    task.state = Tasks.State.CANCELED;
+Tasks.finish(task, Tasks.State.CANCELED);
                     task.stage = Lang.t("已取消");
                     return;
                 }
                 if (failure != null) {
-                    task.state = Tasks.State.FAILED;
+Tasks.finish(task, Tasks.State.FAILED);
                     task.error = failure;
                     win.toast("自定义下载失败", target.getName() + " · " + failure, 2);
                     return;
                 }
                 task.progress = 1;
-                task.state = Tasks.State.DONE;
+Tasks.finish(task, Tasks.State.DONE);
                 task.stage = Lang.t("已保存到 ") + folder.getAbsolutePath();
                 task.pendingText = "打开所在文件夹";
                 task.pendingAction = () -> Shell.openFolder(folder.getAbsolutePath());

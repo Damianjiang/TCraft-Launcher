@@ -98,7 +98,7 @@ public final class PluginsPage {
         HBox sizeRow = new HBox(6, Ui.label("每页", 11.5, Theme.gray2), sizeBox);
         card.add(sizeRow);
 
-        VBox warn = new VBox(Ui.hint("代码插件有完整权限，只装你信任的插件。", 1));
+        VBox warn = new VBox(Ui.hint(Lang.t("代码插件运行在启动器进程内，权限弹窗只能拦截启动器接口调用；只装你信任的插件。"), 1));
         VBox.setMargin(warn, new Insets(2, 0, 4, 0));
         card.add(warn);
         card.add(rows);
@@ -261,7 +261,7 @@ public final class PluginsPage {
 
     private static void toggle(MainWindow win, Plugins.LoadedPlugin p) {
         boolean loaded = "loaded".equals(p.state);
-        Plugins.get().setEnabled(p.manifest.id, !loaded);
+        Plugins.get().setEnabled(p, !loaded);
         win.toast(loaded ? "已禁用插件" : "已启用插件", p.manifest.name,
                 loaded ? 0 : 1);
     }
@@ -278,14 +278,13 @@ public final class PluginsPage {
     private static void delete(MainWindow win, Plugins.LoadedPlugin p) {
         Dialogs.confirm(win, "删除插件", Lang.tf("确定要删除插件「%s」吗？\n插件目录会移入回收站，数据目录保留。", p.manifest.name),
                 () -> {
-                    String id = p.manifest.id;
-                    Path src = Plugins.get().sourceOf(id);
-                    Plugins.get().prepareRemove(id);
+                    Path src = p.source;
+                    Plugins.get().prepareRemove(p);
                     Thread worker = new Thread(() -> {
                         boolean ok = src != null && Shell.deleteToRecycleBin(src.toString());
                         Platform.runLater(() -> {
                             if (ok) {
-                                Plugins.get().finishRemove(id);
+                                Plugins.get().finishRemove(p);
                                 win.toast("已删除", p.manifest.name, 1);
                             } else {
                                 Plugins.get().refreshUi();
@@ -320,15 +319,20 @@ public final class PluginsPage {
         boolean exists = Plugins.get().find(info.id) != null;
         StringBuilder text = new StringBuilder();
         text.append(Lang.t("插件：")).append(info.name).append(" ").append(info.version)
-                .append("\n").append(Lang.t("标识：")).append(info.id);
+                .append("\n").append(Lang.t("标识：")).append(info.id)
+                .append("\n").append(Lang.t("插件标准")).append("：").append(info.standard);
         if (info.portable) {
             text.append("\n").append(Lang.t("插件格式")).append("：").append(Lang.t("便携"));
-            String perms = info.permissions.isEmpty() ? "—" : String.join("、", info.permissions);
-            text.append("\n").append(Lang.t("权限")).append("：").append(perms);
-            text.append("\n\n").append(Lang.t("便携插件可在电脑版和安卓版运行，只使用声明过的权限。"));
+            text.append("\n").append(Lang.t("权限")).append("：").append(
+                    PluginPermissions.displayNames(info.permissions));
+            text.append("\n\n").append(Lang.t("便携插件可在电脑版和安卓版运行；使用敏感功能时会弹窗请求授权。"));
         } else {
             text.append(info.author.isEmpty() ? "" : "\n" + Lang.t("作者：") + info.author);
-            text.append("\n\n").append(Lang.t("插件有完整权限，只装你信任的插件。"));
+            if (!info.permissions.isEmpty()) {
+                text.append("\n").append(Lang.t("权限")).append("：").append(
+                        PluginPermissions.displayNames(info.permissions));
+            }
+            text.append("\n\n").append(Lang.t("代码插件运行在启动器进程内，权限弹窗只能拦截启动器接口调用；只装你信任的插件。"));
         }
         if (exists) text.append("\n\n").append(Lang.t("已存在同 id 插件，导入后将覆盖旧版本。"));
         Dialogs.confirm(win, exists ? Lang.t("覆盖安装插件") : Lang.t("导入插件"), text.toString(),
@@ -420,11 +424,19 @@ public final class PluginsPage {
         card.getChildren().addAll(
                 meta("版本", p.manifest.version),
                 meta("作者", p.manifest.author == null || p.manifest.author.isEmpty() ? "—" : p.manifest.author),
-                meta("插件格式", p.manifest.api == Plugins.PORTABLE_API ? Lang.t("便携") : Lang.t("仅桌面")),
+                meta("插件标准", p.manifest.standard),
+                meta("插件格式", p.manifest.portable ? Lang.t("便携") : Lang.t("仅桌面")),
                 meta("状态", stateLabel(p.state)),
                 meta("路径", p.source == null ? "—" : p.source.toString()));
-        if (p.manifest.api == Plugins.PORTABLE_API && !p.manifest.permissions.isEmpty()) {
-            card.getChildren().add(meta("权限", String.join("、", p.manifest.permissions)));
+        if (!p.manifest.permissions.isEmpty() || p.manifest.portable) {
+            List<String> granted = PluginPermissions.summaryLabels(p);
+            card.getChildren().add(meta(Lang.t("权限"), granted.isEmpty()
+                    ? "—" : String.join(Lang.mode == 1 ? ", " : "、", granted)));
+        }
+        if (!p.manifest.portable) {
+            HBox note = Ui.hint(Lang.t("代码插件运行在启动器进程内，权限弹窗只能拦截启动器接口调用；只装你信任的插件。"), 2);
+            VBox.setMargin(note, new Insets(8, 0, 0, 0));
+            card.getChildren().add(note);
         }
         if ("failed".equals(p.state) && p.error != null && !p.error.isEmpty()) {
             Label err = Ui.label(p.error, 11.5, Theme.orange);
@@ -462,16 +474,23 @@ public final class PluginsPage {
                 Label l = Ui.label("· " + e.title + "  (" + e.key + ")", 12, Theme.gray2);
                 HBox.setHgrow(l, Priority.ALWAYS);
                 row.getChildren().addAll(l,
-                        Ui.button(Lang.t("查看插件页面"), Ui.BTN_NORMAL, () -> Plugins.get().openPage(e.key)));
+                        Ui.button(Lang.t("查看插件页面"), Ui.BTN_NORMAL, () -> {
+                            win.closeModal();
+                            Plugins.get().openPage(e.key);
+                        }));
                 card.getChildren().add(row);
             }
         }
         var actions = Ui.buttonRow(10);
         actions.setAlignment(Pos.CENTER_RIGHT);
         VBox.setMargin(actions, new Insets(16, 0, 0, 0));
+        if (PluginPermissions.hasDecisions(p)) {
+            actions.getChildren().add(Ui.button(Lang.t("重置权限"), Ui.BTN_NORMAL,
+                    () -> resetPermissions(win, p)));
+        }
         actions.getChildren().addAll(
                 Ui.button("重新加载", Ui.BTN_NORMAL, () -> {
-                    Plugins.get().reload(p.manifest.id);
+                    Plugins.get().reload(p);
                     win.closeModal();
                     win.toast("已重新加载", p.manifest.name, 1);
                 }),
@@ -479,6 +498,18 @@ public final class PluginsPage {
                 Ui.button("关闭", Ui.BTN_NORMAL, win::closeModal));
         card.getChildren().add(actions);
         win.showModal(card);
+    }
+
+    private static void resetPermissions(MainWindow win, Plugins.LoadedPlugin p) {
+        Dialogs.confirm(win, Lang.t("重置权限"),
+                Lang.tf("清除插件「%s」的所有权限授权记录？下次使用时将重新询问。", p.manifest.name),
+                () -> {
+                    PluginPermissions.reset(p.manifest.id);
+                    Plugins.get().refreshUi();
+                    win.toast(Lang.t("已重置权限"), p.manifest.name, 1);
+                    // Return to the detail card so the cleared states are visible
+                    Platform.runLater(() -> detail(win, p));
+                }, true);
     }
 
     static VBox dialogCard(String title, double width) {

@@ -1,5 +1,7 @@
 package tcraft;
 
+import tcraft.api.LauncherEvents;
+
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.scene.layout.HBox;
@@ -188,6 +190,14 @@ public final class Modpacks {
                 }
                 case "fabric" -> {
                     info.loader = "Fabric";
+                    info.loaderVersion = loaderVersion(version, info);
+                }
+                case "legacyfabric" -> {
+                    info.loader = "LegacyFabric";
+                    info.loaderVersion = loaderVersion(version, info);
+                }
+                case "liteloader" -> {
+                    info.loader = "LiteLoader";
                     info.loaderVersion = loaderVersion(version, info);
                 }
                 case "quilt" -> info.unsupportedLoaders.add("quilt-" + version);
@@ -432,10 +442,10 @@ public final class Modpacks {
 
     private static void failTask(MainWindow win, Tasks.Task task, Data data, String instanceName, Throwable e) {
         if (task.canceled) {
-            task.state = Tasks.State.CANCELED;
+Tasks.finish(task, Tasks.State.CANCELED);
             task.stage = "已取消";
         } else {
-            task.state = Tasks.State.FAILED;
+Tasks.finish(task, Tasks.State.FAILED);
             task.error = e.getMessage() == null ? Lang.t("安装失败") : e.getMessage();
             task.stage = "整合包安装失败";
             data.log("整合包安装失败：" + task.error);
@@ -458,9 +468,18 @@ public final class Modpacks {
             }
             boolean selected = created != null && data.instances.indexOf(created) == data.selectedInstance;
             if (created != null) data.instances.remove(created);
-            if (selected) data.selectedInstance = data.instances.isEmpty() ? 0
-                    : Math.max(0, data.selectedInstance - 1);
+            if (selected) {
+                int next = data.instances.isEmpty() ? 0 : Math.max(0, data.selectedInstance - 1);
+                data.selectInstance(next);
+            }
             data.save();
+            if (created != null) {
+                Plugins.emit(LauncherEvents.INSTANCE_DELETE,
+                        "name", created.name == null ? "" : created.name,
+                        "version", created.version == null ? "" : created.version,
+                        "folder", dir == null ? "" : dir.toString(),
+                        "reason", "install_failed");
+            }
             Io.deleteTree(dir);
         } catch (Exception e) {
             data.log("清理整合包实例失败：" + Log.describe(e));
@@ -628,18 +647,26 @@ public final class Modpacks {
                     iconPath, System.currentTimeMillis(), false, data.gameDir, Isolation.ON);
             instance.addedAt = System.currentTimeMillis();
             Path currentDir = Paths.get(data.gameDir).toAbsolutePath().normalize();
+            boolean replaced = false;
             for (Data.Instance ins : data.instances) {
                 if (!instanceName.equals(ins.name)) continue;
                 // Only replace the same-named instance that lives in this game folder
                 String folder = ins.folder == null || ins.folder.isEmpty() ? data.gameDir : ins.folder;
                 if (Paths.get(folder).toAbsolutePath().normalize().equals(currentDir)) {
                     data.instances.remove(ins);
+                    replaced = true;
                     break;
                 }
             }
             data.instances.add(instance);
-            data.selectedInstance = data.instances.size() - 1;
+            data.selectInstance(data.instances.size() - 1);
             data.save();
+            Plugins.emit(replaced ? LauncherEvents.INSTANCE_UPDATE : LauncherEvents.INSTANCE_CREATE,
+                    "name", instance.name == null ? "" : instance.name,
+                    "version", instance.version == null ? "" : instance.version,
+                    "loader", instance.loader == null ? "" : instance.loader,
+                    "loaderVersion", instance.loaderVersion == null ? "" : instance.loaderVersion,
+                    "folder", instance.folder == null ? "" : instance.folder);
             task.progress = 0.9;
             if (idx < task.subs.size()) task.subs.get(idx).state = Tasks.State.DONE;
             if (info.manualLayout && info.mcVersion.isEmpty()) {
@@ -650,7 +677,7 @@ public final class Modpacks {
                     win.refreshRight();
                 });
                 task.progress = 1;
-                task.state = Tasks.State.DONE;
+Tasks.finish(task, Tasks.State.DONE);
                 task.stage = "整合包安装完成";
                 task.speed = "";
                 task.remainingFiles = 0;
@@ -668,12 +695,12 @@ public final class Modpacks {
                         data, win, Paths.get(data.gameDir), info.loaderVersion, null);
             } catch (Exception e) {
                 if (task.canceled) {
-                    task.state = Tasks.State.CANCELED;
+Tasks.finish(task, Tasks.State.CANCELED);
                     task.stage = "已取消";
                     return;
                 }
                 // Content is unpacked; do not delete the instance dir.
-                task.state = Tasks.State.FAILED;
+Tasks.finish(task, Tasks.State.FAILED);
                 task.error = Lang.tf("整合包内容已解压，但游戏版本安装失败：%s",
                         e.getMessage() == null ? Lang.t("网络错误") : e.getMessage());
                 task.stage = "游戏版本安装失败";
@@ -696,7 +723,7 @@ public final class Modpacks {
                 } catch (Exception e) {
                     String detail = Lang.t("整合包版本文件写入失败") + "：" + Log.describe(e);
                     data.log(detail);
-                    task.state = Tasks.State.FAILED;
+Tasks.finish(task, Tasks.State.FAILED);
                     task.error = detail;
                     task.stage = "整合包版本文件写入失败";
                     Platform.runLater(() -> win.toast("整合包安装未完成", detail, 3));
@@ -705,7 +732,7 @@ public final class Modpacks {
             }
             if (task.state == Tasks.State.FAILED) return;
             task.progress = 1;
-            task.state = Tasks.State.DONE;
+Tasks.finish(task, Tasks.State.DONE);
             task.stage = "整合包安装完成";
             task.speed = "";
             task.remainingFiles = 0;

@@ -239,7 +239,9 @@ public class PageResourceDetail implements Page {
         Ui.Card card = Ui.card(null);
         card.setContentPadding(new Insets(18, 22, 16, 22));
         card.setMaxWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
-        card.add(new Ui.Loading(220, 90, "正在获取版本列表"));
+        Ui.Loading loading = new Ui.Loading(220, 90, Lang.t("正在获取版本列表"));
+        loading.start();
+        card.add(loading);
         return card;
     }
 
@@ -751,9 +753,11 @@ public class PageResourceDetail implements Page {
     }
 
     private String instanceLoaderKey(Data.Instance ins) {
-        if (ins == null || ins.loader == null || ins.loader.isEmpty() || Data.Instance.VANILLA.equals(ins.loader)) return "";
-        if ("LegacyFabric".equalsIgnoreCase(ins.loader)) return "fabric";
-        return ins.loader.toLowerCase(java.util.Locale.ROOT);
+        if (ins == null) return "";
+        String loader = InstanceMeta.loader(ins);
+        if (loader == null || loader.isEmpty() || Data.Instance.VANILLA.equals(loader)) return "";
+        if ("LegacyFabric".equalsIgnoreCase(loader)) return "fabric";
+        return loader.toLowerCase(java.util.Locale.ROOT);
     }
 
     private boolean versionCompatible(List<String> gameVersions, String vanilla) {
@@ -1135,7 +1139,7 @@ public class PageResourceDetail implements Page {
                     }
                     worldSub.state = Tasks.State.DONE;
                 }
-                task.state = Tasks.State.DONE;
+Tasks.finish(task, Tasks.State.DONE);
                 task.progress = 1;
                 task.stage = "下载完成";
                 data.log("已下载资源：" + file.fileName + " → " + target);
@@ -1154,10 +1158,10 @@ public class PageResourceDetail implements Page {
                     if (sub.state == Tasks.State.RUNNING) sub.state = Tasks.State.FAILED;
                 });
                 if (task.canceled) {
-                    task.state = Tasks.State.CANCELED;
+Tasks.finish(task, Tasks.State.CANCELED);
                     task.stage = "已取消";
                 } else {
-                    task.state = Tasks.State.FAILED;
+Tasks.finish(task, Tasks.State.FAILED);
                     task.stage = e.getMessage() == null ? "下载失败" : e.getMessage();
                     task.error = task.stage;
                     Platform.runLater(() -> win.toast("下载失败", task.stage, 3));

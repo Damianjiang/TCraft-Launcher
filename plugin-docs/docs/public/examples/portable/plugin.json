@@ -12,7 +12,7 @@
     "zh_TW": "示範可攜外掛的頁面、控制項、命令與儲存",
     "en": "Demonstrates portable plugin pages, widgets, commands and storage"
   },
-  "api": 2,
+  "standard": "tps-2027.1",
   "icon": "assets/icon.png",
   "permissions": ["storage", "clipboard", "openlink", "toast"],
   "pages": [
@@ -37,6 +37,16 @@
       "action": {
         "type": "toast",
         "text": "Hello"
+      }
+    }
+  ],
+  "events": [
+    {
+      "name": "game.crash",
+      "action": {
+        "type": "toast",
+        "title": "游戏崩溃",
+        "text": "{{event.instance}}：{{event.reason}}（退出码 {{event.exitCode}}）"
       }
     }
   ]

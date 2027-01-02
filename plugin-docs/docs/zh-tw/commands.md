@@ -106,32 +106,24 @@ ctx.storage().save();
 
 ## 事件
 
+啟動器事件統一使用 **TCraft 外掛通用標準**（TPS，目前 `tps-2027.1`），電腦版與 Android 版共用同一套事件名稱與封裝。完整事件清單、全部酬載欄位與觸發時機見 [啟動器事件與通用外掛標準](/zh-tw/events)。
+
 ```java
-ctx.events().on("game.launch", e -> {
-    ctx.log("準備啟動：" + e.string("instance") + " / " + e.string("version"));
+import tcraft.api.LauncherEvents;
+
+// 遊戲崩潰監聽：在開啟崩潰日誌視窗前收到原因、退出碼、報告路徑與日誌尾端
+ctx.events().on(LauncherEvents.GAME_CRASH, e -> {
+    ctx.log("崩潰實例：" + e.string("instance")
+            + "，退出碼：" + e.integer("exitCode", -1)
+            + "，原因：" + e.string("reason")
+            + "，報告：" + e.string("crashReport"));
 });
 
-ctx.events().on("page.open", e -> {
-    ctx.log("目前頁面：" + e.string("page"));
-});
-
-ctx.events().on("app.start", e -> {
-    ctx.log("啟動器版本：" + e.string("version"));
-});
-
-ctx.events().on("plugin.install", e -> {
-    ctx.log("安裝完成：" + e.string("id"));
-});
+ctx.events().once(LauncherEvents.APP_START, e -> ctx.log("啟動器就緒：" + e.standard()));
+ctx.events().onAny(e -> ctx.log("事件 " + e.name + " 來自 " + e.platform()));
 ```
 
-| 事件 | data | 說明 |
-| --- | --- | --- |
-| `app.start` | `version` | 外掛載入完成、主介面就緒 |
-| `page.open` | `page` | 每次頁面顯示；外掛頁面為 `plugin:<id>:<page>` |
-| `game.launch` | `instance`、`version` | 點選啟動、真正開始流程前 |
-| `plugin.install` | `id` | 外掛匯入並載入完成 |
-
-所有監聽在外掛解除安裝時自動取消。
+`Event` 封裝欄位：`name`、`standard`、`platform`、`time` 與唯讀 `data`；取值方法：`string(key)`、`bool(key)`、`integer(key, def)`、`longValue(key, def)`、`number(key, def)`、`list(key)`。訂閱方式：`on`、`once`、`onAny`、`off`、`offAny`、`names`。回呼在介面主執行緒執行，外掛停用或卸載時監聽自動取消；事件酬載不包含密碼與權杖。
 
 ### 外掛間廣播
 
@@ -142,7 +134,7 @@ ctx.events().on("demo.status", e -> {
 });
 ```
 
-自訂事件廣播給所有啟用外掛（包括髮送者自己）；事件名建議加外掛 id 字首。
+自訂事件同樣使用標準封裝並廣播給所有啟用外掛（包括傳送者自己）；事件名稱建議加外掛 id 前綴。可攜外掛可在 `plugin.json` 的 `events` 陣列宣告要監聽的事件與動作，寫法見 [可攜外掛事件](/zh-tw/events#可攜外掛事件)。
 
 ## 背景任務
 

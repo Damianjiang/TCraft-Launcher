@@ -344,7 +344,7 @@ public final class JavaInstaller {
                 Path exe = install(component, s -> {
                     task.stage = s;
                 }, () -> task.canceled);
-                task.state = Tasks.State.DONE;
+Tasks.finish(task, Tasks.State.DONE);
                 task.progress = 1;
                 register(exe);
                 javafx.application.Platform.runLater(() -> {
@@ -352,10 +352,10 @@ public final class JavaInstaller {
                     win.refreshRight();
                 });
             } catch (java.util.concurrent.CancellationException c) {
-                task.state = Tasks.State.CANCELED;
+Tasks.finish(task, Tasks.State.CANCELED);
                 javafx.application.Platform.runLater(() -> win.toast("已取消", "Java 下载已取消", 2));
             } catch (Throwable e) {
-                task.state = Tasks.State.FAILED;
+Tasks.finish(task, Tasks.State.FAILED);
                 task.error = e.getMessage();
                 javafx.application.Platform.runLater(() -> win.toast("Java 下载失败", e.getMessage(), 3));
             }

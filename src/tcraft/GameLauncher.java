@@ -313,7 +313,7 @@ public final class GameLauncher {
         String version = instance.version == null ? "" : instance.version.trim();
         if (!safeVersionId(version)) return version;
         Path game = gameDirOf(instance);
-        String wanted = loaderLabel(instance.loader);
+        String wanted = loaderLabel(InstanceMeta.loader(instance));
         Path json = game.resolve("versions").resolve(version).resolve(version + ".json");
         if (Files.isRegularFile(json)) {
             if (!wanted.isEmpty() && !loaderMatches(InstanceMeta.detectLoader(game.resolve("versions").resolve(version)), wanted)) {
@@ -928,7 +928,8 @@ public final class GameLauncher {
         if (ramType == 0) {
             long totalMb = physicalMemoryMb();
             ram = (int) Math.max(2048, Math.min(8192, totalMb / 4));
-            if (instance.loader != null && !instance.loader.isEmpty() && !"原版".equals(instance.loader)) {
+            String loader = InstanceMeta.loader(instance);
+            if (loader != null && !loader.isEmpty() && !"原版".equals(loader)) {
                 ram = Math.min(12288, ram + 512);
             }
             ram = (int) (Math.round(ram / 512.0) * 512);

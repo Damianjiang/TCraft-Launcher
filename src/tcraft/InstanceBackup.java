@@ -54,14 +54,19 @@ public final class InstanceBackup {
         public final long bytes;
         public final boolean servers;
         public final String instance;
+        public final String version;
+        public final String time;
 
-        public Inspect(boolean valid, boolean marker, int files, long bytes, boolean servers, String instance) {
+        public Inspect(boolean valid, boolean marker, int files, long bytes, boolean servers,
+                       String instance, String version, String time) {
             this.valid = valid;
             this.marker = marker;
             this.files = files;
             this.bytes = bytes;
             this.servers = servers;
             this.instance = instance;
+            this.version = version;
+            this.time = time;
         }
     }
 
@@ -201,6 +206,7 @@ public final class InstanceBackup {
         boolean serversWritten = false;
         long totalBytes = 0;
         int count = files.size();
+        byte[] buf = new byte[64 * 1024];
         if (progress != null) progress.accept(0, count, "");
         for (Path file : files) {
             if (canceled != null && canceled.getAsBoolean()) throw new IOException(Lang.t("已取消"));
@@ -213,7 +219,7 @@ public final class InstanceBackup {
                 entry.setTime(Files.getLastModifiedTime(file).toMillis());
                 zip.putNextEntry(entry);
                 try (InputStream in = Files.newInputStream(file)) {
-                    totalBytes += Io.copy(in, zip, MAX_TOTAL - totalBytes);
+                    totalBytes += Io.copy(in, zip, MAX_TOTAL - totalBytes, buf);
                 } catch (IOException e) {
                     try { zip.closeEntry(); } catch (Exception ignored) { }
                     throw e;
@@ -238,6 +244,26 @@ public final class InstanceBackup {
         return new WriteResult(done, serversWritten);
     }
 
+    // Quick validity check for managed archives that carry metadata sidecars.
+    static boolean readable(Path zip) {
+        try (ZipFile zf = new ZipFile(zip.toFile())) {
+            ZipEntry marker = zf.getEntry(MARKER);
+            if (marker == null || marker.isDirectory()) return false;
+            byte[] buf = new byte[1024];
+            int total = 0;
+            try (InputStream in = zf.getInputStream(marker)) {
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    total += n;
+                    if (total > 64 * 1024) return false;
+                }
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     // Marker is optional for old whitelist backups; server list presence follows actual entries.
     public static Inspect inspect(Path zip) throws IOException {
         try (ZipFile zf = new ZipFile(zip.toFile())) {
@@ -245,6 +271,8 @@ public final class InstanceBackup {
             boolean servers = false;
             boolean looks = false;
             String instance = "";
+            String version = "";
+            String time = "";
             int files = 0;
             long bytes = 0;
             int entries = 0;
@@ -256,7 +284,10 @@ public final class InstanceBackup {
                     marker = true;
                     if (e.getSize() >= 0 && e.getSize() <= 64 * 1024) {
                         try (InputStream in = zf.getInputStream(e)) {
-                            instance = markerField(new String(Io.read(in, 64 * 1024), StandardCharsets.UTF_8), "instance");
+                            String text = new String(Io.read(in, 64 * 1024), StandardCharsets.UTF_8);
+                            instance = markerField(text, "instance");
+                            version = markerField(text, "version");
+                            time = markerField(text, "time");
                         }
                     }
                     continue;
@@ -269,12 +300,14 @@ public final class InstanceBackup {
                 if (lower.equals("servers.dat")) servers = true;
                 if (looksLikeInstance(lower)) looks = true;
             }
-            return new Inspect(marker || looks, marker, files, bytes, servers, instance);
+            return new Inspect(marker || looks, marker, files, bytes, servers, instance, version, time);
         }
     }
 
+    private static final boolean WINDOWS = java.io.File.separatorChar == '\\';
+
     private static boolean badPath(String name) {
-        if (name.contains(":") || name.contains("\0")) return true;
+        if (name.contains("\0") || (WINDOWS && name.contains(":"))) return true;
         for (String seg : name.split("/")) {
             if (seg.equals("..") || seg.equals(".")) return true;
         }
@@ -300,6 +333,7 @@ public final class InstanceBackup {
         boolean servers = false;
         long totalBytes = 0;
         int entries = 0;
+        byte[] buf = new byte[64 * 1024];
         try (ZipFile zf = new ZipFile(zip.toFile())) {
             // ZipFile.size() counts directory entries and the marker; used only as a progress denominator.
             int total = zf.size();
@@ -329,7 +363,7 @@ public final class InstanceBackup {
                 Path tmp = Files.createTempFile(out.getParent(), "tcl-restore-", ".part");
                 try (InputStream in = zf.getInputStream(e);
                      java.io.OutputStream os = Files.newOutputStream(tmp)) {
-                    long n = Io.copy(in, os, MAX_TOTAL - totalBytes);
+                    long n = Io.copy(in, os, MAX_TOTAL - totalBytes, buf);
                     totalBytes += n;
                     if (totalBytes > MAX_TOTAL) throw new IOException(Lang.t("备份解压后体积过大"));
                 } catch (Exception ex) {

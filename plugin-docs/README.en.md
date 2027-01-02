@@ -1,6 +1,6 @@
 **English** · [简体中文](README.md) · [繁體中文](README.zh-TW.md)
 
-# TCraft Launcher Plugin Developer Docs
+# TCraft Launcher Documentation
 
 ## Layout
 

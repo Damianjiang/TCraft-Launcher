@@ -27,7 +27,10 @@ final class Io {
     }
 
     static long copy(InputStream in, OutputStream out, long max) throws IOException {
-        byte[] buffer = new byte[65536];
+        return copy(in, out, max, new byte[65536]);
+    }
+
+    static long copy(InputStream in, OutputStream out, long max, byte[] buffer) throws IOException {
         long total = 0;
         int n;
         while ((n = in.read(buffer)) >= 0) {

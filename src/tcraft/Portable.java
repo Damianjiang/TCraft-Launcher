@@ -18,7 +18,10 @@ import javafx.scene.layout.VBox;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.util.Duration;
+import tcraft.api.LauncherEvents;
 import tcraft.api.PageView;
+import tcraft.api.Permissions;
+import tcraft.api.Protocol;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -29,6 +32,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -43,10 +47,8 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-// api 2 declarative portable plugin runtime: validation, template render and actions
+// TPS declarative portable plugin runtime: validation, template render and actions
 public final class Portable {
-
-    public static final int PORTABLE_API = 2;
 
     static final long ZIP_MAX_BYTES = 2_097_152L;
     static final long UNPACK_MAX_BYTES = 2_097_152L;
@@ -63,6 +65,7 @@ public final class Portable {
     static final int HTTP_MAX_REDIRECTS = 3;
     static final int MAX_PAGES = 8;
     static final int MAX_COMMANDS = 16;
+    static final int MAX_EVENTS = 64;
     static final int MAX_LIST_ITEMS = 50;
 
     private static final Set<String> PERMISSIONS = new HashSet<>(Arrays.asList(
@@ -80,6 +83,7 @@ public final class Portable {
     private static final Pattern ID_PATTERN = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{1,63}");
     private static final Pattern PAGE_ID_PATTERN = Pattern.compile("[a-z0-9][a-z0-9._-]{0,31}");
     private static final Pattern CMD_NAME_PATTERN = Pattern.compile("[a-z0-9][a-z0-9._-]{0,63}");
+    private static final Pattern EVENT_NAME_PATTERN = Pattern.compile("(?:\\*|[a-z0-9][a-z0-9._-]{0,63})");
     private static final Pattern INPUT_ID_PATTERN = Pattern.compile("[a-z0-9_]{1,32}");
     private static final Pattern TEMPLATE = Pattern.compile("\\{\\{([^}]+)\\}\\}");
 
@@ -105,11 +109,23 @@ public final class Portable {
         public Map<String, Object> action;
     }
 
+    // manifest event hook parsed from plugin.json
+    public static final class EventRef {
+        public String name;
+        public Map<String, Object> action;
+    }
+
     // per-plugin runtime state; timers are stopped on detach
     static final class Runtime {
         final Plugins.LoadedPlugin lp;
         final Map<String, PageRuntime> pages = new LinkedHashMap<>();
         Properties store;
+        String eventName = "";
+        Map<String, Object> eventData = Map.of();
+        long eventTime;
+        String eventPlatform = Protocol.PLATFORM_DESKTOP;
+        String eventStandard = Protocol.VERSION;
+        Map<String, byte[]> archiveFiles = Map.of();
 
         Runtime(Plugins.LoadedPlugin lp) {
             this.lp = lp;
@@ -169,13 +185,24 @@ public final class Portable {
             Path cur = stack.remove(stack.size() - 1);
             try (var ds = Files.newDirectoryStream(cur)) {
                 for (Path p : ds) {
-                    if (Files.isDirectory(p)) {
+                    String rel = dir.relativize(p).toString().replace('\\', '/');
+                    if (Files.isSymbolicLink(p)) {
+                        throw new IOException(Lang.t("插件包包含非法路径：") + rel);
+                    }
+                    if (Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)) {
                         stack.add(p);
                         continue;
                     }
-                    String rel = dir.relativize(p).toString().replace('\\', '/');
+                    if (!Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) {
+                        throw new IOException(Lang.t("插件包包含非法路径：") + rel);
+                    }
                     checkEntryName(rel);
+                    if (files.size() >= MAX_ENTRIES) throw new IOException(Lang.t("插件包文件过多"));
                     if (files.containsKey(rel)) throw new IOException(Lang.t("插件包包含不允许的文件类型"));
+                    long size = Files.size(p);
+                    if (size > UNPACK_MAX_BYTES || unpacked + size > UNPACK_MAX_BYTES) {
+                        throw new IOException(Lang.t("解压后超过 2MB 上限"));
+                    }
                     byte[] bytes = Files.readAllBytes(p);
                     unpacked += bytes.length;
                     if (unpacked > UNPACK_MAX_BYTES) throw new IOException(Lang.t("解压后超过 2MB 上限"));
@@ -183,14 +210,7 @@ public final class Portable {
                 }
             }
         }
-        if (files.size() > MAX_ENTRIES) throw new IOException(Lang.t("插件包文件过多"));
         return files;
-    }
-
-    static Plugins.Manifest parseManifest(Map<String, byte[]> files) throws IOException {
-        byte[] raw = files.get("plugin.json");
-        if (raw == null) throw new IOException(Lang.t("压缩包内没有 plugin.json"));
-        return parseManifest(new String(raw, StandardCharsets.UTF_8));
     }
 
     // Keep the checked-exception signature: callers catch IOException/InterruptedException.
@@ -209,8 +229,8 @@ public final class Portable {
         m.website = Json.str(root, "website", "").trim();
         m.main = Json.str(root, "main", "").trim();
         m.hasMain = root.containsKey("main");
-        Object api = root.get("api");
-        m.api = api instanceof Number ? ((Number) api).intValue() : 1;
+        m.standard = Json.str(root, "standard", "").trim();
+        m.portable = !m.hasMain;
         for (Object o : Json.arr(root.get("permissions"))) {
             String perm = String.valueOf(o).trim();
             if (!perm.isEmpty() && !m.permissions.contains(perm)) m.permissions.add(perm);
@@ -231,12 +251,24 @@ public final class Portable {
             cmd.action = Json.obj(c.get("action"));
             m.commands.add(cmd);
         }
+        for (Object o : Json.arr(root.get("events"))) {
+            Map<String, Object> e = Json.obj(o);
+            EventRef ref = new EventRef();
+            ref.name = Json.str(e, "name", "").trim();
+            ref.action = Json.obj(e.get("action"));
+            m.events.add(ref);
+        }
         return m;
     }
 
     static void validateManifest(Plugins.Manifest m, Map<String, byte[]> files) throws IOException {
-        if (m.api != PORTABLE_API) throw new IOException(Lang.t("页面格式无效"));
-        if (m.hasMain) throw new IOException(Lang.t("页面格式无效"));
+        if (m.standard == null || m.standard.isBlank()) {
+            throw new IOException(Lang.t("plugin.json 缺少 standard"));
+        }
+        if (!Protocol.isSupported(m.standard)) {
+            throw new IOException(Lang.tf("不支持的插件标准：%s", m.standard));
+        }
+        if (!m.portable || m.hasMain) throw new IOException(Lang.t("页面格式无效"));
         if (m.id.isEmpty() || !ID_PATTERN.matcher(m.id).matches()) {
             throw new IOException(Lang.t("插件 id 只允许字母、数字、点、下划线与短横线，长度 2-64：") + m.id);
         }
@@ -272,6 +304,13 @@ public final class Portable {
             if (!CMD_NAME_PATTERN.matcher(cmd.name).matches()) throw new IOException(Lang.t("页面格式无效"));
             if (!cmdNames.add(cmd.name)) throw new IOException(Lang.t("页面格式无效"));
             validateAction(cmd.action, m.permissions);
+        }
+        if (m.events.size() > MAX_EVENTS) throw new IOException(Lang.t("页面格式无效"));
+        for (EventRef ref : m.events) {
+            if (!EVENT_NAME_PATTERN.matcher(ref.name).matches()) {
+                throw new IOException(Lang.t("页面格式无效"));
+            }
+            validateAction(ref.action, m.permissions);
         }
     }
 
@@ -488,6 +527,13 @@ public final class Portable {
 
     static void attach(Plugins.LoadedPlugin lp) {
         Runtime rt = new Runtime(lp);
+        if (!lp.directory) {
+            try {
+                rt.archiveFiles = readZipFiles(lp.source);
+            } catch (Exception e) {
+                Plugins.get().log(lp.manifest.id, Log.describe(e));
+            }
+        }
         lp.portable = rt;
         for (PageRef ref : lp.manifest.pages) {
             String key = lp.manifest.id + ":" + ref.id;
@@ -502,6 +548,29 @@ public final class Portable {
                     resolve(cmd.description), lp.manifest.id,
                     ctx -> Platform.runLater(() -> runCommand(rt, cmd, ctx.args))));
             lp.commandNames.add(cmd.name);
+        }
+        for (EventRef ref : lp.manifest.events) {
+            lp.listen(ref.name, event -> {
+                try {
+                    rt.eventName = event.name;
+                    rt.eventData = event.data();
+                    rt.eventTime = event.time();
+                    rt.eventPlatform = event.platform();
+                    rt.eventStandard = event.standard();
+                    runAction(rt, null, ref.action);
+                } catch (Exception e) {
+                    Plugins.get().log(lp.manifest.id, "事件动作执行失败 " + event.name + "：" + Log.describe(e));
+                    Plugins.emit(LauncherEvents.PLUGIN_ERROR, "id", lp.manifest.id,
+                            "operation", "event.action", "event", event.name,
+                            "message", Log.describe(e));
+                } finally {
+                    rt.eventName = "";
+                    rt.eventData = Map.of();
+                    rt.eventTime = 0;
+                    rt.eventPlatform = Protocol.PLATFORM_DESKTOP;
+                    rt.eventStandard = Protocol.VERSION;
+                }
+            });
         }
     }
 
@@ -519,12 +588,39 @@ public final class Portable {
         }
     }
 
-    private static void refreshSource(Runtime rt, PageRuntime pr) {
+    private static boolean active(Runtime rt) {
+        return rt != null && rt.lp != null && rt.lp.portable == rt;
+    }
+
+    private static boolean requestPermission(Runtime rt, String permission) {
+        if (!active(rt)) return false;
+        if (PluginPermissions.isGranted(rt.lp, permission)) return true;
+        return PluginPermissions.request(rt.lp, permission) && active(rt);
+    }
+
+    private static void showDenied(Runtime rt, String permission) {
+        if (rt != null && rt.lp != null) {
+            Plugins.get().log(rt.lp.manifest.id, "权限被拒绝：" + permission);
+        }
+        Plugins.get().toast(Lang.t("权限被拒绝"), PluginPermissions.label(permission), 2);
+    }
+
+    private static void refreshSource(Runtime rt, PageRuntime pr, boolean interactive) {
         if (pr.sourceUrl.isEmpty()) return;
         stopTimer(pr);
+        if (!active(rt)) return;
+        if (interactive && !requestPermission(rt, Permissions.NETWORK)) {
+            showDenied(rt, Permissions.NETWORK);
+            return;
+        }
+        if (!PluginPermissions.isGranted(rt.lp, Permissions.NETWORK)) return;
         if (pr.refreshSec > 0) {
             Timeline t = new Timeline(new KeyFrame(
-                    Duration.seconds(Math.max(60, pr.refreshSec)), e -> fetchSource(rt, pr)));
+                    Duration.seconds(Math.max(60, pr.refreshSec)), e -> {
+                        if (active(rt) && PluginPermissions.isGranted(rt.lp, Permissions.NETWORK)) {
+                            fetchSource(rt, pr);
+                        }
+                    }));
             t.setCycleCount(Animation.INDEFINITE);
             pr.timer = t;
             t.play();
@@ -534,12 +630,15 @@ public final class Portable {
 
     private static void fetchSource(Runtime rt, PageRuntime pr) {
         String url = pr.sourceUrl;
+        if (!active(rt) || !PluginPermissions.isGranted(rt.lp, Permissions.NETWORK)) return;
         Thread th = new Thread(() -> {
+            if (!active(rt) || !PluginPermissions.isGranted(rt.lp, Permissions.NETWORK)) return;
             String text;
             try {
                 text = httpRequest(url, "GET", "");
             } catch (Exception e) {
                 Platform.runLater(() -> {
+                    if (!active(rt)) return;
                     pr.sourceError = true;
                     rebuild(rt, pr);
                 });
@@ -552,6 +651,7 @@ public final class Portable {
             }
             final Object data = parsed;
             Platform.runLater(() -> {
+                if (!active(rt)) return;
                 pr.sourceData = data;
                 pr.body = text.length() > 4096 ? text.substring(0, 4096) : text;
                 pr.sourceError = false;
@@ -573,7 +673,13 @@ public final class Portable {
             if (now == null) stopTimer(pr);
         });
         rebuild(rt, pr);
-        if (!pr.sourceUrl.isEmpty()) refreshSource(rt, pr);
+        if (!pr.sourceUrl.isEmpty()) {
+            Platform.runLater(() -> {
+                if (active(rt) && pr.root != null && pr.root.getScene() != null) {
+                    refreshSource(rt, pr, true);
+                }
+            });
+        }
         return box;
     }
 
@@ -615,12 +721,30 @@ public final class Portable {
         return null;
     }
 
+    private static byte[] readAsset(Plugins.LoadedPlugin lp, String path, long maxBytes) {
+        String clean = path.replace('\\', '/').trim();
+        if (clean.isEmpty() || clean.startsWith("/") || clean.contains("..")) return null;
+        try {
+            if (lp.directory) {
+                Path root = lp.source.toAbsolutePath().normalize();
+                Path f = root.resolve(clean).normalize();
+                if (!f.startsWith(root) || !Files.isRegularFile(f) || Files.size(f) > maxBytes) return null;
+                return Files.readAllBytes(f);
+            }
+            Map<String, byte[]> files = lp.portable == null ? null : lp.portable.archiveFiles;
+            if (files == null || files.isEmpty()) files = readZipFiles(lp.source);
+            byte[] data = files.get(clean);
+            return data == null || data.length > maxBytes ? null : data;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private static Map<String, Object> readPageJson(Plugins.LoadedPlugin lp, PageRef ref) {
         try {
-            Path root = lp.source.toAbsolutePath().normalize();
-            Path f = root.resolve(ref.file).normalize();
-            if (!f.startsWith(root) || !Files.isRegularFile(f)) return null;
-            Object parsed = Json.parse(new String(Files.readAllBytes(f), StandardCharsets.UTF_8));
+            byte[] raw = readAsset(lp, ref.file, PAGE_JSON_MAX);
+            if (raw == null) return null;
+            Object parsed = Json.parse(new String(raw, StandardCharsets.UTF_8));
             Map<String, Object> page = Json.obj(parsed);
             // pages can be edited on disk after install, so re-check actions and permissions
             validatePage(page, null, lp.manifest.permissions, 1);
@@ -811,16 +935,7 @@ public final class Portable {
     }
 
     private static byte[] readImageBytes(Plugins.LoadedPlugin lp, String src) {
-        String clean = src.replace('\\', '/').trim();
-        if (clean.isEmpty() || clean.startsWith("/") || clean.contains("..")) return null;
-        try {
-            Path root = lp.source.toAbsolutePath().normalize();
-            Path f = root.resolve(clean).normalize();
-            if (!f.startsWith(root) || !Files.isRegularFile(f) || Files.size(f) > IMAGE_MAX) return null;
-            return Files.readAllBytes(f);
-        } catch (Exception e) {
-            return null;
-        }
+        return readAsset(lp, src, IMAGE_MAX);
     }
 
     // ---- actions ----
@@ -837,6 +952,10 @@ public final class Portable {
         String type = Json.str(action, "type", "");
         switch (type) {
             case "toast" -> {
+                if (!requestPermission(rt, Permissions.TOAST)) {
+                    showDenied(rt, Permissions.TOAST);
+                    return;
+                }
                 String title = resolveTemplates(rt, pr, null, l10n(action, "title", ""));
                 String text = resolveTemplates(rt, pr, null, l10n(action, "text", ""));
                 String style = Json.str(action, "style", "info");
@@ -844,12 +963,22 @@ public final class Portable {
                 Plugins.get().toast(title, text, "error".equals(style) ? 3 : 1);
             }
             case "copy" -> {
+                if (!requestPermission(rt, Permissions.CLIPBOARD)) {
+                    showDenied(rt, Permissions.CLIPBOARD);
+                    return;
+                }
                 String text = resolveTemplates(rt, pr, null, l10n(action, "text", ""));
                 ClipboardContent content = new ClipboardContent();
                 content.putString(text);
                 Clipboard.getSystemClipboard().setContent(content);
             }
-            case "open" -> Shell.openUrl(resolveTemplates(rt, pr, null, Json.str(action, "url", "")));
+            case "open" -> {
+                if (!requestPermission(rt, Permissions.OPENLINK)) {
+                    showDenied(rt, Permissions.OPENLINK);
+                    return;
+                }
+                Shell.openUrl(resolveTemplates(rt, pr, null, Json.str(action, "url", "")));
+            }
             case "goto" -> {
                 String page = resolveTemplates(rt, pr, null, Json.str(action, "page", ""));
                 PageRef target = null;
@@ -867,23 +996,31 @@ public final class Portable {
                         if (ref.id.equals(page)) target = rt.pages.get(ref.id);
                     }
                 }
-                if (target != null) refreshSource(rt, target);
+                if (target != null) refreshSource(rt, target, true);
             }
             case "store.set" -> {
+                if (!requestPermission(rt, Permissions.STORAGE)) {
+                    showDenied(rt, Permissions.STORAGE);
+                    return;
+                }
                 String key = resolveTemplates(rt, pr, null, Json.str(action, "key", ""));
                 String value = resolveTemplates(rt, pr, null, Json.str(action, "value", ""));
                 try {
                     storeSet(rt, key, value);
-                    rebuild(rt, pr);
+                    if (pr != null) rebuild(rt, pr);
                 } catch (IOException e) {
                     Plugins.get().toast(Lang.t("插件存储已满"), "", 3);
                 }
             }
             case "store.clear" -> {
+                if (!requestPermission(rt, Permissions.STORAGE)) {
+                    showDenied(rt, Permissions.STORAGE);
+                    return;
+                }
                 String key = resolveTemplates(rt, pr, null, Json.str(action, "key", ""));
                 try {
                     storeClear(rt, key);
-                    rebuild(rt, pr);
+                    if (pr != null) rebuild(rt, pr);
                 } catch (IOException e) {
                     Plugins.get().toast(Lang.t("插件存储已满"), "", 3);
                 }
@@ -900,7 +1037,16 @@ public final class Portable {
         String storeKey = resolveTemplates(rt, pr, null, Json.str(action, "store", ""));
         String page = resolveTemplates(rt, pr, null, Json.str(action, "page", ""));
         boolean refresh = Json.bool(action, "refresh", false);
+        if (!requestPermission(rt, Permissions.NETWORK)) {
+            showDenied(rt, Permissions.NETWORK);
+            return;
+        }
+        if (!storeKey.isEmpty() && !requestPermission(rt, Permissions.STORAGE)) {
+            showDenied(rt, Permissions.STORAGE);
+            return;
+        }
         Thread th = new Thread(() -> {
+            if (!active(rt) || !PluginPermissions.isGranted(rt.lp, Permissions.NETWORK)) return;
             String text;
             try {
                 text = httpRequest(url, method, body);
@@ -909,8 +1055,12 @@ public final class Portable {
                 return;
             }
             Platform.runLater(() -> {
+                if (!active(rt)) return;
                 try {
-                    if (!storeKey.isEmpty()) storeSet(rt, storeKey, text);
+                    if (!storeKey.isEmpty()
+                            && PluginPermissions.isGranted(rt.lp, Permissions.STORAGE)) {
+                        storeSet(rt, storeKey, text);
+                    }
                 } catch (IOException e) {
                     Plugins.get().toast(Lang.t("插件存储已满"), "", 3);
                 }
@@ -921,7 +1071,7 @@ public final class Portable {
                         if (ref.id.equals(page)) target = rt.pages.get(ref.id);
                     }
                 }
-                if (refresh && target != null) refreshSource(rt, target);
+                if (refresh && target != null) refreshSource(rt, target, false);
             });
         }, "TCL-Portable-Http");
         th.setDaemon(true);
@@ -1033,22 +1183,28 @@ public final class Portable {
         }
         if (bytes > STORE_MAX_BYTES) throw new IOException(Lang.t("插件存储已满"));
         Path dir = Plugins.get().dataDir(rt.lp.manifest.id);
+        Path temp = null;
         try {
             Files.createDirectories(dir);
             Path target = dir.resolve("store.properties");
-            Path temp = Files.createTempFile(dir, "store-", ".tmp");
-            try {
-                try (OutputStream out = Files.newOutputStream(temp)) {
-                    rt.store.store(out, rt.lp.manifest.name);
-                }
-                Io.moveAtomic(temp, target);
-            } catch (Exception e) {
-                Plugins.get().log(rt.lp.manifest.id, "保存存储失败：" + Log.describe(e));
-            } finally {
-                Files.deleteIfExists(temp);
+            temp = Files.createTempFile(dir, "store-", ".tmp");
+            try (OutputStream out = Files.newOutputStream(temp)) {
+                rt.store.store(out, rt.lp.manifest.name);
             }
+            Io.moveAtomic(temp, target);
+        } catch (IOException e) {
+            Plugins.get().log(rt.lp.manifest.id, "保存存储失败：" + Log.describe(e));
+            throw e;
         } catch (Exception e) {
             Plugins.get().log(rt.lp.manifest.id, "保存存储失败：" + Log.describe(e));
+            throw new IOException(Lang.t("保存配置失败：") + Log.describe(e), e);
+        } finally {
+            if (temp != null) {
+                try {
+                    Files.deleteIfExists(temp);
+                } catch (IOException ignored) {
+                }
+            }
         }
     }
 
@@ -1081,7 +1237,20 @@ public final class Portable {
             default:
                 break;
         }
-        if (key.startsWith("store.")) return rt.store.getProperty(key.substring(6), "");
+        if (key.startsWith("store.")) {
+            if (!PluginPermissions.isGranted(rt.lp, Permissions.STORAGE)) return "";
+            return rt.store.getProperty(key.substring(6), "");
+        }
+        if (key.startsWith("event.")) {
+            String sub = key.substring(6);
+            return switch (sub) {
+                case "name" -> rt.eventName;
+                case "time" -> rt.eventTime <= 0 ? "" : String.valueOf(rt.eventTime);
+                case "platform" -> rt.eventPlatform;
+                case "standard" -> rt.eventStandard;
+                default -> stringOf(rt.eventData.get(sub));
+            };
+        }
         if (pr != null && key.startsWith("input.")) return pr.inputs.getOrDefault(key.substring(6), "");
         if (key.startsWith("source.")) return stringOf(navigate(pr == null ? null : pr.sourceData, key.substring(7)));
         if (key.startsWith("item.")) return stringOf(navigate(item, key.substring(5)));
@@ -1133,11 +1302,12 @@ public final class Portable {
             String v = o.get(k) == null ? "" : String.valueOf(o.get(k));
             if (fallback.isEmpty() && !v.isEmpty()) fallback = v;
         }
-        return switch (Lang.mode) {
-            case 1 -> o.get("en") == null ? fallback : String.valueOf(o.get("en"));
-            case 2 -> o.get("zh_TW") == null ? fallback : String.valueOf(o.get("zh_TW"));
-            default -> o.get("zh_CN") == null ? fallback : String.valueOf(o.get("zh_CN"));
+        String current = switch (Lang.mode) {
+            case 1 -> o.get("en") == null ? "" : String.valueOf(o.get("en"));
+            case 2 -> o.get("zh_TW") == null ? "" : String.valueOf(o.get("zh_TW"));
+            default -> o.get("zh_CN") == null ? "" : String.valueOf(o.get("zh_CN"));
         };
+        return current.isEmpty() ? fallback : current;
     }
 
     private static javafx.scene.paint.Color toneColor(String tone) {

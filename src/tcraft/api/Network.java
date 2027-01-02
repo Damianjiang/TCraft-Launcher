@@ -125,6 +125,9 @@ public final class Network {
     /// Downloads a URL into a file and reports `(bytesRead, contentLength)`.
     public Path download(String url, Path target, BiConsumer<Long, Long> progress) throws IOException {
         checkOpen();
+        if (!ctx.permissions().request(Permissions.FILES)) {
+            throw new PermissionDeniedException(Permissions.FILES);
+        }
         if (target == null) throw new IllegalArgumentException("target is null");
         URI uri = httpUri(url);
         HttpRequest request = HttpRequest.newBuilder(uri)
@@ -263,6 +266,9 @@ public final class Network {
 
     private void checkOpen() {
         if (closed) throw new IllegalStateException("network API is closed");
+        if (!ctx.permissions().request(Permissions.NETWORK)) {
+            throw new PermissionDeniedException(Permissions.NETWORK);
+        }
     }
 
     private static URI httpUri(String url) throws IOException {

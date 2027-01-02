@@ -1077,22 +1077,41 @@ public class PageDownload implements Page {
     private int resourcePage = 0;
     private javafx.animation.PauseTransition searchDebounce;
 
+    // Filters stay in memory so returning from a download or detail view keeps the player's selection
+    private static final class ResourceFilterState {
+        String query = "";
+        int source = -1;
+        final List<String> versions = new ArrayList<>();
+        final List<String> loaders = new ArrayList<>();
+        final List<String> tags = new ArrayList<>();
+        int page = 0;
+    }
+
+    private static final Map<String, ResourceFilterState> RESOURCE_FILTERS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     private void buildResources(VBox page, String category) {
         final String projectType = projectTypeOf(category);
         final int classId = classIdOf(category);
         final boolean isMod = category.equals("Mod");
+        final ResourceFilterState saved = RESOURCE_FILTERS.computeIfAbsent(category,
+                k -> new ResourceFilterState());
+        resourcePage = Math.max(0, saved.page);
 
         TextField search = Ui.field(Lang.tf("搜索 %s", Lang.t(category)));
         search.setMaxWidth(Double.MAX_VALUE);
         search.setMinWidth(0);
+        if (saved.query != null && !saved.query.isEmpty()) search.setText(saved.query);
         Label nameLabel = Ui.label("名称", 13, Theme.text);
         Label srcLabel = Ui.label("来源", 13, Theme.text);
         ComboBox<String> sourceCombo;
         if ("世界".equals(category)) {
             sourceCombo = Ui.combo(new String[]{"CurseForge"}, 0);
         } else {
-            sourceCombo = Ui.combo(new String[]{"全部", "CurseForge", "Modrinth"},
-                    Math.max(0, Math.min(2, Data.get().getInt("ToolDownloadMod", 0))));
+            int sourceIndex = saved.source >= 0
+                    ? Math.max(0, Math.min(2, saved.source))
+                    : Math.max(0, Math.min(2, Data.get().getInt("ToolDownloadMod", 0)));
+            sourceCombo = Ui.combo(new String[]{"全部", "CurseForge", "Modrinth"}, sourceIndex);
         }
         sourceCombo.setMaxWidth(Double.MAX_VALUE);
 
@@ -1124,6 +1143,9 @@ public class PageDownload implements Page {
         Label tagLabel = Ui.label("类型", 13, Theme.text);
         String[] tagOptions = tagNames(category);
         Ui.MultiSelect tagSelect = new Ui.MultiSelect(tagOptions, notifyChange);
+        versionSelect.setSelected(saved.versions);
+        loaderSelect.setSelected(saved.loaders);
+        tagSelect.setSelected(saved.tags);
         for (Ui.MultiSelect select : new Ui.MultiSelect[]{versionSelect, loaderSelect, tagSelect}) {
             select.setPrefWidth(66);
             select.setMinWidth(60);
@@ -1184,9 +1206,21 @@ public class PageDownload implements Page {
 
         final Runnable[] fetchRef = new Runnable[1];
         final boolean[] ready = {false};
+        Runnable persistFilters = () -> {
+            saved.query = search.getText() == null ? "" : search.getText();
+            saved.source = sourceCombo.getSelectionModel().getSelectedIndex();
+            saved.versions.clear();
+            saved.versions.addAll(versionSelect.selected());
+            saved.loaders.clear();
+            saved.loaders.addAll(loaderSelect.selected());
+            saved.tags.clear();
+            saved.tags.addAll(tagSelect.selected());
+            saved.page = resourcePage;
+        };
         Runnable searchAction = () -> {
             if (searchDebounce != null) searchDebounce.stop();
             resourcePage = 0;
+            persistFilters.run();
             if (fetchRef[0] != null) fetchRef[0].run();
         };
         trigger[0] = searchAction;
@@ -1203,6 +1237,9 @@ public class PageDownload implements Page {
         searchDebounce.setOnFinished(e -> searchAction.run());
         search.textProperty().addListener((o, a, b) -> {
             if (!ready[0]) return;
+            saved.query = b == null ? "" : b;
+            saved.page = 0;
+            resourcePage = 0;
             searchDebounce.stop();
             searchDebounce.playFromStart();
         });
@@ -1210,16 +1247,18 @@ public class PageDownload implements Page {
         prev.setOnMouseClicked(e -> {
             if (resourcePage > 0) {
                 resourcePage--;
+                persistFilters.run();
                 fetchRef[0].run();
             }
         });
         next.setOnMouseClicked(e -> {
             resourcePage++;
+            persistFilters.run();
             fetchRef[0].run();
         });
 
         fetchRef[0] = () -> fetchResources(search.getText(), category, projectType, classId,
-                sourceCombo, versionSelect, loaderSelect, tagSelect, status, rows, pageLab, prev, next);
+                sourceCombo, versionSelect, loaderSelect, tagSelect, status, rows, pageLab, prev, next, saved);
         var actions = Ui.buttonRow(10);
         StackPane searchBtn = Ui.button("搜索", Ui.BTN_HIGHLIGHT, searchAction);
         StackPane resetBtn = Ui.button("重置条件", Ui.BTN_NORMAL, () -> {
@@ -1229,6 +1268,11 @@ public class PageDownload implements Page {
             versionSelect.clear();
             loaderSelect.clear();
             tagSelect.clear();
+            saved.query = "";
+            saved.versions.clear();
+            saved.loaders.clear();
+            saved.tags.clear();
+            saved.page = 0;
             sourceCombo.getSelectionModel().select(0);
             searchAction.run();
         });
@@ -1389,7 +1433,8 @@ public class PageDownload implements Page {
     private void fetchResources(String q, String category, String projectType, int classId,
                                 ComboBox<String> sourceCombo, Ui.MultiSelect versionSelect,
                                 Ui.MultiSelect loaderSelect, Ui.MultiSelect tagSelect,
-                                Label status, VBox rows, Label pageLab, StackPane prev, StackPane next) {
+                                Label status, VBox rows, Label pageLab, StackPane prev, StackPane next,
+                                ResourceFilterState saved) {
         String sourceValue = sourceCombo.getValue();
         final String source = sourceValue == null || sourceValue.isBlank() ? "全部" : sourceValue;
         final String query = q == null ? "" : q.trim();
@@ -1453,8 +1498,9 @@ public class PageDownload implements Page {
             clearResourceCache(category);
             CURSEFORGE_RETRY_AT = 0L;
             resourcePage = 0;
+            saved.page = 0;
             fetchResources(q, category, projectType, classId, sourceCombo, versionSelect,
-                    loaderSelect, tagSelect, status, rows, pageLab, prev, next);
+                    loaderSelect, tagSelect, status, rows, pageLab, prev, next, saved);
         };
         if (resourceLoadingHost != null && resourceLoadingHost.getParent() instanceof javafx.scene.layout.Pane host) {
             host.getChildren().remove(resourceLoadingHost);
@@ -1843,7 +1889,7 @@ public class PageDownload implements Page {
         Data.Instance ins = data.instance();
         if (ins != null) {
             info.targetVersion = InstanceMeta.gameVersion(ins);
-            String loaderKey = ins.loader == null ? "" : ins.loader.toLowerCase(java.util.Locale.ROOT);
+            String loaderKey = InstanceMeta.loader(ins).toLowerCase(java.util.Locale.ROOT);
             if (loaderKey.equals("forge") || loaderKey.equals("fabric")
                     || loaderKey.equals("quilt") || loaderKey.equals("neoforge")) {
                 info.targetLoader = loaderKey;

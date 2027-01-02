@@ -38,7 +38,7 @@
 - Instance isolation: mods, saves, resource packs and shaders kept per version
 - Accounts: Microsoft / offline / external Authlib, Java 8, 17, 21, 25
 - Downloads: vanilla, Forge, NeoForge, Fabric, OptiFine, plus mods, modpacks, resource packs, shaders, worlds
-- Online play: EasyTier networking; api=2 portable plugins shared with desktop
+- Online play: EasyTier networking; TPS portable plugins shared with desktop
 - UI: wallpapers, themes, fonts, music, skins; Simplified Chinese / Traditional Chinese / English
 
 ## Get it

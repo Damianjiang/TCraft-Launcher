@@ -1,3 +1,8 @@
+---
+title: 命令、弹窗与事件
+description: 在 TCraft Launcher 插件中注册命令、显示弹窗、存储数据与处理启动器事件。
+---
+
 # 命令、弹窗与事件
 
 命令接入搜索与快捷执行，弹窗反馈结果，事件跟随启动器状态。
@@ -101,32 +106,24 @@ ctx.storage().save();
 
 ## 事件
 
+启动器事件统一使用 **TCraft 插件通用标准**（TPS，当前 `tps-2027.1`），电脑版与安卓版共用同一套事件名与封装。完整事件清单、全部负载字段与触发时机见 [启动器事件与通用插件标准](/events)。
+
 ```java
-ctx.events().on("game.launch", e -> {
-    ctx.log("准备启动：" + e.string("instance") + " / " + e.string("version"));
+import tcraft.api.LauncherEvents;
+
+// 游戏崩溃监听：在弹出崩溃日志窗口前收到原因、退出码、报告路径与日志末尾
+ctx.events().on(LauncherEvents.GAME_CRASH, e -> {
+    ctx.log("崩溃实例：" + e.string("instance")
+            + "，退出码：" + e.integer("exitCode", -1)
+            + "，原因：" + e.string("reason")
+            + "，报告：" + e.string("crashReport"));
 });
 
-ctx.events().on("page.open", e -> {
-    ctx.log("当前页面：" + e.string("page"));
-});
-
-ctx.events().on("app.start", e -> {
-    ctx.log("启动器版本：" + e.string("version"));
-});
-
-ctx.events().on("plugin.install", e -> {
-    ctx.log("安装完成：" + e.string("id"));
-});
+ctx.events().once(LauncherEvents.APP_START, e -> ctx.log("启动器就绪：" + e.standard()));
+ctx.events().onAny(e -> ctx.log("事件 " + e.name + " 来自 " + e.platform()));
 ```
 
-| 事件 | data | 说明 |
-| --- | --- | --- |
-| `app.start` | `version` | 插件加载完成、主界面就绪 |
-| `page.open` | `page` | 每次页面显示；插件页面为 `plugin:<id>:<page>` |
-| `game.launch` | `instance`、`version` | 点击启动、真正开始流程前 |
-| `plugin.install` | `id` | 插件导入并加载完成 |
-
-所有监听在插件卸载时自动取消。
+`Event` 封装字段：`name`、`standard`、`platform`、`time` 与只读 `data`；取值方法：`string(key)`、`bool(key)`、`integer(key, def)`、`longValue(key, def)`、`number(key, def)`、`list(key)`。订阅方式：`on`、`once`、`onAny`、`off`、`offAny`、`names`。回调在界面主线程执行，插件停用或卸载时监听自动取消；事件负载不包含密码与令牌。
 
 ### 插件间广播
 
@@ -137,7 +134,7 @@ ctx.events().on("demo.status", e -> {
 });
 ```
 
-自定义事件广播给所有启用插件（包括发送者自己）；事件名建议加插件 id 前缀。
+自定义事件同样使用标准封装并广播给所有启用插件（包括发送者自己）；事件名建议加插件 id 前缀。便携插件可在 `plugin.json` 的 `events` 数组里声明要监听的事件与动作，写法见 [便携插件事件](/events#便携插件事件)。
 
 ## 后台任务
 

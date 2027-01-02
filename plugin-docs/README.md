@@ -1,6 +1,6 @@
 **简体中文** · [English](README.en.md) · [繁體中文](README.zh-TW.md)
 
-# TCraft Launcher 插件开发者文档
+# TCraft Launcher 开发文档站
 
 ## 目录结构
 

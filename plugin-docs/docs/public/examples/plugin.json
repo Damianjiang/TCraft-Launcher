@@ -6,6 +6,7 @@
   "description": "插件系统联调示例：页面、按钮、命令、弹窗、存储与事件。",
   "icon": "puzzle",
   "main": "HelloPlugin",
-  "api": 1,
+  "standard": "tps-2027.1",
+  "permissions": ["storage"],
   "onInstall": ["hello.say"]
 }

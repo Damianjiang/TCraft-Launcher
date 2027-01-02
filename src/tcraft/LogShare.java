@@ -38,7 +38,7 @@ public final class LogShare {
         String response = Http.postOnce(API, body, Map.of("Accept", "application/json"), 45);
         Map<String, Object> root = Json.obj(Json.parse(response));
         if (!Json.bool(root, "success", false)) {
-            throw new java.io.IOException(Json.str(root, "error", Json.str(root, "message", "上传失败")));
+            throw new java.io.IOException(Json.str(root, "error", Json.str(root, "message", Lang.t("上传失败"))));
         }
         String url = Json.str(root, "url", "");
         if (url.isEmpty()) throw new java.io.IOException(Lang.t("服务端未返回日志链接"));

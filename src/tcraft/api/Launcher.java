@@ -16,6 +16,12 @@ public final class Launcher {
         this.host = host;
     }
 
+    private void require(String permission) {
+        if (!host.requestPermission(permission)) {
+            throw new PermissionDeniedException(permission);
+        }
+    }
+
     public List<Instance> instances() {
         List<Instance> out = new ArrayList<>();
         tcraft.Data data = tcraft.Data.get();
@@ -34,6 +40,7 @@ public final class Launcher {
 
     /// Selects an instance by list index, saves the choice, and refreshes the UI.
     public Instance select(int index) {
+        require(Permissions.LAUNCHER);
         // mutating shared launcher state and refreshing the UI belongs on the FX thread
         if (!javafx.application.Platform.isFxApplicationThread()) {
             return onFx(() -> select(index));
@@ -63,6 +70,7 @@ public final class Launcher {
 
     /// Starts the currently selected instance through the normal launcher UI.
     public void launch() {
+        require(Permissions.LAUNCHER);
         // the launch flow owns login and progress UI; always run it on FX
         if (javafx.application.Platform.isFxApplicationThread()) {
             host.launchGame();
@@ -96,6 +104,7 @@ public final class Launcher {
 
     /// Shows a launcher toast.
     public void toast(String title, String message) {
+        require(Permissions.TOAST);
         host.toast(title, message, 1);
     }
 

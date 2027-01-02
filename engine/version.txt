@@ -1,6 +1,6 @@
-version=9
+version=11
 file=zh-engine.tsv.gz
-size=471645
-sha256=8300edf7b4031293efd045e2e8049adfd3f16aec241fbda77ab512b57d8f022e
-updated=2026-12-04
-notes=补充光影与热门模组中文名、常用游戏词
+size=477825
+sha256=565ae3a39fd6691694fbff71abdbc7031dbeb3020f71094f22b1c0d12dc18535
+updated=2027-01-02
+notes=大幅补充热门材质包与世界分类中文名及常用词

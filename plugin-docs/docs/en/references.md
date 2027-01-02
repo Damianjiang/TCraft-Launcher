@@ -11,7 +11,7 @@ description: Lifecycle states, class loading, threading, storage, performance an
 | --- | --- | --- |
 | `disabled` | Plugin disabled, or manifest valid but not loaded | Re-enable on the plugin page; no pages or commands |
 | `loaded` | `onLoad` finished; manual enable also runs `onEnable` | Pages, buttons, commands, events |
-| `failed` | Manifest error, entry class exception, API too high, duplicate id | Read details; fix and reload or reinstall |
+| `failed` | Manifest error, entry class exception, unsupported standard version, duplicate id | Read details; fix and reload or reinstall |
 | `removed` | Deletion in progress | Files move to the recycle bin; the data directory is kept |
 
 Disabling calls `onDisable()` and closes the plugin class loader; enabling creates a new loader and runs `onLoad` again. Long-lived state goes into `ctx.storage()`, not static fields.
@@ -105,10 +105,9 @@ Import limits:
 
 | Symptom | Check first |
 | --- | --- |
-| Load failed on the plugin page | Error details, `main` and `api` in `plugin.json` |
+| Load failed on the plugin page | Error details, `standard`, `main` and package form in `plugin.json` |
 | No loaded line in the log | Entry class implements `TcraftPlugin`, constructor is accessible |
 | Page or button missing | Registered in `onLoad`, plugin enabled |
-| List breaks after Refresh | Update the client; older versions appended duplicates |
 | Command not found | Duplicate name, or called before loading finished |
 | Image missing | Relative to plugin root, supported format, under 8 MB |
 
@@ -128,10 +127,10 @@ Log: `.tcl/log/launcher.log`. During development keep one test plugin directory 
 | --- | --- |
 | Java | 17 (`javac --release 17`) |
 | JavaFX | 17.0.x |
-| Plugin API | `PluginContext.API_VERSION = 1` |
-| Client | TCraft Launcher 1.3.97 |
+| Plugin standard | `tps-2027.1` |
+| Client | TCraft Launcher 1.4.10 |
 
-API stays at the same version for backward-compatible additions; removing or changing an existing signature bumps `api` and rejects old plugins.
+Plugins use the TCraft Plugin Standard (TPS); incompatible signature changes bump the standard version and reject plugins built for older standards.
 
 ## External references
 

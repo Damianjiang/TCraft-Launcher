@@ -25,10 +25,10 @@ public class PageTasks implements Page {
     private static final Pattern DL_UPDATE = Pattern.compile("^下载更新 v(.+)$");
     private static final String[] COUNT_PREFIXES = {
             "下载依赖库", "下载资源文件", "补抓失败文件", "下载整合包内容", "补抓整合包内容", "解压整合包文件",
-            "正在压缩", "正在复制", "正在备份"
+            "正在压缩", "正在复制", "正在备份", "正在还原", "迁移实例数据"
     };
     private static final String[] PREFIXES = {
-            "整合包安装：", "Mod 更新 · ", "导出存档 · ", "下载整合包资源 ", "复制实例 · ",
+            "整合包安装：", "Mod 更新 · ", "导出存档 · ", "下载整合包资源 ", "复制实例 · ", "升级实例 ·", "还原实例 ·",
             "导出整合包：", "备份实例 · ", "安装游戏版本 ", "正在运行 ", "预下载 ",
             "安装 ", "下载 ", "运行 ", "更新 "
     };

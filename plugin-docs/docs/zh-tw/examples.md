@@ -14,7 +14,7 @@ description: 可匯入的 TCraft Launcher 外掛範例、可攜外掛範本與�
 原始碼：[HelloPlugin.java](https://damianjiang.github.io/TCraft-Launcher/wiki/examples/HelloPlugin.java){target="_blank"} ·
 清單：[plugin.json](https://damianjiang.github.io/TCraft-Launcher/wiki/examples/plugin.json){target="_blank"}
 
-## 可攜示例（API v2）
+## 可攜示例（TPS 宣告式）
 
 [下載 portable-plugin.zip](/examples/portable-plugin.zip){target="_blank"}
 
@@ -27,7 +27,7 @@ portable/
 └── assets/icon.png
 ```
 
-包內包含：指令 `demo.hello`（toast）；頁面有計數寫入儲存、複製文案、開啟官網、提示、輸入框提交寫儲存。欄位、限額與動作見 [可攜外掛（API v2）](/zh-tw/portable)。
+包內包含：指令 `demo.hello`（toast）；頁面有計數寫入儲存、複製文案、開啟官網、提示、輸入框提交寫儲存。首次使用這些動作時會彈出 TCL 授權框。欄位、限額與動作見 [可攜外掛](/zh-tw/portable)，事件宣告見 [啟動器事件](/zh-tw/events)。
 
 ## 模板一：Hello 外掛（最小可執行）
 
@@ -42,9 +42,12 @@ portable/
   "description": "外掛系統聯調示例：頁面、按鈕、指令、對話框、儲存與事件。",
   "icon": "puzzle",
   "main": "HelloPlugin",
-  "api": 1
+  "standard": "tps-2027.1",
+  "permissions": ["storage"]
 }
 ```
+
+呼叫 `ctx.storage()`、`ctx.network()` 等受限 API 時，要先把對應權限寫進 `permissions`，詳見 [權限宣告](/zh-tw/manifest#權限宣告)。
 
 `HelloPlugin.java`
 
@@ -195,7 +198,8 @@ public void onLoad(PluginContext ctx) {
   "name": "啟動統計",
   "version": "1.0.0",
   "main": "StatsPlugin",
-  "api": 1,
+  "standard": "tps-2027.1",
+  "permissions": ["storage"],
   "onInstall": ["stats.launch"]
 }
 ```
@@ -224,11 +228,11 @@ my-plugin/
 └── my-plugin.jar
 ```
 
-壓縮成 zip 後在「更多 → 外掛 → 匯入外掛」選擇，或把目錄複製到 `.tcl/plugins/<id>/` 後點「重新整理」。編譯指令見[五分鐘寫出第一個外掛](/zh-tw/guide)。
+壓縮成 zip 後在「更多 → 外掛 → 匯入外掛」選擇，或把目錄複製到 `.tcl/plugins/<id>/` 後點「重新整理」。編譯指令見[新手入門](/zh-tw/guide)。
 
 ## 除錯清單
 
-- [ ] `.tcl/log/launcher.log` 有 `[外掛][<id>] 已載入 ...`
+- [ ] `.tcl/log/launcher.log` 有 `[插件][<id>] 已加载 ...`
 - [ ] 「更多」左欄出現外掛頁面，點開不報錯
 - [ ] 「更多 → 外掛」狀態為「已啟用」
 - [ ] 標題欄 / 工具 / 首頁 / 懸浮按鈕出現在預期位置
