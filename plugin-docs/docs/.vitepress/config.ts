@@ -64,13 +64,13 @@ const legalZh = [
 ]
 const legalEn = [
   { text: 'License and terms', link: '/en/license' },
-  { text: 'Terms', link: '/legal/terms' },
-  { text: 'Privacy', link: '/legal/privacy' }
+  { text: 'Terms', link: '/en/legal/terms' },
+  { text: 'Privacy', link: '/en/legal/privacy' }
 ]
 const legalTw = [
   { text: '授權與條款', link: '/zh-tw/license' },
-  { text: '使用者條款', link: '/legal/terms' },
-  { text: '隱私權政策', link: '/legal/privacy' }
+  { text: '使用者條款', link: '/zh-tw/legal/terms' },
+  { text: '隱私權政策', link: '/zh-tw/legal/privacy' }
 ]
 
 const navZh = [

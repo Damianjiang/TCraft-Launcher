@@ -61,4 +61,4 @@
 - Android: [GPLv3](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/LICENSE); third-party bits in [NOTICE](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/NOTICE.md). Minecraft is a Mojang / Microsoft trademark; this project is not affiliated.
 
 ## Contact
-- TCraftLauncher Development Group: orange38665@qq.com · QQ group 1131373915 · [Terms](https://damianjiang.github.io/TCraft-Launcher/wiki/legal/terms.html) · [Privacy Policy](https://damianjiang.github.io/TCraft-Launcher/wiki/legal/privacy.html)
+- TCraftLauncher Development Group: orange38665@qq.com · QQ group 1131373915 · [Terms](https://damianjiang.github.io/TCraft-Launcher/wiki/en/legal/terms.html) · [Privacy Policy](https://damianjiang.github.io/TCraft-Launcher/wiki/en/legal/privacy.html)

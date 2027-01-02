@@ -269,13 +269,55 @@
 
   <url>
     <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/legal/terms.html</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2027-01-02</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
   <url>
     <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/legal/privacy.html</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2027-01-02</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/en/legal/terms.html</loc>
+    <lastmod>2027-01-02</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/en/legal/privacy.html</loc>
+    <lastmod>2027-01-02</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/legal/terms.html</loc>
+    <lastmod>2027-01-02</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/legal/privacy.html</loc>
+    <lastmod>2027-01-02</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/license.html</loc>
+    <lastmod>2027-01-02</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/en/license.html</loc>
+    <lastmod>2027-01-02</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/license.html</loc>
+    <lastmod>2027-01-02</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>

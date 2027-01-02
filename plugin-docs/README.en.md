@@ -4,7 +4,7 @@
 
 ## Layout
 
-- `docs/` Simplified Chinese · `docs/en/` English · `docs/zh-tw/` Traditional Chinese; `docs/public/` shared static assets, `docs/legal/` mixed-language legal pages.
+- `docs/` Simplified Chinese · `docs/en/` English · `docs/zh-tw/` Traditional Chinese; `docs/public/` shared static assets, legal pages live per language: `docs/legal/` Chinese, `docs/en/legal/` English, `docs/zh-tw/legal/` Traditional Chinese.
 
 ## Local Build
 
@@ -19,5 +19,5 @@ Dev server: `http://localhost:5173/TCraft-Launcher/wiki/`; output goes to `../..
 ## New Page Rules
 
 - Add one Markdown file under each of the three language directories, and register the sidebar entry in `docs/.vitepress/config.ts`.
-- Internal links use `/`, `/en/` and `/zh-tw/` respectively; legal links always use `/legal/...`.
+- Internal links (including license and legal pages) use `/`, `/en/` and `/zh-tw/` respectively.
 - When the API changes, sync the three sets of `api.md`, `examples.md` and `faq.md`; examples go to `docs/public/examples/`.

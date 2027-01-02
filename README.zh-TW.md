@@ -61,4 +61,4 @@
 - 安卓版：[GPLv3](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/LICENSE)；第三方元件見 [NOTICE](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/NOTICE.md)。Minecraft 是 Mojang / Microsoft 的商標，本專案跟它們沒關係。
 
 ## 聯絡
-- TCraftLauncher 開發組：orange38665@qq.com · QQ 群 1131373915 · [使用者協議](https://damianjiang.github.io/TCraft-Launcher/wiki/legal/terms.html) · [隱私政策](https://damianjiang.github.io/TCraft-Launcher/wiki/legal/privacy.html)
+- TCraftLauncher 開發組：orange38665@qq.com · QQ 群 1131373915 · [使用者條款](https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/legal/terms.html) · [隱私政策](https://damianjiang.github.io/TCraft-Launcher/wiki/zh-tw/legal/privacy.html)

@@ -4,7 +4,7 @@
 
 ## 目录结构
 
-- `docs/` 简中页面 · `docs/en/` 英文页面 · `docs/zh-tw/` 繁中页面；`docs/public/` 共用静态资源，`docs/legal/` 法律页三语混排。
+- `docs/` 简中页面 · `docs/en/` 英文页面 · `docs/zh-tw/` 繁中页面；`docs/public/` 共用静态资源，法律页按语言分目录：`docs/legal/` 简中、`docs/en/legal/` 英文、`docs/zh-tw/legal/` 繁中。
 
 ## 本地构建
 
@@ -19,5 +19,5 @@ npm run docs:build
 ## 新增页面约定
 
 - 三套目录各建一份 Markdown，并在 `docs/.vitepress/config.ts` 对应 sidebar 增加条目。
-- 站内链接分别写 `/`、`/en/`、`/zh-tw/`；法律链接始终写 `/legal/...`。
+- 站内链接（含许可与法律页）分别写 `/`、`/en/`、`/zh-tw/`。
 - API 变更时同步更新三套 `api.md`、`examples.md`、`faq.md`；示例包放 `docs/public/examples/`。
