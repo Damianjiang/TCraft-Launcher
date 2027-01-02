@@ -58,7 +58,7 @@ description: 從零開始做第一個 TCraft Launcher 外掛。可攜外掛不�
 
 - JDK 17 或更新版本（命令列輸入 `javac -version` 能看到版本號）。
 - JavaFX 17 SDK：[openjfx.io](https://openjfx.io/) 下載；也可直接用啟動器執行後下載到 `.tcl/dependencies/` 的 JavaFX jar。
-- 啟動器 jar：Release 裡的 `TCraftLauncher-<版本>.jar`（例如 `TCraftLauncher-1.4.10.jar`），或自己建置出的 `發佈包/<版本>/TCraftLauncher-<版本>.jar`。
+- 啟動器 jar：Release 裡的 `TCraftLauncher-<版本>.jar`（例如 `TCraftLauncher-1.4.9.jar`），或自己建置出的 `發佈包/<版本>/TCraftLauncher-<版本>.jar`。
 
 ### 1. 寫 plugin.json
 
@@ -131,7 +131,7 @@ builder 可以回傳節點，也可以回傳 `null` 後自行呼叫 `view.add(..
 
 ```powershell
 $JFX = "C:\path\to\javafx-sdk-17\lib"
-$LAUNCHER = "C:\path\to\TCraftLauncher-1.4.10.jar"
+$LAUNCHER = "C:\path\to\TCraftLauncher-1.4.9.jar"
 New-Item -ItemType Directory -Force out | Out-Null
 
 javac --release 17 -encoding UTF-8 `
@@ -145,7 +145,7 @@ jar --create --file hello.jar -C out .
 
 ```bash
 JFX=/path/to/javafx-sdk-17/lib
-LAUNCHER=/path/to/TCraftLauncher-1.4.10.jar
+LAUNCHER=/path/to/TCraftLauncher-1.4.9.jar
 mkdir -p out
 javac --release 17 -encoding UTF-8 \
   -cp "$LAUNCHER:$JFX/*" \

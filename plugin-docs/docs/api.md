@@ -9,7 +9,7 @@ description: TCraft Launcher JavaFX 代码插件 API（TCraft 插件通用标准
 本页描述 TCraft 插件通用标准 `tps-2027.1` 下的 JavaFX 代码插件接口。代码插件仅电脑版可用；安卓端识别为「仅桌面」，不可启用。电脑版与安卓版共用的声明式插件见 [便携插件](/portable)，完整事件清单见 [启动器事件](/events)。
 :::
 
-插件 API 位于 `tcraft.api` 包，标准版本常量为 `Protocol.VERSION`（当前 `tps-2027.1`），插件可通过 `PluginContext.STANDARD` 或 `ctx.standardVersion()` 获取当前标准版本。插件编译时只需要 `TCraftLauncher-<版本>.jar`（如 `TCraftLauncher-1.4.10.jar`）和 JavaFX 17。
+插件 API 位于 `tcraft.api` 包，标准版本常量为 `Protocol.VERSION`（当前 `tps-2027.1`），插件可通过 `PluginContext.STANDARD` 或 `ctx.standardVersion()` 获取当前标准版本。插件编译时只需要 `TCraftLauncher-<版本>.jar`（如 `TCraftLauncher-1.4.9.jar`）和 JavaFX 17。
 
 ```java
 import tcraft.api.*;

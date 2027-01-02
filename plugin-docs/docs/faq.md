@@ -32,7 +32,7 @@ description: TCraft Launcher 插件常见问题：加载、导入、Java 版本�
 插件 jar 必须用 Java 17 编译：
 
 ```bash
-javac --release 17 -cp TCraftLauncher-1.4.10.jar -d out src/com/example/MyPlugin.java
+javac --release 17 -cp TCraftLauncher-1.4.9.jar -d out src/com/example/MyPlugin.java
 ```
 
 JDK 21/25 编译时指定 `--release 17` 也可以；不要用 `--release 21`。

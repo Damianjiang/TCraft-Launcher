@@ -9,7 +9,7 @@ description: TCraft Launcher JavaFX 程式外掛 API（TCraft 外掛通用標準
 本頁描述 TCraft 外掛通用標準 `tps-2027.1` 下的 JavaFX 程式外掛介面。程式外掛僅電腦版可用；Android 端辨識為「僅桌面」，不可啟用。電腦版與 Android 版共用的宣告式外掛見 [可攜外掛](/zh-tw/portable)，完整事件清單見 [啟動器事件](/zh-tw/events)。
 :::
 
-外掛 API 位於 `tcraft.api` 包，標準版本常數為 `Protocol.VERSION`（目前 `tps-2027.1`），外掛可透過 `PluginContext.STANDARD` 或 `ctx.standardVersion()` 取得目前標準版本。外掛編譯時只需要 `TCraftLauncher-<版本>.jar`（如 `TCraftLauncher-1.4.10.jar`）和 JavaFX 17。
+外掛 API 位於 `tcraft.api` 包，標準版本常數為 `Protocol.VERSION`（目前 `tps-2027.1`），外掛可透過 `PluginContext.STANDARD` 或 `ctx.standardVersion()` 取得目前標準版本。外掛編譯時只需要 `TCraftLauncher-<版本>.jar`（如 `TCraftLauncher-1.4.9.jar`）和 JavaFX 17。
 
 ```java
 import tcraft.api.*;

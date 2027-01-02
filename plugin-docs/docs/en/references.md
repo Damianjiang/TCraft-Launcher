@@ -128,7 +128,7 @@ Log: `.tcl/log/launcher.log`. During development keep one test plugin directory 
 | Java | 17 (`javac --release 17`) |
 | JavaFX | 17.0.x |
 | Plugin standard | `tps-2027.1` |
-| Client | TCraft Launcher 1.4.10 |
+| Client | TCraft Launcher 1.4.9 |
 
 Plugins use the TCraft Plugin Standard (TPS); incompatible signature changes bump the standard version and reject plugins built for older standards.
 

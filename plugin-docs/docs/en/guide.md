@@ -58,7 +58,7 @@ Pages can also hold inputs, stat cards and remote data; see [Portable plugins](/
 
 - JDK 17 or newer (`javac -version` prints the version).
 - JavaFX 17 SDK from [openjfx.io](https://openjfx.io/), or the JavaFX jars the launcher downloads to `.tcl/dependencies/` after its first run.
-- A launcher jar: `TCraftLauncher-<version>.jar` from Releases (for example `TCraftLauncher-1.4.10.jar`), or your own local build.
+- A launcher jar: `TCraftLauncher-<version>.jar` from Releases (for example `TCraftLauncher-1.4.9.jar`), or your own local build.
 
 ### 1. Write plugin.json
 
@@ -131,7 +131,7 @@ Put the launcher jar and the JavaFX `lib` directory on the classpath. **Use `;` 
 
 ```powershell
 $JFX = "C:\path\to\javafx-sdk-17\lib"
-$LAUNCHER = "C:\path\to\TCraftLauncher-1.4.10.jar"
+$LAUNCHER = "C:\path\to\TCraftLauncher-1.4.9.jar"
 New-Item -ItemType Directory -Force out | Out-Null
 
 javac --release 17 -encoding UTF-8 `
@@ -145,7 +145,7 @@ jar --create --file hello.jar -C out .
 
 ```bash
 JFX=/path/to/javafx-sdk-17/lib
-LAUNCHER=/path/to/TCraftLauncher-1.4.10.jar
+LAUNCHER=/path/to/TCraftLauncher-1.4.9.jar
 mkdir -p out
 javac --release 17 -encoding UTF-8 \
   -cp "$LAUNCHER:$JFX/*" \

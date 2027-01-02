@@ -32,7 +32,7 @@ The class must `implements TcraftPlugin`, be `public` and have a no-argument con
 The plugin jar must be compiled for Java 17:
 
 ```bash
-javac --release 17 -cp TCraftLauncher-1.4.10.jar -d out src/com/example/MyPlugin.java
+javac --release 17 -cp TCraftLauncher-1.4.9.jar -d out src/com/example/MyPlugin.java
 ```
 
 Compiling with JDK 21/25 and `--release 17` is fine; do not use `--release 21`.

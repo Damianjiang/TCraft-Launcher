@@ -9,7 +9,7 @@ description: TCraft Launcher JavaFX code plugin API under the TCraft Plugin Stan
 This page describes the JavaFX code plugin interface under the TCraft Plugin Standard (`tps-2027.1`). Code plugins are desktop only; Android marks them Desktop only. See [Portable plugins](/en/portable) for the declarative format shared by both clients and [Launcher events](/en/events) for every event.
 :::
 
-The plugin API lives in the `tcraft.api` package. The standard version constant is `Protocol.VERSION` (`tps-2027.1`); plugins can read the current standard through `PluginContext.STANDARD` or `ctx.standardVersion()`. Compiling a plugin needs only `TCraftLauncher-<version>.jar` (for example `TCraftLauncher-1.4.10.jar`) and JavaFX 17.
+The plugin API lives in the `tcraft.api` package. The standard version constant is `Protocol.VERSION` (`tps-2027.1`); plugins can read the current standard through `PluginContext.STANDARD` or `ctx.standardVersion()`. Compiling a plugin needs only `TCraftLauncher-<version>.jar` (for example `TCraftLauncher-1.4.9.jar`) and JavaFX 17.
 
 ```java
 import tcraft.api.*;

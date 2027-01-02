@@ -128,7 +128,7 @@ plugins/com.example.stats/
 | Java | 17（`javac --release 17`） |
 | JavaFX | 17.0.x |
 | 插件标准 | `tps-2027.1` |
-| 客户端 | TCraft Launcher 1.4.10 |
+| 客户端 | TCraft Launcher 1.4.9 |
 
 插件统一使用 TCraft 插件通用标准（TPS）；不兼容的签名变更会提升标准版本号，旧标准版本的插件会被拒绝加载。
 

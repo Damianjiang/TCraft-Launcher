@@ -131,7 +131,7 @@ WebP 解碼庫由啟動器首次啟動時自動補齊。
 | Java | 17（`javac --release 17`） |
 | JavaFX | 17.0.x |
 | 外掛標準 | `tps-2027.1` |
-| 用戶端 | TCraft Launcher 1.4.10 |
+| 用戶端 | TCraft Launcher 1.4.9 |
 
 外掛統一使用 TCraft 外掛通用標準（TPS）；不相容的簽名變更會提升標準版本號，舊標準版本的外掛會被拒絕載入。
 
