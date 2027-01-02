@@ -52,7 +52,7 @@ features:
 
 ## 官方入口
 
-- [TCraft 官网](https://tcraft.pages.dev)
+- [TCraft 官网](https://damianjiang.github.io/TCraft-Launcher/)
 - [TCWiki](https://tcwiki.pages.dev)
 - [启动器 Releases](https://github.com/Damianjiang/TCraft-Launcher/releases/latest)
 - [进阶参考](/references)

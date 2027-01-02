@@ -80,7 +80,7 @@ const navZh = [
   { text: '示例', link: '/examples' },
   { text: '进阶参考', link: '/references' },
   { text: '法律', items: legalZh },
-  { text: '官方网站', link: 'https://tcraft.pages.dev' },
+  { text: '官方网站', link: 'https://damianjiang.github.io/TCraft-Launcher/' },
 ]
 
 const navEn = [
@@ -93,7 +93,7 @@ const navEn = [
   { text: 'Examples', link: '/en/examples' },
   { text: 'Reference', link: '/en/references' },
   { text: 'Legal', items: legalEn },
-  { text: 'Website', link: 'https://tcraft.pages.dev' },
+  { text: 'Website', link: 'https://damianjiang.github.io/TCraft-Launcher/' },
 ]
 
 const navTw = [
@@ -106,7 +106,7 @@ const navTw = [
   { text: '範例', link: '/zh-tw/examples' },
   { text: '進階參考', link: '/zh-tw/references' },
   { text: '法律', items: legalTw },
-  { text: '官方網站', link: 'https://tcraft.pages.dev' },
+  { text: '官方網站', link: 'https://damianjiang.github.io/TCraft-Launcher/' },
 ]
 
 const sidebarZh = [
@@ -150,7 +150,7 @@ const sidebarZh = [
   {
     text: '链接',
     items: [
-      { text: 'TCraft 官方网站', link: 'https://tcraft.pages.dev' },
+      { text: 'TCraft 官方网站', link: 'https://damianjiang.github.io/TCraft-Launcher/' },
       { text: 'TCWiki 服务器文档', link: 'https://tcwiki.pages.dev' },
       { text: '下载启动器', link: 'https://github.com/Damianjiang/TCraft-Launcher/releases/latest' },
       { text: '源码仓库', link: 'https://github.com/Damianjiang/TCraft-Launcher' }
@@ -199,7 +199,7 @@ const sidebarEn = [
   {
     text: 'Links',
     items: [
-      { text: 'TCraft website', link: 'https://tcraft.pages.dev' },
+      { text: 'TCraft website', link: 'https://damianjiang.github.io/TCraft-Launcher/' },
       { text: 'TCWiki', link: 'https://tcwiki.pages.dev' },
       { text: 'Download launcher', link: 'https://github.com/Damianjiang/TCraft-Launcher/releases/latest' },
       { text: 'Source repository', link: 'https://github.com/Damianjiang/TCraft-Launcher' }
@@ -248,7 +248,7 @@ const sidebarTw = [
   {
     text: '連結',
     items: [
-      { text: 'TCraft 官方網站', link: 'https://tcraft.pages.dev' },
+      { text: 'TCraft 官方網站', link: 'https://damianjiang.github.io/TCraft-Launcher/' },
       { text: 'TCWiki 伺服器文件', link: 'https://tcwiki.pages.dev' },
       { text: '下載啟動器', link: 'https://github.com/Damianjiang/TCraft-Launcher/releases/latest' },
       { text: '原始碼儲存庫', link: 'https://github.com/Damianjiang/TCraft-Launcher' }
@@ -344,8 +344,8 @@ export default defineConfig({
   head: [
     ['link', { rel: 'icon', href: base + 'logo.png' }],
     ['meta', { property: 'og:type', content: 'website' }],
-    ['link', { rel: 'preconnect', href: 'https://tcraft.pages.dev' }],
-    ['link', { rel: 'dns-prefetch', href: 'https://tcraft.pages.dev' }]
+    ['link', { rel: 'preconnect', href: 'https://damianjiang.github.io' }],
+    ['link', { rel: 'dns-prefetch', href: 'https://damianjiang.github.io' }]
   ],
 
   lastUpdated: true,

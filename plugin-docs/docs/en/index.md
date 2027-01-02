@@ -52,7 +52,7 @@ features:
 
 ## Official links
 
-- [TCraft website](https://tcraft.pages.dev)
+- [TCraft website](https://damianjiang.github.io/TCraft-Launcher/)
 - [TCWiki](https://tcwiki.pages.dev)
 - [Launcher releases](https://github.com/Damianjiang/TCraft-Launcher/releases/latest)
 - [Advanced reference](/en/references)
